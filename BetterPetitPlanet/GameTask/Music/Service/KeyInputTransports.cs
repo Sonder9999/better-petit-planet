@@ -20,6 +20,8 @@ public sealed partial class KeyInputTransports : IMusicInputTransport
         _keyboardNative = keyboardNative ?? new MusicKeyboardNative();
     }
 
+    public void ReleaseOwnedKeys() => _keyboardNative.ReleaseOwnedKeys();
+
     public void SendKey(string keyName, int holdDurationMs, IntPtr targetHwnd, MusicInputMode inputMode)
     {
         if (string.IsNullOrWhiteSpace(keyName))

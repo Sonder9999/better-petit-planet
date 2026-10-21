@@ -1,0 +1,30 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+  </PropertyGroup>
+  <!-- Deliberate allowlist: no ProjectReference, PackageReference, WPF, application startup,
+       production native assembly, or production diagnostics are part of this executable. -->
+  <ItemGroup>
+    <Compile Include="Program.cs" />
+    <Compile Include="HarnessTests.cs" />
+    <Compile Include="MemoryOnlyBoundaries.cs" />
+    <Compile Include="UnexercisedExternalTypes.cs" />
+    <Compile Include="../../BetterPetitPlanet/GameTask/InputOwnershipRegistry.cs" Link="Production/InputOwnershipRegistry.cs" />
+    <Compile Include="../../BetterPetitPlanet/GameTask/HardwareInputSimulator.cs" Link="Production/HardwareInputSimulator.cs" />
+    <Compile Include="../../BetterPetitPlanet/GameTask/AutoPick/AutoPickInputChannel.cs" Link="Production/AutoPickInputChannel.cs" />
+    <Compile Include="../../BetterPetitPlanet/GameTask/AutoPick/AutoPickTrigger.cs" Link="Production/AutoPickTrigger.cs" />
+    <Compile Include="../../BetterPetitPlanet/GameTask/AutoPick/AutoPickStateTracker.cs" Link="Production/AutoPickStateTracker.cs" />
+    <Compile Include="../../BetterPetitPlanet/GameTask/Music/Service/MusicKeyboardNative.cs" Link="Production/MusicKeyboardNative.cs" />
+    <Compile Include="../../BetterPetitPlanet/GameTask/Music/Service/MusicNoteScheduler.cs" Link="Production/MusicNoteScheduler.cs" />
+    <Compile Include="../../BetterPetitPlanet/GameTask/Music/Service/IMusicInputTransport.cs" Link="Production/IMusicInputTransport.cs" />
+    <Compile Include="../../BetterPetitPlanet/GameTask/Music/Service/MusicPlaybackOptions.cs" Link="Production/MusicPlaybackOptions.cs" />
+    <Compile Include="../../BetterPetitPlanet/GameTask/Music/Service/PhysicalKeyboardState.cs" Link="Production/PhysicalKeyboardState.cs" />
+    <Compile Include="../../BetterPetitPlanet/GameTask/Music/Service/MusicPhysicalKeys.cs" Link="Production/MusicPhysicalKeys.cs" />
+    <Compile Include="../../BetterPetitPlanet/GameTask/Music/Model/PerformanceTimeline.cs" Link="Production/PerformanceTimeline.cs" />
+  </ItemGroup>
+</Project>

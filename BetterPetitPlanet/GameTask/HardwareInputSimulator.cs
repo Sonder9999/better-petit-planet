@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.InteropServices;
@@ -9,9 +8,17 @@ using Vanara.PInvoke;
 
 namespace BetterPetitPlanet.GameTask;
 
-public readonly record struct KeyIdentity(ushort Scancode, ushort Vk)
+public readonly record struct KeyIdentity(ushort Scancode, ushort Vk, bool Extended = false)
 {
-    public static KeyIdentity Normalize(ushort scancode, ushort vk)
+    public bool Equals(KeyIdentity other) => Scancode != 0 || other.Scancode != 0
+        ? Scancode != 0 && Scancode == other.Scancode && Extended == other.Extended
+        : Vk == other.Vk;
+
+    public override int GetHashCode() => Scancode != 0
+        ? HashCode.Combine(Scancode, Extended)
+        : HashCode.Combine((ushort)0, Vk);
+
+    public static KeyIdentity Normalize(ushort scancode, ushort vk, bool extended = false)
     {
         if (scancode == 0 && vk != 0)
         {
@@ -21,7 +28,9 @@ public readonly record struct KeyIdentity(ushort Scancode, ushort Vk)
         {
             vk = (ushort)(User32.MapVirtualKey(scancode, User32.MAPVK.MAPVK_VSC_TO_VK) & 0xFFFF);
         }
-        return new KeyIdentity(scancode, vk);
+        // The SCANCODE injection uses the caller's actual EXTENDEDKEY flag. A VK
+        // label (which can change with layouts) must not select another identity.
+        return new KeyIdentity(scancode, vk, extended);
     }
 }
 
@@ -36,101 +45,57 @@ public static class HardwareInputSimulator
     public static Func<bool>? ForegroundGuard { get; set; }
 
     /// <summary>
-    /// 物理按键守护委托：返回 true 表示用户本人正在物理按住该按键，安全释放机制将不会强行发送 KeyUp 打断用户物理操作
+    /// Returns true to defer an injected Up (observed physical hold or unavailable observation).
     /// </summary>
-    public static Func<ushort, ushort, bool>? PhysicalKeyGuard { get; set; }
+    public static Func<ushort, ushort, bool, bool>? PhysicalKeyGuard { get; set; }
 
-    /// <summary>
-    /// 程序当前通过模拟器成功按下、尚未释放的按键集合（Held Keys Tracker）
-    /// </summary>
-    private static readonly ConcurrentDictionary<KeyIdentity, byte> _heldKeys = new();
+    public static InputOwner MusicOwner { get; } = new("MusicPlayback");
+    public static InputOwner LegacyOwner { get; } = new("Legacy");
+    private static readonly InputOwnershipRegistry Ownership = new();
 
     public static void Initialize(ILogger logger)
     {
         _logger = logger;
     }
 
-    public static bool IsKeyHeld(ushort scancode, ushort vk)
+    public static bool IsKeyHeld(ushort scancode, ushort vk, bool extended = false)
     {
-        var key = KeyIdentity.Normalize(scancode, vk);
-        if (_heldKeys.ContainsKey(key)) return true;
-        foreach (var held in _heldKeys.Keys)
-        {
-            if (key.Scancode != 0 && held.Scancode == key.Scancode) return true;
-            if (key.Vk != 0 && held.Vk == key.Vk) return true;
-        }
-        return false;
+        var key = KeyIdentity.Normalize(scancode, vk, extended);
+        return Ownership.IsHeld(key.Scancode, key.Vk, extended: key.Extended);
     }
 
-    public static void RecordKeyDown(ushort scancode, ushort vk)
+    public static bool HasOwnedKeys(InputOwner owner) => Ownership.Snapshot().Any(key => ReferenceEquals(key.Owner, owner));
+    public static IReadOnlyList<OwnedKeySnapshot> GetOwnedKeys() => Ownership.Snapshot();
+
+    public static void RecordKeyDown(ushort scancode, ushort vk, bool extended = false)
     {
         if (scancode == 0 && vk == 0) return;
-        var key = KeyIdentity.Normalize(scancode, vk);
-        _heldKeys.TryAdd(key, 0);
+        var key = KeyIdentity.Normalize(scancode, vk, extended);
+        Ownership.Record(LegacyOwner, key.Scancode, key.Vk, true, SendNativeBatch, key.Extended);
     }
 
-    public static void RecordKeyUp(ushort scancode, ushort vk)
+    public static void RecordKeyUp(ushort scancode, ushort vk, bool extended = false)
     {
         if (scancode == 0 && vk == 0) return;
-        var key = KeyIdentity.Normalize(scancode, vk);
-        TryRemoveHeldKey(key, out _);
+        var key = KeyIdentity.Normalize(scancode, vk, extended);
+        Ownership.Record(LegacyOwner, key.Scancode, key.Vk, false, SendNativeBatch, key.Extended);
     }
 
-    private static bool TryRemoveHeldKey(KeyIdentity key, out KeyIdentity removedKey)
+    public static IReadOnlyCollection<KeyIdentity> GetHeldKeys() =>
+        Ownership.Snapshot().Select(key => new KeyIdentity(key.Scancode, key.Vk, key.Extended)).ToArray();
+
+    // Compatibility bookkeeping only. Runtime cleanup must release, never clear the ledger.
+    public static void ClearHeldKeys() => Ownership.Clear();
+
+    public static bool IsUserPhysicallyHolding(ushort scancode, ushort vk, bool extended = false)
     {
-        if (_heldKeys.TryRemove(key, out _))
-        {
-            removedKey = key;
-            return true;
-        }
-        foreach (var k in _heldKeys.Keys)
-        {
-            if ((key.Scancode != 0 && k.Scancode == key.Scancode) ||
-                (key.Vk != 0 && k.Vk == key.Vk))
-            {
-                if (_heldKeys.TryRemove(k, out _))
-                {
-                    removedKey = k;
-                    return true;
-                }
-            }
-        }
-        removedKey = key;
-        return false;
+        // GetAsyncKeyState also includes our injected Down; it cannot prove a physical
+        // press. The observer's non-injected event state is the physical authority.
+        // No hook/guard is unavailable observation, so retain the release obligation.
+        return PhysicalKeyGuard?.Invoke(scancode, vk, extended) ?? true;
     }
 
-    public static IReadOnlyCollection<KeyIdentity> GetHeldKeys() => _heldKeys.Keys.ToArray();
-
-    public static void ClearHeldKeys() => _heldKeys.Clear();
-
-    public static bool IsUserPhysicallyHolding(ushort scancode, ushort vk)
-    {
-        if (PhysicalKeyGuard != null && PhysicalKeyGuard(scancode, vk))
-        {
-            return true;
-        }
-        if (vk != 0 && IsModifierKey(vk))
-        {
-            if ((User32.GetAsyncKeyState((ushort)vk) & 0x8000) != 0)
-            {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    private static bool IsModifierKey(ushort vk) =>
-        vk is (ushort)User32.VK.VK_MENU
-           or (ushort)User32.VK.VK_LMENU
-           or (ushort)User32.VK.VK_RMENU
-           or (ushort)User32.VK.VK_CONTROL
-           or (ushort)User32.VK.VK_LCONTROL
-           or (ushort)User32.VK.VK_RCONTROL
-           or (ushort)User32.VK.VK_SHIFT
-           or (ushort)User32.VK.VK_LSHIFT
-           or (ushort)User32.VK.VK_RSHIFT
-           or (ushort)User32.VK.VK_LWIN
-           or (ushort)User32.VK.VK_RWIN;
+    public static Action? CaptureDeferredReleases() => Ownership.CaptureDeferredReleases(IsUserPhysicallyHolding);
 
     private static readonly Dictionary<string, ushort> ScancodeTable = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -261,218 +226,128 @@ public static class HardwareInputSimulator
         return SendKey(scancode, vk, isKeyUp: true);
     }
 
-    public static bool SendScancode(ushort scancode, bool isKeyUp)
+    public static bool SendScancode(ushort scancode, bool isKeyUp, bool extended = false)
     {
-        return SendKey(scancode, 0, isKeyUp);
+        return SendKey(scancode, 0, isKeyUp, extended);
     }
 
-    public static bool SendKey(ushort scancode, ushort vk, bool isKeyUp)
+    public static bool SendKey(ushort scancode, ushort vk, bool isKeyUp, bool extended = false) =>
+        SendKey(LegacyOwner, scancode, vk, isKeyUp, extended);
+
+    public static bool SendKey(InputOwner owner, ushort scancode, ushort vk, bool isKeyUp, bool extended = false)
     {
-        var normalizedKey = KeyIdentity.Normalize(scancode, vk);
-        bool isForeground = ForegroundGuard == null || ForegroundGuard();
+        var key = KeyIdentity.Normalize(scancode, vk, extended);
+        return SubmitOwnedBatch(owner, new[] { new OwnedKeyCommand(key.Scancode, key.Vk, !isKeyUp, key.Extended) }).SubmittedCount == 1;
+    }
 
-        if (!isKeyUp)
+    public static OwnedKeySubmission SubmitOwnedBatch(InputOwner owner, IReadOnlyList<OwnedKeyCommand> commands)
+    {
+        var normalized = commands.Select(command =>
         {
-            // 按键按下 (KeyDown)：必须受到前台守护限制，失焦时严禁发送新的按键按下
-            if (!isForeground)
-            {
-                _logger?.LogWarning("HardwareInputSimulator.SendKey: 游戏未处于前台窗口，已拦截按键按下以防止误触 (scancode: 0x{Scancode:X2}, vk: 0x{Vk:X2})", scancode, vk);
-                return false;
-            }
-        }
-        else
+            var key = KeyIdentity.Normalize(command.Scancode, command.Vk, command.Extended);
+            return new OwnedKeyCommand(key.Scancode, key.Vk, command.IsDown, key.Extended);
+        }).ToArray();
+        var submission = Ownership.Submit(owner, normalized, SendNativeBatch, IsUserPhysicallyHolding);
+        if (submission.SubmittedCount < normalized.Length)
+            _logger?.LogWarning("输入提交未完成: owner={Owner}, submitted={Submitted}/{Count}, error={Error}",
+                owner, submission.SubmittedCount, normalized.Length, submission.ErrorCode);
+        return submission;
+    }
+
+    private static OwnedKeySubmission SendNativeBatch(IReadOnlyList<OwnedKeyCommand> commands)
+    {
+        // Guard immediately before the native call, including legacy and music batches.
+        // Reject only the suffix starting at the first forbidden Down, preserving prefix counts.
+        int allowed = commands.Count;
+        if (ForegroundGuard?.Invoke() == false)
         {
-            // 按键释放 (KeyUp)：
-            // 严格区分已有按键的释放操作：如果是本程序此前成功按下的键，即使此时游戏已经失焦，也必须放行释放，绝不能卡键！
-            bool wasHeldBySimulator = IsKeyHeld(normalizedKey.Scancode, normalizedKey.Vk);
-
-            if (!isForeground && !wasHeldBySimulator)
-            {
-                _logger?.LogWarning("HardwareInputSimulator.SendKey: 游戏未处于前台窗口且该按键非本程序持有，已拦截释放 (scancode: 0x{Scancode:X2}, vk: 0x{Vk:X2})", scancode, vk);
-                return false;
-            }
-
-            // 如果用户当前正在物理按住该按键，绝对不能发送模拟释放打断用户的物理输入
-            if (IsUserPhysicallyHolding(normalizedKey.Scancode, normalizedKey.Vk))
-            {
-                _logger?.LogInformation("HardwareInputSimulator.SendKey: 检测到用户正在物理按住按键 (0x{Scancode:X2}, 0x{Vk:X2})，跳过模拟释放以保护用户物理输入", scancode, vk);
-                TryRemoveHeldKey(normalizedKey, out _);
-                return true;
-            }
+            allowed = 0;
+            while (allowed < commands.Count && !commands[allowed].IsDown) allowed++;
         }
-
-        var flags = User32.KEYEVENTF.KEYEVENTF_SCANCODE;
-        if (isKeyUp)
-        {
-            flags |= User32.KEYEVENTF.KEYEVENTF_KEYUP;
-        }
-
-        var input = new User32.INPUT
+        if (allowed == 0) return new(0, 5);
+        var inputs = commands.Take(allowed).Select(command => new User32.INPUT
         {
             type = User32.INPUTTYPE.INPUT_KEYBOARD,
             ki = new User32.KEYBDINPUT
             {
-                wVk = normalizedKey.Vk,
-                wScan = normalizedKey.Scancode,
-                dwFlags = flags,
+                wVk = command.Vk,
+                wScan = command.Scancode,
+                dwFlags = (command.Scancode != 0 ? User32.KEYEVENTF.KEYEVENTF_SCANCODE : 0) |
+                    (command.Extended ? User32.KEYEVENTF.KEYEVENTF_EXTENDEDKEY : 0) |
+                    (command.IsDown ? 0 : User32.KEYEVENTF.KEYEVENTF_KEYUP),
                 time = 0,
-                dwExtraInfo = (IntPtr)MusicInputMarker,
+                dwExtraInfo = (IntPtr)MusicInputMarker
             }
-        };
+        }).ToArray();
+        uint sent = User32.SendInput((uint)inputs.Length, inputs, Marshal.SizeOf<User32.INPUT>());
+        int error = Marshal.GetLastWin32Error();
+        return new(sent, allowed < commands.Count && sent == allowed ? 5 : error);
+    }
 
-        var sent = User32.SendInput(1, new[] { input }, Marshal.SizeOf<User32.INPUT>());
-        if (sent != 1)
+    public static bool SendBackgroundKey(InputOwner owner, IntPtr hwnd, string keyName, bool isKeyUp)
+    {
+        if (hwnd == IntPtr.Zero) return false;
+        var key = KeyIdentity.Normalize(GetScancode(keyName), GetVirtualKey(keyName));
+        OwnedKeySubmission Sender(IReadOnlyList<OwnedKeyCommand> commands)
         {
-            int err = Marshal.GetLastWin32Error();
-            _logger?.LogWarning("SendInput failed for scancode 0x{Scancode:X2} (VK 0x{Vk:X2}), sent={Sent}, win32Err={Err}", normalizedKey.Scancode, normalizedKey.Vk, sent, err);
-            return false;
+            uint sent = 0;
+            foreach (var command in commands)
+            {
+                var lParam = (IntPtr)(1 | (command.Scancode << 16) | (command.Extended ? 1 << 24 : 0) |
+                    (command.IsDown ? 0 : (1 << 30) | (1 << 31)));
+                if (!User32.PostMessage(new HWND(hwnd), command.IsDown
+                        ? User32.WindowMessage.WM_KEYDOWN : User32.WindowMessage.WM_KEYUP,
+                        (IntPtr)command.Vk, lParam))
+                    return new(sent, Marshal.GetLastWin32Error());
+                sent++;
+            }
+            return new(sent, 0);
         }
-
-        if (!isKeyUp)
-        {
-            _heldKeys.TryAdd(normalizedKey, 0);
-        }
-        else
-        {
-            TryRemoveHeldKey(normalizedKey, out _);
-        }
-
-        return true;
+        // Background messages reserve the same key as SendInput. Cleanup retains Sender
+        // from the successful Down so it releases the original window, not a new target.
+        return Ownership.Submit(owner, new[] { new OwnedKeyCommand(key.Scancode, key.Vk, !isKeyUp) },
+            Sender, IsUserPhysicallyHolding, affectsPhysicalKeyState: false).SubmittedCount == 1;
     }
 
     public static async Task SendKeyPressAsync(string keyName, int holdDurationMs)
     {
+        var owner = new InputOwner("LegacyPress");
         var scancode = GetScancode(keyName);
         var vk = GetVirtualKey(keyName);
-        if (scancode == 0 && vk == 0) return;
-
-        if (ForegroundGuard != null && !ForegroundGuard())
-        {
-            _logger?.LogWarning("HardwareInputSimulator.SendKeyPressAsync: 游戏未处于前台窗口，已拦截按键发送以防止误触");
-            return;
-        }
-
-        bool downSent = SendKey(scancode, vk, isKeyUp: false);
-        if (!downSent) return;
-
+        if (scancode == 0 && vk == 0 || !SendKey(owner, scancode, vk, false)) return;
         try
         {
             await Task.Delay(Math.Clamp(holdDurationMs, 20, 500));
         }
         finally
         {
-            SendKey(scancode, vk, isKeyUp: true);
+            ReleaseOwnedKeys(owner);
         }
     }
 
     public static async Task SendBackgroundKeyPressAsync(IntPtr hwnd, string keyName, int holdDurationMs)
     {
-        if (hwnd == IntPtr.Zero) return;
-
-        var scancode = GetScancode(keyName);
-        uint vkCode = 0;
-        if (Enum.TryParse<User32.VK>("VK_" + keyName.Trim().ToUpperInvariant(), true, out var vk))
-        {
-            vkCode = (uint)vk;
-        }
-        else
-        {
-            vkCode = User32.MapVirtualKey(scancode, User32.MAPVK.MAPVK_VSC_TO_VK);
-        }
-
-        var targetHwnd = new HWND(hwnd);
-        var downLParam = (IntPtr)(1 | (scancode << 16));
-        var upLParam = (IntPtr)(1 | (scancode << 16) | (1 << 30) | (1 << 31));
-
+        var owner = new InputOwner("LegacyBackgroundPress");
+        if (!SendBackgroundKey(owner, hwnd, keyName, false)) return;
         try
         {
-            User32.PostMessage(targetHwnd, User32.WindowMessage.WM_KEYDOWN, (IntPtr)vkCode, downLParam);
             await Task.Delay(Math.Clamp(holdDurationMs, 10, 500));
         }
         finally
         {
-            User32.PostMessage(targetHwnd, User32.WindowMessage.WM_KEYUP, (IntPtr)vkCode, upLParam);
+            ReleaseOwnedKeys(owner);
         }
     }
 
-    /// <summary>
-    /// 全局安全释放方法：在演奏停止、暂停、取消、失焦保护触发或异常时，主动将程序持有的所有按键全部释放（KeyUp）。
-    /// 严格只释放本程序持有的按键，绝不盲目广播，且若用户当前物理按住则予以保护。
-    /// </summary>
-    public static int ReleaseAllHeldKeys()
-    {
-        var held = _heldKeys.Keys.ToArray();
-        int releasedCount = 0;
+    /// <summary>Ordinary cleanup: release only this owner's injected keys, via their original route.</summary>
+    public static int ReleaseOwnedKeys(InputOwner owner) => Ownership.ReleaseOwned(owner, IsUserPhysicallyHolding);
 
-        foreach (var key in held)
-        {
-            try
-            {
-                if (SendKey(key.Scancode, key.Vk, isKeyUp: true))
-                {
-                    releasedCount++;
-                }
-            }
-            catch (Exception ex)
-            {
-                _logger?.LogError(ex, "HardwareInputSimulator.ReleaseAllHeldKeys: 释放按键异常 (0x{Scancode:X2}, 0x{Vk:X2})", key.Scancode, key.Vk);
-                TryRemoveHeldKey(key, out _);
-            }
-        }
+    /// <summary>Application safety/exit boundary. Failed releases remain registered for a later retry.</summary>
+    public static int EmergencyReleaseAllHeldKeys() => Ownership.ReleaseAll(IsUserPhysicallyHolding);
 
-        // 附带清理任何可能残留处于逻辑卡键状态的修饰键（Alt, Ctrl, Shift）
-        ReleaseStuckModifiers();
+    /// <summary>Compatibility alias for application-level emergency cleanup; channels must use ReleaseOwnedKeys.</summary>
+    public static int ReleaseAllHeldKeys() => EmergencyReleaseAllHeldKeys();
 
-        if (releasedCount > 0)
-        {
-            _logger?.LogInformation("HardwareInputSimulator.ReleaseAllHeldKeys: 已成功安全释放 {Count} 个本程序持有的按键", releasedCount);
-        }
-
-        return releasedCount;
-    }
-
-    /// <summary>
-    /// 检查修饰键（Alt, Ctrl, Shift）的系统逻辑状态与物理状态。
-    /// 若物理按键并未被用户按下，但系统内部处于按下（卡键）状态，则发送一次 KeyUp 消除卡键。
-    /// 绝对不会打断用户当前实际物理按住的按键。
-    /// </summary>
-    public static void ReleaseStuckModifiers()
-    {
-        ReleaseModifierIfStuck((ushort)User32.VK.VK_MENU, 0x38);       // Alt
-        ReleaseModifierIfStuck((ushort)User32.VK.VK_CONTROL, 0x1D);    // Ctrl
-        ReleaseModifierIfStuck((ushort)User32.VK.VK_SHIFT, 0x2A);      // Shift
-    }
-
-    private static void ReleaseModifierIfStuck(ushort vk, ushort scancode)
-    {
-        try
-        {
-            bool isPhysicalDown = (User32.GetAsyncKeyState((ushort)vk) & 0x8000) != 0;
-            if (!isPhysicalDown)
-            {
-                short keyState = User32.GetKeyState((ushort)vk);
-                if (keyState < 0)
-                {
-                    _logger?.LogWarning("HardwareInputSimulator: 检测到修饰键 (VK: 0x{Vk:X2}) 处于逻辑卡键状态，正在发送安全 KeyUp 释放", vk);
-                    var input = new User32.INPUT
-                    {
-                        type = User32.INPUTTYPE.INPUT_KEYBOARD,
-                        ki = new User32.KEYBDINPUT
-                        {
-                            wVk = vk,
-                            wScan = scancode,
-                            dwFlags = User32.KEYEVENTF.KEYEVENTF_KEYUP,
-                            time = 0,
-                            dwExtraInfo = (IntPtr)MusicInputMarker,
-                        }
-                    };
-                    User32.SendInput(1, new[] { input }, Marshal.SizeOf<User32.INPUT>());
-                }
-            }
-        }
-        catch (Exception ex)
-        {
-            _logger?.LogDebug(ex, "HardwareInputSimulator.ReleaseModifierIfStuck 检查修饰键 0x{Vk:X2} 失败，已忽略", vk);
-        }
-    }
+    /// <summary>Legacy safety entry: only registered modifier injections may be released.</summary>
+    public static void ReleaseStuckModifiers() => Ownership.ReleaseModifiers(IsUserPhysicallyHolding);
 }

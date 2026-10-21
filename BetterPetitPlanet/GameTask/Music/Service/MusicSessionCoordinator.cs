@@ -102,15 +102,7 @@ public sealed class MusicSessionCoordinator : IDisposable
         });
         _stateMachine.StateChanged += (_, _) => Post(Tick);
 
-        HardwareInputSimulator.PhysicalKeyGuard = (scancode, vk) =>
-        {
-            if (vk >= 'A' && vk <= 'Z')
-            {
-                string key = ((char)vk).ToString();
-                if (_input.IsPhysicalKeyDown(key)) return true;
-            }
-            return false;
-        };
+        HardwareInputSimulator.PhysicalKeyGuard = _input.ShouldDeferPhysicalRelease;
 
         _starts = new MusicTimelineStartControl(_playback, WaitForReadinessAsync, () =>
         {
@@ -397,10 +389,10 @@ public sealed class MusicSessionCoordinator : IDisposable
     {
         if (_disposed) return;
         CancelTimelineStart();
+        HardwareInputSimulator.ReleaseAllHeldKeys();
         Suspend("应用退出");
 
         HardwareInputSimulator.PhysicalKeyGuard = null;
-        HardwareInputSimulator.ReleaseAllHeldKeys();
 
         _disposed = true;
         _lifetime.Cancel();

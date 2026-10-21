@@ -1,6 +1,7 @@
 using System;
 using System.Diagnostics;
 using System.Linq;
+using System.Threading;
 using BetterPetitPlanet.Core.Config;
 using BetterPetitPlanet.Core.Process;
 using BetterPetitPlanet.GameTask.AutoPick.Ocr;
@@ -23,6 +24,8 @@ public sealed class AutoPickTrigger : ITaskTrigger, IDisposable
     private int _pickCount;
     private long _totalCaptureFrames;
     private bool _lastForegroundState = true;
+    private readonly object _lifecycleGate = new();
+    private int _inputGeneration;
 
     private volatile bool _musicSuppressed;
     public bool MusicSuppressed
@@ -30,26 +33,33 @@ public sealed class AutoPickTrigger : ITaskTrigger, IDisposable
         get => _musicSuppressed;
         set
         {
-            _musicSuppressed = value;
-            if (value)
+            lock (_lifecycleGate)
             {
-                _inputChannel.ForceReleaseAll();
-                _stateTracker.Reset();
-                _logger?.LogInformation("AutoPick: 音乐演奏活跃，自动拾取已静音让行");
+                if (_musicSuppressed == value) return;
+                _musicSuppressed = value;
+                Interlocked.Increment(ref _inputGeneration);
+                if (value)
+                {
+                    _inputChannel.ForceReleaseAll();
+                    _stateTracker.Reset();
+                    _logger?.LogInformation("AutoPick: 音乐演奏活跃，自动拾取已静音让行");
+                }
             }
         }
     }
 
     public string Name => "自动拾取";
-    private bool _isEnabled;
+    private volatile bool _isEnabled;
     public bool IsEnabled
     {
         get => _isEnabled;
         set
         {
-            if (_isEnabled != value)
+            lock (_lifecycleGate)
             {
+                if (_isEnabled == value) return;
                 _isEnabled = value;
+                Interlocked.Increment(ref _inputGeneration);
                 if (!value)
                 {
                     _inputChannel.ForceReleaseAll();
@@ -88,7 +98,7 @@ public sealed class AutoPickTrigger : ITaskTrigger, IDisposable
         _ocrEngine = ocrEngine;
         _logger = logger;
         _itemNameRecognition = itemNameRecognition;
-        _inputChannel = inputChannel ?? new AutoPickInputChannel(logger, () => MusicSuppressed);
+        _inputChannel = inputChannel ?? new AutoPickInputChannel(logger, () => MusicSuppressed || !IsEnabled);
         _stateTracker = stateTracker ?? new AutoPickStateTracker();
         _taskManager = taskManager;
 
@@ -105,6 +115,7 @@ public sealed class AutoPickTrigger : ITaskTrigger, IDisposable
 
     public void OnCapture(CaptureContent content)
     {
+        int inputGeneration = Volatile.Read(ref _inputGeneration);
         if (MusicSuppressed || !IsEnabled || !content.IsValid)
         {
             return;
@@ -274,12 +285,19 @@ public sealed class AutoPickTrigger : ITaskTrigger, IDisposable
                 _totalCaptureFrames, recognizedText, matchedKeyword ?? "拾取", config.PickKey);
 
             // 7. 原子串行按键注入（保证 KeyDown -> Hold -> KeyUp 严格时序与松开后冷却起算）
-            bool triggered = _inputChannel.TryTrigger(
-                config.PickKey,
-                config.PressDurationMs,
-                config.CooldownMs,
-                content.Hwnd,
-                _configService.Config.General.RunInBackground);
+            bool triggered;
+            lock (_lifecycleGate)
+            {
+                // OCR may finish after a disable/suppress/re-enable cycle. Do not let
+                // that old frame enqueue a fresh task in the new input generation.
+                if (inputGeneration != _inputGeneration || MusicSuppressed || !IsEnabled) return;
+                triggered = _inputChannel.TryTrigger(
+                    config.PickKey,
+                    config.PressDurationMs,
+                    config.CooldownMs,
+                    content.Hwnd,
+                    _configService.Config.General.RunInBackground);
+            }
 
             if (triggered)
             {
@@ -308,7 +326,12 @@ public sealed class AutoPickTrigger : ITaskTrigger, IDisposable
 
     public void Dispose()
     {
-        _inputChannel.Dispose();
-        _stateTracker.Reset();
+        lock (_lifecycleGate)
+        {
+            _isEnabled = false;
+            Interlocked.Increment(ref _inputGeneration);
+            _inputChannel.Dispose();
+            _stateTracker.Reset();
+        }
     }
 }

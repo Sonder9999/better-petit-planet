@@ -15,14 +15,17 @@ public sealed class MusicNoteScheduler
     private readonly MusicPlaybackOptions _options;
     private readonly Func<double> _now;
     private sealed record OwnedNote(PerformanceEvent Note, IntPtr Target, MusicInputMode Mode);
-    private sealed record ReleaseAttempt(int Count, double NextMs);
+    private sealed record ReleaseAttempt(int Count, double NextMs, bool DeferredByPhysicalHold = false);
     private readonly Dictionary<string, OwnedNote> _held = [];
     private readonly Dictionary<string, ReleaseAttempt> _releases = [];
     private IReadOnlyList<PerformanceEvent> _notes = [];
     public int NextIndex { get; private set; }
     public string[] ActiveKeys => _held.Keys.ToArray();
     public string? LastError { get; private set; }
-    public bool HasPendingReleases => _releases.Values.Any(attempt => attempt.Count < _options.ReleaseRetryAttempts);
+    // Shutdown waits only for bounded native failures. Physical holds remain owned and
+    // recover through physical-Up tickets; they must not keep the disposal loop alive.
+    public bool HasPendingReleases => _releases.Values.Any(attempt =>
+        !attempt.DeferredByPhysicalHold && attempt.Count < _options.ReleaseRetryAttempts);
     public event Action<MusicKeyCommand>? Submitted;
     public event Action<string>? Failed;
     public event Action<string>? ReleaseExhausted;
@@ -116,6 +119,18 @@ public sealed class MusicNoteScheduler
         {
             if (!result.Submitted)
             {
+                if (result.DeferredByPhysicalHold)
+                {
+                    if (!result.Command.IsDown)
+                    {
+                        var key = result.Command.Note.Key;
+                        var attempt = _releases[key];
+                        // A protected or unattempted suffix Up is not a native failure.
+                        // Preserve the retry interval, ownership, and original route.
+                        _releases[key] = attempt with { Count = attempt.Count - 1, DeferredByPhysicalHold = true };
+                    }
+                    continue;
+                }
                 ReportFailure(result.Error ?? "Input submission failed.");
                 if (!result.Command.IsDown && _releases[result.Command.Note.Key].Count == _options.ReleaseRetryAttempts)
                 {

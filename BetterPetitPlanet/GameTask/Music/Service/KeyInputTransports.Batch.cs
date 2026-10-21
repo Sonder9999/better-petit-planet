@@ -23,8 +23,9 @@ public sealed partial class KeyInputTransports
         for (int i = 0; i < allowed.Length; i++)
         {
             bool success = i < submission.SubmittedCount;
-            results[allowed[i].index] = new(allowed[i].command, success, success ? null :
-                $"SendInput failed ({submission.ErrorCode}); submitted {submission.SubmittedCount}/{allowed.Length}.");
+            bool deferred = !success && submission.DeferredByPhysicalHold;
+            results[allowed[i].index] = new(allowed[i].command, success, success || deferred ? null :
+                $"SendInput failed ({submission.ErrorCode}); submitted {submission.SubmittedCount}/{allowed.Length}.", deferred);
         }
         return results;
     }

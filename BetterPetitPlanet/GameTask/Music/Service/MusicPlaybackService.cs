@@ -22,6 +22,7 @@ public sealed partial class MusicPlaybackService : IDisposable
     private readonly MusicNotificationQueue _notifications;
     private readonly MusicPlaybackOptions _options;
     private readonly MusicGameTarget? _gameTarget;
+    private readonly Action _releaseOwnedKeys;
     private readonly CancellationTokenSource _lifetime = new();
     private Task? _playbackTask;
     private PerformanceTimeline? _currentTimeline;
@@ -72,6 +73,8 @@ public sealed partial class MusicPlaybackService : IDisposable
         _notifications = new MusicNotificationQueue(ex => _logger?.LogError(ex, "Music notification handler failed"),
             _options.NotificationCapacity, OnInputNotificationOverflow);
         _scheduler = new MusicNoteScheduler(inputTransport ?? transports, _options, () => _clock.HostMonotonicMs);
+        // Custom transports own their cleanup; never bypass them through desktop input.
+        _releaseOwnedKeys = inputTransport == null ? transports.ReleaseOwnedKeys : () => { };
         _scheduler.Submitted += OnSubmitted;
         _scheduler.Failed += ReportError;
         _scheduler.ReleaseExhausted += key => _logger?.LogError(
@@ -148,7 +151,7 @@ public sealed partial class MusicPlaybackService : IDisposable
             if (_state != PlayerState.Playing) return;
             _clock.Pause();
             _scheduler.ReleaseAll(_target, _configService.Config.Music.InputMode);
-            HardwareInputSimulator.ReleaseAllHeldKeys();
+            _releaseOwnedKeys();
             SetState(PlayerState.Paused);
             _revision++;
             Publish();
@@ -163,7 +166,7 @@ public sealed partial class MusicPlaybackService : IDisposable
         {
             _clock.Pause();
             _scheduler.Seek(0, _target, _configService.Config.Music.InputMode, restartExhausted);
-            HardwareInputSimulator.ReleaseAllHeldKeys();
+            _releaseOwnedKeys();
             _clock.Seek(0);
             _positionSelected = false;
             _revision++;
@@ -182,7 +185,7 @@ public sealed partial class MusicPlaybackService : IDisposable
             if (_automatic == enabled) return;
             if (enabled && !CanAutomaticallyPlay()) return;
             _scheduler.ReleaseAll(_target, _configService.Config.Music.InputMode);
-            HardwareInputSimulator.ReleaseAllHeldKeys();
+            _releaseOwnedKeys();
             // An off/on transition never catches up notes already passed while manual.
             if (enabled && _clock.IsRunning) _scheduler.SkipThrough(_clock.PositionMs);
             _automatic = enabled;
@@ -203,7 +206,7 @@ public sealed partial class MusicPlaybackService : IDisposable
                 else
                 {
                     _scheduler.ReleaseAll(_target, _configService.Config.Music.InputMode);
-                    HardwareInputSimulator.ReleaseAllHeldKeys();
+                    _releaseOwnedKeys();
                 }
             }
             Publish();
@@ -228,7 +231,7 @@ public sealed partial class MusicPlaybackService : IDisposable
         {
             if (_disposed) return;
             StopCore(restartExhausted: false);
-            HardwareInputSimulator.ReleaseAllHeldKeys();
+            _releaseOwnedKeys();
             _disposed = true;
             _lifetime.Cancel();
             // Failed releases are retained and retried by the worker's finalizer.

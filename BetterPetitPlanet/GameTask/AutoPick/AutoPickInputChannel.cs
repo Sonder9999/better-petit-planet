@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Threading;
 using System.Threading.Tasks;
@@ -15,20 +16,44 @@ public interface IAutoPickInputChannel : IDisposable
     void ForceReleaseAll();
 }
 
-/// <summary>
-/// 原子化串行安全按键输入通道：
-/// 彻底消除 KeyDown / KeyUp 的并发竞态、连击冲撞与卡键风险。
-/// 严格保证：
-/// 1. 唯一并发：同一时刻仅允许一个按键生命周期（KeyDown -> Hold -> KeyUp -> Cooldown）执行；
-/// 2. 闭环释放：通过 try-finally 确保 KeyUp 在任何异常或取消时必被执行；
-/// 3. 精确冷却：冷却计时器在 KeyUp 物理释放完成瞬间起算，杜绝按键尚未松开冷却即被消费的问题；
-/// 4. 零修饰键粘滞：在释放与重置时联动安全清理卡键修饰符。
-/// </summary>
+/// <summary>Injectable input boundary. A channel never falls back to native input when a boundary is supplied.</summary>
+public interface IAutoPickKeySender
+{
+    bool Down(InputOwner owner, string keyName, IntPtr hwnd, bool runInBackground);
+    bool Up(InputOwner owner, string keyName, IntPtr hwnd, bool runInBackground);
+    bool ReleaseOwned(InputOwner owner);
+}
+
+/// <summary>One pickup lifecycle at a time, with a separate ownership lease for every queued task.</summary>
 public sealed class AutoPickInputChannel : IAutoPickInputChannel
 {
+    private sealed class HardwareKeySender : IAutoPickKeySender
+    {
+        public bool Down(InputOwner owner, string keyName, IntPtr hwnd, bool runInBackground) =>
+            runInBackground && hwnd != IntPtr.Zero
+                ? HardwareInputSimulator.SendBackgroundKey(owner, hwnd, keyName, false)
+                : HardwareInputSimulator.SendKey(owner, HardwareInputSimulator.GetScancode(keyName),
+                    HardwareInputSimulator.GetVirtualKey(keyName), false);
+
+        public bool Up(InputOwner owner, string keyName, IntPtr hwnd, bool runInBackground) => ReleaseOwned(owner);
+
+        public bool ReleaseOwned(InputOwner owner)
+        {
+            HardwareInputSimulator.ReleaseOwnedKeys(owner);
+            return !HardwareInputSimulator.HasOwnedKeys(owner);
+        }
+    }
+
     private readonly ILogger? _logger;
     private readonly Func<bool>? _suppressCheck;
     private readonly Func<string, int, IntPtr, bool, Task>? _customExecutor;
+    private readonly IAutoPickKeySender? _keySender;
+    private readonly Action<Func<Task>> _scheduleTask;
+    private readonly object _gate = new();
+    private readonly HashSet<InputOwner> _pendingOwners = [];
+    private InputOwner? _activeOwner;
+    private long _generation;
+    private bool _disposed;
     private int _isBusyFlag;
     private long _lastKeyUpTimestamp;
 
@@ -38,113 +63,141 @@ public sealed class AutoPickInputChannel : IAutoPickInputChannel
     public AutoPickInputChannel(
         ILogger? logger = null,
         Func<bool>? suppressCheck = null,
-        Func<string, int, IntPtr, bool, Task>? customExecutor = null)
+        Func<string, int, IntPtr, bool, Task>? customExecutor = null,
+        IAutoPickKeySender? keySender = null,
+        Action<Func<Task>>? scheduleTask = null)
     {
         _logger = logger;
         _suppressCheck = suppressCheck;
         _customExecutor = customExecutor;
+        // The legacy custom executor is a complete test boundary, including cleanup.
+        // Its Dispose/ForceRelease must not escape into static native input.
+        _keySender = keySender ?? (customExecutor == null ? new HardwareKeySender() : null);
+        _scheduleTask = scheduleTask ?? (work => { _ = Task.Run(work); });
     }
 
     public bool IsCooldownReady(int cooldownMs)
     {
-        if (IsBusy)
-        {
-            return false;
-        }
-
+        if (IsBusy) return false;
         long lastUp = Volatile.Read(ref _lastKeyUpTimestamp);
-        if (lastUp == 0)
-        {
-            return true;
-        }
-
-        long now = Stopwatch.GetTimestamp();
-        double elapsedMs = (double)(now - lastUp) * 1000.0 / Stopwatch.Frequency;
-        return elapsedMs >= cooldownMs;
+        return lastUp == 0 || (Stopwatch.GetTimestamp() - lastUp) * 1000.0 / Stopwatch.Frequency >= cooldownMs;
     }
 
     public bool TryTrigger(string keyName, int holdDurationMs, int cooldownMs, IntPtr hwnd, bool runInBackground)
     {
-        if (_suppressCheck != null && _suppressCheck())
+        lock (_gate)
         {
-            return false;
-        }
+            if (_disposed || _suppressCheck?.Invoke() == true || !IsCooldownReady(cooldownMs)) return false;
+            // A failed previous Up remains ours. Retry only our own leases and refuse new
+            // work until they are resolved, rather than masking a held key with a new task.
+            RetryPendingReleases();
+            if (_pendingOwners.Count != 0 || !IsCooldownReady(cooldownMs)) return false;
 
-        // 严格检查是否自上次 KeyUp 释放后已经满足冷却时长
-        if (!IsCooldownReady(cooldownMs))
-        {
-            return false;
-        }
-
-        // 原子 CAS 抢占执行锁，确保任何时刻决无第二个并发任务进入按键通道
-        if (Interlocked.CompareExchange(ref _isBusyFlag, 1, 0) != 0)
-        {
-            return false;
-        }
-
-        // 提交串行输入执行
-        Task.Run(async () =>
-        {
+            var owner = new InputOwner("AutoPick");
+            long generation = _generation;
+            _activeOwner = owner;
+            _pendingOwners.Add(owner);
+            Volatile.Write(ref _isBusyFlag, 1);
             try
             {
-                if (_suppressCheck != null && _suppressCheck())
-                {
-                    _logger?.LogInformation("AutoPickInputChannel: 受到音乐让行抑制，跳过按键发送 '{Key}'", keyName);
-                    return;
-                }
-
-                int clampedHold = Math.Clamp(holdDurationMs, 20, 500);
-                string modeDesc = (runInBackground && hwnd != IntPtr.Zero) ? "后台PostMessage" : "前台SendInput";
-                _logger?.LogInformation("AutoPickInputChannel: 正在按下按键 '{Key}' (保持 {HoldMs}ms, 模式: {Mode})", keyName, clampedHold, modeDesc);
-
-                if (_customExecutor != null)
-                {
-                    await _customExecutor(keyName, clampedHold, hwnd, runInBackground);
-                }
-                else
-                {
-                    if (runInBackground && hwnd != IntPtr.Zero)
-                    {
-                        await HardwareInputSimulator.SendBackgroundKeyPressAsync(hwnd, keyName, clampedHold);
-                    }
-                    else
-                    {
-                        await HardwareInputSimulator.SendKeyPressAsync(keyName, clampedHold);
-                    }
-                }
-
-                _logger?.LogInformation("AutoPickInputChannel: 已释放按键 '{Key}'，启动冷却计时 ({CooldownMs}ms)", keyName, cooldownMs);
+                _scheduleTask(() => ExecuteAsync(owner, generation, keyName, holdDurationMs, hwnd, runInBackground));
+                return true;
             }
             catch (Exception ex)
             {
-                _logger?.LogError(ex, "AutoPickInputChannel: 执行按键模拟异常 '{Key}'", keyName);
-            }
-            finally
-            {
-                // 关键点：KeyUp 释放完毕后才记录时间戳，使配置的冷却窗口严格从松开按键起算
-                Volatile.Write(ref _lastKeyUpTimestamp, Stopwatch.GetTimestamp());
+                _pendingOwners.Remove(owner);
+                _activeOwner = null;
                 Volatile.Write(ref _isBusyFlag, 0);
+                _logger?.LogError(ex, "AutoPickInputChannel: 排队输入任务失败");
+                return false;
             }
-        });
+        }
+    }
 
-        return true;
+    private async Task ExecuteAsync(InputOwner owner, long generation, string keyName, int holdDurationMs,
+        IntPtr hwnd, bool runInBackground)
+    {
+        bool downSent = false;
+        try
+        {
+            Task? customTask = null;
+            lock (_gate)
+            {
+                // Validation and the synchronous Down share the channel gate with
+                // invalidation. A queued old task cannot resume after suppression ends.
+                if (_disposed || generation != _generation || _suppressCheck?.Invoke() == true) return;
+                if (_customExecutor != null)
+                    customTask = _customExecutor(keyName, Math.Clamp(holdDurationMs, 20, 500), hwnd, runInBackground);
+                else
+                    downSent = _keySender!.Down(owner, keyName, hwnd, runInBackground);
+            }
+            if (customTask != null) await customTask;
+            else if (downSent) await Task.Delay(Math.Clamp(holdDurationMs, 20, 500));
+        }
+        catch (Exception ex)
+        {
+            _logger?.LogError(ex, "AutoPickInputChannel: 执行按键模拟异常 '{Key}'", keyName);
+        }
+        finally
+        {
+            lock (_gate)
+            {
+                bool released = _keySender == null;
+                try
+                {
+                    if (_keySender != null)
+                        released = downSent ? _keySender.Up(owner, keyName, hwnd, runInBackground) : _keySender.ReleaseOwned(owner);
+                }
+                catch (Exception ex)
+                {
+                    _logger?.LogDebug(ex, "AutoPickInputChannel: 释放失败，保留输入所有权供重试");
+                }
+                if (released && _pendingOwners.Remove(owner))
+                    Volatile.Write(ref _lastKeyUpTimestamp, Stopwatch.GetTimestamp());
+                // A canceled task's finally may finish after a newer task starts. Its
+                // lease may be released, but it must not reset the new task's busy flag.
+                if (ReferenceEquals(_activeOwner, owner))
+                {
+                    _activeOwner = null;
+                    Volatile.Write(ref _isBusyFlag, 0);
+                }
+            }
+        }
+    }
+
+    private void RetryPendingReleases()
+    {
+        foreach (var owner in new List<InputOwner>(_pendingOwners))
+        {
+            try
+            {
+                if ((_keySender == null || _keySender.ReleaseOwned(owner)) && _pendingOwners.Remove(owner))
+                    Volatile.Write(ref _lastKeyUpTimestamp, Stopwatch.GetTimestamp());
+            }
+            catch (Exception ex)
+            {
+                _logger?.LogDebug(ex, "AutoPickInputChannel: 清理失败，保留输入所有权供重试");
+            }
+        }
     }
 
     public void ForceReleaseAll()
     {
-        try
+        lock (_gate)
         {
-            HardwareInputSimulator.ReleaseAllHeldKeys();
+            _generation++;
+            _activeOwner = null;
+            RetryPendingReleases();
+            Volatile.Write(ref _isBusyFlag, 0);
         }
-        catch (Exception ex)
-        {
-            _logger?.LogDebug(ex, "AutoPickInputChannel.ForceReleaseAll 清理按键失败，已忽略");
-        }
-        Volatile.Write(ref _isBusyFlag, 0);
     }
 
     public void Dispose()
     {
-        ForceReleaseAll();
+        lock (_gate)
+        {
+            _disposed = true;
+            ForceReleaseAll();
+        }
     }
 }

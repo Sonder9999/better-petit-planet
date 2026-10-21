@@ -123,7 +123,7 @@ public sealed partial class MusicPlaybackService
             lock (_stateLock)
             {
                 _scheduler.ReleaseAll(_target, _configService.Config.Music.InputMode, restartExhausted: false);
-                HardwareInputSimulator.ReleaseAllHeldKeys();
+                _releaseOwnedKeys();
             }
             while (true)
             {
