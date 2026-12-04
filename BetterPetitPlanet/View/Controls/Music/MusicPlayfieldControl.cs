@@ -259,7 +259,7 @@ public class MusicPlayfieldControl : FrameworkElement
             return;
         }
         if (_diagnostic != null) _diagnostic.Simple = false;
-        bool hasChart = ChartIndex is { NoteCount: > 0 };
+        bool hasChart = ChartIndex is { NoteCount: > 0 } && snapshot.ShowNotes;
         bool useSongClock = hasChart && (snapshot.IsPlaying || snapshot.IsPreparing);
         double duration = HitBurstEffectRenderer.Duration(Skin);
         var visibleNotes = hasChart ? ChartIndex!.GetVisibleNotes(displayTime - duration, displayTime + FallDurationMs)

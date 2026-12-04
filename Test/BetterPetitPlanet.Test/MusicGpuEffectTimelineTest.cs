@@ -224,6 +224,26 @@ public sealed class MusicGpuEffectTimelineTest
     }
 
     [Fact]
+    public void FrameBuilder_HidesNotesWhenShowNotesIsFalse()
+    {
+        var timeline = new PerformanceTimeline
+        {
+            Events = [Note("A", 500), Note("S", 1000)]
+        };
+        var chart = new MusicChartIndex(timeline);
+        var config = new BetterPetitPlanet.Core.Config.MusicOverlayConfig();
+        var builder = new MusicGpuFrameBuilder();
+
+        // Idle/Stopped (ShowNotes: false) at PositionMs = 0 must not show initial notes
+        builder.Build(Snapshot(0) with { ShowNotes = false }, chart, config, 0, 1920, 1080, 0);
+        Assert.Empty(builder.Notes);
+
+        // Playing or Paused (ShowNotes: true) at PositionMs = 0 shows upcoming notes
+        builder.Build(Snapshot(0) with { ShowNotes = true }, chart, config, 0, 1920, 1080, 0);
+        Assert.Equal(2, builder.Notes.Count);
+    }
+
+    [Fact]
     public void RendererHitQueue_BoundedCapacityAndClear()
     {
         var renderer = new MusicGpuRenderer();

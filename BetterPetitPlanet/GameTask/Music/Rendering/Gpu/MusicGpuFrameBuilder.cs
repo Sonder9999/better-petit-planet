@@ -30,7 +30,7 @@ internal sealed class MusicGpuFrameBuilder
         if (!ReferenceEquals(chart, _source)) SetChart(chart);
         _visible.Clear();
         DisplayTimeMs = snapshot.ComputeCurrentDisplayTimeMs(monotonicMs, config.VisualOffsetMs);
-        if (width <= 0 || height <= 0) return;
+        if (width <= 0 || height <= 0 || !snapshot.ShowNotes) return;
 
         // Holds can begin before the visible window. Prefix maximum ends let us stop
         // before expired intervals without scanning all earlier tap notes.

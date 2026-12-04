@@ -18,7 +18,8 @@ public sealed record MusicRenderSnapshot(
     int NoteCount,
     IReadOnlyList<string> ActiveAutomaticKeys,
     IReadOnlyList<string> ActiveManualKeys,
-    IReadOnlyList<string> ActiveKeys)
+    IReadOnlyList<string> ActiveKeys,
+    bool ShowNotes = true)
 {
     public int TotalNotes => NoteCount;
 

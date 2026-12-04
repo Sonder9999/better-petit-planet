@@ -481,6 +481,8 @@ public sealed partial class MusicOverlayPresenter : IDisposable
 
         bool isPlaying = string.Equals(sessionSnapshot.State, "playing", StringComparison.OrdinalIgnoreCase);
         bool isPreparing = string.Equals(sessionSnapshot.State, "preparing", StringComparison.OrdinalIgnoreCase);
+        bool isPaused = string.Equals(sessionSnapshot.State, "paused", StringComparison.OrdinalIgnoreCase);
+        bool showNotes = isPlaying || isPreparing || isPaused;
         int noteCount = _session.Playback.CurrentTimeline?.Events.Count ?? 0;
 
         long currentMonotonic = (long)(Stopwatch.GetTimestamp() * 1000.0 / Stopwatch.Frequency);
@@ -497,7 +499,8 @@ public sealed partial class MusicOverlayPresenter : IDisposable
             NoteCount: noteCount,
             ActiveAutomaticKeys: autoKeys,
             ActiveManualKeys: manualKeys,
-            ActiveKeys: allKeys);
+            ActiveKeys: allKeys,
+            ShowNotes: showNotes);
     }
 
     private void Post(Action action, [System.Runtime.CompilerServices.CallerMemberName] string caller = "")
