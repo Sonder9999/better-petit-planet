@@ -1,5 +1,7 @@
 using System;
 using System.IO;
+using System.ComponentModel;
+using System.Threading;
 using System.Windows;
 using System.Windows.Threading;
 using System.Threading.Tasks;
@@ -30,6 +32,52 @@ namespace BetterPetitPlanet;
 
 public partial class App : Application
 {
+    private GameProcessDetector? _process;
+    private TaskTriggerDispatcher? _triggers;
+    private GameTaskManager? _capture;
+    private AutoPickTrigger? _pickup;
+    private MusicPlaybackService? _playback;
+    private MusicSessionCoordinator? _musicSession;
+    private HotkeyService? _hotkeys;
+    private MusicOverlayPresenter? _overlay;
+    private IConfigService? _configuration;
+    private int _shutdownBudgetMs = 2000;
+    private int _closing;
+    private bool _closePermitted;
+    private readonly InputShutdownCoordinator _shutdown;
+    private readonly TaskCompletionSource _finishHostCompletion = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private int _finishingHost;
+    public ShutdownReport? ShutdownEvidence => _shutdown.PublishedReport;
+
+    public App()
+    {
+        _shutdown = new InputShutdownCoordinator(
+        [
+            new("Input admission", HardwareInputSimulator.FreezeAdmission, () => Task.CompletedTask),
+            new("Activation", deadline => _process?.RequestStop(deadline), () => Task.CompletedTask),
+            new("Dispatch", _ => _triggers?.RequestStop(), () => Task.CompletedTask),
+            new("Overlay dispatcher admission", deadline => _overlay?.RequestStop(deadline), () => _overlay?.Completion ?? Task.CompletedTask),
+            new("Hotkeys", deadline => _hotkeys?.RequestStop(deadline), () => _hotkeys?.Completion ?? Task.CompletedTask),
+            new("Music session", deadline => _musicSession?.RequestStop(deadline), () => _musicSession?.Completion ?? Task.CompletedTask),
+            new("Pickup", deadline => _pickup?.RequestStop(deadline), () => _pickup?.Completion ?? Task.CompletedTask),
+            new("Capture", deadline => _capture?.RequestStop(deadline), () => _capture?.Completion ?? Task.CompletedTask),
+            new("Playback", deadline => _playback?.RequestShutdown(deadline), () => _playback?.Completion ?? Task.CompletedTask)
+        ],
+            () => new
+            {
+                Registry = HardwareInputSimulator.CapturePublishedSnapshot(),
+                ActivationInFlight = _process?.ActivationInFlight ?? false,
+                HotkeyActionsInFlight = _hotkeys?.ActiveActions ?? 0,
+                CaptureCompletion = _capture?.Completion.IsCompleted ?? true,
+                PickupCompletion = _pickup?.Completion.IsCompleted ?? true
+            },
+            () => (object?)_playback?.CapturePublishedSnapshot() ?? new { Unavailable = "Playback not constructed" },
+            () => (object?)_musicSession?.InputObserver.HealthSnapshot ?? new { Unavailable = "Observer not constructed" },
+            HardwareInputSimulator.RequestReleaseAll,
+            deadline => _musicSession?.CompleteObservationShutdownAsync(deadline) ?? Task.CompletedTask,
+            new ShutdownReportWriter(Path.Combine(AppContext.BaseDirectory, "data", "diagnostics")));
+    }
+
     private static readonly IHost _host = Host.CreateDefaultBuilder()
         .ConfigureLogging(logging =>
         {
@@ -152,7 +200,7 @@ public partial class App : Application
         DispatcherUnhandledException += OnDispatcherUnhandledException;
         AppDomain.CurrentDomain.UnhandledException += OnUnhandledException;
         TaskScheduler.UnobservedTaskException += OnUnobservedTaskException;
-        AppDomain.CurrentDomain.ProcessExit += (_, _) => HardwareInputSimulator.ReleaseAllHeldKeys();
+        AppDomain.CurrentDomain.ProcessExit += (_, _) => BeginShutdown("ProcessExit best effort");
 
         try
         {
@@ -160,6 +208,8 @@ public partial class App : Application
 
             await _host.StartAsync();
             await _host.Services.GetRequiredService<IConfigService>().InitializeAsync();
+            _configuration = _host.Services.GetRequiredService<IConfigService>();
+            _shutdownBudgetMs = Math.Clamp(_host.Services.GetRequiredService<IConfigService>().Config.General.ShutdownBudgetMs, 100, 30000);
 
             bool isAdmin = IsAdministrator();
             if (isAdmin)
@@ -172,11 +222,16 @@ public partial class App : Application
             }
 
             var detector = _host.Services.GetRequiredService<GameProcessDetector>();
+            _process = detector;
             HardwareInputSimulator.ForegroundGuard = detector.IsGameForegroundCached;
 
             // Register Triggers into dispatcher
             var dispatcher = _host.Services.GetRequiredService<TaskTriggerDispatcher>();
+            _triggers = dispatcher;
             var autoPickTrigger = _host.Services.GetRequiredService<AutoPickTrigger>();
+            _pickup = autoPickTrigger;
+            _capture = _host.Services.GetRequiredService<GameTaskManager>();
+            _playback = _host.Services.GetRequiredService<MusicPlaybackService>();
             dispatcher.RegisterTrigger(autoPickTrigger);
 
             var instrumentTrigger = _host.Services.GetRequiredService<InstrumentDetectorTrigger>();
@@ -186,9 +241,11 @@ public partial class App : Application
             dispatcher.RegisterTrigger(captureObserver);
 
             var coordinator = _host.Services.GetRequiredService<MusicSessionCoordinator>();
+            _musicSession = coordinator;
             coordinator.Start();
 
             var overlayPresenter = _host.Services.GetRequiredService<MusicOverlayPresenter>();
+            _overlay = overlayPresenter;
             overlayPresenter.Start();
 
             // Pre-resolve ViewModels that listen to background trigger/hotkey events
@@ -196,6 +253,7 @@ public partial class App : Application
 
             // Initialize Global Hotkeys
             var hotkeyService = _host.Services.GetRequiredService<HotkeyService>();
+            _hotkeys = hotkeyService;
             hotkeyService.Initialize();
 
             // If AutoPick is enabled, start GameTaskManager
@@ -206,6 +264,7 @@ public partial class App : Application
             }
 
             var mainWindow = _host.Services.GetRequiredService<MainWindow>();
+            mainWindow.Closing += OnMainWindowClosing;
             mainWindow.Show();
             mainWindow.Navigate(typeof(HomePage));
             Log.Information("主窗口已呈现，应用程序就绪");
@@ -229,63 +288,95 @@ public partial class App : Application
         }
     }
 
-    protected override async void OnExit(ExitEventArgs e)
+    private Task<ShutdownReport> BeginShutdown(string reason)
     {
-        try
+        long deadlineMs = Environment.TickCount64 + Volatile.Read(ref _shutdownBudgetMs);
+        // This does not wait for any business/native lock. The common coordinator
+        // immediately tightens native admission to its work deadline.
+        HardwareInputSimulator.FreezeAdmission(deadlineMs);
+        Interlocked.Exchange(ref _closing, 1);
+        return _shutdown.Begin(deadlineMs, reason);
+    }
+
+    private async void OnMainWindowClosing(object? sender, CancelEventArgs e)
+    {
+        if (_closePermitted) return;
+        e.Cancel = true;
+        if (Volatile.Read(ref _closing) != 0) return;
+        var report = await BeginShutdown("Main window closing");
+        // We are still on the live dispatcher here; Hook stop was requested only after
+        // the original-route cleanup report had been attempted.
+        await FinishHostAsync(report.DeadlineMs);
+        _closePermitted = true;
+        if (sender is Window window) window.Close();
+        else Shutdown();
+    }
+
+    private Task FinishHostAsync(long deadlineMs)
+    {
+        if (Interlocked.Exchange(ref _finishingHost, 1) == 0) _ = FinishHostCoreAsync(deadlineMs);
+        return _finishHostCompletion.Task;
+    }
+
+    private async Task FinishHostCoreAsync(long deadlineMs)
+    {
+        async Task Step(string name, Func<Task> action)
         {
-            var overlayPresenter = _host.Services.GetService<MusicOverlayPresenter>();
-            overlayPresenter?.Dispose();
-
-            var coordinator = _host.Services.GetService<MusicSessionCoordinator>();
-            coordinator?.Dispose();
-
-            var hotkeyService = _host.Services.GetService<HotkeyService>();
-            hotkeyService?.Dispose();
-
-            var taskManager = _host.Services.GetService<GameTaskManager>();
-            taskManager?.Dispose();
-
-            var playbackService = _host.Services.GetService<MusicPlaybackService>();
-            playbackService?.Dispose();
-
-            await _host.StopAsync();
-            _host.Dispose();
+            if (Environment.TickCount64 >= deadlineMs) return;
+            try { await InputShutdownCoordinator.WaitUntilAsync(Task.Run(action), deadlineMs); }
+            catch (Exception ex) { System.Diagnostics.Debug.WriteLine(name + ": " + ex.Message); }
         }
-        catch (Exception ex)
+        // Provider Dispose is deliberately omitted: a capture/OCR/native operation may
+        // still be in flight, and disposing the service graph could free its resources.
+        if (_shutdown.PublishedReport is { } evidence && evidence.PersistenceStatus.Contains("PersistenceFailed", StringComparison.Ordinal))
+            await Step("Report persistence fallback", () =>
+            {
+                Log.Warning("Input shutdown report PersistenceFailed: {Errors}", string.Join("; ", evidence.Errors));
+                return Task.CompletedTask;
+            });
+        await Step("Configuration save", () => _configuration?.SaveAsync() ?? Task.CompletedTask);
+        await Step("Host stop", async () =>
         {
-            Log.Warning(ex, "Exception while exiting application");
-        }
-        finally
-        {
-            HardwareInputSimulator.ReleaseAllHeldKeys();
-            MusicOverlayDiagnostics.Shutdown();
-            Log.CloseAndFlush();
-            base.OnExit(e);
-            Environment.Exit(0);
-        }
+            long remaining = deadlineMs - Environment.TickCount64;
+            if (remaining <= 0) return;
+            using var cancellation = new CancellationTokenSource(TimeSpan.FromMilliseconds(remaining));
+            await _host.StopAsync(cancellation.Token).ConfigureAwait(false);
+        });
+        await Step("Diagnostics", () => { MusicOverlayDiagnostics.Shutdown(); return Task.CompletedTask; });
+        await Step("Log flush", () => { Log.CloseAndFlush(); return Task.CompletedTask; });
+        _finishHostCompletion.TrySetResult();
+    }
+
+    protected override void OnExit(ExitEventArgs e)
+    {
+        // WPF may already be shutting its dispatcher down. Never block it waiting for
+        // hooks, native input, OCR, persistence, or the dependency provider here.
+        _ = BeginShutdown("OnExit best effort");
+        base.OnExit(e);
     }
 
     private void OnDispatcherUnhandledException(object sender, DispatcherUnhandledExceptionEventArgs e)
     {
-        HardwareInputSimulator.ReleaseAllHeldKeys();
-        Log.Error(e.Exception, "Unhandled UI dispatcher exception occurred");
+        _ = BeginShutdown("Unhandled UI exception: " + e.Exception);
         e.Handled = true;
+        // Keep pumping while the same bounded shutdown runs, then request WPF exit.
+        _ = FinishFatalUiAsync();
+    }
+
+    private async Task FinishFatalUiAsync()
+    {
+        var report = await BeginShutdown("Unhandled UI exception");
+        await FinishHostAsync(report.DeadlineMs);
+        _closePermitted = true;
+        Shutdown(-1);
     }
 
     private void OnUnhandledException(object sender, UnhandledExceptionEventArgs e)
     {
-        HardwareInputSimulator.ReleaseAllHeldKeys();
-        if (e.ExceptionObject is Exception ex)
-        {
-            Log.Fatal(ex, "Fatal domain unhandled exception occurred");
-        }
-        else
-        {
-            Log.Fatal("Fatal domain unhandled exception occurred: {ExceptionObject}", e.ExceptionObject);
-        }
-        Log.CloseAndFlush();
+        // The runtime can terminate without scheduling this task. Only the synchronous
+        // admission freeze and published no-lock snapshot are guaranteed to be attempted.
+        _ = BeginShutdown("Fatal domain exception best effort: " + e.ExceptionObject);
     }
-
     private void OnUnobservedTaskException(object? sender, System.Threading.Tasks.UnobservedTaskExceptionEventArgs e)
     {
         Log.Error(e.Exception, "Unobserved task exception occurred");

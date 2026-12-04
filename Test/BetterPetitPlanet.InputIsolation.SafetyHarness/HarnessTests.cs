@@ -8,6 +8,7 @@ using Vanara.PInvoke;
 internal static class HarnessTests
 {
     private static readonly IntPtr Target = new(42);
+    private static MusicKeyboardNative _musicNative = new();
 
     public static async Task<int> Run()
     {
@@ -36,8 +37,8 @@ internal static class HarnessTests
             ("BackgroundPhysicalKeyStillCompletesOriginalMessagePair", BackgroundPhysicalKey),
             ("EmergencyBackgroundCleanupKeepsRouteDespitePhysicalKey", Sync(EmergencyBackgroundPhysicalKey)),
             ("NativeDownFailureDoesNotCreateOwnership", Sync(DownFailure)),
-            ("NativeUpFailureRetainsOwnershipForRetry", Sync(UpFailure)),
-            ("NativeReleaseExceptionRetainsOwnershipForRetry", Sync(ReleaseException)),
+            ("NativeUpFailureRetainsOwnershipForRetry", UpFailure),
+            ("NativeReleaseExceptionRetainsOwnershipForRetry", ReleaseException),
             ("PickupFailedCleanupTokenIsRetried", PickupReleaseRetry),
             ("RetriedPickupKeyUpRestartsCooldownBeforeNextDown", RetryRestartsCooldown),
             ("PartialNativeBatchCommitsOnlySuccessfulPrefix", Sync(PartialBatch)),
@@ -78,8 +79,11 @@ internal static class HarnessTests
     {
         // All state below is process-local. No release/Dispose during runner cleanup.
         HardwareInputSimulator.ClearHeldKeys();
+        _musicNative = new();
         HardwareInputSimulator.ForegroundGuard = () => true;
         HardwareInputSimulator.PhysicalKeyGuard = (_, _, _) => false;
+        HardwareInputSimulator.ObservationProvider = null;
+        HardwareInputSimulator.WindowIdentityProvider = handle => new(handle, 1, 1, 1);
         User32.Reset();
     }
     private static (ushort Scan, ushort Vk) Key(string key) =>
@@ -92,7 +96,7 @@ internal static class HarnessTests
         new(new PerformanceEvent { Key = key, Kind = MusicNoteKind.Hold, DurationMs = 1000 }, down);
     private static void MusicDown(string key)
     {
-        Require(new MusicKeyboardNative().Send([MusicCommand(key, true)]).SubmittedCount == 1, "Music Down failed");
+        Require(_musicNative.Send([MusicCommand(key, true)]).SubmittedCount == 1, "Music Down failed");
         Require(Down(key), "Music Down missing from memory system");
     }
     private static OwnedKeyCommand OwnedCommand(string key, bool down)
@@ -168,12 +172,12 @@ internal static class HarnessTests
     private static void SharedKey()
     {
         var pickup = new InputOwner("AutoPick test"); OwnedDown(pickup, "F"); int before = User32.Events.Count;
-        Require(new MusicKeyboardNative().Send([MusicCommand("F", true)]).SubmittedCount == 0, "Shared-key Down was not rejected");
+        Require(_musicNative.Send([MusicCommand("F", true)]).SubmittedCount == 0, "Shared-key Down was not rejected");
         Require(User32.Events.Count == before && Down("F"), "Conflict emitted input or released existing key");
         HardwareInputSimulator.ReleaseOwnedKeys(pickup); MusicDown("F"); before = User32.Events.Count;
         Require(HardwareInputSimulator.SubmitOwnedBatch(pickup, [OwnedCommand("F", false)]).SubmittedCount == 1, "Foreign Up not idempotent");
         Require(Down("F") && User32.Events.Count == before, "Foreign Up released new music owner");
-        new MusicKeyboardNative().ReleaseOwnedKeys(); Require(!Down("F"), "Music could not release shared key");
+        _musicNative.ReleaseOwnedKeys(); Require(!Down("F"), "Music could not release shared key");
     }
     private static async Task CancelledQueuedWorker()
     {
@@ -260,7 +264,7 @@ internal static class HarnessTests
     {
         var owner = new InputOwner("Pickup"); OwnedDown(owner, "F");
         var scheduler = Scheduler(Note("A")); scheduler.Advance(0, true, Target, MusicInputMode.Keyboard);
-        scheduler.ReleaseAll(Target, MusicInputMode.Keyboard); new MusicKeyboardNative().ReleaseOwnedKeys();
+        scheduler.ReleaseAll(Target, MusicInputMode.Keyboard); _musicNative.ReleaseOwnedKeys();
         Require(!Down("A") && Down("F") && scheduler.ActiveKeys.Length == 0, "Music safety release affected another owner");
         scheduler.Seek(500, Target, MusicInputMode.Keyboard); Require(Down("F"), "Seek safety cleanup affected another owner");
     }
@@ -276,7 +280,7 @@ internal static class HarnessTests
     {
         MusicDown("F"); var physical = new PhysicalKeyboardState(); physical.Apply(Key("F").Scan, Key("F").Vk, true, false);
         HardwareInputSimulator.PhysicalKeyGuard = physical.IsHeld;
-        int before = User32.Events.Count; new MusicKeyboardNative().ReleaseOwnedKeys(); HardwareInputSimulator.ReleaseAllHeldKeys();
+        int before = User32.Events.Count; _musicNative.ReleaseOwnedKeys(); HardwareInputSimulator.ReleaseAllHeldKeys();
         Require(Down("F") && User32.Events.Count == before, "Physical user hold received synthetic KeyUp");
         Require(HardwareInputSimulator.GetHeldKeys().Count == 1, "Physical protection discarded an uncompleted release obligation");
         physical.Apply(Key("F").Scan, Key("F").Vk, false, false); HardwareInputSimulator.ReleaseAllHeldKeys();
@@ -372,21 +376,23 @@ internal static class HarnessTests
     private static void DownFailure()
     {
         User32.NextSubmittedCount = 0;
-        Require(new MusicKeyboardNative().Send([MusicCommand("A", true)]).SubmittedCount == 0, "Failed Down reported success");
+        Require(_musicNative.Send([MusicCommand("A", true)]).SubmittedCount == 0, "Failed Down reported success");
         Require(!Down("A") && HardwareInputSimulator.GetHeldKeys().Count == 0, "Failed Down created ownership");
     }
-    private static void UpFailure()
+    private static async Task UpFailure()
     {
         MusicDown("A"); User32.NextSubmittedCount = 0;
-        Require(new MusicKeyboardNative().Send([MusicCommand("A", false)]).SubmittedCount == 0, "Failed Up reported success");
+        Require(_musicNative.Send([MusicCommand("A", false)]).SubmittedCount == 0, "Failed Up reported success");
         Require(Down("A") && HardwareInputSimulator.GetHeldKeys().Count == 1, "Failed Up lost ownership");
-        new MusicKeyboardNative().ReleaseOwnedKeys();
+        await WaitForOwnedRetry();
+        _musicNative.ReleaseOwnedKeys();
         Require(!Down("A") && HardwareInputSimulator.GetHeldKeys().Count == 0, "Failed Up could not be retried");
     }
-    private static void ReleaseException()
+    private static async Task ReleaseException()
     {
-        MusicDown("A"); User32.ThrowNextSend = true; new MusicKeyboardNative().ReleaseOwnedKeys();
+        MusicDown("A"); User32.ThrowNextSend = true; _musicNative.ReleaseOwnedKeys();
         Require(Down("A") && HardwareInputSimulator.GetHeldKeys().Count == 1, "Exceptional cleanup lost ownership");
+        await WaitForOwnedRetry();
         HardwareInputSimulator.ReleaseAllHeldKeys();
         Require(!Down("A") && HardwareInputSimulator.GetHeldKeys().Count == 0, "Emergency retry lost retained key");
     }
@@ -397,8 +403,15 @@ internal static class HarnessTests
         User32.RejectAllSends = true;
         try { await worker; Require(Down("F"), "Failure setup did not retain key"); }
         finally { User32.RejectAllSends = false; await worker; }
+        await WaitForOwnedRetry();
         channel.ForceReleaseAll();
         Require(!Down("F") && HardwareInputSimulator.GetHeldKeys().Count == 0, "Completed worker discarded failed-cleanup token");
+    }
+    private static async Task WaitForOwnedRetry()
+    {
+        long next = HardwareInputSimulator.GetOwnedKeys().Max(key => key.NextAttemptMs);
+        while (next > Environment.TickCount64)
+            await Task.Delay(TimeSpan.FromMilliseconds(Math.Max(1, next - Environment.TickCount64)));
     }
     private static async Task RetryRestartsCooldown()
     {
@@ -427,15 +440,15 @@ internal static class HarnessTests
     private static void PartialBatch()
     {
         User32.NextSubmittedCount = 1;
-        var sent = new MusicKeyboardNative().Send([MusicCommand("A", true), MusicCommand("S", true)]);
+        var sent = _musicNative.Send([MusicCommand("A", true), MusicCommand("S", true)]);
         Require(sent.SubmittedCount == 1 && Down("A") && !Down("S"), "Native partial prefix mismatch");
         Require(HardwareInputSimulator.GetHeldKeys().Count == 1, "Failed suffix was registered as held");
-        new MusicKeyboardNative().ReleaseOwnedKeys(); Require(!Down("A"), "Partial prefix could not be cleaned");
+        _musicNative.ReleaseOwnedKeys(); Require(!Down("A"), "Partial prefix could not be cleaned");
     }
     private static void ConflictingBatch()
     {
         OwnedDown(new InputOwner("Pickup"), "F"); int before = User32.Events.Count;
-        var sent = new MusicKeyboardNative().Send([MusicCommand("F", true), MusicCommand("A", true)]);
+        var sent = _musicNative.Send([MusicCommand("F", true), MusicCommand("A", true)]);
         Require(sent.SubmittedCount == 0 && User32.Events.Count == before && !Down("A"), "Batch skipped conflict then submitted later command");
     }
     private static void SchedulerPartialBatch()
@@ -587,8 +600,8 @@ internal static class HarnessTests
             "Physical hold exhausted failure retries, sent Up, or blocks worker exit");
         physical.Apply(0x1e, 0x51, false, false);
         HardwareInputSimulator.CaptureDeferredReleases()?.Invoke();
-        Require(!Down("A") && HardwareInputSimulator.GetOwnedKeys().Count == 0 && scheduler.ActiveKeys.Length == 1,
-            "Deferred recovery did not finish original native obligation");
+        Require(!Down("A") && HardwareInputSimulator.GetOwnedKeys().Count == 0 && scheduler.ActiveKeys.Length == 0,
+            "Deferred recovery did not finish and reconcile the original obligation");
         now += 10; scheduler.RetryPendingReleases();
         Require(scheduler.ActiveKeys.Length == 0 && User32.Events.Count == before + 1,
             "Scheduler did not reconcile completed owner, or duplicated Up");
@@ -636,10 +649,15 @@ internal static class HarnessTests
         // guard, before the first deferred snapshot exists. No desktop Hook runs.
         var firstRace = new InputOwnershipRegistry();
         bool heldAtFirstCheck = true;
+        int recoveryAttempts = 0;
         var recovered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         OwnedKeySubmission RaceSender(IReadOnlyList<OwnedKeyCommand> commands)
         {
-            if (commands.Any(command => !command.IsDown)) recovered.TrySetResult();
+            if (commands.Any(command => !command.IsDown))
+            {
+                if (Interlocked.Increment(ref recoveryAttempts) == 1) return new(0, 5);
+                recovered.TrySetResult();
+            }
             return new((uint)commands.Count, 0);
         }
         bool FirstRaceGuard(ushort scan, ushort vk, bool extended)
@@ -654,6 +672,7 @@ internal static class HarnessTests
         Require(delayed.DeferredByPhysicalHold && delayed.SubmittedCount == 0, "Race changed prefix acknowledgement");
         await recovered.Task.WaitAsync(TimeSpan.FromSeconds(3));
         Require(firstRace.Snapshot().Count == 0, "Physical Up before publication stranded original release");
+        Require(recoveryAttempts == 2, "Missed-event catch-up did not use the remaining bounded native budget");
 
         // A queued ticket sees a new physical Down and must re-arm without an empty
         // snapshot window in which the next physical Up could lose its wakeup.
@@ -698,7 +717,8 @@ internal static class HarnessTests
 
     private static void DeferredFailureRoute()
     {
-        var registry = new InputOwnershipRegistry(); var owner = new InputOwner("original route");
+        long now = 0;
+        var registry = new InputOwnershipRegistry(() => now); var owner = new InputOwner("original route");
         bool physical = true, fail = false; int originalUps = 0, wrongRouteCalls = 0;
         OwnedKeySubmission Original(IReadOnlyList<OwnedKeyCommand> commands)
         {
@@ -716,7 +736,10 @@ internal static class HarnessTests
         Require(ReferenceEquals(held.Owner, owner) && held.Scancode == 0x1d && held.Extended && !held.ReleaseDeferred &&
             originalUps == 0 && wrongRouteCalls == 0, "Failed recovery lost owner, identity or original route");
         Require(registry.CaptureDeferredReleases(Guard) == null, "Native failure remained on unbounded physical-event recovery path");
-        fail = false; registry.ReleaseOwned(owner, Guard);
+        fail = false;
+        Require(registry.ReleaseOwned(owner, Guard) == 0, "Ordinary cleanup bypassed the shared retry interval");
+        now = held.NextAttemptMs;
+        registry.ReleaseOwned(owner, Guard);
         Require(registry.Snapshot().Count == 0 && originalUps == 1 && wrongRouteCalls == 0,
             "Recovery did not complete the original sender's Up");
     }
@@ -733,7 +756,7 @@ internal static class HarnessTests
         Require(physical.GetObservation(0x1e, 0x41) == PhysicalKeyObservation.ObservedReleased,
             "Observed physical Up ignored because VK differs");
         MusicDown("A"); HardwareInputSimulator.PhysicalKeyGuard = null;
-        var result = new MusicKeyboardNative().Send([MusicCommand("A", false)]);
+        var result = _musicNative.Send([MusicCommand("A", false)]);
         Require(result.SubmittedCount == 0 && result.DeferredByPhysicalHold && Down("A") &&
             HardwareInputSimulator.GetOwnedKeys().Single().ReleaseDeferred, "Unavailable observation discarded release obligation");
     }
@@ -776,7 +799,13 @@ internal static class HarnessTests
             var sent = _native.Send(commands);
             return commands.Select((command, i) => new MusicInputResult(command, i < sent.SubmittedCount,
                 i < sent.SubmittedCount ? null : $"Memory-native rejection: {sent.ErrorCode}",
-                i >= sent.SubmittedCount && sent.DeferredByPhysicalHold)).ToArray();
+                i >= sent.SubmittedCount && sent.DeferredByPhysicalHold,
+                sent.Receipts?.ElementAtOrDefault(i))).ToArray();
         }
+        public InputLeaseReceipt? GetReceipt(long leaseId) => _native.GetReceipt(leaseId);
+        public void AcknowledgeReceipt(long leaseId) => _native.AcknowledgeReceipt(leaseId);
+        public void RestartRelease(long leaseId) => _native.RestartRelease(leaseId);
+        public void ConfigureReleasePolicy(MusicPlaybackOptions options) => _native.ConfigureReleasePolicy(options);
+        public void FreezeAdmission() => _native.FreezeAdmission();
     }
 }

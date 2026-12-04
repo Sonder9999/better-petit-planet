@@ -14,17 +14,32 @@
     <Compile Include="HarnessTests.cs" />
     <Compile Include="MemoryOnlyBoundaries.cs" />
     <Compile Include="UnexercisedExternalTypes.cs" />
+    <Compile Include="Stage2Scenarios.cs" />
+    <Compile Include="../../BetterPetitPlanet/GameTask/InputShutdownCoordinator.cs" Link="Production/InputShutdownCoordinator.cs" />
+    <Compile Include="../../BetterPetitPlanet/GameTask/ShutdownReportWriter.cs" Link="Production/ShutdownReportWriter.cs" />
     <Compile Include="../../BetterPetitPlanet/GameTask/InputOwnershipRegistry.cs" Link="Production/InputOwnershipRegistry.cs" />
+    <Compile Include="../../BetterPetitPlanet/GameTask/InputLeaseContracts.cs" Link="Production/InputLeaseContracts.cs" />
+    <Compile Include="../../BetterPetitPlanet/GameTask/InputPhysicalObservation.cs" Link="Production/InputPhysicalObservation.cs" />
     <Compile Include="../../BetterPetitPlanet/GameTask/HardwareInputSimulator.cs" Link="Production/HardwareInputSimulator.cs" />
     <Compile Include="../../BetterPetitPlanet/GameTask/AutoPick/AutoPickInputChannel.cs" Link="Production/AutoPickInputChannel.cs" />
     <Compile Include="../../BetterPetitPlanet/GameTask/AutoPick/AutoPickTrigger.cs" Link="Production/AutoPickTrigger.cs" />
     <Compile Include="../../BetterPetitPlanet/GameTask/AutoPick/AutoPickStateTracker.cs" Link="Production/AutoPickStateTracker.cs" />
     <Compile Include="../../BetterPetitPlanet/GameTask/Music/Service/MusicKeyboardNative.cs" Link="Production/MusicKeyboardNative.cs" />
+    <Compile Include="../../BetterPetitPlanet/GameTask/Music/Service/KeyInputTransports.cs" Link="Production/KeyInputTransports.cs" />
+    <Compile Include="../../BetterPetitPlanet/GameTask/Music/Service/KeyInputTransports.Batch.cs" Link="Production/KeyInputTransports.Batch.cs" />
+    <Compile Include="../../BetterPetitPlanet/GameTask/Music/Service/MusicPlaybackService.cs" Link="Production/MusicPlaybackService.cs" />
+    <Compile Include="../../BetterPetitPlanet/GameTask/Music/Service/MusicPlaybackService.Scheduling.cs" Link="Production/MusicPlaybackService.Scheduling.cs" />
+    <Compile Include="../../BetterPetitPlanet/GameTask/Music/Service/MusicSessionClock.cs" Link="Production/MusicSessionClock.cs" />
+    <Compile Include="../../BetterPetitPlanet/GameTask/Music/Service/MusicNotificationQueue.cs" Link="Production/MusicNotificationQueue.cs" />
     <Compile Include="../../BetterPetitPlanet/GameTask/Music/Service/MusicNoteScheduler.cs" Link="Production/MusicNoteScheduler.cs" />
     <Compile Include="../../BetterPetitPlanet/GameTask/Music/Service/IMusicInputTransport.cs" Link="Production/IMusicInputTransport.cs" />
     <Compile Include="../../BetterPetitPlanet/GameTask/Music/Service/MusicPlaybackOptions.cs" Link="Production/MusicPlaybackOptions.cs" />
     <Compile Include="../../BetterPetitPlanet/GameTask/Music/Service/PhysicalKeyboardState.cs" Link="Production/PhysicalKeyboardState.cs" />
+    <Compile Include="../../BetterPetitPlanet/GameTask/Music/Service/MusicInputObserver.cs" Link="Production/MusicInputObserver.cs" />
+    <Compile Include="../../BetterPetitPlanet/GameTask/Music/Service/IMusicInputHookNative.cs" Link="Production/IMusicInputHookNative.cs" />
     <Compile Include="../../BetterPetitPlanet/GameTask/Music/Service/MusicPhysicalKeys.cs" Link="Production/MusicPhysicalKeys.cs" />
     <Compile Include="../../BetterPetitPlanet/GameTask/Music/Model/PerformanceTimeline.cs" Link="Production/PerformanceTimeline.cs" />
+    <Compile Include="../../BetterPetitPlanet/GameTask/Music/Model/MusicSessionSnapshot.cs" Link="Production/MusicSessionSnapshot.cs" />
+    <Compile Include="../../BetterPetitPlanet/GameTask/Music/Model/MusicInputEvent.cs" Link="Production/MusicInputEvent.cs" />
   </ItemGroup>
 </Project>

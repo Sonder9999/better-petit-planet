@@ -14,6 +14,8 @@ public interface IAutoPickInputChannel : IDisposable
     bool IsCooldownReady(int cooldownMs);
     bool TryTrigger(string keyName, int holdDurationMs, int cooldownMs, IntPtr hwnd, bool runInBackground);
     void ForceReleaseAll();
+    Task Completion => Task.CompletedTask;
+    void RequestStop(long deadlineMs) => Dispose();
 }
 
 /// <summary>Injectable input boundary. A channel never falls back to native input when a boundary is supplied.</summary>
@@ -56,6 +58,13 @@ public sealed class AutoPickInputChannel : IAutoPickInputChannel
     private bool _disposed;
     private int _isBusyFlag;
     private long _lastKeyUpTimestamp;
+    private int _closing;
+    private int _workers;
+    private int _cleanupFinished;
+    private readonly CancellationTokenSource _stop = new();
+    private readonly TaskCompletionSource _completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    public Task Completion => _completion.Task;
 
     public bool IsBusy => Volatile.Read(ref _isBusyFlag) == 1;
     public long LastKeyUpTimestamp => Volatile.Read(ref _lastKeyUpTimestamp);
@@ -87,7 +96,7 @@ public sealed class AutoPickInputChannel : IAutoPickInputChannel
     {
         lock (_gate)
         {
-            if (_disposed || _suppressCheck?.Invoke() == true || !IsCooldownReady(cooldownMs)) return false;
+            if (Volatile.Read(ref _closing) != 0 || _disposed || _suppressCheck?.Invoke() == true || !IsCooldownReady(cooldownMs)) return false;
             // A failed previous Up remains ours. Retry only our own leases and refuse new
             // work until they are resolved, rather than masking a held key with a new task.
             RetryPendingReleases();
@@ -98,6 +107,7 @@ public sealed class AutoPickInputChannel : IAutoPickInputChannel
             _activeOwner = owner;
             _pendingOwners.Add(owner);
             Volatile.Write(ref _isBusyFlag, 1);
+            Interlocked.Increment(ref _workers);
             try
             {
                 _scheduleTask(() => ExecuteAsync(owner, generation, keyName, holdDurationMs, hwnd, runInBackground));
@@ -108,6 +118,8 @@ public sealed class AutoPickInputChannel : IAutoPickInputChannel
                 _pendingOwners.Remove(owner);
                 _activeOwner = null;
                 Volatile.Write(ref _isBusyFlag, 0);
+                Interlocked.Decrement(ref _workers);
+                TryCompleteStop();
                 _logger?.LogError(ex, "AutoPickInputChannel: 排队输入任务失败");
                 return false;
             }
@@ -125,15 +137,16 @@ public sealed class AutoPickInputChannel : IAutoPickInputChannel
             {
                 // Validation and the synchronous Down share the channel gate with
                 // invalidation. A queued old task cannot resume after suppression ends.
-                if (_disposed || generation != _generation || _suppressCheck?.Invoke() == true) return;
+                if (Volatile.Read(ref _closing) != 0 || _disposed || generation != Interlocked.Read(ref _generation) || _suppressCheck?.Invoke() == true) return;
                 if (_customExecutor != null)
                     customTask = _customExecutor(keyName, Math.Clamp(holdDurationMs, 20, 500), hwnd, runInBackground);
                 else
                     downSent = _keySender!.Down(owner, keyName, hwnd, runInBackground);
             }
             if (customTask != null) await customTask;
-            else if (downSent) await Task.Delay(Math.Clamp(holdDurationMs, 20, 500));
+            else if (downSent) await Task.Delay(Math.Clamp(holdDurationMs, 20, 500), _stop.Token);
         }
+        catch (OperationCanceledException) when (_stop.IsCancellationRequested) { }
         catch (Exception ex)
         {
             _logger?.LogError(ex, "AutoPickInputChannel: 执行按键模拟异常 '{Key}'", keyName);
@@ -162,6 +175,9 @@ public sealed class AutoPickInputChannel : IAutoPickInputChannel
                     Volatile.Write(ref _isBusyFlag, 0);
                 }
             }
+            if (_keySender is HardwareKeySender) HardwareInputSimulator.RetireOwner(owner);
+            Interlocked.Decrement(ref _workers);
+            TryCompleteStop();
         }
     }
 
@@ -185,7 +201,7 @@ public sealed class AutoPickInputChannel : IAutoPickInputChannel
     {
         lock (_gate)
         {
-            _generation++;
+            Interlocked.Increment(ref _generation);
             _activeOwner = null;
             RetryPendingReleases();
             Volatile.Write(ref _isBusyFlag, 0);
@@ -194,10 +210,34 @@ public sealed class AutoPickInputChannel : IAutoPickInputChannel
 
     public void Dispose()
     {
-        lock (_gate)
+        RequestStop(Environment.TickCount64 + 2000);
+    }
+
+    public void RequestStop(long deadlineMs)
+    {
+        // Freeze must never wait for a Down/native sender holding the channel gate.
+        if (Interlocked.Exchange(ref _closing, 1) != 0) return;
+        Interlocked.Increment(ref _generation);
+        _ = _stop.CancelAsync();
+        _ = Task.Run(() =>
         {
-            _disposed = true;
-            ForceReleaseAll();
-        }
+            try
+            {
+                lock (_gate)
+                {
+                    _disposed = true;
+                    if (Environment.TickCount64 < deadlineMs) RetryPendingReleases();
+                    _activeOwner = null;
+                    Volatile.Write(ref _isBusyFlag, 0);
+                }
+            }
+            finally { Volatile.Write(ref _cleanupFinished, 1); TryCompleteStop(); }
+        });
+    }
+
+    private void TryCompleteStop()
+    {
+        if (Volatile.Read(ref _closing) != 0 && Volatile.Read(ref _cleanupFinished) != 0 && Volatile.Read(ref _workers) == 0)
+            _completion.TrySetResult();
     }
 }

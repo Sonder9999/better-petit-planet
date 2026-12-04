@@ -22,12 +22,13 @@ internal sealed class MusicSessionLogger : ILogger<MusicPlaybackService>, IDispo
     private readonly CriticalLog?[] _critical = new CriticalLog?[ReleaseEventBase + Enum.GetValues<MusicLane>().Length];
     private readonly Channel<bool> _wake = Channel.CreateBounded<bool>(1);
     private Task? _worker;
-    private bool _finishWhenEmpty;
+    private volatile bool _finishWhenEmpty;
+    private long _drainDeadlineMs = long.MaxValue;
     private long _droppedCount;
     private long _sinkFailureCount;
     public long DroppedCount => Interlocked.Read(ref _droppedCount);
     public long SinkFailureCount => Interlocked.Read(ref _sinkFailureCount);
-    public Task Completion { get { lock (_gate) return _worker ?? Task.CompletedTask; } }
+    public Task Completion => Volatile.Read(ref _worker) ?? Task.CompletedTask;
 
     public MusicSessionLogger(ILogger<MusicPlaybackService> sink, int capacity)
     {
@@ -44,12 +45,14 @@ internal sealed class MusicSessionLogger : ILogger<MusicPlaybackService>, IDispo
     public void Log<TState>(LogLevel level, EventId eventId, TState state, Exception? exception,
         Func<TState, Exception?, string> formatter)
     {
+        if (_finishWhenEmpty) return;
         Action write = () =>
         {
             if (_sink.IsEnabled(level)) _sink.Log(level, eventId, state, exception, formatter);
         };
         lock (_gate)
         {
+            if (_finishWhenEmpty) return;
             if (level >= LogLevel.Error)
             {
                 int slot = (uint)eventId.Id < _critical.Length ? eventId.Id : 0;
@@ -60,8 +63,6 @@ internal sealed class MusicSessionLogger : ILogger<MusicPlaybackService>, IDispo
                 if (_ordinary.Count == _capacity) { _ordinary.Dequeue(); Interlocked.Increment(ref _droppedCount); }
                 _ordinary.Enqueue(write);
             }
-            // Post-disposal explicit Stop recovery may still need to report an owned key.
-            _worker ??= Task.Run(ConsumeAsync);
             _wake.Writer.TryWrite(true);
         }
     }
@@ -79,7 +80,7 @@ internal sealed class MusicSessionLogger : ILogger<MusicPlaybackService>, IDispo
                     if (write == null && _finishWhenEmpty) { _worker = null; return; }
                 }
                 if (write == null) break;
-                try { write(); }
+                try { if (Environment.TickCount64 < Interlocked.Read(ref _drainDeadlineMs)) write(); }
                 catch (Exception) { Interlocked.Increment(ref _sinkFailureCount); }
             }
         }
@@ -106,10 +107,15 @@ internal sealed class MusicSessionLogger : ILogger<MusicPlaybackService>, IDispo
 
     public void Dispose()
     {
-        lock (_gate)
-        {
-            _finishWhenEmpty = true;
-            _wake.Writer.TryWrite(true);
-        }
+        RequestCompletion(Environment.TickCount64 + 2000);
+    }
+
+    public void RequestCompletion(long deadlineMs)
+    {
+        long observed;
+        do { observed = Interlocked.Read(ref _drainDeadlineMs); if (deadlineMs >= observed) break; }
+        while (Interlocked.CompareExchange(ref _drainDeadlineMs, deadlineMs, observed) != observed);
+        _finishWhenEmpty = true;
+        _wake.Writer.TryWrite(true);
     }
 }

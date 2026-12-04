@@ -18,6 +18,8 @@ public sealed class GeneralConfig
     public bool AutoStartGame { get; set; } = false;
     public string CaptureMode { get; set; } = "WindowsGraphicsCapture";
     public bool RunInBackground { get; set; } = false;
+    /// <summary>Cooperative shutdown waiting budget; native calls cannot be forcibly canceled.</summary>
+    public int ShutdownBudgetMs { get; set; } = 2000;
 }
 
 public sealed class AutoPickConfig

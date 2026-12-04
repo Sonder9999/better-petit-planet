@@ -39,6 +39,13 @@ public sealed class HotkeyService : IDisposable
     private Dictionary<MusicHotkey, ActiveHotkeyBinding> _activeBindings = [];
     private Dictionary<MusicHotkey, ActiveHotkeyBinding> _unconfirmedBindings = [];
     private bool _disposed;
+    private int _closing;
+    private SynchronizationContext? _context;
+    private readonly TaskCompletionSource _completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private int _actions;
+    private int _cleanupFinished;
+    public int ActiveActions => Volatile.Read(ref _actions);
+    public Task Completion => _completion.Task;
 
     public HotkeyConfig ActiveConfig => CloneConfig(_activeConfig);
 
@@ -67,10 +74,12 @@ public sealed class HotkeyService : IDisposable
 
     public void Initialize()
     {
+        if (Volatile.Read(ref _closing) != 0) return;
+        _context = SynchronizationContext.Current;
         _applyGate.Wait();
         try
         {
-            if (_disposed) return;
+            if (_disposed || Volatile.Read(ref _closing) != 0) return;
 
             // Config has already been loaded. Register it without making startup depend on
             // a second persistence operation.
@@ -96,10 +105,11 @@ public sealed class HotkeyService : IDisposable
 
     public async Task<HotkeyApplyResult> ApplyHotkeysAsync(HotkeyConfig proposedConfig)
     {
+        if (Volatile.Read(ref _closing) != 0) return CreateApplyResult(false, "快捷键服务正在关闭", null);
         await _applyGate.WaitAsync().ConfigureAwait(false);
         try
         {
-            if (_disposed)
+            if (_disposed || Volatile.Read(ref _closing) != 0)
             {
                 return CreateApplyResult(false, "快捷键服务已释放", null);
             }
@@ -130,10 +140,11 @@ public sealed class HotkeyService : IDisposable
 
     public HotkeyApplyResult ApplyHotkeys(HotkeyConfig proposedConfig)
     {
+        if (Volatile.Read(ref _closing) != 0) return CreateApplyResult(false, "快捷键服务正在关闭", null);
         _applyGate.Wait();
         try
         {
-            if (_disposed)
+            if (_disposed || Volatile.Read(ref _closing) != 0)
             {
                 return CreateApplyResult(false, "快捷键服务已释放", null);
             }
@@ -394,10 +405,13 @@ public sealed class HotkeyService : IDisposable
 
     private async void OnKeyPressed(object? sender, KeyPressedEventArgs e)
     {
+        Interlocked.Increment(ref _actions);
         try
         {
+            if (Volatile.Read(ref _closing) != 0) return;
             var key = new MusicHotkey(e.Key, e.Modifier);
             if (!_activeBindings.TryGetValue(key, out var binding)) return;
+            if (Volatile.Read(ref _closing) != 0) return;
 
             if (binding.ActionId == nameof(HotkeyConfig.ToggleAutoPickHotkey))
             {
@@ -406,6 +420,7 @@ public sealed class HotkeyService : IDisposable
                     _autoPickTrigger.IsEnabled = !_autoPickTrigger.IsEnabled;
                     _configService.Config.AutoPick.Enabled = _autoPickTrigger.IsEnabled;
                     await _configService.SaveAsync();
+                    if (Volatile.Read(ref _closing) != 0) return;
 
                     if (_autoPickTrigger.IsEnabled && _taskManager != null && !_taskManager.IsRunning)
                     {
@@ -419,6 +434,7 @@ public sealed class HotkeyService : IDisposable
                 if (_coordinator != null)
                 {
                     await _coordinator.ToggleAutomaticAsync();
+                    if (Volatile.Read(ref _closing) != 0) return;
                 }
                 else if (_playbackService != null)
                 {
@@ -431,6 +447,7 @@ public sealed class HotkeyService : IDisposable
                 if (_coordinator != null)
                 {
                     await _coordinator.ToggleTimelineAsync();
+                    if (Volatile.Read(ref _closing) != 0) return;
                 }
                 else if (_playbackService != null)
                 {
@@ -443,6 +460,7 @@ public sealed class HotkeyService : IDisposable
                 if (_presenter != null)
                 {
                     await _presenter.ToggleEnabledAsync();
+                    if (Volatile.Read(ref _closing) != 0) return;
                 }
                 _logger?.LogInformation("Hotkey toggled Music overlay visibility");
             }
@@ -460,6 +478,11 @@ public sealed class HotkeyService : IDisposable
         catch (Exception ex)
         {
             _logger?.LogWarning(ex, "Hotkey action failed: {Key} {Modifier}", e.Key, e.Modifier);
+        }
+        finally
+        {
+            Interlocked.Decrement(ref _actions);
+            TryCompleteStop();
         }
     }
 
@@ -596,20 +619,47 @@ public sealed class HotkeyService : IDisposable
 
     public void Dispose()
     {
-        _applyGate.Wait();
-        try
+        RequestStop(Environment.TickCount64 + 2000);
+    }
+
+    public void RequestStop(long deadlineMs)
+    {
+        if (Interlocked.Exchange(ref _closing, 1) != 0) return;
+        // Neither persistence's gate nor the native window is waited for on this path.
+        _ = Task.Run(async () =>
         {
-            if (_disposed) return;
-            _disposed = true;
-            _hook?.Dispose();
-            _hook = null;
-            _activeBindings.Clear();
-            _unconfirmedBindings.Clear();
-            _activeConfig = CreateEmptyConfig();
-        }
-        finally
-        {
-            _applyGate.Release();
-        }
+            await _applyGate.WaitAsync().ConfigureAwait(false);
+            try
+            {
+                void Cleanup()
+                {
+                    if (_disposed) return;
+                    _disposed = true;
+                    if (_hook != null) _hook.KeyPressed -= OnKeyPressed;
+                    _hook?.Dispose();
+                    _hook = null;
+                    _activeBindings.Clear();
+                    _unconfirmedBindings.Clear();
+                    _activeConfig = CreateEmptyConfig();
+                }
+                if (_context != null)
+                {
+                    var posted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                    _context.Post(_ => { try { Cleanup(); posted.TrySetResult(); } catch (Exception ex) { posted.TrySetException(ex); } }, null);
+                    await posted.Task.ConfigureAwait(false);
+                }
+                else Cleanup();
+                Volatile.Write(ref _cleanupFinished, 1);
+                TryCompleteStop();
+            }
+            catch (Exception ex) { _completion.TrySetException(ex); }
+            finally { _applyGate.Release(); }
+        });
+    }
+
+    private void TryCompleteStop()
+    {
+        if (Volatile.Read(ref _closing) != 0 && Volatile.Read(ref _cleanupFinished) != 0 && Volatile.Read(ref _actions) == 0)
+            _completion.TrySetResult();
     }
 }

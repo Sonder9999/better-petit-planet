@@ -1,14 +1,11 @@
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
-using System.Drawing;
 using System.Threading;
 using System.Threading.Tasks;
 using BetterPetitPlanet.Core.Config;
 using BetterPetitPlanet.Core.Process;
 using BetterPetitPlanet.GameCapture;
 using Microsoft.Extensions.Logging;
-using OpenCvSharp;
 
 namespace BetterPetitPlanet.GameTask;
 
@@ -18,24 +15,19 @@ public sealed class GameTaskManager : IDisposable
     private readonly IConfigService _configService;
     private readonly GameProcessDetector _processDetector;
     private readonly TaskTriggerDispatcher _dispatcher;
-
     private readonly HashSet<string> _activeConsumers = new(StringComparer.OrdinalIgnoreCase);
     private readonly object _consumerLock = new();
-
     private CancellationTokenSource? _cts;
-    private Task? _captureTask;
-    private IGameCapture? _gameCapture;
-    private bool _isRunning;
-
+    private Task _completion = Task.CompletedTask;
+    private volatile bool _isRunning;
+    private int _closing;
     public bool IsRunning => _isRunning;
-
+    // Published before capture startup; no business lock is needed at the deadline.
+    public Task Completion => Volatile.Read(ref _completion);
     public event Action<bool>? StateChanged;
 
-    public GameTaskManager(
-        IConfigService configService,
-        GameProcessDetector processDetector,
-        TaskTriggerDispatcher dispatcher,
-        ILogger<GameTaskManager>? logger = null)
+    public GameTaskManager(IConfigService configService, GameProcessDetector processDetector,
+        TaskTriggerDispatcher dispatcher, ILogger<GameTaskManager>? logger = null)
     {
         _configService = configService;
         _processDetector = processDetector;
@@ -43,203 +35,155 @@ public sealed class GameTaskManager : IDisposable
         _logger = logger;
     }
 
-    /// <summary>
-    /// 多消费者会话声明：指定消费者（如 "AutoPick" 或 "Music"）请求保持画面捕获。
-    /// 只要有任一消费者持有活跃会话，底层截图通道即持续运转；各取所需，互不干扰。
-    /// </summary>
     public bool AcquireSession(string consumerId)
     {
+        if (Volatile.Read(ref _closing) != 0) return false;
         lock (_consumerLock)
         {
+            if (Volatile.Read(ref _closing) != 0) return false;
             _activeConsumers.Add(consumerId);
-            _logger?.LogInformation("Consumer {Consumer} acquired capture session. Active count: {Count}", consumerId, _activeConsumers.Count);
-            if (!_isRunning)
-            {
-                return Start();
-            }
-            return true;
+            return _isRunning || StartCore(_processDetector.FindMainWindowHandle());
         }
     }
 
-    /// <summary>
-    /// 释放指定消费者的截图会话。
-    /// 仅当所有消费者均释放（计数归零）时，底层截图会话才会真正关闭，绝不破坏其他任务（如停止音乐绝不破坏自动拾取）。
-    /// </summary>
     public void ReleaseSession(string consumerId)
     {
+        if (Volatile.Read(ref _closing) != 0) return;
         lock (_consumerLock)
         {
             _activeConsumers.Remove(consumerId);
-            _logger?.LogInformation("Consumer {Consumer} released capture session. Remaining count: {Count}", consumerId, _activeConsumers.Count);
-            if (_activeConsumers.Count == 0 && _isRunning)
-            {
-                StopInternal();
-            }
+            if (_activeConsumers.Count == 0) StopInternal();
         }
     }
 
     public bool IsConsumerActive(string consumerId)
     {
-        lock (_consumerLock)
-        {
-            return _activeConsumers.Contains(consumerId);
-        }
+        lock (_consumerLock) return _activeConsumers.Contains(consumerId);
     }
 
-    public bool Start()
+    public bool Start() => StartWithTarget(false);
+    public bool StartWithCachedTarget() => StartWithTarget(true);
+
+    private bool StartWithTarget(bool cached)
     {
+        if (Volatile.Read(ref _closing) != 0) return false;
         lock (_consumerLock)
         {
+            if (Volatile.Read(ref _closing) != 0) return false;
             _activeConsumers.Add("Default");
+            if (_isRunning) return true;
+            return StartCore(cached ? _processDetector.FindMainWindowHandleCached() : _processDetector.FindMainWindowHandle());
         }
-
-        if (_isRunning)
-        {
-            return true;
-        }
-
-        var hwnd = _processDetector.FindMainWindowHandle();
-        return Start(hwnd);
     }
 
-    /// <summary>Starts capture using the latest non-blocking cached game-window snapshot.</summary>
-    public bool StartWithCachedTarget()
+    private bool StartCore(IntPtr hwnd)
     {
-        lock (_consumerLock)
-        {
-            _activeConsumers.Add("Default");
-        }
-
-        if (_isRunning) return true;
-        return Start(_processDetector.FindMainWindowHandleCached());
-    }
-
-    private bool Start(IntPtr hwnd)
-    {
-        if (hwnd == IntPtr.Zero)
-        {
-            _logger?.LogWarning("Target game window not found. Process: {ProcessName}", _processDetector.TargetProcessName);
-            return false;
-        }
-
+        if (Volatile.Read(ref _closing) != 0 || !Completion.IsCompleted || hwnd == IntPtr.Zero) return false;
+        var finished = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        Volatile.Write(ref _completion, finished.Task);
+        IGameCapture? capture = null;
+        CancellationTokenSource? cancellation = null;
         try
         {
-            var captureMode = _configService.Config.General.CaptureMode.ToCaptureMode();
-
-            _gameCapture = GameCaptureFactory.Create(captureMode);
-            _gameCapture.Start(hwnd);
-
-            _cts = new CancellationTokenSource();
-            _isRunning = true;
-            _captureTask = Task.Run(() => CaptureLoopAsync(hwnd, _cts.Token));
-
-            _logger?.LogInformation("GameTaskManager started successfully. CaptureMode: {Mode}", captureMode);
-            StateChanged?.Invoke(true);
-            return true;
+            // A concurrent shutdown may have begun after the initial admission check.
+            if (Volatile.Read(ref _closing) != 0) { finished.TrySetResult(); return false; }
+            cancellation = new CancellationTokenSource();
+            Volatile.Write(ref _cts, cancellation);
+            capture = GameCaptureFactory.Create(_configService.Config.General.CaptureMode.ToCaptureMode());
+            if (Volatile.Read(ref _closing) != 0) cancellation.Cancel();
+            if (!cancellation.IsCancellationRequested) capture.Start(hwnd);
+            if (Volatile.Read(ref _closing) != 0) cancellation.Cancel();
+            _isRunning = !cancellation.IsCancellationRequested;
+            var ownedCapture = capture;
+            var ownedCancellation = cancellation;
+            _ = Task.Run(async () =>
+            {
+                try { await CaptureLoopAsync(hwnd, ownedCapture, ownedCancellation.Token); }
+                finally
+                {
+                    // OCR/callback and capture native calls have returned before resources are freed.
+                    try { ownedCapture.Stop(); }
+                    catch (Exception ex) { _logger?.LogWarning(ex, "Capture stop failed"); }
+                    try { ownedCapture.Dispose(); }
+                    catch (Exception ex) { _logger?.LogWarning(ex, "Capture dispose failed"); }
+                    Interlocked.CompareExchange(ref _cts, null, ownedCancellation);
+                    // RequestStop can concurrently hold a reference to this CTS; leave it alive.
+                    _isRunning = false;
+                    try { StateChanged?.Invoke(false); }
+                    catch (Exception ex) { _logger?.LogWarning(ex, "Capture stopped subscriber failed"); }
+                    finished.TrySetResult();
+                }
+            });
+            if (_isRunning)
+            {
+                try { StateChanged?.Invoke(true); }
+                catch (Exception ex) { _logger?.LogWarning(ex, "Capture started subscriber failed"); }
+            }
+            return _isRunning;
         }
         catch (Exception ex)
         {
             _logger?.LogError(ex, "Failed to start GameTaskManager");
-            Stop();
+            _isRunning = false;
+            // Startup owns these resources until the worker is scheduled.
+            try { capture?.Stop(); } catch { }
+            try { capture?.Dispose(); } catch { }
+            finished.TrySetResult();
             return false;
         }
     }
 
-    /// <summary>
-    /// 全局显式停止所有捕获（例如用户在主界面手动关闭或应用退出）。
-    /// </summary>
     public void Stop()
     {
-        lock (_consumerLock)
-        {
-            _activeConsumers.Clear();
-        }
+        if (Volatile.Read(ref _closing) != 0) return;
+        lock (_consumerLock) _activeConsumers.Clear();
         StopInternal();
     }
 
     private void StopInternal()
     {
-        if (!_isRunning)
-        {
-            return;
-        }
-
         _isRunning = false;
-        _cts?.Cancel();
-
-        try
-        {
-            _gameCapture?.Stop();
-            _gameCapture?.Dispose();
-            _gameCapture = null;
-        }
-        catch (Exception ex)
-        {
-            _logger?.LogWarning(ex, "Exception while stopping game capture");
-        }
-
-        _logger?.LogInformation("GameTaskManager stopped");
-        StateChanged?.Invoke(false);
+        if (Volatile.Read(ref _cts) is { } cancellation) _ = cancellation.CancelAsync();
     }
 
-    private async Task CaptureLoopAsync(IntPtr hwnd, CancellationToken token)
+    public void RequestStop(long deadlineMs)
+    {
+        // This atomic barrier precedes any consumer lock or native operation.
+        if (Interlocked.Exchange(ref _closing, 1) != 0) return;
+        _dispatcher.RequestStop();
+        StopInternal();
+    }
+
+    private async Task CaptureLoopAsync(IntPtr hwnd, IGameCapture capture, CancellationToken token)
     {
         GameProcessDetector.EnsureDefaultDesktop();
-        long frameCounter = 0;
-
-        while (!token.IsCancellationRequested && _isRunning)
+        while (!token.IsCancellationRequested && _isRunning && Volatile.Read(ref _closing) == 0)
         {
             try
             {
-                if (!_processDetector.IsGameRunningCached())
-                {
-                    _logger?.LogInformation("Game process terminated. Stopping task manager.");
-                    Stop();
-                    break;
-                }
-
-                if (_gameCapture != null && _gameCapture.IsCapturing)
+                if (!_processDetector.IsGameRunningCached()) { StopInternal(); break; }
+                if (capture.IsCapturing)
                 {
                     var clientSize = _processDetector.GetClientSize(hwnd);
-                    var windowSize = new OpenCvSharp.Size(clientSize.Width, clientSize.Height);
-
-                    // 使用按需 GPU ROI 直读的 CaptureContent，杜绝每帧 14.7MB 的全屏无谓映射与复制
                     using var content = new CaptureContent(
-                        frameFactory: () => _gameCapture?.Capture(),
-                        roiCaptureFunc: roi => _gameCapture?.CaptureRoi(roi),
-                        hwnd: hwnd,
-                        clientRect: clientSize,
-                        windowSize: windowSize);
-
-                    if (content.IsValid)
-                    {
-                        frameCounter++;
-                        if (frameCounter == 1 || frameCounter % 300 == 0)
-                        {
-                            _logger?.LogDebug("Capture active, processed frame {FrameCount} ({Width}x{Height})", frameCounter, clientSize.Width, clientSize.Height);
-                        }
-
+                        frameFactory: () => capture.Capture(), roiCaptureFunc: roi => capture.CaptureRoi(roi),
+                        hwnd: hwnd, clientRect: clientSize,
+                        windowSize: new OpenCvSharp.Size(clientSize.Width, clientSize.Height));
+                    if (Volatile.Read(ref _closing) == 0 && !token.IsCancellationRequested && content.IsValid)
                         _dispatcher.Dispatch(content);
-                    }
                 }
-
                 await Task.Delay(40, token);
             }
-            catch (OperationCanceledException)
-            {
-                break;
-            }
+            catch (OperationCanceledException) when (token.IsCancellationRequested) { break; }
             catch (Exception ex)
             {
                 _logger?.LogError(ex, "Error in capture loop cycle");
-                await Task.Delay(500, token);
+                try { await Task.Delay(500, token); }
+                catch (OperationCanceledException) when (token.IsCancellationRequested) { break; }
             }
         }
     }
 
-    public void Dispose()
-    {
-        Stop();
-        _cts?.Dispose();
-    }
+    // Dispose only requests completion. It never frees resources still used by OCR/native capture.
+    public void Dispose() => RequestStop(Environment.TickCount64 + 2000);
 }

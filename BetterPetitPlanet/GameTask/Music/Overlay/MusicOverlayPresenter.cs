@@ -50,6 +50,10 @@ public sealed partial class MusicOverlayPresenter : IDisposable
     private MusicSkinDecodeSize? _loadingDecodeSize;
     private CancellationTokenSource? _skinLoadCancellation;
     private bool _skinResourcesVisible;
+    private int _closing;
+    private readonly TaskCompletionSource _stopCompletion = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    public bool IsClosing => Volatile.Read(ref _closing) != 0 || _session.IsClosing;
+    public Task Completion => _stopCompletion.Task;
 
     public bool Adjusting => _adjustment.Adjusting;
     public bool IsFailed => _failed;
@@ -90,12 +94,14 @@ public sealed partial class MusicOverlayPresenter : IDisposable
         _adjustment = new MusicLayoutAdjustmentControl(
             pauseAndRelease: () =>
             {
+                if (IsClosing) return;
                 _session.CancelTimelineStart();
                 _session.Suspend("调整布局");
                 _session.Playback.Pause();
             },
             activate: () =>
             {
+                if (IsClosing) return;
                 _config.Config.MusicOverlay.Enabled = true;
                 if (!_process.IsGameForegroundCached())
                 {
@@ -105,11 +111,13 @@ public sealed partial class MusicOverlayPresenter : IDisposable
             ensureWindow: CreateWindowAsync,
             setInteractive: adjusting =>
             {
+                if (IsClosing) return;
                 _session.SetAdjusting(adjusting);
                 _window?.SetAdjusting(adjusting);
             },
             save: async () =>
             {
+                if (IsClosing) return;
                 _config.Config.MusicOverlay.Validate();
                 await _config.SaveAsync();
                 Tick();
@@ -125,7 +133,7 @@ public sealed partial class MusicOverlayPresenter : IDisposable
 
     public void Start()
     {
-        if (_disposed || _started) return;
+        if (_disposed || IsClosing || _started) return;
         _started = true;
 
         _windowEvents = new MusicWindowEvents();
@@ -140,35 +148,38 @@ public sealed partial class MusicOverlayPresenter : IDisposable
     }
 
     public Task SetAdjustingAsync(bool adjusting) =>
-        _disposed ? Task.CompletedTask : _adjustment.SetAsync(adjusting);
+        _disposed || IsClosing ? Task.CompletedTask : _adjustment.SetAsync(adjusting);
 
     public async Task ToggleEnabledAsync()
     {
-        if (_disposed) return;
+        if (_disposed || IsClosing) return;
         _config.Config.MusicOverlay.Enabled = !_config.Config.MusicOverlay.Enabled;
         ResetRendererFailure();
         await _config.SaveAsync();
+        if (IsClosing) return;
         Tick();
         Changed?.Invoke();
     }
 
     public async Task<string?> ApplySettingsAsync(MusicOverlayConfig settings)
     {
+        if (IsClosing) return "应用正在退出";
         var snapshot = settings.Clone();
         snapshot.Validate();
         await _settingsGate.WaitAsync();
         try
         {
+            if (IsClosing) return "应用正在退出";
             ObjectDisposedException.ThrowIf(_disposed, this);
             await _config.SaveMusicOverlayAsync(snapshot);
             // Persistence is committed. Rendering failures must never be reported as failed saves.
-            if (_disposed) return "谱面设置已保存；谱面窗口已关闭";
+            if (_disposed || IsClosing) return "谱面设置已保存；谱面窗口已关闭";
             try
             {
                 ResetRendererFailure();
                 var size = DecodeSize(_tracker.Sample());
                 var result = await LoadSkinResultAsync(snapshot.SkinId, size, CancellationToken.None);
-                if (_disposed) return "谱面设置已保存；谱面窗口已关闭";
+                if (_disposed || IsClosing) return "谱面设置已保存；谱面窗口已关闭";
                 // Preparation uses PlayerState.Playing with a negative timeline position.
                 if (_session.Playback.State == PlayerState.Playing)
                 {
@@ -256,7 +267,7 @@ public sealed partial class MusicOverlayPresenter : IDisposable
     {
         var window = _window;
         bool isGpu = _gpuVisible || _config.Config.MusicOverlay.Backend == MusicOverlayBackend.Gpu;
-        if (_disposed) return;
+        if (_disposed || IsClosing) return;
         if (!isGpu && (!_skinResourcesVisible || window == null)) return;
         if (!isGpu)
         {
@@ -296,7 +307,7 @@ public sealed partial class MusicOverlayPresenter : IDisposable
         try
         {
             var result = await LoadSkinResultAsync(_activeSkinId, size, cancellation.Token);
-            if (_disposed || revision != _skinRevision) return;
+            if (_disposed || IsClosing || revision != _skinRevision) return;
             if (!isGpu && (!_skinResourcesVisible || _window != window)) return;
             _activeSkin = result.Skin;
             _activeDecodeSize = size;
@@ -307,7 +318,7 @@ public sealed partial class MusicOverlayPresenter : IDisposable
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
         catch (Exception ex)
         {
-            if (_disposed || revision != _skinRevision) return;
+            if (_disposed || IsClosing || revision != _skinRevision) return;
             _failed = true;
             _renderError = ex.Message;
             _logger?.LogError(ex, "Music skin presentation failed; playback remains independent");
@@ -322,6 +333,7 @@ public sealed partial class MusicOverlayPresenter : IDisposable
 
     public void ResetRendererFailure()
     {
+        if (IsClosing) return;
         _gpuFailure = null;
         if (!_failed) return;
         ReleaseSkinResources();
@@ -341,7 +353,7 @@ public sealed partial class MusicOverlayPresenter : IDisposable
     public void Tick()
     {
         using var diagnostic = MusicOverlayDiagnostics.Measure(MusicOverlayDiagnostics.Metric.PresenterExecuteMs);
-        if (_disposed) return;
+        if (_disposed || IsClosing) return;
         try
         {
             if (_pendingSkinId != null && _session.Playback.State != PlayerState.Playing)
@@ -410,7 +422,7 @@ public sealed partial class MusicOverlayPresenter : IDisposable
 
     private Task CreateWindowAsync()
     {
-        if (_disposed) return Task.CompletedTask;
+        if (_disposed || IsClosing) return Task.CompletedTask;
         if (_creation.IsPending) return _creation.EnsureAsync();
         return _window != null ? Task.CompletedTask : _creation.EnsureAsync();
     }
@@ -419,7 +431,7 @@ public sealed partial class MusicOverlayPresenter : IDisposable
     {
         try
         {
-            if (_disposed) return Task.CompletedTask;
+            if (_disposed || IsClosing) return Task.CompletedTask;
             var window = _windowFactory();
             _window = window;
             var overlayConfig = _config.Config.MusicOverlay;
@@ -490,7 +502,7 @@ public sealed partial class MusicOverlayPresenter : IDisposable
 
     private void Post(Action action, [System.Runtime.CompilerServices.CallerMemberName] string caller = "")
     {
-        if (_disposed) return;
+        if (_disposed || IsClosing) return;
         if (_dispatcher == null || _dispatcher.CheckAccess())
         {
             using var operation = new MusicOverlayDiagnostics.UiOperation(MusicOverlayDiagnostics.Metric.PresenterActionMs, "Presenter", caller, 0);
@@ -506,7 +518,7 @@ public sealed partial class MusicOverlayPresenter : IDisposable
                 using var operation = new MusicOverlayDiagnostics.UiOperation(MusicOverlayDiagnostics.Metric.PresenterActionMs, "Presenter", caller, diagnosticPosted);
                 if (diagnosticPosted != 0) MusicOverlayDiagnostics.Record(MusicOverlayDiagnostics.Metric.PresenterQueueMs,
                     (System.Diagnostics.Stopwatch.GetTimestamp() - diagnosticPosted) * 1000.0 / System.Diagnostics.Stopwatch.Frequency);
-                if (!_disposed) action();
+                if (!_disposed && !IsClosing) action();
             });
         }
     }
@@ -517,8 +529,8 @@ public sealed partial class MusicOverlayPresenter : IDisposable
 
     private void OnSession(MusicSessionSnapshot snapshot) => Post(() =>
     {
-        if (!_disposed && !_failed && TryPublishGpu(snapshot)) return;
-        if (_disposed || _failed || _window == null || !_window.IsVisible) return;
+        if (!_disposed && !IsClosing && !_failed && TryPublishGpu(snapshot)) return;
+        if (_disposed || IsClosing || _failed || _window == null || !_window.IsVisible) return;
         try
         {
             var timeline = _session.Playback.CurrentTimeline;
@@ -547,6 +559,7 @@ public sealed partial class MusicOverlayPresenter : IDisposable
 
     private void OnInputObserved(MusicInputEvent? input)
     {
+        if (IsClosing) return;
         if (input != null && string.Equals(input.Action, "down", StringComparison.OrdinalIgnoreCase))
         {
             int lane = !string.IsNullOrEmpty(input.LaneId) ? MusicPlayfieldGeometry.GetLaneIndex(input.LaneId) : -1;
@@ -565,8 +578,8 @@ public sealed partial class MusicOverlayPresenter : IDisposable
 
         Post(() =>
         {
-            if (!_disposed && !_failed && TryPublishGpu()) return;
-            if (_disposed || _failed || _window == null || !_window.IsVisible) return;
+            if (!_disposed && !IsClosing && !_failed && TryPublishGpu()) return;
+            if (_disposed || IsClosing || _failed || _window == null || !_window.IsVisible) return;
             try
             {
                 var snapshot = _session.Playback.CaptureSnapshot();
@@ -585,6 +598,28 @@ public sealed partial class MusicOverlayPresenter : IDisposable
                 catch { }
                 ReleaseSkinResources();
             }
+        });
+    }
+
+    /// <summary>Close dispatcher admission without waiting for playback or GPU disposal.</summary>
+    public void RequestStop(long deadlineMs)
+    {
+        if (Interlocked.Exchange(ref _closing, 1) != 0) return;
+        if (_dispatcher == null || _dispatcher.HasShutdownStarted) return;
+        _dispatcher.BeginInvoke(() =>
+        {
+            try
+            {
+                _timer?.Stop();
+                _session.SessionChanged -= OnSession;
+                _session.InputObserved -= OnInputObserved;
+                _session.Changed -= OnSessionStateChanged;
+                if (_windowEvents != null) _windowEvents.Changed -= OnWindowEventsChanged;
+                _pendingSkinId = null;
+                if (_skinLoadCancellation is { } cancellation) _ = cancellation.CancelAsync();
+                _stopCompletion.TrySetResult();
+            }
+            catch (Exception ex) { _stopCompletion.TrySetException(ex); }
         });
     }
 

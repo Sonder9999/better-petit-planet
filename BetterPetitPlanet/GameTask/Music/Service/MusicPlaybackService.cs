@@ -22,9 +22,18 @@ public sealed partial class MusicPlaybackService : IDisposable
     private readonly MusicNotificationQueue _notifications;
     private readonly MusicPlaybackOptions _options;
     private readonly MusicGameTarget? _gameTarget;
-    private readonly Action _releaseOwnedKeys;
     private readonly CancellationTokenSource _lifetime = new();
     private Task? _playbackTask;
+    private int _closing;
+    private long _shutdownDeadlineMs = long.MaxValue;
+    private readonly TaskCompletionSource _shutdownCompletion = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private MusicSessionSnapshot _publishedSnapshot = new("", "idle", 0, 0, 1, 0, true, 0, []);
+    public Task Completion => _shutdownCompletion.Task;
+    public MusicSessionSnapshot CapturePublishedSnapshot()
+    {
+        var snapshot = Volatile.Read(ref _publishedSnapshot);
+        return snapshot with { ActiveKeys = (string[])snapshot.ActiveKeys.Clone(), HeldInputs = snapshot.HeldInputs?.ToArray() };
+    }
     private PerformanceTimeline? _currentTimeline;
     private PlayerState _state;
     private bool _automatic = true;
@@ -73,8 +82,6 @@ public sealed partial class MusicPlaybackService : IDisposable
         _notifications = new MusicNotificationQueue(ex => _logger?.LogError(ex, "Music notification handler failed"),
             _options.NotificationCapacity, OnInputNotificationOverflow);
         _scheduler = new MusicNoteScheduler(inputTransport ?? transports, _options, () => _clock.HostMonotonicMs);
-        // Custom transports own their cleanup; never bypass them through desktop input.
-        _releaseOwnedKeys = inputTransport == null ? transports.ReleaseOwnedKeys : () => { };
         _scheduler.Submitted += OnSubmitted;
         _scheduler.Failed += ReportError;
         _scheduler.ReleaseExhausted += key => _logger?.LogError(
@@ -96,9 +103,11 @@ public sealed partial class MusicPlaybackService : IDisposable
 
     public void LoadTimeline(PerformanceTimeline timeline)
     {
+        if (Volatile.Read(ref _closing) != 0) return;
         var normalized = ScoreNormalizer.CopyTimeline(timeline);
         lock (_stateLock)
         {
+            if (Volatile.Read(ref _closing) != 0) return;
             StopCore(restartExhausted: false);
             if (_scheduler.ActiveKeys.Length > 0) { ReportError("按键释放失败，请稍后重试加载曲谱。"); return; }
             _currentTimeline = normalized;
@@ -119,7 +128,7 @@ public sealed partial class MusicPlaybackService : IDisposable
     {
         lock (_stateLock)
         {
-            if (_disposed || !_ready || _state == PlayerState.Playing || _currentTimeline?.Events.Count is not > 0) return;
+            if (Volatile.Read(ref _closing) != 0 || _disposed || !_ready || _state == PlayerState.Playing || _currentTimeline?.Events.Count is not > 0) return;
             if (_automatic && !CanAutomaticallyPlay()) return;
             if (_configService.Config.Music.AutoFocusGameOnPlayback && _gameTarget != null && !_gameTarget.IsForeground)
                 _processDetector.ActivateGameWindow();
@@ -151,7 +160,6 @@ public sealed partial class MusicPlaybackService : IDisposable
             if (_state != PlayerState.Playing) return;
             _clock.Pause();
             _scheduler.ReleaseAll(_target, _configService.Config.Music.InputMode);
-            _releaseOwnedKeys();
             SetState(PlayerState.Paused);
             _revision++;
             Publish();
@@ -166,7 +174,6 @@ public sealed partial class MusicPlaybackService : IDisposable
         {
             _clock.Pause();
             _scheduler.Seek(0, _target, _configService.Config.Music.InputMode, restartExhausted);
-            _releaseOwnedKeys();
             _clock.Seek(0);
             _positionSelected = false;
             _revision++;
@@ -185,7 +192,6 @@ public sealed partial class MusicPlaybackService : IDisposable
             if (_automatic == enabled) return;
             if (enabled && !CanAutomaticallyPlay()) return;
             _scheduler.ReleaseAll(_target, _configService.Config.Music.InputMode);
-            _releaseOwnedKeys();
             // An off/on transition never catches up notes already passed while manual.
             if (enabled && _clock.IsRunning) _scheduler.SkipThrough(_clock.PositionMs);
             _automatic = enabled;
@@ -206,7 +212,6 @@ public sealed partial class MusicPlaybackService : IDisposable
                 else
                 {
                     _scheduler.ReleaseAll(_target, _configService.Config.Music.InputMode);
-                    _releaseOwnedKeys();
                 }
             }
             Publish();
@@ -225,17 +230,72 @@ public sealed partial class MusicPlaybackService : IDisposable
         _notifications.Post(_configService.Save);
     }
 
-    public void Dispose()
+    public void RequestShutdown(long deadlineMs)
     {
-        lock (_stateLock)
+        if (Interlocked.Exchange(ref _closing, 1) != 0) return;
+        _scheduler.FreezeAdmission();
+        Volatile.Write(ref _shutdownDeadlineMs, deadlineMs);
+        _disposed = true;
+        _ = _lifetime.CancelAsync();
+        _ = Task.Run(async () =>
         {
-            if (_disposed) return;
-            StopCore(restartExhausted: false);
-            _releaseOwnedKeys();
-            _disposed = true;
-            _lifetime.Cancel();
-            // Failed releases are retained and retried by the worker's finalizer.
-            if (_playbackTask == null) { _notifications.Dispose(); _logger?.Dispose(); _lifetime.Dispose(); }
-        }
+            Task cleanup = Task.CompletedTask;
+            Task worker = Task.CompletedTask;
+            try
+            {
+                cleanup = Task.Run(async () =>
+                {
+                    lock (_stateLock)
+                    {
+                        worker = _playbackTask ?? Task.CompletedTask;
+                        _clock.Pause();
+                        if (Environment.TickCount64 < deadlineMs) _scheduler.ReleaseAll(_target, _configService.Config.Music.InputMode);
+                        Publish();
+                    }
+                    while (Environment.TickCount64 < deadlineMs)
+                    {
+                        lock (_stateLock) { _scheduler.ReconcileReceipts(); if (!_scheduler.HasPendingReleases) break; _scheduler.RetryPendingReleases(); Publish(); }
+                        await Task.Delay(Math.Max(1, Math.Min(_options.ReleaseRetryIntervalMs, (int)Math.Max(1, deadlineMs - Environment.TickCount64)))).ConfigureAwait(false);
+                    }
+                });
+                await AwaitDeadline(cleanup, deadlineMs).ConfigureAwait(false);
+                worker = Volatile.Read(ref _playbackTask) ?? worker;
+                await AwaitDeadline(worker, deadlineMs).ConfigureAwait(false);
+            }
+            catch (Exception ex) { _logger?.LogError(ex, "Music shutdown failed"); }
+            finally
+            {
+                try
+                {
+                    _notifications.RequestCompletion(deadlineMs);
+                    _logger?.RequestCompletion(deadlineMs);
+                    // A caller may stop waiting at its deadline, but Completion represents actual producer/drain completion.
+                    // In particular, a synchronous native transaction that has not returned cannot be reported as completed.
+                    async Task ActualWorker()
+                    {
+                        // The cleanup acquires the state gate after any admitted EnsureWorker publication.
+                        try { await cleanup.ConfigureAwait(false); } catch { /* The aggregate below retains this failure. */ }
+                        await (Volatile.Read(ref _playbackTask) ?? worker).ConfigureAwait(false);
+                    }
+                    var actual = Task.WhenAll(cleanup, ActualWorker(), _notifications.Completion, _logger?.Completion ?? Task.CompletedTask);
+                    _ = actual.ContinueWith(completed =>
+                    {
+                        if (completed.IsFaulted) _shutdownCompletion.TrySetException(completed.Exception!.InnerExceptions);
+                        else if (completed.IsCanceled) _shutdownCompletion.TrySetCanceled();
+                        else _shutdownCompletion.TrySetResult();
+                    }, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+                }
+                catch (Exception ex) { _shutdownCompletion.TrySetException(ex); }
+            }
+        });
     }
+    private static async Task AwaitDeadline(Task task, long deadlineMs)
+    {
+        long remaining = deadlineMs - Environment.TickCount64;
+        if (remaining <= 0) return;
+        try { await task.WaitAsync(TimeSpan.FromMilliseconds(remaining)).ConfigureAwait(false); }
+        catch (TimeoutException) { /* The in-flight native transaction remains represented by Registry. */ }
+    }
+    public async Task ShutdownAsync(long deadlineMs) { RequestShutdown(deadlineMs); await AwaitDeadline(Completion, deadlineMs).ConfigureAwait(false); }
+    public void Dispose() => RequestShutdown(Environment.TickCount64 + 2000);
 }

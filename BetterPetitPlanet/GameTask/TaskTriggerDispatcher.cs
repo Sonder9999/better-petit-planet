@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 using Microsoft.Extensions.Logging;
 
 namespace BetterPetitPlanet.GameTask;
@@ -10,6 +11,9 @@ public sealed class TaskTriggerDispatcher
     private readonly ILogger<TaskTriggerDispatcher>? _logger;
     private readonly List<ITaskTrigger> _triggers = [];
     private readonly object _lock = new();
+    private int _closing;
+
+    public void RequestStop() => Interlocked.Exchange(ref _closing, 1);
 
     public TaskTriggerDispatcher(ILogger<TaskTriggerDispatcher>? logger = null)
     {
@@ -40,6 +44,7 @@ public sealed class TaskTriggerDispatcher
 
     public void Dispatch(CaptureContent content)
     {
+        if (Volatile.Read(ref _closing) != 0) return;
         List<ITaskTrigger> activeTriggers;
         lock (_lock)
         {
@@ -48,6 +53,7 @@ public sealed class TaskTriggerDispatcher
 
         foreach (var trigger in activeTriggers)
         {
+            if (Volatile.Read(ref _closing) != 0) break;
             try
             {
                 trigger.OnCapture(content);

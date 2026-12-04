@@ -2,268 +2,378 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
+using System.Threading.Tasks;
 
 namespace BetterPetitPlanet.GameTask;
 
-/// <summary>A lease identity. Equal names do not confer ownership of another lease's keys.</summary>
 public sealed class InputOwner(string name)
 {
     private static long _nextId;
+    private int _closing;
     public long Id { get; } = Interlocked.Increment(ref _nextId);
     public string Name { get; } = name;
+    internal bool IsClosing => Volatile.Read(ref _closing) != 0;
+    internal void CloseAdmission() => Interlocked.Exchange(ref _closing, 1);
     public override string ToString() => $"{Name}#{Id}";
 }
+public readonly record struct OwnedKeyCommand(ushort Scancode, ushort Vk, bool IsDown, bool Extended = false,
+    long LeaseId = 0, string Device = "keyboard");
+// SubmittedCount remains the completed logical prefix, including exact prior receipts.
+public readonly record struct OwnedKeySubmission(uint SubmittedCount, int ErrorCode, bool DeferredByPhysicalHold = false,
+    IReadOnlyList<InputLeaseReceipt>? Receipts = null);
+public sealed record OwnedKeySnapshot(InputOwner Owner, ushort Scancode, ushort Vk, bool Extended = false,
+    bool ReleaseDeferred = false, long LeaseId = 0, InputRoute? Route = null, long ObservationEpoch = 0,
+    long AdmissionGeneration = 0, InputLeaseStatus Status = InputLeaseStatus.Held, int NativeAttempts = 0,
+    long ReleaseGeneration = 0, long ReleaseDeadlineMs = long.MaxValue, long NextAttemptMs = 0,
+    int LastError = 0, long DownSequence = 0, string Device = "keyboard", long DownSubmittedMs = 0);
 
-public readonly record struct OwnedKeyCommand(ushort Scancode, ushort Vk, bool IsDown, bool Extended = false);
-// SubmittedCount is a completed logical prefix; an already-unowned Up needs no native call.
-public readonly record struct OwnedKeySubmission(uint SubmittedCount, int ErrorCode, bool DeferredByPhysicalHold = false);
-public sealed record OwnedKeySnapshot(InputOwner Owner, ushort Scancode, ushort Vk, bool Extended = false, bool ReleaseDeferred = false);
-
-/// <summary>
-/// Serializes native submission and ownership changes. The caller supplies normalized keys
-/// and the native boundary; this class never calls an operating system API.
-/// </summary>
+/// <summary>One transaction ledger. Native boundaries run under its gate; consumers only pull immutable receipts.</summary>
 public sealed class InputOwnershipRegistry
 {
-    private sealed record HeldKey(InputOwner Owner, ushort Scancode, ushort Vk, bool Extended,
-        Func<IReadOnlyList<OwnedKeyCommand>, OwnedKeySubmission> Sender, bool AffectsPhysicalKeyState)
+    private sealed class HeldKey(InputOwner owner, OwnedKeyCommand command,
+        Func<IReadOnlyList<OwnedKeyCommand>, OwnedKeySubmission> sender, bool physical, InputRoute route,
+        long epoch, long generation)
     {
-        public bool ReleaseDeferred { get; set; }
+        public InputOwner Owner = owner;
+        public OwnedKeyCommand Command = command;
+        public Func<IReadOnlyList<OwnedKeyCommand>, OwnedKeySubmission> Sender = sender;
+        public bool Physical = physical;
+        public InputRoute Route = route;
+        public long Epoch = epoch, AdmissionGeneration = generation, ReleaseGeneration, Deadline = long.MaxValue, NextMs, DownSequence, DownSubmittedMs;
+        public int Attempts, Error;
+        public int MaxAttempts = 3, IntervalMs = 10;
+        public bool ReceiptConsumerRetired;
+        public InputLeaseStatus Status = InputLeaseStatus.Held;
+        public InputLeaseStatus? InvalidRoute;
+        public bool Deferred => Status is InputLeaseStatus.DeferredHeld or InputLeaseStatus.DeferredUnknown;
     }
-
     private readonly object _gate = new();
     private readonly List<HeldKey> _held = [];
-    private HeldKey[] _deferredSnapshot = [];
-    private const int OwnershipConflict = 170; // ERROR_BUSY
-
-    private void PublishDeferredSnapshot() =>
-        Volatile.Write(ref _deferredSnapshot, _held.Where(key => key.ReleaseDeferred).ToArray());
-
-    private static bool Matches(ushort scancode, ushort vk, bool extended, HeldKey key) =>
-        scancode != 0 || key.Scancode != 0
-            ? scancode == key.Scancode && extended == key.Extended
-            : vk != 0 && vk == key.Vk;
-
-    public bool IsHeld(ushort scancode, ushort vk, InputOwner? owner = null, bool extended = false)
+    private readonly Dictionary<long, InputLeaseReceipt> _completed = [];
+    // Only this closing episode, bounded by admission's outstanding-lease reservation.
+    private readonly Dictionary<long, InputLeaseReceipt> _shutdownCompleted = [];
+    private readonly Dictionary<long, (int Attempts, int Interval)> _policies = [];
+    private InputInFlight[] _inFlight = [];
+    private InputRegistrySnapshot _published = new(false, 0, long.MaxValue,
+        Array.AsReadOnly(Array.Empty<OwnedKeySnapshot>()), Array.AsReadOnly(Array.Empty<InputInFlight>()),
+        Array.AsReadOnly(Array.Empty<InputLeaseReceipt>()));
+    private readonly Func<long> _now;
+    private static long _nextLease;
+    private long _sequence, _admissionGeneration, _deadline = long.MaxValue;
+    private long _acknowledgedCount;
+    private InputLeaseReceipt? _lastAcknowledged;
+    private const int MaxReceipts = 4096;
+    public InputOwnershipRegistry(Func<long>? monotonicMilliseconds = null) => _now = monotonicMilliseconds ?? (() => Environment.TickCount64);
+    public bool IsClosing => Volatile.Read(ref _admissionGeneration) != 0;
+    public void ConfigureReleasePolicy(InputOwner owner, int attempts, int intervalMs)
     {
-        lock (_gate)
-            return _held.Any(key => (owner == null || ReferenceEquals(owner, key.Owner)) && Matches(scancode, vk, extended, key));
+        if (attempts < 1 || intervalMs < 1) throw new ArgumentOutOfRangeException(nameof(attempts));
+        lock (_gate) _policies[owner.Id] = (attempts, intervalMs);
     }
-
-    public IReadOnlyList<OwnedKeySnapshot> Snapshot()
+    public InputRegistrySnapshot CapturePublishedSnapshot() => Volatile.Read(ref _published) with
+    { Closing = IsClosing, AdmissionGeneration = Volatile.Read(ref _admissionGeneration), DeadlineMs = Volatile.Read(ref _deadline) };
+    public void FreezeAdmission(long deadlineMs)
     {
-        lock (_gate)
-            return _held.Select(key => new OwnedKeySnapshot(key.Owner, key.Scancode, key.Vk, key.Extended, key.ReleaseDeferred)).ToArray();
+        // Never wait for a possibly blocked native transaction to close admission.
+        long current;
+        do { current = Volatile.Read(ref _deadline); if (current <= deadlineMs) break; }
+        while (Interlocked.CompareExchange(ref _deadline, deadlineMs, current) != current);
+        // Publish the cleanup deadline before the closing linearization point.
+        Interlocked.CompareExchange(ref _admissionGeneration, 1, 0);
     }
-
-    public OwnedKeySubmission Submit(InputOwner owner, IReadOnlyList<OwnedKeyCommand> commands,
-        Func<IReadOnlyList<OwnedKeyCommand>, OwnedKeySubmission> sender,
-        Func<ushort, ushort, bool> physicalGuard, bool affectsPhysicalKeyState = true)
-        => Submit(owner, commands, sender, (scan, vk, _) => physicalGuard(scan, vk), affectsPhysicalKeyState);
-
-    public OwnedKeySubmission Submit(InputOwner owner, IReadOnlyList<OwnedKeyCommand> commands,
-        Func<IReadOnlyList<OwnedKeyCommand>, OwnedKeySubmission> sender,
-        Func<ushort, ushort, bool, bool> physicalGuard, bool affectsPhysicalKeyState = true)
-        => SubmitCore(owner, commands, sender, physicalGuard, affectsPhysicalKeyState, scheduleCatchup: true);
-
-    private OwnedKeySubmission SubmitCore(InputOwner owner, IReadOnlyList<OwnedKeyCommand> commands,
-        Func<IReadOnlyList<OwnedKeyCommand>, OwnedKeySubmission> sender,
-        Func<ushort, ushort, bool, bool> physicalGuard, bool affectsPhysicalKeyState, bool scheduleCatchup)
+    private static OwnedKeySnapshot CreateSnapshot(HeldKey k, InputLeaseStatus? status = null) => new(k.Owner,
+            k.Command.Scancode, k.Command.Vk, k.Command.Extended, k.Deferred, k.Command.LeaseId, k.Route, k.Epoch,
+            k.AdmissionGeneration, status ?? k.InvalidRoute ?? k.Status, k.Attempts, k.ReleaseGeneration, k.Deadline, k.NextMs, k.Error,
+            k.DownSequence, k.Command.Device, k.DownSubmittedMs);
+    private void Publish() => Volatile.Write(ref _published, new(IsClosing, Volatile.Read(ref _admissionGeneration),
+        Volatile.Read(ref _deadline), Array.AsReadOnly(_held.Select(k => CreateSnapshot(k)).ToArray()), Array.AsReadOnly(_inFlight.ToArray()),
+        Array.AsReadOnly(_completed.Values.ToArray()), _acknowledgedCount, _lastAcknowledged, Array.AsReadOnly(_shutdownCompleted.Values.ToArray())));
+    private static bool Matches(OwnedKeyCommand command, HeldKey key) => command.Device == key.Command.Device &&
+        (command.Scancode != 0 || key.Command.Scancode != 0
+            ? command.Scancode == key.Command.Scancode && command.Extended == key.Command.Extended
+            : command.Vk != 0 && command.Vk == key.Command.Vk);
+    public bool IsHeld(ushort scan, ushort vk, InputOwner? owner = null, bool extended = false) =>
+        Snapshot().Any(k => k.Device == "keyboard" && (owner == null || ReferenceEquals(owner, k.Owner)) &&
+            (scan != 0 || k.Scancode != 0 ? scan == k.Scancode && extended == k.Extended : vk != 0 && vk == k.Vk));
+    public IReadOnlyList<OwnedKeySnapshot> Snapshot() => CapturePublishedSnapshot().Leases;
+    public InputLeaseReceipt? GetReceipt(InputOwner owner, long leaseId) => CapturePublishedSnapshot().CompletedReceipts
+        .FirstOrDefault(r => r.LeaseId == leaseId && ReferenceEquals(r.Owner, owner));
+    public void AcknowledgeReceipt(InputOwner owner, long leaseId)
+    {
+        lock (_gate) { if (_completed.TryGetValue(leaseId, out var r) && ReferenceEquals(r.Owner, owner)) { _completed.Remove(leaseId); Acknowledge(r); } Publish(); }
+    }
+    private void Acknowledge(InputLeaseReceipt receipt) { _acknowledgedCount++; _lastAcknowledged = receipt; }
+    // Explicit producer handoff, never inferred from names. Future completion of these exact leases is pre-acknowledged.
+    public void RetireOwner(InputOwner owner)
+    {
+        owner.CloseAdmission();
+        lock (_gate)
+        {
+            foreach (var key in _held.Where(k => ReferenceEquals(k.Owner, owner))) key.ReceiptConsumerRetired = true;
+            foreach (var receipt in _completed.Values.Where(r => ReferenceEquals(r.Owner, owner)).ToArray())
+            { _completed.Remove(receipt.LeaseId); Acknowledge(receipt); }
+            _policies.Remove(owner.Id); Publish();
+        }
+    }
+    public void RestartRelease(InputOwner owner, long leaseId)
     {
         lock (_gate)
         {
-            // Preview only a contiguous logical prefix. Never skip a conflicting Down and
-            // then report later commands as part of SendInput's successful prefix.
+            var k = _held.Find(k => k.Command.LeaseId == leaseId && ReferenceEquals(k.Owner, owner));
+            if (k == null || IsClosing || k.InvalidRoute != null) return;
+            k.ReleaseGeneration++; k.Attempts = 0; k.NextMs = 0; k.Deadline = _now() + 2000; k.Status = InputLeaseStatus.Held; Publish();
+        }
+    }
+    public OwnedKeySubmission Submit(InputOwner owner, IReadOnlyList<OwnedKeyCommand> commands,
+        Func<IReadOnlyList<OwnedKeyCommand>, OwnedKeySubmission> sender, Func<ushort, ushort, bool> guard,
+        bool affectsPhysicalKeyState = true) => Submit(owner, commands, sender, (s, v, _) => guard(s, v), affectsPhysicalKeyState);
+    public OwnedKeySubmission Submit(InputOwner owner, IReadOnlyList<OwnedKeyCommand> commands,
+        Func<IReadOnlyList<OwnedKeyCommand>, OwnedKeySubmission> sender, Func<ushort, ushort, bool, bool> guard,
+        bool affectsPhysicalKeyState = true, InputRoute? route = null,
+        Func<ushort, ushort, bool, long, InputPhysicalObservation>? observationProvider = null,
+        long deadlineMs = long.MaxValue)
+    {
+        lock (_gate)
+        {
+            var operations = new List<(OwnedKeyCommand Command, HeldKey? Key, Func<IReadOnlyList<OwnedKeyCommand>, OwnedKeySubmission>? Sender)>();
             var preview = new List<HeldKey>(_held);
-            var accepted = new List<(OwnedKeyCommand Command, Func<IReadOnlyList<OwnedKeyCommand>, OwnedKeySubmission>? Sender)>();
-            bool deferred = false;
-            HeldKey? physicalBlock = null;
+            var receipts = new List<InputLeaseReceipt>();
+            InputLeaseStatus blocked = InputLeaseStatus.Failed;
+            HeldKey? blockedKey = null;
+            int reservedDowns = 0;
             foreach (var command in commands)
             {
                 if (command.Scancode == 0 && command.Vk == 0) break;
-                var held = preview.Find(key => Matches(command.Scancode, command.Vk, command.Extended, key));
-                if (command.IsDown && held != null && !ReferenceEquals(held.Owner, owner)) break;
-
-                bool owned = held != null && ReferenceEquals(held.Owner, owner);
-                // A protected Up is still owed. Stop at this prefix and keep its lease
-                // and route until a later retry can actually submit the original Up.
-                if (!command.IsDown && owned && held!.AffectsPhysicalKeyState &&
-                    physicalGuard(held.Scancode, held.Vk, held.Extended))
+                var key = preview.Find(k => Matches(command, k));
+                if (command.IsDown)
                 {
-                    deferred = true;
-                    physicalBlock = held;
-                    break;
+                    // Repeated Down while held is rejected, even for the same owner. Every accepted Down is a new lease.
+                    if (key != null) { blocked = InputLeaseStatus.StaleLease; break; }
+                    long admissionGeneration = Volatile.Read(ref _admissionGeneration);
+                    if (admissionGeneration != 0 || owner.IsClosing || _completed.Count + _held.Count + reservedDowns >= MaxReceipts)
+                    { blocked = InputLeaseStatus.AdmissionClosed; break; }
+                    var observation = affectsPhysicalKeyState ? observationProvider?.Invoke(command.Scancode, command.Vk, command.Extended, 0) : null;
+                    if (observation is { Available: false }) { blocked = InputLeaseStatus.HookUnavailable; break; }
+                    var leased = command with { LeaseId = Interlocked.Increment(ref _nextLease) };
+                    key = new(owner, leased, sender, affectsPhysicalKeyState, route ?? new("unspecified"), observation?.Epoch ?? 0,
+                        admissionGeneration);
+                    if (_policies.TryGetValue(owner.Id, out var policy)) { key.MaxAttempts = policy.Attempts; key.IntervalMs = policy.Interval; }
+                    preview.Add(key);
+                    operations.Add((leased, key, sender));
+                    reservedDowns++;
                 }
-                var nativeCommand = !command.IsDown && owned
-                    ? new OwnedKeyCommand(held!.Scancode, held.Vk, false, held.Extended) : command;
-                accepted.Add((nativeCommand, command.IsDown ? sender : owned ? held!.Sender : null));
-
-                if (command.IsDown && held == null)
-                    preview.Add(new(owner, command.Scancode, command.Vk, command.Extended, sender, affectsPhysicalKeyState));
-                else if (!command.IsDown && owned)
-                    preview.Remove(held!);
-            }
-
-            // Adjacent commands sharing a route remain batched. Every owned Up uses
-            // the sender captured by its Down, including the original background HWND.
-            int completed = 0;
-            while (completed < accepted.Count)
-            {
-                var route = accepted[completed].Sender;
-                if (route == null) { completed++; continue; }
-                int end = completed + 1;
-                while (end < accepted.Count && accepted[end].Sender == route) end++;
-                var batch = accepted.Skip(completed).Take(end - completed).Select(item => item.Command).ToArray();
-                // Entering a native attempt consumes this physical deferral period.
-                // Keep its snapshot published throughout the guard checks above: a
-                // physical Up during a ticket's Held -> deferred path must still see it.
-                foreach (var command in batch.Where(command => !command.IsDown))
+                else
                 {
-                    var held = _held.Find(key => ReferenceEquals(key.Owner, owner) &&
-                        Matches(command.Scancode, command.Vk, command.Extended, key));
-                    if (held != null) held.ReleaseDeferred = false;
-                }
-                PublishDeferredSnapshot();
-                OwnedKeySubmission submission;
-                try { submission = route(batch); }
-                catch
-                {
-                    // Earlier route segments already committed their successful prefix.
-                    // Preserve that evidence even when a later native sender throws.
-                    return new((uint)completed, 31); // ERROR_GEN_FAILURE
-                }
-                int sent = (int)Math.Min(submission.SubmittedCount, (uint)batch.Length);
-                foreach (var command in batch.Take(sent))
-                {
-                    var held = _held.Find(key => Matches(command.Scancode, command.Vk, command.Extended, key));
-                    if (command.IsDown && held == null)
-                        _held.Add(new(owner, command.Scancode, command.Vk, command.Extended, route, affectsPhysicalKeyState));
-                    else if (!command.IsDown && held != null && ReferenceEquals(held.Owner, owner))
-                        _held.Remove(held);
-                }
-                PublishDeferredSnapshot();
-                completed += sent;
-                if (sent < batch.Length) return new((uint)completed, submission.ErrorCode, submission.DeferredByPhysicalHold);
-            }
-            if (deferred)
-            {
-                // The whole unsubmitted suffix is postponed, rather than counted as
-                // native failures. Its owned Ups also need a physical-Up recovery ticket.
-                foreach (var command in commands.Skip(completed).Where(command => !command.IsDown))
-                {
-                    var held = _held.Find(key => ReferenceEquals(key.Owner, owner) &&
-                        Matches(command.Scancode, command.Vk, command.Extended, key));
-                    if (held != null) held.ReleaseDeferred = true;
-                }
-                PublishDeferredSnapshot();
-                if (scheduleCatchup)
-                {
-                    try
+                    if (command.LeaseId != 0 && _completed.TryGetValue(command.LeaseId, out var prior) && ReferenceEquals(prior.Owner, owner))
+                    { operations.Add((command, null, null)); continue; }
+                    if (key == null || !ReferenceEquals(key.Owner, owner) || command.LeaseId != 0 && key.Command.LeaseId != command.LeaseId)
                     {
-                        // The physical Up may have arrived after the first guard check
-                        // but before publication, so its hook could have seen no ticket.
-                        // One catch-up ticket closes that race without a polling worker.
-                        if (!physicalGuard(physicalBlock!.Scancode, physicalBlock.Vk, physicalBlock.Extended))
+                        if (command.LeaseId != 0) { blocked = InputLeaseStatus.StaleLease; break; }
+                        operations.Add((command, null, null)); continue; // legacy unowned Up has no native effect
+                    }
+                    blockedKey = key;
+                    if (key.InvalidRoute is { } invalidRoute) { blocked = invalidRoute; break; }
+                    long now = _now();
+                    if (key.Deadline == long.MaxValue) { key.Deadline = now + 2000; key.ReleaseGeneration++; }
+                    key.Deadline = Math.Min(key.Deadline, deadlineMs);
+                    if (now >= Math.Min(key.Deadline, Volatile.Read(ref _deadline))) { blocked = InputLeaseStatus.DeadlineExceededUnresolved; break; }
+                    if (key.Status is InputLeaseStatus.TargetGoneUnresolved or InputLeaseStatus.RouteUnknown) { blocked = key.Status; break; }
+                    if (key.Attempts >= key.MaxAttempts) { blocked = InputLeaseStatus.ExhaustedUnresolved; break; }
+                    if (now < key.NextMs) { blocked = InputLeaseStatus.RetryWaiting; break; }
+                    if (key.Physical)
+                    {
+                        var observation = observationProvider?.Invoke(key.Command.Scancode, key.Command.Vk, key.Command.Extended, key.Epoch);
+                        bool unknown = observation is { Available: false } || observation?.State == InputPhysicalState.Unknown;
+                        bool held = observation?.State == InputPhysicalState.Held;
+                        if (observation == null) held = guard(key.Command.Scancode, key.Command.Vk, key.Command.Extended);
+                        if (unknown || held) { blocked = unknown ? InputLeaseStatus.DeferredUnknown : InputLeaseStatus.DeferredHeld; break; }
+                    }
+                    operations.Add((key.Command with { IsDown = false }, key, key.Sender));
+                    preview.Remove(key); blockedKey = null;
+                }
+            }
+            int completed = 0, error = 0;
+            while (completed < operations.Count)
+            {
+                var op = operations[completed];
+                if (op.Sender == null)
+                {
+                    if (op.Command.LeaseId != 0 && _completed.TryGetValue(op.Command.LeaseId, out var prior))
+                        receipts.Add(prior with { Status = InputLeaseStatus.DischargedByPriorReceipt });
+                    else receipts.Add(new(0, owner, InputLeaseStatus.DischargedByPriorReceipt, ++_sequence, _now()));
+                    completed++; continue;
+                }
+                int end = completed + 1;
+                while (end < operations.Count && operations[end].Sender == op.Sender) end++;
+                var segment = operations.Skip(completed).Take(end - completed).ToArray();
+                // Recheck the irreversible boundary. Freeze can race after this point; in-flight captures that admitted attempt.
+                int allowed = segment.Length;
+                for (int i = 0; i < segment.Length; i++)
+                    if (segment[i].Command.IsDown && (IsClosing || owner.IsClosing) || !segment[i].Command.IsDown && _now() >= Math.Min(segment[i].Key!.Deadline, Volatile.Read(ref _deadline)))
+                    { allowed = i; blocked = segment[i].Command.IsDown ? InputLeaseStatus.AdmissionClosed : InputLeaseStatus.DeadlineExceededUnresolved; blockedKey = segment[i].Key; break; }
+                segment = segment.Take(allowed).ToArray();
+                if (segment.Length == 0) break;
+                _inFlight = segment.Select(o => new InputInFlight(o.Command.LeaseId, owner, o.Command, o.Key!.Route,
+                    o.Key.Epoch, o.Key.AdmissionGeneration, _now(), ++_sequence)).ToArray();
+                foreach (var item in segment.Where(o => !o.Command.IsDown))
+                { item.Key!.Attempts++; item.Key.NextMs = _now() + item.Key.IntervalMs; item.Key.Status = InputLeaseStatus.InFlightUnknown; }
+                Publish();
+                OwnedKeySubmission result;
+                try { result = op.Sender(segment.Select(o => o.Command).ToArray()); }
+                catch { result = new(0, 31); }
+                int sent = (int)Math.Min(result.SubmittedCount, (uint)segment.Length);
+                for (int i = 0; i < segment.Length; i++)
+                {
+                    var item = segment[i]; var key = item.Key!;
+                    var status = i < sent ? item.Command.IsDown ? InputLeaseStatus.NativeDownSubmitted : InputLeaseStatus.NativeUpSubmitted
+                        : item.Command.IsDown && IsClosing ? InputLeaseStatus.AdmissionClosed
+                        : result.ErrorCode == 1400 ? InputLeaseStatus.TargetGoneUnresolved : key.Attempts >= key.MaxAttempts ? InputLeaseStatus.ExhaustedUnresolved : InputLeaseStatus.Failed;
+                    long sequence = ++_sequence, submittedMs = _now();
+                    if (i < sent && item.Command.IsDown) { key.DownSequence = sequence; key.DownSubmittedMs = submittedMs; }
+                    var receipt = new InputLeaseReceipt(item.Command.LeaseId, owner, status, sequence, submittedMs, key.Attempts,
+                        result.ErrorCode, key.ReleaseGeneration, CreateSnapshot(key, status));
+                    receipts.Add(receipt);
+                    if (i < sent)
+                    {
+                        if (item.Command.IsDown)
                         {
-                            var retry = CaptureDeferredReleases(physicalGuard);
-                            if (retry != null) ThreadPool.QueueUserWorkItem(_ => retry());
+                            // A pre-freeze native Down may return after the cooperative deadline.
+                            // Keep its accepted-prefix evidence and obligation; do not start a compensating late Up.
+                            key.Status = IsClosing && submittedMs >= Volatile.Read(ref _deadline)
+                                ? InputLeaseStatus.DeadlineExceededUnresolved : InputLeaseStatus.Held;
+                            _held.Add(key);
+                        }
+                        else
+                        {
+                            _held.Remove(key);
+                            if (IsClosing) _shutdownCompleted[key.Command.LeaseId] = receipt;
+                            if (key.ReceiptConsumerRetired) Acknowledge(receipt); else _completed[key.Command.LeaseId] = receipt;
                         }
                     }
-                    catch
+                    else if (!item.Command.IsDown)
                     {
-                        // A failed guard cannot prove release is safe; retain the lease.
+                        key.Status = status; key.Error = result.ErrorCode;
+                        if (status is InputLeaseStatus.TargetGoneUnresolved or InputLeaseStatus.RouteUnknown) key.InvalidRoute = status;
                     }
                 }
+                _inFlight = []; Publish(); completed += sent; error = result.ErrorCode;
+                if (sent < segment.Length || allowed < end - (completed - sent)) break;
             }
-            return new((uint)completed, !deferred && accepted.Count < commands.Count ? OwnershipConflict : 0, deferred);
+            bool deferred = blocked is InputLeaseStatus.DeferredHeld or InputLeaseStatus.DeferredUnknown;
+            if (completed < commands.Count && receipts.Count <= completed)
+            {
+                if (blockedKey != null) { blockedKey.Status = blocked; Publish(); }
+                receipts.Add(new(blockedKey?.Command.LeaseId ?? commands[completed].LeaseId, owner, blocked,
+                    ++_sequence, _now(), blockedKey?.Attempts ?? 0, error, blockedKey?.ReleaseGeneration ?? 0));
+            }
+            // Publish a deferred suffix as well: each original obligation survives a partial batch.
+            if (deferred)
+                foreach (var command in commands.Skip(completed).Where(c => !c.IsDown))
+                {
+                    var k = _held.Find(k => ReferenceEquals(k.Owner, owner) && Matches(command, k) && (command.LeaseId == 0 || command.LeaseId == k.Command.LeaseId));
+                    if (k != null && k.InvalidRoute == null) k.Status = blocked;
+                }
+            Publish();
+            if (deferred && blockedKey != null)
+            {
+                try
+                {
+                    var physical = observationProvider?.Invoke(blockedKey.Command.Scancode, blockedKey.Command.Vk, blockedKey.Command.Extended, blockedKey.Epoch);
+                    bool safe = physical != null ? physical.Available && physical.State is InputPhysicalState.Released or InputPhysicalState.NoDownSeen
+                        : !guard(blockedKey.Command.Scancode, blockedKey.Command.Vk, blockedKey.Command.Extended);
+                    if (safe)
+                    {
+                        var pending = Snapshot().Where(k => k.ReleaseDeferred).ToArray();
+                        _ = RecoverLeasesAsync(pending, guard, observationProvider, deadlineMs);
+                    }
+                }
+                catch { /* An unavailable observation retains the exact obligation. */ }
+            }
+            return new((uint)completed, error != 0 ? error : completed < commands.Count && !deferred ? 170 : 0, deferred,
+                Array.AsReadOnly(receipts.ToArray()));
         }
     }
-
-    public int ReleaseOwned(InputOwner owner, Func<ushort, ushort, bool> physicalGuard) => Release(owner, physicalGuard);
-    public int ReleaseAll(Func<ushort, ushort, bool> physicalGuard) => Release(null, physicalGuard);
-    public int ReleaseOwned(InputOwner owner, Func<ushort, ushort, bool, bool> physicalGuard) => Release(owner, physicalGuard);
-    public int ReleaseAll(Func<ushort, ushort, bool, bool> physicalGuard) => Release(null, physicalGuard);
-    internal int ReleaseModifiers(Func<ushort, ushort, bool> physicalGuard) => Release(null, physicalGuard,
-        key => key.Vk is 0x10 or 0x11 or 0x12 or 0xA0 or 0xA1 or 0xA2 or 0xA3 or 0xA4 or 0xA5);
-    internal int ReleaseModifiers(Func<ushort, ushort, bool, bool> physicalGuard) => Release(null, physicalGuard,
-        key => key.Vk is 0x10 or 0x11 or 0x12 or 0xA0 or 0xA1 or 0xA2 or 0xA3 or 0xA4 or 0xA5);
-
-    private int Release(InputOwner? owner, Func<ushort, ushort, bool> physicalGuard, Func<HeldKey, bool>? predicate = null)
-        => Release(owner, (scan, vk, _) => physicalGuard(scan, vk), predicate);
-
-    private int Release(InputOwner? owner, Func<ushort, ushort, bool, bool> physicalGuard, Func<HeldKey, bool>? predicate = null)
+    public int ReleaseOwned(InputOwner owner, Func<ushort, ushort, bool> guard) => Release(owner, (s,v,_) => guard(s,v));
+    public int ReleaseAll(Func<ushort, ushort, bool> guard) => Release(null, (s,v,_) => guard(s,v));
+    public int ReleaseOwned(InputOwner owner, Func<ushort, ushort, bool, bool> guard,
+        Func<ushort, ushort, bool, long, InputPhysicalObservation>? observation = null) => Release(owner, guard, observation);
+    public int ReleaseAll(Func<ushort, ushort, bool, bool> guard,
+        Func<ushort, ushort, bool, long, InputPhysicalObservation>? observation = null,
+        long deadlineMs = long.MaxValue) => Release(null, guard, observation, deadlineMs: deadlineMs);
+    public int ReleaseLeases(IReadOnlyList<OwnedKeySnapshot> leases, Func<ushort, ushort, bool, bool> guard,
+        Func<ushort, ushort, bool, long, InputPhysicalObservation>? observation = null, long deadlineMs = long.MaxValue)
+    {
+        var identities = leases.Select(k => (k.Owner.Id, k.LeaseId)).ToHashSet();
+        return Release(null, guard, observation, k => identities.Contains((k.Owner.Id, k.Command.LeaseId)), deadlineMs);
+    }
+    public Task RecoverLeasesAsync(IReadOnlyList<OwnedKeySnapshot> captured, Func<ushort, ushort, bool, bool> guard,
+        Func<ushort, ushort, bool, long, InputPhysicalObservation>? observation = null,
+        long deadlineMs = long.MaxValue, bool initialAttempt = true)
+    {
+        // Copy the immutable identities before dispatch. A replacement lease is never admitted to this recovery episode.
+        var identities = captured.Select(k => (k.Owner.Id, k.LeaseId)).ToHashSet();
+        return Task.Run(async () =>
+        {
+            bool first = initialAttempt;
+            while (_now() < deadlineMs)
+            {
+                var eligible = Snapshot().Where(k => identities.Contains((k.Owner.Id, k.LeaseId)) &&
+                    (first && k.ReleaseDeferred || k.Status is InputLeaseStatus.Failed or InputLeaseStatus.RetryWaiting)).ToArray();
+                first = false;
+                if (eligible.Length == 0) break;
+                ReleaseLeases(eligible, guard, observation, deadlineMs);
+                var retrying = Snapshot().Where(k => identities.Contains((k.Owner.Id, k.LeaseId)) &&
+                    k.Status is InputLeaseStatus.Failed or InputLeaseStatus.RetryWaiting).ToArray();
+                if (retrying.Length == 0) break;
+                long nextMs = retrying.Min(k => Math.Min(k.NextAttemptMs, k.ReleaseDeadlineMs));
+                long delay = Math.Min(Math.Max(1, nextMs - _now()), Math.Max(1, deadlineMs - _now()));
+                await Task.Delay((int)Math.Min(1000, delay)).ConfigureAwait(false);
+            }
+        });
+    }
+    private int Release(InputOwner? owner, Func<ushort, ushort, bool, bool> guard,
+        Func<ushort, ushort, bool, long, InputPhysicalObservation>? observation = null, Func<HeldKey, bool>? predicate = null,
+        long deadlineMs = long.MaxValue)
     {
         lock (_gate)
         {
             int released = 0;
-            // The snapshot and its releases remain inside the ownership lock, so no new
-            // owner can acquire a key between enumeration and its old owner's KeyUp.
-            foreach (var held in _held.Where(key => (owner == null || ReferenceEquals(key.Owner, owner)) &&
-                         (predicate == null || predicate(key))).ToArray())
-            {
-                try
-                {
-                    var up = new OwnedKeyCommand(held.Scancode, held.Vk, false, held.Extended);
-                    if (Submit(held.Owner, new[] { up }, held.Sender, physicalGuard).SubmittedCount == 1) released++;
-                }
-                catch
-                {
-                    // Keep failed/exceptional releases visible to later ordinary or
-                    // emergency cleanup. Dropping the ledger would conceal a stuck key.
-                }
-            }
+            foreach (var key in _held.Where(k => (owner == null || ReferenceEquals(owner, k.Owner)) && (predicate == null || predicate(k))).ToArray())
+                if (Submit(key.Owner, [key.Command with { IsDown = false }], key.Sender, guard, key.Physical, key.Route, observation, deadlineMs).SubmittedCount == 1) released++;
             return released;
         }
     }
-
-    /// <summary>Lock-free capture for the hook; an old ticket cannot release a newer lease.</summary>
-    public Action? CaptureDeferredReleases(Func<ushort, ushort, bool, bool> physicalGuard)
+    internal int ReleaseModifiers(Func<ushort, ushort, bool> guard) => ReleaseModifiers((s,v,_) => guard(s,v));
+    internal int ReleaseModifiers(Func<ushort, ushort, bool, bool> guard,
+        Func<ushort, ushort, bool, long, InputPhysicalObservation>? observation = null) => Release(null, guard, observation, predicate:
+        k => k.Command.Vk is 0x10 or 0x11 or 0x12 or 0xA0 or 0xA1 or 0xA2 or 0xA3 or 0xA4 or 0xA5);
+    public Action? CaptureDeferredReleases(Func<ushort, ushort, bool, bool> guard,
+        Func<ushort, ushort, bool, long, InputPhysicalObservation>? observation = null, long deadlineMs = long.MaxValue)
     {
-        // Never take _gate in the hook: a worker can hold it inside SendInput while
-        // Windows waits for that hook to return. Only the queued ticket may take it.
-        var pending = Volatile.Read(ref _deferredSnapshot);
+        var pending = Snapshot().Where(k => k.ReleaseDeferred).ToArray();
         if (pending.Length == 0) return null;
         return () =>
         {
             lock (_gate)
-            foreach (var held in pending)
+            foreach (var snapshot in pending)
             {
-                if (!held.ReleaseDeferred || !_held.Any(key => ReferenceEquals(key, held))) continue;
-                try
-                {
-                    // Keep this ticket visible if the guard still sees Held. SubmitCore
-                    // consumes it immediately before native Up, so a native failure
-                    // stays owned without retrying on unrelated physical Up events.
-                    SubmitCore(held.Owner, new[] { new OwnedKeyCommand(held.Scancode, held.Vk, false, held.Extended) },
-                        held.Sender, physicalGuard, held.AffectsPhysicalKeyState, scheduleCatchup: false);
-                }
-                catch
-                {
-                    // Ordinary cleanup still sees the original failed release.
-                }
+                var k = _held.Find(k => k.Command.LeaseId == snapshot.LeaseId && ReferenceEquals(k.Owner, snapshot.Owner));
+                if (k != null && k.Deferred) Submit(k.Owner, [k.Command with { IsDown = false }], k.Sender, guard, k.Physical, k.Route, observation, deadlineMs);
             }
         };
     }
-
-    // Compatibility-only bookkeeping for old callers. Production injection uses Submit.
-    internal void Record(InputOwner owner, ushort scancode, ushort vk, bool isDown,
+    internal void Record(InputOwner owner, ushort scan, ushort vk, bool down,
         Func<IReadOnlyList<OwnedKeyCommand>, OwnedKeySubmission> sender, bool extended = false)
     {
         lock (_gate)
         {
-            var held = _held.Find(key => Matches(scancode, vk, extended, key));
-            if (isDown && held == null) _held.Add(new(owner, scancode, vk, extended, sender, true));
-            else if (!isDown && held != null && ReferenceEquals(owner, held.Owner)) _held.Remove(held);
-            PublishDeferredSnapshot();
+            var command = new OwnedKeyCommand(scan, vk, down, extended);
+            var key = _held.Find(k => Matches(command, k));
+            if (down && key == null) _held.Add(new(owner, command with { LeaseId = Interlocked.Increment(ref _nextLease) }, sender, true, new("legacy-record"), 0, 0));
+            else if (!down && key != null && ReferenceEquals(owner, key.Owner)) _held.Remove(key);
+            Publish();
         }
     }
-
-    internal void Clear()
-    {
-        lock (_gate)
-        {
-            _held.Clear();
-            PublishDeferredSnapshot();
-        }
-    }
+    // Compatibility bookkeeping only; never called by shutdown.
+    internal void Clear() { lock (_gate) { _held.Clear(); _completed.Clear(); _shutdownCompleted.Clear(); Publish(); } }
 }

@@ -243,7 +243,8 @@ public partial class MainWindow : FluentWindow, INavigationWindow
 
     protected override void OnClosing(CancelEventArgs e)
     {
-        ViewModel.ClosingCommand.Execute(null);
+        // App owns the admission barrier and saves configuration within its common
+        // asynchronous shutdown deadline while the dispatcher still pumps hook messages.
         base.OnClosing(e);
     }
 

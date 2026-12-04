@@ -2,6 +2,7 @@ using System;
 using System.Diagnostics;
 using System.Linq;
 using System.Threading;
+using System.Threading.Tasks;
 using BetterPetitPlanet.Core.Config;
 using BetterPetitPlanet.Core.Process;
 using BetterPetitPlanet.GameTask.AutoPick.Ocr;
@@ -26,6 +27,9 @@ public sealed class AutoPickTrigger : ITaskTrigger, IDisposable
     private bool _lastForegroundState = true;
     private readonly object _lifecycleGate = new();
     private int _inputGeneration;
+    private int _closing;
+    private int _disposed;
+    public Task Completion => _inputChannel.Completion;
 
     private volatile bool _musicSuppressed;
     public bool MusicSuppressed
@@ -33,8 +37,10 @@ public sealed class AutoPickTrigger : ITaskTrigger, IDisposable
         get => _musicSuppressed;
         set
         {
+            if (Volatile.Read(ref _closing) != 0) return;
             lock (_lifecycleGate)
             {
+                if (Volatile.Read(ref _closing) != 0) return;
                 if (_musicSuppressed == value) return;
                 _musicSuppressed = value;
                 Interlocked.Increment(ref _inputGeneration);
@@ -55,8 +61,10 @@ public sealed class AutoPickTrigger : ITaskTrigger, IDisposable
         get => _isEnabled;
         set
         {
+            if (Volatile.Read(ref _closing) != 0) return;
             lock (_lifecycleGate)
             {
+                if (Volatile.Read(ref _closing) != 0) return;
                 if (_isEnabled == value) return;
                 _isEnabled = value;
                 Interlocked.Increment(ref _inputGeneration);
@@ -116,7 +124,7 @@ public sealed class AutoPickTrigger : ITaskTrigger, IDisposable
     public void OnCapture(CaptureContent content)
     {
         int inputGeneration = Volatile.Read(ref _inputGeneration);
-        if (MusicSuppressed || !IsEnabled || !content.IsValid)
+        if (Volatile.Read(ref _closing) != 0 || MusicSuppressed || !IsEnabled || !content.IsValid)
         {
             return;
         }
@@ -290,7 +298,7 @@ public sealed class AutoPickTrigger : ITaskTrigger, IDisposable
             {
                 // OCR may finish after a disable/suppress/re-enable cycle. Do not let
                 // that old frame enqueue a fresh task in the new input generation.
-                if (inputGeneration != _inputGeneration || MusicSuppressed || !IsEnabled) return;
+                if (Volatile.Read(ref _closing) != 0 || inputGeneration != _inputGeneration || MusicSuppressed || !IsEnabled) return;
                 triggered = _inputChannel.TryTrigger(
                     config.PickKey,
                     config.PressDurationMs,
@@ -308,7 +316,7 @@ public sealed class AutoPickTrigger : ITaskTrigger, IDisposable
                     _totalCaptureFrames, config.PickKey, config.PressDurationMs, config.CooldownMs, _pickCount);
 
                 // Optional diagnostics only: key injection is already queued above.
-                if (content.Frame != null)
+                if (Volatile.Read(ref _closing) == 0 && content.Frame != null)
                 {
                     _itemNameRecognition?.TryQueue(content.Frame);
                 }
@@ -326,12 +334,16 @@ public sealed class AutoPickTrigger : ITaskTrigger, IDisposable
 
     public void Dispose()
     {
-        lock (_lifecycleGate)
-        {
-            _isEnabled = false;
-            Interlocked.Increment(ref _inputGeneration);
-            _inputChannel.Dispose();
-            _stateTracker.Reset();
-        }
+        if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
+        RequestStop(Environment.TickCount64 + 2000);
+    }
+
+    public void RequestStop(long deadlineMs)
+    {
+        if (Interlocked.Exchange(ref _closing, 1) != 0) return;
+        _isEnabled = false;
+        _musicSuppressed = true;
+        Interlocked.Increment(ref _inputGeneration);
+        _inputChannel.RequestStop(deadlineMs);
     }
 }

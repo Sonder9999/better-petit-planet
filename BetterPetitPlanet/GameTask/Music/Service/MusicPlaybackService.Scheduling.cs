@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using BetterPetitPlanet.GameTask.Music.Rendering;
 using System.Threading;
 using System.Threading.Tasks;
@@ -48,8 +49,12 @@ public sealed partial class MusicPlaybackService
         {
             double position = _clock.PositionMs;
             var state = _state == PlayerState.Playing && position < 0 ? "preparing" : _state.ToString().ToLowerInvariant();
-            return new(_sessionId, state, position, _currentTimeline?.TotalDurationMs ?? 0,
-                _clock.Speed, _clock.HostMonotonicMs, _automatic, _revision, _scheduler.ActiveKeys);
+            var snapshot = new MusicSessionSnapshot(_sessionId, state, position, _currentTimeline?.TotalDurationMs ?? 0,
+                _clock.Speed, _clock.HostMonotonicMs, _automatic, _revision, _scheduler.ActiveKeys, _scheduler.CaptureHeldInputs());
+            // The compatibility model exposes arrays. Keep a private copy so subscribers cannot mutate published evidence.
+            Volatile.Write(ref _publishedSnapshot, snapshot with
+            { ActiveKeys = (string[])snapshot.ActiveKeys.Clone(), HeldInputs = snapshot.HeldInputs?.ToArray() });
+            return snapshot;
         }
     }
 
@@ -86,7 +91,7 @@ public sealed partial class MusicPlaybackService
 
     private void EnsureWorker()
     {
-        if (_playbackTask != null) return;
+        if (_playbackTask != null || Volatile.Read(ref _closing) != 0) return;
         // Explicit Stop can recover retained ownership even after disposal completed.
         var token = _disposed ? new CancellationToken(true) : _lifetime.Token;
         _playbackTask = Task.Run(() => PlaybackLoop(token));
@@ -122,16 +127,15 @@ public sealed partial class MusicPlaybackService
         {
             lock (_stateLock)
             {
-                _scheduler.ReleaseAll(_target, _configService.Config.Music.InputMode, restartExhausted: false);
-                _releaseOwnedKeys();
+                if (Environment.TickCount64 < Volatile.Read(ref _shutdownDeadlineMs))
+                    _scheduler.ReleaseAll(_target, _configService.Config.Music.InputMode, restartExhausted: false);
             }
-            while (true)
+            while (Environment.TickCount64 < Volatile.Read(ref _shutdownDeadlineMs))
             {
                 lock (_stateLock)
                 {
                     if (!_scheduler.HasPendingReleases)
                     {
-                        if (_disposed) { _notifications.Dispose(); _logger?.Dispose(); _lifetime.Dispose(); }
                         _playbackTask = null;
                         if (!_disposed && _state == PlayerState.Playing) EnsureWorker();
                         break;

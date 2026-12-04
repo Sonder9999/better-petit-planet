@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Linq;
 using System.Runtime.InteropServices;
+using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
 using Vanara.PInvoke;
@@ -48,10 +50,64 @@ public static class HardwareInputSimulator
     /// Returns true to defer an injected Up (observed physical hold or unavailable observation).
     /// </summary>
     public static Func<ushort, ushort, bool, bool>? PhysicalKeyGuard { get; set; }
+    public static Func<ushort, ushort, bool, long, InputPhysicalObservation>? ObservationProvider { get; set; }
+    public static Func<IntPtr, InputWindowIdentity?> WindowIdentityProvider { get; set; } = CaptureWindowIdentity;
 
     public static InputOwner MusicOwner { get; } = new("MusicPlayback");
     public static InputOwner LegacyOwner { get; } = new("Legacy");
     private static readonly InputOwnershipRegistry Ownership = new();
+    public static bool IsClosing => Ownership.IsClosing;
+    public static InputRegistrySnapshot CapturePublishedSnapshot() => Ownership.CapturePublishedSnapshot();
+    public static void FreezeAdmission(long deadlineMs) => Ownership.FreezeAdmission(deadlineMs);
+    public static InputLeaseReceipt? GetReceipt(InputOwner owner, long leaseId) => Ownership.GetReceipt(owner, leaseId);
+    public static void AcknowledgeReceipt(InputOwner owner, long leaseId) => Ownership.AcknowledgeReceipt(owner, leaseId);
+    public static void RestartRelease(InputOwner owner, long leaseId) => Ownership.RestartRelease(owner, leaseId);
+    public static void RetireOwner(InputOwner owner) => Ownership.RetireOwner(owner);
+    public static void ConfigureReleasePolicy(InputOwner owner, int attempts, int intervalMs) => Ownership.ConfigureReleasePolicy(owner, attempts, intervalMs);
+    public static Task RequestReleaseAll(long deadlineMs) => Task.Run(async () =>
+    {
+        while (Environment.TickCount64 < deadlineMs)
+        {
+            Ownership.ReleaseAll(IsUserPhysicallyHolding, ObservePhysical, deadlineMs);
+            var leases = Ownership.Snapshot();
+            if (!leases.Any(k => k.Status is InputLeaseStatus.Held or InputLeaseStatus.Failed or InputLeaseStatus.RetryWaiting)) break;
+            await Task.Delay((int)Math.Min(10, Math.Max(1, deadlineMs - Environment.TickCount64))).ConfigureAwait(false);
+        }
+    });
+    public static Task RecoverDeferredReleasesAsync(long deadlineMs)
+    {
+        var pending = Ownership.Snapshot().Where(k => k.ReleaseDeferred).ToArray();
+        return Ownership.RecoverLeasesAsync(pending, IsUserPhysicallyHolding, ObservePhysical, deadlineMs);
+    }
+
+    [DllImport("user32.dll", EntryPoint = "IsWindow")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool NativeIsWindow(IntPtr hwnd);
+    [DllImport("user32.dll", EntryPoint = "GetWindowThreadProcessId")]
+    private static extern uint NativeWindowProcess(IntPtr hwnd, out uint processId);
+    private static InputWindowIdentity? CaptureWindowIdentity(IntPtr hwnd)
+    {
+        try
+        {
+            if (hwnd == IntPtr.Zero || !NativeIsWindow(hwnd)) return null;
+            uint thread = NativeWindowProcess(hwnd, out uint pid);
+            if (thread == 0 || pid == 0) return null;
+            using var process = Process.GetProcessById((int)pid);
+            return new(hwnd, pid, thread, process.StartTime.ToUniversalTime().Ticks);
+        }
+        catch { return null; }
+    }
+    public static InputWindowIdentity? GetWindowIdentity(IntPtr hwnd)
+    {
+        try
+        {
+            var identity = WindowIdentityProvider(hwnd);
+            return identity is { ProcessId: > 0, ThreadId: > 0, ProcessStartTicks: > 0 } && identity.Handle == hwnd && hwnd != IntPtr.Zero
+                ? identity : null;
+        }
+        catch { return null; }
+    }
+    public static bool IsOriginalWindow(InputWindowIdentity? identity) => identity != null && GetWindowIdentity(identity.Handle) == identity;
 
     public static void Initialize(ILogger logger)
     {
@@ -94,8 +150,25 @@ public static class HardwareInputSimulator
         // No hook/guard is unavailable observation, so retain the release obligation.
         return PhysicalKeyGuard?.Invoke(scancode, vk, extended) ?? true;
     }
+    private static InputPhysicalObservation ObservePhysical(ushort scan, ushort vk, bool extended, long epoch)
+    {
+        if (ObservationProvider != null) return ObservationProvider(scan, vk, extended, epoch);
+        // Compatibility-only epoch zero; production installs the observer's epoch-aware provider.
+        if (PhysicalKeyGuard != null) return new(0, true, PhysicalKeyGuard(scan, vk, extended) ? InputPhysicalState.Held : InputPhysicalState.NoDownSeen);
+        return new(0, false, InputPhysicalState.Unknown);
+    }
 
-    public static Action? CaptureDeferredReleases() => Ownership.CaptureDeferredReleases(IsUserPhysicallyHolding);
+    public static Action? CaptureDeferredReleases()
+    {
+        var pending = Ownership.Snapshot().Where(k => k.ReleaseDeferred).ToArray();
+        var ticket = Ownership.CaptureDeferredReleases(IsUserPhysicallyHolding, ObservePhysical);
+        if (ticket == null) return null;
+        return () =>
+        {
+            ticket();
+            _ = Ownership.RecoverLeasesAsync(pending, IsUserPhysicallyHolding, ObservePhysical, Environment.TickCount64 + 2000, initialAttempt: false);
+        };
+    }
 
     private static readonly Dictionary<string, ushort> ScancodeTable = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -237,7 +310,10 @@ public static class HardwareInputSimulator
     public static bool SendKey(InputOwner owner, ushort scancode, ushort vk, bool isKeyUp, bool extended = false)
     {
         var key = KeyIdentity.Normalize(scancode, vk, extended);
-        return SubmitOwnedBatch(owner, new[] { new OwnedKeyCommand(key.Scancode, key.Vk, !isKeyUp, key.Extended) }).SubmittedCount == 1;
+        var result = SubmitOwnedBatch(owner, new[] { new OwnedKeyCommand(key.Scancode, key.Vk, !isKeyUp, key.Extended) });
+        if (isKeyUp && result.SubmittedCount == 1 && result.Receipts?.FirstOrDefault() is { Completed: true } receipt)
+            Ownership.AcknowledgeReceipt(owner, receipt.LeaseId);
+        return result.SubmittedCount == 1;
     }
 
     public static OwnedKeySubmission SubmitOwnedBatch(InputOwner owner, IReadOnlyList<OwnedKeyCommand> commands)
@@ -245,21 +321,26 @@ public static class HardwareInputSimulator
         var normalized = commands.Select(command =>
         {
             var key = KeyIdentity.Normalize(command.Scancode, command.Vk, command.Extended);
-            return new OwnedKeyCommand(key.Scancode, key.Vk, command.IsDown, key.Extended);
+            return command with { Scancode = key.Scancode, Vk = key.Vk, Extended = key.Extended };
         }).ToArray();
-        var submission = Ownership.Submit(owner, normalized, SendNativeBatch, IsUserPhysicallyHolding);
+        var submission = Ownership.Submit(owner, normalized, SendNativeBatch, IsUserPhysicallyHolding,
+            route: new("foreground-sendinput"), observationProvider: ObservePhysical);
         if (submission.SubmittedCount < normalized.Length)
             _logger?.LogWarning("输入提交未完成: owner={Owner}, submitted={Submitted}/{Count}, error={Error}",
                 owner, submission.SubmittedCount, normalized.Length, submission.ErrorCode);
         return submission;
     }
 
+    internal static OwnedKeySubmission SubmitRoutedBatch(InputOwner owner, IReadOnlyList<OwnedKeyCommand> commands,
+        Func<IReadOnlyList<OwnedKeyCommand>, OwnedKeySubmission> sender, InputRoute route) =>
+        Ownership.Submit(owner, commands, sender, IsUserPhysicallyHolding, false, route, ObservePhysical);
+
     private static OwnedKeySubmission SendNativeBatch(IReadOnlyList<OwnedKeyCommand> commands)
     {
         // Guard immediately before the native call, including legacy and music batches.
         // Reject only the suffix starting at the first forbidden Down, preserving prefix counts.
         int allowed = commands.Count;
-        if (ForegroundGuard?.Invoke() == false)
+        if (IsClosing || ForegroundGuard?.Invoke() == false || !ObservePhysical(0, 0, false, 0).Available)
         {
             allowed = 0;
             while (allowed < commands.Count && !commands[allowed].IsDown) allowed++;
@@ -288,11 +369,15 @@ public static class HardwareInputSimulator
     {
         if (hwnd == IntPtr.Zero) return false;
         var key = KeyIdentity.Normalize(GetScancode(keyName), GetVirtualKey(keyName));
+        var identity = GetWindowIdentity(hwnd);
+        if (identity == null) return false;
         OwnedKeySubmission Sender(IReadOnlyList<OwnedKeyCommand> commands)
         {
             uint sent = 0;
             foreach (var command in commands)
             {
+                if (!IsOriginalWindow(identity)) return new(sent, 1400);
+                if (command.IsDown && IsClosing) return new(sent, 5);
                 var lParam = (IntPtr)(1 | (command.Scancode << 16) | (command.Extended ? 1 << 24 : 0) |
                     (command.IsDown ? 0 : (1 << 30) | (1 << 31)));
                 if (!User32.PostMessage(new HWND(hwnd), command.IsDown
@@ -305,8 +390,12 @@ public static class HardwareInputSimulator
         }
         // Background messages reserve the same key as SendInput. Cleanup retains Sender
         // from the successful Down so it releases the original window, not a new target.
-        return Ownership.Submit(owner, new[] { new OwnedKeyCommand(key.Scancode, key.Vk, !isKeyUp) },
-            Sender, IsUserPhysicallyHolding, affectsPhysicalKeyState: false).SubmittedCount == 1;
+        var result = Ownership.Submit(owner, new[] { new OwnedKeyCommand(key.Scancode, key.Vk, !isKeyUp) },
+            Sender, IsUserPhysicallyHolding, affectsPhysicalKeyState: false,
+            route: new("background-postmessage", identity));
+        if (isKeyUp && result.SubmittedCount == 1 && result.Receipts?.FirstOrDefault() is { Completed: true } receipt)
+            Ownership.AcknowledgeReceipt(owner, receipt.LeaseId);
+        return result.SubmittedCount == 1;
     }
 
     public static async Task SendKeyPressAsync(string keyName, int holdDurationMs)
@@ -322,6 +411,7 @@ public static class HardwareInputSimulator
         finally
         {
             ReleaseOwnedKeys(owner);
+            RetireOwner(owner);
         }
     }
 
@@ -336,18 +426,19 @@ public static class HardwareInputSimulator
         finally
         {
             ReleaseOwnedKeys(owner);
+            RetireOwner(owner);
         }
     }
 
     /// <summary>Ordinary cleanup: release only this owner's injected keys, via their original route.</summary>
-    public static int ReleaseOwnedKeys(InputOwner owner) => Ownership.ReleaseOwned(owner, IsUserPhysicallyHolding);
+    public static int ReleaseOwnedKeys(InputOwner owner) => Ownership.ReleaseOwned(owner, IsUserPhysicallyHolding, ObservePhysical);
 
     /// <summary>Application safety/exit boundary. Failed releases remain registered for a later retry.</summary>
-    public static int EmergencyReleaseAllHeldKeys() => Ownership.ReleaseAll(IsUserPhysicallyHolding);
+    public static int EmergencyReleaseAllHeldKeys() => Ownership.ReleaseAll(IsUserPhysicallyHolding, ObservePhysical);
 
     /// <summary>Compatibility alias for application-level emergency cleanup; channels must use ReleaseOwnedKeys.</summary>
     public static int ReleaseAllHeldKeys() => EmergencyReleaseAllHeldKeys();
 
     /// <summary>Legacy safety entry: only registered modifier injections may be released.</summary>
-    public static void ReleaseStuckModifiers() => Ownership.ReleaseModifiers(IsUserPhysicallyHolding);
+    public static int ReleaseStuckModifiers() => Ownership.ReleaseModifiers(IsUserPhysicallyHolding, ObservePhysical);
 }

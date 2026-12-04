@@ -19,6 +19,7 @@ internal sealed class MusicNotificationQueue : IDisposable
     private readonly int _capacity;
     private Action? _progress;
     private int _completed;
+    private long _drainDeadlineMs = long.MaxValue;
     public Task Completion { get; }
     public MusicNotificationQueue(Action<Exception> onError, int capacity = 256, Action? onInputOverflow = null)
     {
@@ -30,8 +31,9 @@ internal sealed class MusicNotificationQueue : IDisposable
         {
             void Invoke(Action callback)
             {
+                if (Environment.TickCount64 >= Interlocked.Read(ref _drainDeadlineMs)) return;
                 try { callback(); }
-                catch (Exception ex) { onError(ex); }
+                catch (Exception ex) { try { onError(ex); } catch { } }
             }
             await foreach (var _ in _wake.Reader.ReadAllAsync())
             {
@@ -72,6 +74,14 @@ internal sealed class MusicNotificationQueue : IDisposable
 
     public void Dispose()
     {
+        RequestCompletion(Environment.TickCount64 + 2000);
+    }
+
+    public void RequestCompletion(long deadlineMs)
+    {
+        long observed;
+        do { observed = Interlocked.Read(ref _drainDeadlineMs); if (deadlineMs >= observed) break; }
+        while (Interlocked.CompareExchange(ref _drainDeadlineMs, deadlineMs, observed) != observed);
         if (Interlocked.Exchange(ref _completed, 1) != 0) return;
         _input.Writer.TryComplete();
         _wake.Writer.TryComplete();

@@ -17,10 +17,21 @@ public sealed partial class KeyInputTransports : IMusicInputTransport
     {
         _coordinateService = coordinateService ?? new InstrumentCoordinateService();
         _configService = configService;
-        _keyboardNative = keyboardNative ?? new MusicKeyboardNative();
+        _keyboardNative = keyboardNative ?? new MusicKeyboardNative(new InputOwner("MusicPlayback"));
     }
 
-    public void ReleaseOwnedKeys() => _keyboardNative.ReleaseOwnedKeys();
+    public int ReleaseOwnedKeys() => _keyboardNative.ReleaseOwnedKeys() + HardwareInputSimulator.ReleaseOwnedKeys(_mouseOwner);
+    public InputLeaseReceipt? GetReceipt(long leaseId) => _keyboardNative.GetReceipt(leaseId) ?? HardwareInputSimulator.GetReceipt(_mouseOwner, leaseId);
+    public void AcknowledgeReceipt(long leaseId)
+    { _keyboardNative.AcknowledgeReceipt(leaseId); HardwareInputSimulator.AcknowledgeReceipt(_mouseOwner, leaseId); }
+    public void RestartRelease(long leaseId)
+    { _keyboardNative.RestartRelease(leaseId); HardwareInputSimulator.RestartRelease(_mouseOwner, leaseId); }
+    public void ConfigureReleasePolicy(MusicPlaybackOptions options)
+    {
+        _keyboardNative.ConfigureReleasePolicy(options);
+        HardwareInputSimulator.ConfigureReleasePolicy(_mouseOwner, options.ReleaseRetryAttempts, options.ReleaseRetryIntervalMs);
+    }
+    public void FreezeAdmission() { _keyboardNative.FreezeAdmission(); _mouseOwner.CloseAdmission(); }
 
     public void SendKey(string keyName, int holdDurationMs, IntPtr targetHwnd, MusicInputMode inputMode)
     {
@@ -53,30 +64,17 @@ public sealed partial class KeyInputTransports : IMusicInputTransport
     /// </summary>
     public static async Task SendMouseClickAsync(IntPtr targetHwnd, int clientX, int clientY, int holdDurationMs, bool restoreMouse)
     {
-        if (targetHwnd == IntPtr.Zero) return;
-
-        POINT origPos = default;
-        if (restoreMouse)
+        var owner = new InputOwner("LegacyMouseClick");
+        var route = CreateMouseSender(targetHwnd, clientX, clientY, restoreMouse);
+        if (route == null) return;
+        var down = HardwareInputSimulator.SubmitRoutedBatch(owner, [new(0, 1, true, Device: "mouse")], route.Value.Sender, route.Value.Route);
+        if (down.SubmittedCount != 1) return;
+        long lease = down.Receipts![0].LeaseId;
+        try { await Task.Delay(Math.Max(holdDurationMs, 40)).ConfigureAwait(false); }
+        finally
         {
-            User32.GetCursorPos(out origPos);
-        }
-
-        POINT screenPt = new POINT(clientX, clientY);
-        User32.ClientToScreen(targetHwnd, ref screenPt);
-
-        User32.SetCursorPos(screenPt.X, screenPt.Y);
-        await Task.Delay(6);
-
-        int lparam = (clientY << 16) | (clientX & 0xFFFF);
-        User32.PostMessage(targetHwnd, (uint)User32.WindowMessage.WM_LBUTTONDOWN, (IntPtr)1, (IntPtr)lparam);
-
-        int hold = Math.Max(holdDurationMs, 40);
-        await Task.Delay(hold);
-        User32.PostMessage(targetHwnd, (uint)User32.WindowMessage.WM_LBUTTONUP, IntPtr.Zero, (IntPtr)lparam);
-
-        if (restoreMouse)
-        {
-            User32.SetCursorPos(origPos.X, origPos.Y);
+            HardwareInputSimulator.SubmitRoutedBatch(owner, [new(0, 1, false, LeaseId: lease, Device: "mouse")], route.Value.Sender, route.Value.Route);
+            HardwareInputSimulator.RetireOwner(owner);
         }
     }
 }

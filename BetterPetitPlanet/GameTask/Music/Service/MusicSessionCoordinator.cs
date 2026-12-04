@@ -40,8 +40,13 @@ public sealed class MusicSessionCoordinator : IDisposable
     private bool _started;
     private bool _adjusting;
     private MusicSessionSnapshot? _lastNotified;
+    private int _closing;
+    private int _recoveryRequested;
+    private readonly TaskCompletionSource _completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    public Task Completion => _completion.Task;
+    public bool IsClosing => Volatile.Read(ref _closing) != 0;
 
-    public bool Ready => _safety.Ready;
+    public bool Ready => !IsClosing && _input.HealthSnapshot.IsObserving && _safety.Ready;
     public bool Adjusting => _adjusting;
     public string Status { get; private set; } = "等待乐器";
     public MusicPlaybackService Playback => _playback;
@@ -103,6 +108,7 @@ public sealed class MusicSessionCoordinator : IDisposable
         _stateMachine.StateChanged += (_, _) => Post(Tick);
 
         HardwareInputSimulator.PhysicalKeyGuard = _input.ShouldDeferPhysicalRelease;
+        HardwareInputSimulator.ObservationProvider = _input.GetInputObservation;
 
         _starts = new MusicTimelineStartControl(_playback, WaitForReadinessAsync, () =>
         {
@@ -121,7 +127,7 @@ public sealed class MusicSessionCoordinator : IDisposable
 
     public void Start()
     {
-        if (_disposed || _started) return;
+        if (_disposed || IsClosing || _started) return;
         _started = true;
 
         _capture.AcquireSession("Music");
@@ -139,6 +145,7 @@ public sealed class MusicSessionCoordinator : IDisposable
         _input.CanObserve = () => Ready && !Adjusting && _isGameForeground();
         _input.InputObserved += OnManualInput;
         _input.ObservationFailed += ex => _logger?.LogWarning(ex, "Manual keyboard observation failed");
+        _input.HealthChanged += OnObservationHealthChanged;
 
         try
         {
@@ -156,12 +163,14 @@ public sealed class MusicSessionCoordinator : IDisposable
 
     public void StopTimeline()
     {
+        if (IsClosing) return;
         CancelTimelineStart();
         _playback.Stop();
     }
 
     public void PauseTimeline()
     {
+        if (IsClosing) return;
         CancelTimelineStart();
         _playback.Pause();
     }
@@ -170,37 +179,40 @@ public sealed class MusicSessionCoordinator : IDisposable
 
     public Task StartTimelineAsync()
     {
+        if (IsClosing) return Task.CompletedTask;
         _stateMachine.TriggerProbe("开始演奏");
         return _disposed ? Task.CompletedTask : _starts.StartAsync(PrepareSessionAsync);
     }
 
     public Task ToggleTimelineAsync(Func<Task>? prepare = null)
     {
+        if (IsClosing) return Task.CompletedTask;
         _stateMachine.TriggerProbe("切换演奏");
         return _disposed ? Task.CompletedTask : _starts.ToggleAsync(prepare ?? PrepareSessionAsync);
     }
 
-    public Task ToggleAutomaticAsync() => _disposed ? Task.CompletedTask : _starts.ToggleAutomaticAsync(async () =>
+    public Task ToggleAutomaticAsync() => _disposed || IsClosing ? Task.CompletedTask : _starts.ToggleAutomaticAsync(async () =>
     {
         _config.Config.Music.AutomaticPlaybackEnabled = true;
         await PrepareSessionAsync();
     });
 
     public Task SeekNoteAsync(int noteIndex) =>
-        _disposed ? Task.CompletedTask : MusicTimelineSeekControl.SeekAsync(_playback, noteIndex, () => StartTimelineAsync());
+        _disposed || IsClosing ? Task.CompletedTask : MusicTimelineSeekControl.SeekAsync(_playback, noteIndex, () => StartTimelineAsync());
 
     public Task SeekMsAsync(int positionMs) =>
-        _disposed ? Task.CompletedTask : MusicTimelineSeekControl.SeekMsAsync(_playback, positionMs, () => StartTimelineAsync());
+        _disposed || IsClosing ? Task.CompletedTask : MusicTimelineSeekControl.SeekMsAsync(_playback, positionMs, () => StartTimelineAsync());
 
     public async Task PrepareSessionAsync()
     {
-        if (_disposed) return;
+        if (_disposed || IsClosing) return;
         if (_config.Config.Music.PreparationMs < 0 || _config.Config.Music.PreparationMs > 10000)
             throw new ArgumentException("准备时长必须为 0–10000 毫秒");
 
         _playback.SetAutomaticPlayback(_config.Config.Music.AutomaticPlaybackEnabled);
         _playback.ConfigurePreparation(_config.Config.Music.PreparationMs);
         await _config.SaveAsync();
+        if (IsClosing) return;
         Tick();
         Changed?.Invoke();
     }
@@ -220,6 +232,7 @@ public sealed class MusicSessionCoordinator : IDisposable
     public void LoadTimeline(PerformanceTimeline timeline)
     {
         ArgumentNullException.ThrowIfNull(timeline);
+        if (IsClosing) return;
         CancelTimelineStart();
         _playback.Stop();
         _gate.TargetInstrument = timeline.Metadata?.Instrument;
@@ -230,6 +243,7 @@ public sealed class MusicSessionCoordinator : IDisposable
 
     public void SetAdjusting(bool adjusting)
     {
+        if (IsClosing) return;
         if (_adjusting == adjusting) return;
         _adjusting = adjusting;
         if (adjusting)
@@ -243,6 +257,7 @@ public sealed class MusicSessionCoordinator : IDisposable
 
     public async Task<bool> WaitForReadinessAsync(CancellationToken cancellation)
     {
+        if (IsClosing) return false;
         cancellation.ThrowIfCancellationRequested();
         _capture.AcquireSession("Music");
         _stateMachine.TriggerProbe("等待就绪");
@@ -256,19 +271,20 @@ public sealed class MusicSessionCoordinator : IDisposable
         double deadline = _clockNow() + _options.DetectionFreshnessMs * 2;
         while (!Ready && _clockNow() < deadline)
         {
+            if (IsClosing) return false;
             cancellation.ThrowIfCancellationRequested();
             Tick();
             await Task.Delay(_options.SnapshotIntervalMs, cancellation);
         }
 
         cancellation.ThrowIfCancellationRequested();
-        return !_disposed && Ready && _isGameForeground();
+        return !_disposed && !IsClosing && Ready && _isGameForeground();
     }
 
     public void Tick()
     {
         using var diagnostic = MusicOverlayDiagnostics.Measure(MusicOverlayDiagnostics.Metric.CoordinatorExecuteMs);
-        if (_disposed) return;
+        if (_disposed || IsClosing) return;
         try
         {
             bool exists = _isGameRunning();
@@ -276,6 +292,12 @@ public sealed class MusicSessionCoordinator : IDisposable
             bool captureRunning = _isCaptureRunning();
 
             var readiness = _gate.Evaluate(_clockNow(), exists, foreground, captureRunning);
+            if (!_input.HealthSnapshot.IsObserving)
+            {
+                _safety.Suspend("键盘观察不可用，等待恢复");
+                Status = "键盘观察不可用，等待恢复";
+                return;
+            }
             _safety.Apply(readiness, Adjusting);
             _pickup.MusicSuppressed = _gate.StableInstrument || _playback.State is PlayerState.Playing or PlayerState.Paused;
 
@@ -297,7 +319,7 @@ public sealed class MusicSessionCoordinator : IDisposable
 
     private void Post(Action action, [System.Runtime.CompilerServices.CallerMemberName] string caller = "")
     {
-        if (_disposed) return;
+        if (_disposed || IsClosing) return;
         if (_dispatcher == null || _dispatcher.CheckAccess())
         {
             using var operation = new MusicOverlayDiagnostics.UiOperation(MusicOverlayDiagnostics.Metric.CoordinatorActionMs, "Coordinator", caller, 0);
@@ -313,7 +335,7 @@ public sealed class MusicSessionCoordinator : IDisposable
                 using var operation = new MusicOverlayDiagnostics.UiOperation(MusicOverlayDiagnostics.Metric.CoordinatorActionMs, "Coordinator", caller, diagnosticPosted);
                 if (diagnosticPosted != 0) MusicOverlayDiagnostics.Record(MusicOverlayDiagnostics.Metric.CoordinatorQueueMs,
                     (System.Diagnostics.Stopwatch.GetTimestamp() - diagnosticPosted) * 1000.0 / System.Diagnostics.Stopwatch.Frequency);
-                if (!_disposed) action();
+                if (!_disposed && !IsClosing) action();
             });
         }
     }
@@ -371,9 +393,11 @@ public sealed class MusicSessionCoordinator : IDisposable
 
     private void OnManualInput(string lane, string action, double now)
     {
-        var snapshot = _playback.CaptureSnapshot();
-        var input = new MusicInputEvent(lane, action, "manual", snapshot.PositionMs, now, null, snapshot.Revision);
-        Post(() => InputObserved?.Invoke(input));
+        Post(() =>
+        {
+            var snapshot = _playback.CapturePublishedSnapshot();
+            InputObserved?.Invoke(new MusicInputEvent(lane, action, "manual", snapshot.PositionMs, now, null, snapshot.Revision));
+        });
     }
 
     private void OnError(string error) => Post(() =>
@@ -383,32 +407,57 @@ public sealed class MusicSessionCoordinator : IDisposable
         Changed?.Invoke();
     });
 
-    public void Suspend(string reason) => _safety.Suspend(reason);
+    public void Suspend(string reason)
+    {
+        if (!IsClosing) _safety.Suspend(reason);
+    }
 
     public void Dispose()
     {
-        if (_disposed) return;
-        CancelTimelineStart();
-        HardwareInputSimulator.ReleaseAllHeldKeys();
-        Suspend("应用退出");
+        RequestStop(Environment.TickCount64 + 2000);
+        // Observation remains available for the common release/report phase. The app
+        // explicitly calls CompleteObservationShutdownAsync only after persisting evidence.
+    }
 
-        HardwareInputSimulator.PhysicalKeyGuard = null;
+    public void RequestStop(long deadlineMs)
+    {
+        if (Interlocked.Exchange(ref _closing, 1) != 0) return;
+        _ = _lifetime.CancelAsync();
+        _playback.RequestShutdown(deadlineMs);
+        // Posting leaves the hook dispatcher pumping and never waits for playback locks.
+        if (_dispatcher != null && !_dispatcher.HasShutdownStarted)
+            _dispatcher.BeginInvoke(() =>
+            {
+                _timer?.Stop();
+                _detector.DetectionUpdated -= OnDetection;
+                _frames.FrameObserved -= OnFrame;
+                _playback.InputChanged -= OnAutomaticInput;
+                _playback.SessionChanged -= OnSession;
+                _playback.PlaybackError -= OnError;
+                _capture.StateChanged -= OnCaptureState;
+                _disposed = true;
+                // A state-machine gate is never waited for on the hook dispatcher.
+                _ = Task.Run(() =>
+                {
+                    try { _stateMachine.Dispose(); _completion.TrySetResult(); }
+                    catch (Exception ex) { _completion.TrySetException(ex); }
+                });
+            });
+    }
 
-        _disposed = true;
-        _lifetime.Cancel();
-        _timer?.Stop();
-        _input.Dispose();
+    public async Task CompleteObservationShutdownAsync(long deadlineMs)
+    {
+        await _input.ShutdownAsync(deadlineMs).ConfigureAwait(false);
+        // Keep the fail-closed physical guard/provider installed; old obligations stay visible.
+    }
 
-        _detector.DetectionUpdated -= OnDetection;
-        _frames.FrameObserved -= OnFrame;
-        _playback.InputChanged -= OnAutomaticInput;
-        _playback.SessionChanged -= OnSession;
-        _playback.PlaybackError -= OnError;
-        _capture.StateChanged -= OnCaptureState;
-
-        _capture.ReleaseSession("Music");
-        _stateMachine.Dispose();
-
-        _pickup.MusicSuppressed = false;
+    private void OnObservationHealthChanged(ObservationHealthSnapshot health)
+    {
+        if (IsClosing) return;
+        Post(Tick);
+        // One bounded recovery episode; ticks never repeatedly reinstall a quiet hook.
+        if (health.Health is ObservationHealth.HookUnavailable or ObservationHealth.Faulted or ObservationHealth.UnhookFailed &&
+            Interlocked.CompareExchange(ref _recoveryRequested, 1, 0) == 0)
+            _ = _input.RecoverAsync(Environment.TickCount64 + 2000);
     }
 }

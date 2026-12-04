@@ -10,9 +10,13 @@ namespace Microsoft.Extensions.Logging
         public static void LogWarning(this ILogger logger, string message, params object?[] args) { }
         public static void LogWarning(this ILogger logger, Exception error, string message, params object?[] args) { }
         public static void LogError(this ILogger logger, Exception error, string message, params object?[] args) { }
+        public static void LogError(this ILogger logger, EventId id, Exception error, string message, params object?[] args) { }
+        public static void LogError(this ILogger logger, EventId id, string message, params object?[] args) { }
+        public static void LogError(this ILogger logger, string message, params object?[] args) { }
         public static void LogDebug(this ILogger logger, Exception error, string message, params object?[] args) { }
         public static void LogDebug(this ILogger logger, string message, params object?[] args) { }
     }
+    public readonly record struct EventId(int Id);
 }
 
 namespace Vanara.PInvoke
@@ -20,14 +24,17 @@ namespace Vanara.PInvoke
     public readonly record struct HWND(IntPtr Value)
     {
         public static explicit operator IntPtr(HWND value) => value.Value;
+        public static implicit operator HWND(IntPtr value) => new(value);
     }
+    public struct POINT(int x, int y) { public int X = x; public int Y = y; }
+    public readonly record struct RECT(int Width, int Height);
 
     public static class User32
     {
         public enum MAPVK { MAPVK_VK_TO_VSC, MAPVK_VSC_TO_VK }
         public enum INPUTTYPE { INPUT_KEYBOARD = 1 }
         [Flags] public enum KEYEVENTF { KEYEVENTF_EXTENDEDKEY = 1, KEYEVENTF_KEYUP = 2, KEYEVENTF_SCANCODE = 8 }
-        public enum WindowMessage { WM_KEYDOWN, WM_KEYUP }
+        public enum WindowMessage { WM_KEYDOWN = 0x100, WM_KEYUP = 0x101, WM_LBUTTONDOWN = 0x201, WM_LBUTTONUP = 0x202 }
         public enum GetAncestorFlag { GA_ROOT }
         public enum VK : ushort
         {
@@ -58,22 +65,25 @@ namespace Vanara.PInvoke
         public static bool ThrowNextSend { get; set; }
         public static bool RejectAllSends { get; set; }
         public static bool FailNextPost { get; set; }
+        public static Action? BeforeSend { get; set; }
         public static int SendCalls { get; private set; }
         public static int PostCalls { get; private set; }
 
         public static void Reset()
         {
             Events.Clear(); Held.Clear(); NextSubmittedCount = null;
-            ThrowNextSend = false; RejectAllSends = false; FailNextPost = false; SendCalls = 0; PostCalls = 0;
+            ThrowNextSend = false; RejectAllSends = false; FailNextPost = false; SendCalls = 0; PostCalls = 0; BeforeSend = null;
         }
         public static bool IsDown(ushort scan, ushort vk, IntPtr target = default, bool extended = false) =>
             Held.Contains(target == IntPtr.Zero ? (scan, extended, target, true) : (vk, extended, target, false));
+        public static bool IsMouseDown(IntPtr target) => Held.Contains(((ushort)0xfffe, false, target, false));
         public static HWND GetForegroundWindow() => new(new IntPtr(42));
         public static HWND GetAncestor(HWND window, GetAncestorFlag flag) => window;
 
         public static uint SendInput(uint count, INPUT[] inputs, int size)
         {
             SendCalls++;
+            BeforeSend?.Invoke();
             if (ThrowNextSend)
             {
                 ThrowNextSend = false;
@@ -98,13 +108,22 @@ namespace Vanara.PInvoke
             PostCalls++;
             if (FailNextPost) { FailNextPost = false; return false; }
             ushort scan = (ushort)((parameter.ToInt64() >> 16) & 0xff);
-            bool up = message == WindowMessage.WM_KEYUP;
+            bool mouse = message is WindowMessage.WM_LBUTTONDOWN or WindowMessage.WM_LBUTTONUP;
+            bool up = message is WindowMessage.WM_KEYUP or WindowMessage.WM_LBUTTONUP;
             bool extended = (parameter.ToInt64() & (1 << 24)) != 0;
-            var key = ((ushort)vk.ToInt64(), extended, (IntPtr)window, false);
+            var key = (mouse ? (ushort)0xfffe : (ushort)vk.ToInt64(), extended, (IntPtr)window, false);
             Events.Add(new(scan, (ushort)vk.ToInt64(), up, (IntPtr)window, extended));
             if (up) Held.Remove(key); else Held.Add(key);
             return true;
         }
+        public static bool PostMessage(IntPtr window, uint message, IntPtr vk, IntPtr parameter) =>
+            PostMessage(new HWND(window), (WindowMessage)message, vk, parameter);
+        public static bool GetClientRect(IntPtr window, out RECT rect) { rect = new(2560, 1440); return true; }
+        public static bool GetCursorPos(out POINT point) { point = new(0, 0); return true; }
+        public static bool ClientToScreen(IntPtr window, ref POINT point) => true;
+        public static bool SetCursorPos(int x, int y) => true;
+        public static bool IsWindow(IntPtr window) => window != IntPtr.Zero;
+        public static bool IsIconic(IntPtr window) => false;
 
         public static short GetAsyncKeyState(ushort vk) => 0;
         public static short GetKeyState(ushort vk) => 0;

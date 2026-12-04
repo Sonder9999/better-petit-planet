@@ -412,10 +412,20 @@ public sealed class GameProcessDetector
         return true;
     }
 
+    private int _closing;
+    private int _activationInFlight;
+    public bool ActivationInFlight => System.Threading.Volatile.Read(ref _activationInFlight) != 0;
+    public void RequestStop(long deadlineMs) => System.Threading.Interlocked.Exchange(ref _closing, 1);
+
     public bool ActivateGameWindow()
     {
+        if (System.Threading.Volatile.Read(ref _closing) != 0) return false;
         lock (ActivationLock)
         {
+            if (System.Threading.Volatile.Read(ref _closing) != 0) return false;
+            System.Threading.Interlocked.Increment(ref _activationInFlight);
+            try
+            {
             var snapshot = _discovery.RefreshSynchronously();
             var hwnd = snapshot.MainWindowHandle;
             if (hwnd == IntPtr.Zero) return false;
@@ -436,6 +446,7 @@ public sealed class GameProcessDetector
                 User32.ShowWindow(targetHwnd, ShowWindowCommand.SW_SHOW);
             }
 
+            if (System.Threading.Volatile.Read(ref _closing) != 0) return false;
             SwitchToThisWindow(hwnd, true);
 
             if ((IntPtr)User32.GetForegroundWindow() == hwnd) return true;
@@ -447,7 +458,7 @@ public sealed class GameProcessDetector
                 if ((IntPtr)User32.GetForegroundWindow() == hwnd) return true;
             }
 
-            // 4. 若标准前台激活受限于 Windows UIPI / SetForegroundWindow 规则，采用 AttachThreadInput + Alt 模拟兜底
+            // 4. 若标准前台激活受限于 Windows UIPI / SetForegroundWindow 规则，采用 AttachThreadInput 非键盘激活尝试
             var foregroundHwnd = User32.GetForegroundWindow();
             var foregroundThreadId = User32.GetWindowThreadProcessId(foregroundHwnd, out _);
             var targetThreadId = User32.GetWindowThreadProcessId(targetHwnd, out _);
@@ -467,39 +478,9 @@ public sealed class GameProcessDetector
                     attachedTarget = User32.AttachThreadInput(currentThreadId, targetThreadId, true);
                 }
 
-                // 检查物理按键状态：
-                // 如果用户本人正在物理按住 Alt，严禁发送任何合成的 Alt 按键或释放，避免打断破坏用户的物理输入；
-                // 如果用户未物理按住 Alt，则通过 try...finally 严格保障成对发送 Alt Down 与 Alt Up。
-                bool wasAltPhysicallyDown = (User32.GetAsyncKeyState((ushort)User32.VK.VK_MENU) & 0x8000) != 0;
-                bool simulatedAltDown = false;
-
-                try
-                {
-                    if (!wasAltPhysicallyDown)
-                    {
-                        User32.keybd_event(0x12, 0, 0, IntPtr.Zero);
-                        simulatedAltDown = true;
-                    }
-
-                    User32.SetForegroundWindow(targetHwnd);
-                    User32.BringWindowToTop(targetHwnd);
-                }
-                finally
-                {
-                    if (simulatedAltDown)
-                    {
-                        User32.keybd_event(0x12, 0, User32.KEYEVENTF.KEYEVENTF_KEYUP, IntPtr.Zero);
-                    }
-                    else if (!wasAltPhysicallyDown)
-                    {
-                        // 补充防御：如果用户并没有物理按住 Alt，但检测到 Alt 处于卡键状态（例如之前的残留泄漏）
-                        // 则发送一次 Alt Up 确保消除卡键
-                        if ((User32.GetAsyncKeyState((ushort)User32.VK.VK_MENU) & 0x8000) != 0)
-                        {
-                            User32.keybd_event(0x12, 0, User32.KEYEVENTF.KEYEVENTF_KEYUP, IntPtr.Zero);
-                        }
-                    }
-                }
+                if (System.Threading.Volatile.Read(ref _closing) != 0) return false;
+                User32.SetForegroundWindow(targetHwnd);
+                User32.BringWindowToTop(targetHwnd);
             }
             finally
             {
@@ -514,7 +495,9 @@ public sealed class GameProcessDetector
                 }
             }
 
-            return IsForegroundForSnapshot(snapshot);
+            return System.Threading.Volatile.Read(ref _closing) == 0 && IsForegroundForSnapshot(snapshot);
+            }
+            finally { System.Threading.Interlocked.Decrement(ref _activationInFlight); }
         }
     }
 
