@@ -45,6 +45,7 @@ BetterPetitPlanet/Assets/MusicOverlay/Reference/asset-index.json
 *.old
 *.bak
 .git.bak/
+.temp_assets/
 *.onnx
 Assets/Model/
 Assets/Models/
