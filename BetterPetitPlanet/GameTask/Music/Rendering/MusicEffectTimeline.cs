@@ -14,6 +14,7 @@ public sealed class MusicEffectTimeline
     private readonly HashSet<string> _previousKeys = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<PerformanceEvent> _begunHolds = [];
     private double _lastTime = double.NaN;
+    private bool? _lastHasChart;
     public bool HasReleasedFeedback => Hits.Any(hit => !_previousKeys.Contains(hit.Key));
 
     public void Clear()
@@ -24,6 +25,8 @@ public sealed class MusicEffectTimeline
     public void Update(MusicRenderSnapshot snapshot, IReadOnlyList<PerformanceEvent> notes,
         bool hasChart, double time, double duration)
     {
+        if (_lastHasChart.HasValue && _lastHasChart.Value != hasChart) Clear();
+        _lastHasChart = hasChart;
         if (time < _lastTime) Clear();
         if (hasChart)
         {

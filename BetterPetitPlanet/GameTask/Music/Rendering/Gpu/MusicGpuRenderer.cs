@@ -78,8 +78,11 @@ public sealed class MusicGpuRenderer : IGpuOverlayContent
         ArgumentNullException.ThrowIfNull(snapshot);
         ArgumentNullException.ThrowIfNull(chart);
         ArgumentNullException.ThrowIfNull(config);
+        bool wasPlaying = _state.Snapshot.IsPlaying || _state.Snapshot.IsPreparing;
+        bool isPlaying = snapshot.IsPlaying || snapshot.IsPreparing;
         if (!string.Equals(_state.Snapshot.SessionId, snapshot.SessionId, StringComparison.Ordinal) ||
-            snapshot.PositionMs < _state.Snapshot.PositionMs)
+            snapshot.PositionMs < _state.Snapshot.PositionMs ||
+            wasPlaying != isPlaying)
         {
             ClearHits();
         }
@@ -218,14 +221,15 @@ public sealed class MusicGpuRenderer : IGpuOverlayContent
         }
 
         bool hasChart = state.Chart.NoteCount > 0;
+        bool useSongClock = hasChart && (state.Snapshot.IsPlaying || state.Snapshot.IsPreparing);
         double displayTime = _builder.DisplayTimeMs;
         double burstDuration = state.Skin != null
             ? HitBurstEffectRenderer.Duration(state.Skin)
             : (_sprites?.HitAtlas != null
                 ? HitBurstEffectRenderer.TotalDurationMs
                 : HitBurstEffectRenderer.FallbackDurationMs);
-        double effectTime = hasChart ? displayTime : frame.MonotonicMs;
-        _timeline.Update(state.Snapshot, state.Chart, effectTime, burstDuration, state.Config.FallDurationMs, hitBatch);
+        double effectTime = useSongClock ? displayTime : frame.MonotonicMs;
+        _timeline.Update(state.Snapshot, useSongClock ? state.Chart : MusicChartIndex.Empty, effectTime, burstDuration, state.Config.FallDurationMs, hitBatch);
 
         if (!isCustom && !isReference) _sprites!.Prepare(dc);
         if (OpaqueBackdrop && _cardBackdropBrush != null)
@@ -316,9 +320,9 @@ public sealed class MusicGpuRenderer : IGpuOverlayContent
         if (state.Config.Effects.HitBursts && state.Config.Effects.Intensity > 0.001)
         {
             if (isReference)
-                _referenceSprites!.DrawHitBursts(dc, state.Config, width, height, scale, judgeY, hasChart, displayTime, frame.MonotonicMs, _timeline.Hits);
+                _referenceSprites!.DrawHitBursts(dc, state.Config, width, height, scale, judgeY, useSongClock, displayTime, frame.MonotonicMs, _timeline.Hits);
             else
-                DrawHitBursts(dc, state.Config, width, height, scale, judgeY, hasChart, displayTime, frame.MonotonicMs, isCustom);
+                DrawHitBursts(dc, state.Config, width, height, scale, judgeY, useSongClock, displayTime, frame.MonotonicMs, isCustom);
         }
 
         DrawKeyFeedback(dc, state, width, scale, judgeY);

@@ -37,8 +37,14 @@ public sealed class MusicGpuEffectTimeline
     public List<Hit> Hits { get; } = [];
     private readonly HashSet<string> _previousKeys = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<PerformanceEvent> _begunHolds = [];
+    private readonly double[] _lastEventHitMs =
+    [
+        double.NegativeInfinity, double.NegativeInfinity, double.NegativeInfinity, double.NegativeInfinity,
+        double.NegativeInfinity, double.NegativeInfinity, double.NegativeInfinity
+    ];
     private double _lastTime = double.NaN;
     private string? _lastSessionId;
+    private bool? _lastHasChart;
 
     public bool HasReleasedFeedback => Hits.Any(hit => !_previousKeys.Contains(hit.Key));
 
@@ -47,6 +53,7 @@ public sealed class MusicGpuEffectTimeline
         Hits.Clear();
         _previousKeys.Clear();
         _begunHolds.Clear();
+        Array.Fill(_lastEventHitMs, double.NegativeInfinity);
         _lastTime = double.NaN;
     }
 
@@ -69,11 +76,13 @@ public sealed class MusicGpuEffectTimeline
         bool hasChart, double time, double duration,
         IReadOnlyList<MusicGpuHitEvent>? hitEvents)
     {
-        if (!string.Equals(_lastSessionId, snapshot.SessionId, StringComparison.Ordinal))
+        if (!string.Equals(_lastSessionId, snapshot.SessionId, StringComparison.Ordinal) ||
+            (_lastHasChart.HasValue && _lastHasChart.Value != hasChart))
         {
             Clear();
             _lastSessionId = snapshot.SessionId;
         }
+        _lastHasChart = hasChart;
 
         if (time < _lastTime) Clear();
 
@@ -146,6 +155,7 @@ public sealed class MusicGpuEffectTimeline
                 else
                 {
                     Hits.Add(new Hit(key, lane, time));
+                    _lastEventHitMs[lane] = time;
                 }
             }
         }
@@ -173,7 +183,9 @@ public sealed class MusicGpuEffectTimeline
                 if (!_previousKeys.Contains(key))
                 {
                     int lane = MusicPlayfieldGeometry.GetLaneIndex(key);
-                    if (lane >= 0 && !Hits.Any(h => h.Lane == lane && h.StartMs == time))
+                    if (lane >= 0 &&
+                        time - _lastEventHitMs[lane] >= 50 &&
+                        !Hits.Any(h => h.Lane == lane && h.StartMs == time))
                     {
                         Hits.Add(new Hit(key, lane, time));
                     }

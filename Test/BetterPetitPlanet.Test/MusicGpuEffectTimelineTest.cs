@@ -199,6 +199,31 @@ public sealed class MusicGpuEffectTimelineTest
     }
 
     [Fact]
+    public void ClockDomainSwitch_ClearsStaleChartHitsAndExpiresSubsequentPresses()
+    {
+        PerformanceEvent[] notes = [Note("S", 1000)];
+        var timeline = new MusicGpuEffectTimeline();
+
+        // Playing with chart active
+        timeline.Update(Snapshot(1000, "S") with { IsPlaying = true }, notes, true, 1000, TotalBurstDuration);
+        Assert.Single(timeline.Hits);
+
+        // Song finishes -> stops at position 0, renderer switches to monotonic wall clock (hasChart: false)
+        var hitEvent = new[] { new MusicGpuHitEvent("S", 1, 0, 50000, null, "manual") };
+        timeline.Update(Snapshot(0), [], false, 50000, TotalBurstDuration, hitEvent);
+        var hit = Assert.Single(timeline.Hits);
+        Assert.Equal(50000, hit.StartMs);
+
+        // Delayed snapshot ActiveKeys on the next frame must not duplicate the event-driven burst
+        timeline.Update(Snapshot(0, "S"), [], false, 50016, TotalBurstDuration);
+        Assert.Single(timeline.Hits);
+
+        // After burst duration elapses on wall clock, burst expires cleanly instead of freezing/stacking
+        timeline.Update(Snapshot(0), [], false, 50000 + TotalBurstDuration + 1, TotalBurstDuration);
+        Assert.Empty(timeline.Hits);
+    }
+
+    [Fact]
     public void RendererHitQueue_BoundedCapacityAndClear()
     {
         var renderer = new MusicGpuRenderer();

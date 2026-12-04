@@ -260,11 +260,12 @@ public class MusicPlayfieldControl : FrameworkElement
         }
         if (_diagnostic != null) _diagnostic.Simple = false;
         bool hasChart = ChartIndex is { NoteCount: > 0 };
+        bool useSongClock = hasChart && (snapshot.IsPlaying || snapshot.IsPreparing);
         double duration = HitBurstEffectRenderer.Duration(Skin);
         var visibleNotes = hasChart ? ChartIndex!.GetVisibleNotes(displayTime - duration, displayTime + FallDurationMs)
             : Array.Empty<PerformanceEvent>();
-        double effectTime = hasChart ? displayTime : now;
-        _effectTimeline.Update(snapshot, visibleNotes, hasChart, effectTime, duration);
+        double effectTime = useSongClock ? displayTime : now;
+        _effectTimeline.Update(snapshot, useSongClock ? visibleNotes : Array.Empty<PerformanceEvent>(), useSongClock, effectTime, duration);
         var activeKeys = new HashSet<string>(snapshot.ActiveKeys, StringComparer.OrdinalIgnoreCase);
         var holdingNotes = visibleNotes.Where(note => MusicChartIndex.GetNoteDuration(note) > 0 &&
             activeKeys.Contains(note.Key) && displayTime >= note.TimeMs &&
