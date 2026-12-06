@@ -4,7 +4,9 @@
       xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
       Title="MapScannerPage"
       Foreground="{DynamicResource TextFillColorPrimaryBrush}">
-    <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+    <ScrollViewer x:Name="PageScrollViewer"
+                  HorizontalScrollBarVisibility="Disabled"
+                  VerticalScrollBarVisibility="Auto">
         <StackPanel Margin="{StaticResource PagePadding}">
             <!-- Page Header -->
             <Grid Margin="0,0,0,14">
@@ -202,40 +204,6 @@
                                                  IsEnabled="{Binding CanStart}"
                                                  IsChecked="{Binding EnableChunkGridRectification, Mode=TwoWay}" />
                             </Grid>
-
-                            <Grid Margin="0,8,0,0">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-                                <StackPanel Margin="0,0,10,0">
-                                    <TextBlock FontSize="13" FontWeight="Medium" Text="结合本地地形缓存矫正 (只读)" />
-                                    <TextBlock FontSize="11" Foreground="{DynamicResource TextFillColorTertiaryBrush}"
-                                               Text="只读拷贝 LocalLow 游戏地形缓存 (BTID/NVDB) 修正雪地、阴影与海岸线高程，不改动游戏文件" TextWrapping="Wrap" />
-                                </StackPanel>
-                                <ui:ToggleSwitch Grid.Column="1" VerticalAlignment="Center"
-                                                 IsEnabled="{Binding CanStart}"
-                                                 IsChecked="{Binding UseGameCacheTerrainFusion, Mode=TwoWay}" />
-                            </Grid>
-                        </StackPanel>
-                    </Border>
-
-                    <!-- Known Limitations & Future Roadmap -->
-                    <Border Style="{StaticResource BppCardStyle}">
-                        <StackPanel>
-                            <Grid Margin="0,0,0,6">
-                                <TextBlock FontSize="13.5" FontWeight="SemiBold" Text="当前限制与后续规划" />
-                                <Border HorizontalAlignment="Right" Padding="6,1" CornerRadius="4"
-                                        Background="{DynamicResource BppAmberTintBrush}">
-                                    <TextBlock FontSize="10.5" Foreground="{DynamicResource BppAmberBrush}" Text="Beta" />
-                                </Border>
-                            </Grid>
-                            <TextBlock Margin="0,0,0,6" FontSize="12" TextWrapping="Wrap"
-                                       Foreground="{DynamicResource TextFillColorSecondaryBrush}"
-                                       Text="已知限制：当前扫描参数与 UI 点击坐标仅在 2K (2560×1440) 分辨率下实测验证，1080p 等其他分辨率尚未充分适配；拼接阶段在纯海面、重复纹理或极端边缘区域仍可能出现局部错位、接缝或校验失败。" />
-                            <TextBlock FontSize="12" TextWrapping="Wrap"
-                                       Foreground="{DynamicResource TextFillColorTertiaryBrush}"
-                                       Text="后续待办：补齐 1080p / 720p 多分辨率坐标自适应与实测；优化拼接鲁棒性与局部错位修复；接入解包地形校验并与 2.5D/3D 建模预览页面联动。" />
                         </StackPanel>
                     </Border>
                 </StackPanel>
@@ -274,20 +242,20 @@
                                          Value="{Binding ProgressPercent, Mode=OneWay}" />
 
                             <Border x:Name="PreviewViewport"
-                                    Height="360" CornerRadius="6" ClipToBounds="True"
-                                    Cursor="Hand"
+                                    Height="380" CornerRadius="6" ClipToBounds="True"
+                                    Cursor="Hand" Focusable="True"
                                     Background="{DynamicResource ControlFillColorSecondaryBrush}"
                                     BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
                                     BorderThickness="1"
-                                    PreviewMouseWheel="PreviewViewport_MouseWheel"
-                                    MouseLeftButtonDown="PreviewViewport_MouseLeftButtonDown"
-                                    MouseLeftButtonUp="PreviewViewport_MouseLeftButtonUp"
-                                    MouseMove="PreviewViewport_MouseMove">
-                                <Grid>
+                                    PreviewMouseLeftButtonDown="PreviewViewport_MouseLeftButtonDown"
+                                    PreviewMouseLeftButtonUp="PreviewViewport_MouseLeftButtonUp"
+                                    PreviewMouseMove="PreviewViewport_MouseMove">
+                                <Grid Background="Transparent">
                                     <Image x:Name="PreviewImageControl"
                                            Source="{Binding PreviewImage}"
                                            Stretch="Uniform" Margin="6"
-                                           RenderTransformOrigin="0.5,0.5">
+                                           RenderTransformOrigin="0.5,0.5"
+                                           IsHitTestVisible="False">
                                         <Image.RenderTransform>
                                             <TransformGroup>
                                                 <ScaleTransform x:Name="PreviewScaleTransform" ScaleX="1" ScaleY="1" />
@@ -295,13 +263,18 @@
                                             </TransformGroup>
                                         </Image.RenderTransform>
                                     </Image>
-                                    <Border HorizontalAlignment="Right" VerticalAlignment="Top" Margin="8"
+                                    <Border x:Name="PreviewZoomToolbar"
+                                            HorizontalAlignment="Right" VerticalAlignment="Top" Margin="8"
                                             Padding="7,3" CornerRadius="4"
-                                            Background="#AA1A1A1A">
+                                            Background="#BB1A1A1A" Cursor="Arrow">
                                         <StackPanel Orientation="Horizontal">
                                             <TextBlock x:Name="PreviewZoomText" FontSize="11" Foreground="#FFF0F0F0"
                                                        VerticalAlignment="Center" Text="100% · 滚轮缩放 / 拖拽移动" />
-                                            <Button Margin="8,0,0,0" Padding="5,1" FontSize="10.5"
+                                            <Button Margin="8,0,0,0" Padding="6,1" FontSize="11"
+                                                    Click="ZoomOutPreview_Click" Content="－" />
+                                            <Button Margin="4,0,0,0" Padding="6,1" FontSize="11"
+                                                    Click="ZoomInPreview_Click" Content="＋" />
+                                            <Button Margin="4,0,0,0" Padding="6,1" FontSize="10.5"
                                                     Click="ResetPreviewZoom_Click" Content="重置" />
                                         </StackPanel>
                                     </Border>

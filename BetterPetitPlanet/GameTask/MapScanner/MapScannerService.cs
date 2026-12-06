@@ -189,17 +189,8 @@ public sealed class MapScannerService : IMapScannerService
         }
     }
 
-    public bool UseGameCacheTerrainFusion
-    {
-        get => _configService.Config.MapScanner.UseGameCacheTerrainFusion;
-        set
-        {
-            if (_configService.Config.MapScanner.UseGameCacheTerrainFusion == value) return;
-            _configService.Config.MapScanner.UseGameCacheTerrainFusion = value;
-            _configService.Save();
-            RecordLog("Info", $"结合游戏本地地形缓存 (BTID/NVDB 只读拷贝): {(value ? "已开启" : "已关闭")}");
-        }
-    }
+    private static bool IsDevCacheFusionEnabled() =>
+        string.Equals(Environment.GetEnvironmentVariable("BPP_DEV_CACHE_FUSION"), "1", StringComparison.Ordinal);
 
     public Task<string> StartAsync(CancellationToken cancellationToken = default) =>
         StartWorkflowAsync(isOfflineStitch: false, capturesDir: null, cancellationToken);
@@ -423,7 +414,7 @@ public sealed class MapScannerService : IMapScannerService
         PhaseResponseMin = cfg.PhaseResponseMin,
         GridCellPx = cfg.GridCellPx,
         EnableChunkGridRectification = cfg.EnableChunkGridRectification,
-        UseGameCacheTerrainFusion = cfg.UseGameCacheTerrainFusion,
+        UseGameCacheTerrainFusion = IsDevCacheFusionEnabled(),
         GameExecutablePath = _configService.Config.General.GameExecutablePath,
         CacheSnapshotDirectory = Path.Combine(AppContext.BaseDirectory, "data", "map_scanner", "cache_snapshot"),
     };

@@ -17,7 +17,7 @@ public partial class MapScannerPageViewModel : ObservableObject
 {
     private const string PresetAutoLabel = "自动检测 (按游戏窗口)";
     private const string Preset2KLabel = "2560×1440 (2K · 已验证)";
-    private const string Preset1080Label = "1920×1080 (1080p · 暂定)";
+    private const string Preset1080Label = "1920×1080 (1080p · 未验证)";
     private const string PresetCustomLabel = "自定义";
 
     private readonly IMapScannerService _service;
@@ -33,7 +33,6 @@ public partial class MapScannerPageViewModel : ObservableObject
     [ObservableProperty] private int _postMoveSettleMs;
     [ObservableProperty] private int _targetZoomClicks;
     [ObservableProperty] private bool _enableChunkGridRectification;
-    [ObservableProperty] private bool _useGameCacheTerrainFusion;
 
     [ObservableProperty] private bool _isRunning;
     [ObservableProperty] private string _statusMessage = string.Empty;
@@ -78,7 +77,6 @@ public partial class MapScannerPageViewModel : ObservableObject
         _postMoveSettleMs = service.PostMoveSettleMs;
         _targetZoomClicks = service.TargetZoomClicks;
         _enableChunkGridRectification = service.EnableChunkGridRectification;
-        _useGameCacheTerrainFusion = service.UseGameCacheTerrainFusion;
         _suppressPresetSync = false;
 
         RefreshDetectedWindowResolution();
@@ -91,7 +89,7 @@ public partial class MapScannerPageViewModel : ObservableObject
         var (w, h, suggested) = _service.DetectGameWindowResolution();
         if (w > 0 && h > 0)
         {
-            string tag = suggested == "2K" ? "2K 已验证" : "1080p 暂定";
+            string tag = suggested == "2K" ? "2K 已验证" : "1080p 未验证";
             DetectedWindowResolutionText = $"当前窗口：{w} × {h}（匹配 {tag}）";
             if (!IsRunning && _service.ResolutionPreset == "Auto")
             {
@@ -149,7 +147,6 @@ public partial class MapScannerPageViewModel : ObservableObject
 
     partial void OnTargetZoomClicksChanged(int value) => _service.TargetZoomClicks = value;
     partial void OnEnableChunkGridRectificationChanged(bool value) => _service.EnableChunkGridRectification = value;
-    partial void OnUseGameCacheTerrainFusionChanged(bool value) => _service.UseGameCacheTerrainFusion = value;
 
     private void MarkCustomPresetIfManual()
     {

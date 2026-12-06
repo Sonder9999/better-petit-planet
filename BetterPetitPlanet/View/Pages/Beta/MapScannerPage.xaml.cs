@@ -2,6 +2,7 @@ using System;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Media;
 using System.Windows.Threading;
 using BetterPetitPlanet.ViewModel.Pages.Beta;
 
@@ -26,6 +27,9 @@ public partial class MapScannerPage : Page
         DataContext = viewModel;
         InitializeComponent();
 
+        // Intercept wheel at page level (handledEventsToo: true) so nested WPF-UI ScrollViewers never swallow it
+        AddHandler(UIElement.PreviewMouseWheelEvent, new MouseWheelEventHandler(PageScrollViewer_PreviewMouseWheel), handledEventsToo: true);
+
         _resolutionPollTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
         _resolutionPollTimer.Tick += (_, _) => ViewModel.RefreshDetectedWindowResolution();
         Loaded += (_, _) =>
@@ -36,20 +40,24 @@ public partial class MapScannerPage : Page
         Unloaded += (_, _) => _resolutionPollTimer.Stop();
     }
 
-    private void PreviewViewport_MouseWheel(object sender, MouseWheelEventArgs e)
+    private void PageScrollViewer_PreviewMouseWheel(object sender, MouseWheelEventArgs e)
     {
-        if (!ViewModel.HasPreviewImage) return;
+        if (!ViewModel.HasPreviewImage || !PreviewViewport.IsMouseOver) return;
         e.Handled = true;
 
+        double factor = e.Delta > 0 ? 1.20 : 1.0 / 1.20;
+        Point mousePos = e.GetPosition(PreviewViewport);
+        ApplyZoomAroundPoint(factor, mousePos);
+    }
+
+    private void ApplyZoomAroundPoint(double factor, Point anchorInViewport)
+    {
         double oldScale = PreviewScaleTransform.ScaleX;
-        double factor = e.Delta > 0 ? 1.18 : 1.0 / 1.18;
         double newScale = Math.Clamp(oldScale * factor, MinZoom, MaxZoom);
         if (Math.Abs(newScale - oldScale) < 1e-4) return;
 
-        // Zoom around the cursor relative to the viewport center
-        Point mousePos = e.GetPosition(PreviewViewport);
-        double cx = mousePos.X - PreviewViewport.ActualWidth * 0.5;
-        double cy = mousePos.Y - PreviewViewport.ActualHeight * 0.5;
+        double cx = anchorInViewport.X - PreviewViewport.ActualWidth * 0.5;
+        double cy = anchorInViewport.Y - PreviewViewport.ActualHeight * 0.5;
         double ratio = newScale / oldScale;
 
         PreviewTranslateTransform.X = cx - (cx - PreviewTranslateTransform.X) * ratio;
@@ -62,6 +70,8 @@ public partial class MapScannerPage : Page
     private void PreviewViewport_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
     {
         if (!ViewModel.HasPreviewImage) return;
+        if (IsInsideToolbar(e.OriginalSource as DependencyObject)) return;
+
         if (e.ClickCount == 2)
         {
             ResetPreviewTransform();
@@ -73,7 +83,9 @@ public partial class MapScannerPage : Page
         _panStartMouse = e.GetPosition(PreviewViewport);
         _panStartX = PreviewTranslateTransform.X;
         _panStartY = PreviewTranslateTransform.Y;
+        PreviewViewport.Focus();
         PreviewViewport.CaptureMouse();
+        e.Handled = true;
     }
 
     private void PreviewViewport_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
@@ -81,15 +93,39 @@ public partial class MapScannerPage : Page
         if (!_isPanning) return;
         _isPanning = false;
         PreviewViewport.ReleaseMouseCapture();
+        e.Handled = true;
     }
 
     private void PreviewViewport_MouseMove(object sender, MouseEventArgs e)
     {
         if (!_isPanning) return;
+        if (e.LeftButton != MouseButtonState.Pressed)
+        {
+            _isPanning = false;
+            PreviewViewport.ReleaseMouseCapture();
+            return;
+        }
         Point cur = e.GetPosition(PreviewViewport);
         PreviewTranslateTransform.X = _panStartX + (cur.X - _panStartMouse.X);
         PreviewTranslateTransform.Y = _panStartY + (cur.Y - _panStartMouse.Y);
+        e.Handled = true;
     }
+
+    private bool IsInsideToolbar(DependencyObject? source)
+    {
+        while (source is not null)
+        {
+            if (ReferenceEquals(source, PreviewZoomToolbar)) return true;
+            source = VisualTreeHelper.GetParent(source);
+        }
+        return false;
+    }
+
+    private void ZoomInPreview_Click(object sender, RoutedEventArgs e) =>
+        ApplyZoomAroundPoint(1.25, new Point(PreviewViewport.ActualWidth * 0.5, PreviewViewport.ActualHeight * 0.5));
+
+    private void ZoomOutPreview_Click(object sender, RoutedEventArgs e) =>
+        ApplyZoomAroundPoint(1.0 / 1.25, new Point(PreviewViewport.ActualWidth * 0.5, PreviewViewport.ActualHeight * 0.5));
 
     private void ResetPreviewZoom_Click(object sender, RoutedEventArgs e) => ResetPreviewTransform();
 
