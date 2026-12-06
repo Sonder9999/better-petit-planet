@@ -38,36 +38,6 @@ public abstract class BetaModuleStubBase : IBetaModuleService
     protected void NotifyStateChanged() => StateChanged?.Invoke(this, EventArgs.Empty);
 }
 
-public sealed class StubMapScannerService : BetaModuleStubBase, IMapScannerService
-{
-    public StubMapScannerService() : base(new BetaModuleDescriptor(
-        "map-scanner", "全岛地图扫描", "Beta · 玩法与地图", "Beta · 1080p/2K", "map_scanner", false))
-    { }
-
-    public string ResolutionBaseline { get; set; } = "1920×1080 (自动)";
-    public string StepPulseWidth { get; set; } = "0.06s / 0.10s";
-    public bool BundleAdjustmentEnabled { get; set; } = true;
-    public double ProgressPercent => 68.0;
-    public string TileProgressText => "68% (17/25 瓦片)";
-    public string CurrentChunkText => "当前区块: Row 4 · Col 2 (西侧悬崖边缘)";
-    public string ReprojectionErrorText => "拼接重投影误差: 0.42 px · 无丢帧";
-    public bool ShowRoiOverlay { get; set; } = true;
-
-    public VisionPreviewSnapshot GetPreviewSnapshot() => new(
-        "全岛地图拼接实时预览 (16×16 区块网格)",
-        "LIVE · S 型扫描中 · 瓦片 17/25 · 0.42px RMS",
-        "网格对齐: chunk_grid.py (16×16 宏观区块矩形矫正)",
-        [
-            new("coast", "全岛有效岸线边界 (BTID+NVDB 对齐)", 0.08, 0.08, 0.84, 0.80, "#38BDF8", true),
-            new("stitched", "已拼接区块 [R1-R3]", 0.14, 0.16, 0.46, 0.34, "#34D399"),
-            new("cursor", "当前扫描视野游标", 0.56, 0.42, 0.26, 0.24, "#FFB900"),
-            new("farm", "42 格农田区域", 0.18, 0.58, 0.28, 0.22, "#C084FC")
-        ]);
-
-    public Task<string> CaptureSnapshotAsync(CancellationToken cancellationToken = default) =>
-        Task.FromResult("已触发地图快照留档接口（IMapScannerService.CaptureSnapshotAsync 预留）");
-}
-
 public sealed class StubModelingPreviewService : BetaModuleStubBase, IModelingPreviewService
 {
     public StubModelingPreviewService() : base(new BetaModuleDescriptor(

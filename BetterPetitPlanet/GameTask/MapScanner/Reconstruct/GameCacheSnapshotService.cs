@@ -1,0 +1,256 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.RegularExpressions;
+using Microsoft.Extensions.Logging;
+
+namespace BetterPetitPlanet.GameTask.MapScanner.Reconstruct;
+
+public sealed record MapKey(int Scene = 2, int MapId = 10000031)
+{
+    public string Prefix => $"{Scene}_{MapId}";
+}
+
+public sealed record GameCacheSnapshot(
+    string SnapshotRoot,
+    string Uid,
+    string NavmeshPath,
+    IReadOnlyDictionary<string, string> LayerPaths);
+
+/// <summary>
+/// Discovers the local Petit Planet BTID/NVDB terrain cache and copies an immutable
+/// read-only snapshot (FileShare.ReadWrite) into BetterPetitPlanet's private data folder.
+/// Never modifies or locks any game files.
+/// </summary>
+public static partial class GameCacheSnapshotService
+{
+    public static readonly string[] RequiredLayers =
+        ["Beach", "Cliff", "Farmland", "Fishing", "OpenArea", "RiverBank", "SeaCatchingArea"];
+
+    [GeneratedRegex(@"^Uid_([0-9]+)$", RegexOptions.CultureInvariant)]
+    private static partial Regex UidDirRegex();
+
+    public static GameCacheSnapshot SyncReadOnlySnapshot(
+        string destinationRoot,
+        string? gameExecutablePath = null,
+        MapKey? key = null,
+        ILogger? logger = null)
+    {
+        key ??= new MapKey();
+        var candidateRoots = CollectCandidateCacheRoots(gameExecutablePath);
+        if (candidateRoots.Count == 0)
+        {
+            throw new DirectoryNotFoundException(
+                "未找到游戏本地缓存目录（LocalLow\\miHoYo）。请先在「设置」中配置游戏路径，或确认已至少登录进入过一次自己星球。");
+        }
+
+        var discovered = new List<GameCacheSnapshot>();
+        foreach (string root in candidateRoots)
+        {
+            foreach (var match in EnumerateValidSets(root, key))
+                discovered.Add(match);
+        }
+
+        if (discovered.Count == 0)
+        {
+            throw new FileNotFoundException(
+                $"在本地缓存中未找到完整的 {key.Prefix} 地形数据（BTID 7 层 + Navmesh）。请先进入自己星球加载地图后再试。");
+        }
+
+        // Pick the newest matching navmesh across all discovered UIDs/folders
+        var latest = discovered
+            .OrderByDescending(item => File.GetLastWriteTimeUtc(item.NavmeshPath).Ticks)
+            .First();
+
+        string destFull = Path.GetFullPath(destinationRoot);
+        string srcFull = Path.GetFullPath(latest.SnapshotRoot);
+        if (IsPathOverlapping(destFull, srcFull))
+            throw new InvalidOperationException($"快照目标目录不能与游戏缓存目录重叠: {destFull}");
+
+        var inputPaths = new List<string> { latest.NavmeshPath };
+        inputPaths.AddRange(latest.LayerPaths.Values);
+
+        var relPaths = inputPaths.Select(p => Path.GetRelativePath(srcFull, p)).ToList();
+        var beforeMeta = inputPaths.Select(p =>
+        {
+            var fi = new FileInfo(p);
+            return (fi.Length, fi.LastWriteTimeUtc.Ticks);
+        }).ToList();
+
+        string digest = ComputeMetaDigest(relPaths, beforeMeta);
+        string publishedDir = Path.Combine(destFull, digest);
+
+        if (Directory.Exists(publishedDir) && relPaths.All(r => File.Exists(Path.Combine(publishedDir, r))))
+        {
+            logger?.LogInformation("Reusing existing read-only cache snapshot for UID {Uid}: {Dir}", latest.Uid, publishedDir);
+            return BuildSnapshotFromRoot(publishedDir, latest.Uid, Path.GetRelativePath(srcFull, latest.NavmeshPath), key);
+        }
+
+        Directory.CreateDirectory(destFull);
+        string stagingDir = Path.Combine(destFull, $".sync-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(stagingDir);
+
+        try
+        {
+            for (int i = 0; i < inputPaths.Count; i++)
+            {
+                string srcFile = inputPaths[i];
+                string dstFile = Path.Combine(stagingDir, relPaths[i]);
+                Directory.CreateDirectory(Path.GetDirectoryName(dstFile)!);
+                CopyReadOnlyShared(srcFile, dstFile);
+            }
+
+            // Ensure game did not mutate cache files mid-copy
+            for (int i = 0; i < inputPaths.Count; i++)
+            {
+                var fi = new FileInfo(inputPaths[i]);
+                if (fi.Length != beforeMeta[i].Length || fi.LastWriteTimeUtc.Ticks != beforeMeta[i].Ticks)
+                    throw new IOException("拷贝过程中游戏缓存发生更新，请稍后重试。");
+            }
+
+            if (Directory.Exists(publishedDir))
+                Directory.Delete(publishedDir, recursive: true);
+            Directory.Move(stagingDir, publishedDir);
+
+            logger?.LogInformation(
+                "Copied read-only BTID/NVDB snapshot for UID {Uid} ({Count} files) to {Dir}",
+                latest.Uid, inputPaths.Count, publishedDir);
+
+            return BuildSnapshotFromRoot(publishedDir, latest.Uid, Path.GetRelativePath(srcFull, latest.NavmeshPath), key);
+        }
+        finally
+        {
+            if (Directory.Exists(stagingDir))
+            {
+                try { Directory.Delete(stagingDir, recursive: true); } catch { }
+            }
+        }
+    }
+
+    private static List<string> CollectCandidateCacheRoots(string? gameExecutablePath)
+    {
+        var roots = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        // 1. Standard Unity persistentDataPath: %USERPROFILE%\AppData\LocalLow\miHoYo\*
+        string localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        if (!string.IsNullOrWhiteSpace(localAppData))
+        {
+            string? appDataRoot = Directory.GetParent(localAppData)?.FullName;
+            if (!string.IsNullOrWhiteSpace(appDataRoot))
+            {
+                string mihoyoDir = Path.Combine(appDataRoot, "LocalLow", "miHoYo");
+                if (Directory.Exists(mihoyoDir))
+                {
+                    foreach (string sub in Directory.GetDirectories(mihoyoDir))
+                        AddIfHasNavmesh(roots, sub);
+                }
+            }
+        }
+
+        // 2. Also probe relative to user-configured GameExecutablePath if provided
+        if (!string.IsNullOrWhiteSpace(gameExecutablePath))
+        {
+            string? exeDir = File.Exists(gameExecutablePath)
+                ? Path.GetDirectoryName(gameExecutablePath)
+                : Directory.Exists(gameExecutablePath) ? gameExecutablePath : null;
+            if (!string.IsNullOrWhiteSpace(exeDir))
+            {
+                AddIfHasNavmesh(roots, exeDir);
+                foreach (string sub in Directory.GetDirectories(exeDir))
+                    AddIfHasNavmesh(roots, sub);
+            }
+        }
+
+        return [.. roots];
+    }
+
+    private static void AddIfHasNavmesh(HashSet<string> roots, string dir)
+    {
+        if (Directory.Exists(Path.Combine(dir, "Navmesh")) &&
+            Directory.Exists(Path.Combine(dir, "BlockTerrainInfo")))
+        {
+            roots.Add(Path.GetFullPath(dir));
+        }
+
+        try
+        {
+            foreach (string sub in Directory.GetDirectories(dir))
+            {
+                if (Directory.Exists(Path.Combine(sub, "Navmesh")) &&
+                    Directory.Exists(Path.Combine(sub, "BlockTerrainInfo")))
+                {
+                    roots.Add(Path.GetFullPath(sub));
+                }
+            }
+        }
+        catch { }
+    }
+
+    private static IEnumerable<GameCacheSnapshot> EnumerateValidSets(string root, MapKey key)
+    {
+        string navRoot = Path.Combine(root, "Navmesh");
+        string btidRoot = Path.Combine(root, "BlockTerrainInfo");
+        if (!Directory.Exists(navRoot) || !Directory.Exists(btidRoot)) yield break;
+
+        foreach (string uidDir in Directory.GetDirectories(navRoot, "Uid_*"))
+        {
+            string dirName = Path.GetFileName(uidDir);
+            var m = UidDirRegex().Match(dirName);
+            if (!m.Success) continue;
+            string uid = m.Groups[1].Value;
+
+            string layerDir = Path.Combine(btidRoot, dirName);
+            if (!Directory.Exists(layerDir)) continue;
+
+            var layers = new Dictionary<string, string>(StringComparer.Ordinal);
+            bool allPresent = true;
+            foreach (string layer in RequiredLayers)
+            {
+                string path = Path.Combine(layerDir, $"{key.Prefix}_{layer}.bin");
+                if (!File.Exists(path)) { allPresent = false; break; }
+                layers[layer] = path;
+            }
+            if (!allPresent) continue;
+
+            foreach (string nav in Directory.GetFiles(uidDir, $"navmesh_{key.Prefix}_*.nav"))
+            {
+                yield return new GameCacheSnapshot(root, uid, nav, layers);
+            }
+        }
+    }
+
+    private static GameCacheSnapshot BuildSnapshotFromRoot(string root, string uid, string navRelPath, MapKey key)
+    {
+        var layers = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (string layer in RequiredLayers)
+            layers[layer] = Path.Combine(root, "BlockTerrainInfo", $"Uid_{uid}", $"{key.Prefix}_{layer}.bin");
+        return new GameCacheSnapshot(root, uid, Path.Combine(root, navRelPath), layers);
+    }
+
+    private static void CopyReadOnlyShared(string sourcePath, string destinationPath)
+    {
+        using var src = new FileStream(sourcePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        using var dst = new FileStream(destinationPath, FileMode.Create, FileAccess.Write, FileShare.None);
+        src.CopyTo(dst);
+    }
+
+    private static string ComputeMetaDigest(List<string> relPaths, List<(long Length, long Ticks)> meta)
+    {
+        var sb = new StringBuilder();
+        for (int i = 0; i < relPaths.Count; i++)
+            sb.Append(relPaths[i]).Append('|').Append(meta[i].Length).Append('|').Append(meta[i].Ticks).Append('\n');
+        byte[] hash = SHA256.HashData(Encoding.UTF8.GetBytes(sb.ToString()));
+        return Convert.ToHexString(hash)[..24].ToLowerInvariant();
+    }
+
+    private static bool IsPathOverlapping(string a, string b)
+    {
+        string na = a.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+        string nb = b.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+        return na.StartsWith(nb, StringComparison.OrdinalIgnoreCase) ||
+               nb.StartsWith(na, StringComparison.OrdinalIgnoreCase);
+    }
+}

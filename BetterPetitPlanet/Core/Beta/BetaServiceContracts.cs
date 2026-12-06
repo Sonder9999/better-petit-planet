@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
+using BetterPetitPlanet.GameTask.MapScanner;
 using BetterPetitPlanet.GameTask.RhythmGame;
 
 namespace BetterPetitPlanet.Core.Beta;
@@ -18,16 +19,22 @@ public interface IRhythmGameService : IBetaModuleService
     void RequestStop(long deadlineMs);
 }
 
-// 2. 全岛地图扫描 (map_scanner)
-public interface IMapScannerService : IBetaModuleService, IVisionPreviewProvider
+// 2. 全岛地图扫描 (M-大地图 S 型采集、2D 全局平差拼接、16×16 区块网格与 PetitMaker v3 导出)
+public interface IMapScannerService : IBetaModuleService
 {
-    string ResolutionBaseline { get; set; }
-    string StepPulseWidth { get; set; }
-    bool BundleAdjustmentEnabled { get; set; }
-    double ProgressPercent { get; }
-    string TileProgressText { get; }
-    string CurrentChunkText { get; }
-    string ReprojectionErrorText { get; }
+    string ResolutionPreset { get; set; }
+    int HorizontalHoldMs { get; set; }
+    int VerticalHoldMs { get; set; }
+    int PostMoveSettleMs { get; set; }
+    int TargetZoomClicks { get; set; }
+    bool EnableChunkGridRectification { get; set; }
+    string OutputDirectoryPath { get; }
+    string CapturesDirectoryPath { get; }
+    MapScannerSnapshot CurrentSnapshot { get; }
+    Task Completion { get; }
+    (int Width, int Height, string SuggestedPreset) DetectGameWindowResolution();
+    Task<string> StitchDirectoryAsync(string capturesDirectory, CancellationToken cancellationToken = default);
+    void RequestStop(long deadlineMs);
 }
 
 // 3. 地形建模与 2.5D/3D 预览 (map_scanner/reconstruct + PetitMaker)
