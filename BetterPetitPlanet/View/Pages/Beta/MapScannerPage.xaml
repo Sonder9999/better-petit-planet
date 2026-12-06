@@ -113,7 +113,7 @@
                             <TextBlock FontSize="14" FontWeight="SemiBold" Margin="0,0,0,4" Text="扫描与拼接设置" />
                             <TextBlock Margin="0,0,0,10" FontSize="11.5" TextWrapping="Wrap"
                                        Foreground="{DynamicResource TextFillColorTertiaryBrush}"
-                                       Text="自动打开 M 大地图、开启区域加载网格、放大至最大倍率后从左下角锚点开始 S 型采集" />
+                                       Text="请先在自己星球按 M 打开大地图，再点击「开始全岛扫描」；程序将通过 OCR 确认大地图界面、开启「区域负荷显示」并放大至最大倍率，拖至左下角边界后逐行 S 型扫描" />
 
                             <Grid Margin="0,6">
                                 <Grid.ColumnDefinitions>

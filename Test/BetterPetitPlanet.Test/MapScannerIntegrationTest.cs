@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
+using BetterPetitPlanet.GameTask.AutoPick.Ocr;
 using BetterPetitPlanet.GameTask.MapScanner;
 using Newtonsoft.Json.Linq;
 using OpenCvSharp;
@@ -54,6 +55,21 @@ public sealed class MapScannerIntegrationTest(ITestOutputHelper output)
 
         var worldState = MapUiInspector.InspectMapUi(worldFrame, uiCfg);
         Assert.False(worldState.IsMapScreen);
+
+        // 4. OCR-based map verification (accepts "区域负荷显示", rejects world screen)
+        var (okMap, mapEv) = MapUiInspector.VerifyMapScreenWithOcr(mapFrame, uiCfg, new StubOcr("区域负荷显示"));
+        Assert.True(okMap);
+        Assert.Contains("区域负荷显示", mapEv);
+
+        var (okWorld, _) = MapUiInspector.VerifyMapScreenWithOcr(worldFrame, uiCfg, new StubOcr("活动中心"));
+        Assert.False(okWorld);
+    }
+
+    private sealed class StubOcr(string response) : IOcrEngine
+    {
+        public string Name => "StubOcr";
+        public bool IsAvailable => true;
+        public string Recognize(Mat roiMat) => response;
     }
 
     [Fact]

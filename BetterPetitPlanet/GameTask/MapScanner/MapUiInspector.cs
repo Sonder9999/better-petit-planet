@@ -1,4 +1,5 @@
 using System;
+using BetterPetitPlanet.GameTask.AutoPick.Ocr;
 using OpenCvSharp;
 
 namespace BetterPetitPlanet.GameTask.MapScanner;
@@ -155,6 +156,54 @@ public static class MapUiInspector
             Math.Round(sandRatio, 4),
             Math.Round(plazaRatio, 4),
             Math.Round(cliffRatio, 4));
+    }
+
+    public static (bool IsConfirmedMap, string Evidence) VerifyMapScreenWithOcr(
+        Mat frame,
+        MapUiConfig uiConfig,
+        IOcrEngine? ocrEngine)
+    {
+        var visualState = InspectMapUi(frame, uiConfig);
+        if (frame.Empty())
+            return (false, "空帧");
+
+        if (ocrEngine is { IsAvailable: true })
+        {
+            var labelRect = ToPixelRect(frame.Cols, frame.Rows, uiConfig.RegionLoadLabelRoi);
+            using (var labelRoi = new Mat(frame, labelRect))
+            {
+                string labelText = (ocrEngine.Recognize(labelRoi) ?? string.Empty).Trim();
+                if (labelText.Contains("区域", StringComparison.Ordinal) ||
+                    labelText.Contains("负荷", StringComparison.Ordinal) ||
+                    labelText.Contains("显示", StringComparison.Ordinal))
+                {
+                    return (true, $"OCR 定位成功（{labelText}）");
+                }
+            }
+
+            var tabRect = ToPixelRect(frame.Cols, frame.Rows, uiConfig.MapTabBarRoi);
+            using (var tabRoi = new Mat(frame, tabRect))
+            {
+                string tabText = (ocrEngine.Recognize(tabRoi) ?? string.Empty).Trim();
+                if (tabText.Contains("友邻", StringComparison.Ordinal) ||
+                    tabText.Contains("设施", StringComparison.Ordinal) ||
+                    tabText.Contains("房屋", StringComparison.Ordinal))
+                {
+                    return (true, $"OCR 定位成功（{tabText}）");
+                }
+            }
+
+            // If OCR is available and saw neither "区域负荷显示" nor "友邻/设施/房屋",
+            // only accept if visual state strongly confirms region-load toggle is already ON.
+            if (visualState.RegionLoadEnabled && visualState.IsMapScreen)
+                return (true, "视觉确认大地图（区域负荷开关已开启）");
+
+            return (false, "OCR 未检测到「区域负荷显示」或「友邻/设施/房屋」");
+        }
+
+        return visualState.IsMapScreen
+            ? (true, "视觉确认大地图界面（OCR 未启用，已降级视觉判定）")
+            : (false, "视觉未检测到星球大地图界面");
     }
 
     private static double MaskRatio(Mat hsv, Rect roi, Scalar lo, Scalar hi)

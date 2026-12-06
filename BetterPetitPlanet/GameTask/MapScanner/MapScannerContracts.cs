@@ -18,11 +18,13 @@ public readonly record struct MapClientRect(int Left, int Top, int Width, int He
 
 public sealed record MapUiConfig
 {
+    public NormalizedRect RegionLoadLabelRoi { get; init; } = new(0.760, 0.030, 0.865, 0.080);
+    public NormalizedRect MapTabBarRoi { get; init; } = new(0.045, 0.695, 0.375, 0.775);
     public NormalizedRect RegionLoadToggleRoi { get; init; } = new(0.865, 0.032, 0.922, 0.080);
     public NormalizedPoint RegionLoadToggleClick { get; init; } = new(0.892, 0.056);
     public double RegionLoadYellowThreshold { get; init; } = 0.22;
     public NormalizedPoint ZoomPlusClick { get; init; } = new(0.036, 0.312);
-    public NormalizedPoint ZoomMinusClick { get; init; } = new(0.036, 0.608);
+    public NormalizedPoint ZoomMinusClick { get; init; } = new(0.036, 0.606);
     public NormalizedRect SafeMapCrop { get; init; } = new(0.08, 0.12, 0.92, 0.68);
 }
 

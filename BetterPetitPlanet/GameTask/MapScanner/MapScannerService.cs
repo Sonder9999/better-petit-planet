@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 using BetterPetitPlanet.Core.Beta;
 using BetterPetitPlanet.Core.Config;
 using BetterPetitPlanet.Core.Process;
+using BetterPetitPlanet.GameTask.AutoPick.Ocr;
 using Microsoft.Extensions.Logging;
 using OpenCvSharp;
 
@@ -23,6 +24,7 @@ public sealed class MapScannerService : IMapScannerService
 
     private readonly IConfigService _configService;
     private readonly GameProcessDetector _processDetector;
+    private readonly IOcrEngine _ocrEngine;
     private readonly ILogger<MapScannerService> _logger;
     private readonly SemaphoreSlim _lifecycleLock = new(1, 1);
     private readonly object _logLock = new();
@@ -55,10 +57,12 @@ public sealed class MapScannerService : IMapScannerService
     public MapScannerService(
         IConfigService configService,
         GameProcessDetector processDetector,
+        IOcrEngine ocrEngine,
         ILogger<MapScannerService> logger)
     {
         _configService = configService;
         _processDetector = processDetector;
+        _ocrEngine = ocrEngine;
         _logger = logger;
 
         string baseDir = Path.Combine(AppContext.BaseDirectory, "data", "map_scanner");
@@ -180,7 +184,7 @@ public sealed class MapScannerService : IMapScannerService
                 {
                     var window = isOfflineStitch ? null : new LiveMapWindowAdapter(_processDetector);
                     var input = isOfflineStitch ? null : new LiveMapInputAdapter(_processDetector, _logger);
-                    var pipeline = new MapScannerPipeline(options, window, input, _logger);
+                    var pipeline = new MapScannerPipeline(options, window, input, _logger, _ocrEngine);
 
                     void HandleProgress(MapScannerProgressUpdate update)
                     {

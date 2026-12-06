@@ -5,6 +5,7 @@ using System.Linq;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
+using BetterPetitPlanet.GameTask.AutoPick.Ocr;
 using Microsoft.Extensions.Logging;
 using Newtonsoft.Json;
 using OpenCvSharp;
@@ -28,6 +29,7 @@ public sealed partial class MapScannerPipeline
     private readonly MapScannerOptions _options;
     private readonly IMapWindowAdapter? _window;
     private readonly IMapInputAdapter? _input;
+    private readonly IOcrEngine? _ocrEngine;
     private readonly ILogger? _logger;
 
     [GeneratedRegex(@"^tile_(\d+)_r(\d+)_c(\d+)\.png$", RegexOptions.CultureInvariant)]
@@ -37,12 +39,14 @@ public sealed partial class MapScannerPipeline
         MapScannerOptions options,
         IMapWindowAdapter? window = null,
         IMapInputAdapter? input = null,
-        ILogger? logger = null)
+        ILogger? logger = null,
+        IOcrEngine? ocrEngine = null)
     {
         _options = options;
         _window = window;
         _input = input;
         _logger = logger;
+        _ocrEngine = ocrEngine;
     }
 
     public async Task<MapScanReport> RunLiveScanAsync(
@@ -57,7 +61,7 @@ public sealed partial class MapScannerPipeline
         if (!_window.TryFindWindow(out var rect))
             throw new InvalidOperationException("未检测到《星布谷地》游戏窗口，请先启动游戏。");
 
-        onProgress?.Invoke(new MapScannerProgressUpdate(MapScannerStage.PreparingMap, 2, "正在激活游戏窗口并打开 M 大地图..."));
+        onProgress?.Invoke(new MapScannerProgressUpdate(MapScannerStage.PreparingMap, 2, "正在激活游戏窗口并验证 M 大地图界面..."));
         if (!_window.EnsureForeground(3000))
             throw new InvalidOperationException("无法将游戏窗口切至前台，请确认程序以与游戏相同的管理员权限运行。");
 
@@ -380,28 +384,22 @@ public sealed partial class MapScannerPipeline
         CancellationToken cancellationToken)
     {
         var frame = _window!.CaptureClientFrame();
+        var (isMap, evidence) = MapUiInspector.VerifyMapScreenWithOcr(frame, _options.Ui, _ocrEngine);
+        _logger?.LogInformation("Map screen check: isMap={IsMap}, evidence={Evidence}", isMap, evidence);
+
+        if (!isMap)
+        {
+            frame.Dispose();
+            throw new InvalidOperationException($"未检测到星球大地图界面（{evidence}）。请先在自己星球按 M 打开大地图，再点击「开始全岛扫描」。");
+        }
+
+        onProgress?.Invoke(new MapScannerProgressUpdate(MapScannerStage.PreparingMap, 3, $"已确认大地图界面：{evidence}"));
         var state = MapUiInspector.InspectMapUi(frame, _options.Ui);
-
-        if (!state.IsMapScreen)
-        {
-            frame.Dispose();
-            _logger?.LogInformation("Map screen not active; pressing {Key} to open map.", _options.OpenMapKey);
-            await _input!.TapKeyAsync(_options.OpenMapKey, 60, cancellationToken).ConfigureAwait(false);
-            await Task.Delay(1200, cancellationToken).ConfigureAwait(false);
-            frame = _window.CaptureClientFrame();
-            state = MapUiInspector.InspectMapUi(frame, _options.Ui);
-        }
-
-        if (!state.IsMapScreen)
-        {
-            frame.Dispose();
-            throw new InvalidOperationException("按下 M 未能打开游戏大地图，请检查游戏画面与管理员权限。");
-        }
 
         if (!state.RegionLoadEnabled)
         {
             frame.Dispose();
-            onProgress?.Invoke(new MapScannerProgressUpdate(MapScannerStage.PreparingMap, 4, "正在开启右上角「区域加载」网格开关..."));
+            onProgress?.Invoke(new MapScannerProgressUpdate(MapScannerStage.PreparingMap, 4, "正在开启右上角「区域负荷显示」开关..."));
             await _input!.ClickNormalizedAsync(rect, _options.Ui.RegionLoadToggleClick, _options.ClickHoverMs, cancellationToken).ConfigureAwait(false);
             await Task.Delay(500, cancellationToken).ConfigureAwait(false);
             frame = _window.CaptureClientFrame();
@@ -411,7 +409,7 @@ public sealed partial class MapScannerPipeline
         if (!state.RegionLoadEnabled)
         {
             frame.Dispose();
-            throw new InvalidOperationException("未能成功开启「区域加载」网格（当前 UI 坐标仅在 2K 分辨率下验证）。");
+            throw new InvalidOperationException("未能成功开启「区域负荷显示」开关（当前 UI 坐标仅在 2K 分辨率下验证）。");
         }
 
         if (_options.TargetZoomClicks > 0)
