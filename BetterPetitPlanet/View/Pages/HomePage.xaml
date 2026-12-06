@@ -83,10 +83,15 @@
         </Border>
 
             <!-- 截图器启动卡片 -->
-            <ui:CardExpander Margin="0,0,0,12"
+            <ui:CardExpander x:Name="CaptureCardExpander"
+                             Margin="0,0,0,12"
                              ContentPadding="0"
-                             Icon="{ui:SymbolIcon Play24}"
+                             Collapsed="CaptureCardExpander_ExpandedOrCollapsed"
+                             Expanded="CaptureCardExpander_ExpandedOrCollapsed"
                              IsExpanded="False">
+                <ui:CardExpander.Icon>
+                    <ui:SymbolIcon Symbol="{Binding CaptureButtonSymbol}" />
+                </ui:CardExpander.Icon>
                 <ui:CardExpander.Header>
                     <Grid>
                         <Grid.RowDefinitions>
@@ -106,22 +111,23 @@
                                    Grid.Column="0"
                                    Margin="0,3,0,0"
                                    FontSize="12"
-                                   Foreground="{DynamicResource TextFillColorTertiaryBrush}">
-                            <Run Text="截图器启动后才能使用各项功能，" />
-                            <Run FontWeight="Bold"
-                                 Text="点击展开启动相关配置"
-                                 TextDecorations="Underline" />
-                            <Run Text="。" />
-                        </TextBlock>
+                                   Foreground="{DynamicResource TextFillColorTertiaryBrush}"
+                                   Text="{Binding CaptureStatusDescription}" />
                         <StackPanel Grid.Row="0"
                                     Grid.RowSpan="2"
                                     Grid.Column="1"
                                     Margin="0,0,12,0"
                                     Orientation="Horizontal">
-                            <ui:Button Appearance="Primary"
+                            <ui:Button x:Name="CaptureToggleButton"
+                                       Appearance="Primary"
+                                       Click="CaptureToggleButton_Click"
                                        Command="{Binding ToggleCaptureCommand}"
                                        Content="{Binding CaptureButtonText}"
-                                       Icon="{ui:SymbolIcon Play24}" />
+                                       PreviewMouseLeftButtonDown="CaptureToggleButton_PreviewMouseLeftButtonDown">
+                                <ui:Button.Icon>
+                                    <ui:SymbolIcon Symbol="{Binding CaptureButtonSymbol}" />
+                                </ui:Button.Icon>
+                            </ui:Button>
                         </StackPanel>
                     </Grid>
                 </ui:CardExpander.Header>

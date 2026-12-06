@@ -357,7 +357,7 @@ public sealed class MusicSessionCoordinator : IDisposable
     private void OnDetection(InstrumentDetectionResult result)
     {
         double received = _clockNow();
-        _stateMachine.ReportDetectionResult(result, received);
+        // MusicReadinessGate.ObserveDetection 内部已统一驱动 _stateMachine.ReportDetectionResult，避免同帧双次汇报放大失败计数
         Post(() => _gate.ObserveDetection(result.IsDetected, received, result.InstrumentId, result.DisplayName, result.StatusSummary?.Contains("异常") ?? false));
     }
 

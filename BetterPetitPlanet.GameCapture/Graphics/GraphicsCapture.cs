@@ -145,32 +145,41 @@ public class GraphicsCapture(bool captureHdr = false) : IGameCapture
     /// </summary>
     private static (ResourceRegion? Region, RECT? CaptureRect) GetGameScreenInfo(nint hWnd)
     {
-        var exStyle = User32.GetWindowLong(hWnd, User32.WindowLongFlags.GWL_EXSTYLE);
-        if ((exStyle & (int)User32.WindowStylesEx.WS_EX_TOPMOST) != 0)
+        if (!User32.GetClientRect(hWnd, out var clientRect) || clientRect.Width <= 0 || clientRect.Height <= 0)
         {
             return (null, null);
         }
 
-        ResourceRegion region = new();
-        DwmApi.DwmGetWindowAttribute<RECT>(hWnd, DwmApi.DWMWINDOWATTRIBUTE.DWMWA_EXTENDED_FRAME_BOUNDS,
-            out var windowRect);
-        User32.GetClientRect(hWnd, out var clientRect);
+        if (DwmApi.DwmGetWindowAttribute<RECT>(hWnd, DwmApi.DWMWINDOWATTRIBUTE.DWMWA_EXTENDED_FRAME_BOUNDS,
+                out var windowRect).Failed || windowRect.Width <= 0 || windowRect.Height <= 0)
+        {
+            return (null, null);
+        }
+
         POINT point = default;
         User32.ClientToScreen(hWnd, ref point);
 
-        region.Left = point.X > windowRect.Left ? point.X - windowRect.Left : 0;
-        region.Top = point.Y > windowRect.Top ? point.Y - windowRect.Top : 0;
-        region.Right = region.Left + clientRect.Width;
-        region.Bottom = region.Top + clientRect.Height;
-        region.Front = 0;
-        region.Back = 1;
+        int regLeft = point.X > windowRect.Left ? point.X - windowRect.Left : 0;
+        int regTop = point.Y > windowRect.Top ? point.Y - windowRect.Top : 0;
 
-        var left = windowRect.Left;
-        var top = windowRect.Top + windowRect.Height - clientRect.Height;
-        var right = left + clientRect.Width;
-        var bottom = top + clientRect.Height;
+        // 无边框全屏/置顶窗口（客户区与窗口边界完全一致）无需裁切
+        if (regLeft == 0 && regTop == 0 && clientRect.Width == windowRect.Width && clientRect.Height == windowRect.Height)
+        {
+            return (null, windowRect);
+        }
 
-        return (region, new RECT(left, top, right, bottom));
+        ResourceRegion region = new()
+        {
+            Left = regLeft,
+            Top = regTop,
+            Right = regLeft + clientRect.Width,
+            Bottom = regTop + clientRect.Height,
+            Front = 0,
+            Back = 1
+        };
+
+        var captureRect = new RECT(point.X, point.Y, point.X + clientRect.Width, point.Y + clientRect.Height);
+        return (region, captureRect);
     }
 
     private Texture2D ProcessHdrTexture(Texture2D hdrTexture)
@@ -246,8 +255,36 @@ public class GraphicsCapture(bool captureHdr = false) : IGameCapture
                 var sourceTexture = _isHdrEnabled ? ProcessHdrTexture(surfaceTexture) : surfaceTexture;
                 var d3dDevice = surfaceTexture.Device;
 
-                int clientW = _region == null ? frame.ContentSize.Width : _region.Value.Right - _region.Value.Left;
-                int clientH = _region == null ? frame.ContentSize.Height : _region.Value.Bottom - _region.Value.Top;
+                int srcW = sourceTexture.Description.Width;
+                int srcH = sourceTexture.Description.Height;
+
+                ResourceRegion? clampedRegion = null;
+                int clientW;
+                int clientH;
+
+                if (_region != null)
+                {
+                    int left = Math.Clamp(_region.Value.Left, 0, Math.Max(0, srcW - 1));
+                    int top = Math.Clamp(_region.Value.Top, 0, Math.Max(0, srcH - 1));
+                    int right = Math.Clamp(_region.Value.Right, left + 1, srcW);
+                    int bottom = Math.Clamp(_region.Value.Bottom, top + 1, srcH);
+                    clientW = right - left;
+                    clientH = bottom - top;
+                    clampedRegion = new ResourceRegion
+                    {
+                        Left = left,
+                        Top = top,
+                        Right = right,
+                        Bottom = bottom,
+                        Front = 0,
+                        Back = 1
+                    };
+                }
+                else
+                {
+                    clientW = Math.Min(frame.ContentSize.Width, srcW);
+                    clientH = Math.Min(frame.ContentSize.Height, srcH);
+                }
 
                 if (clientW <= 0 || clientH <= 0) return;
 
@@ -270,9 +307,14 @@ public class GraphicsCapture(bool captureHdr = false) : IGameCapture
                 }
 
                 // GPU 到 GPU 局部 Blit：在显存内完成客户区裁切，耗时 < 0.05ms，绝不阻塞 CPU/PCI-e
-                if (_region != null)
+                if (clampedRegion != null)
                 {
-                    d3dDevice.ImmediateContext.CopySubresourceRegion(sourceTexture, 0, _region, _clientGpuTexture, 0, 0, 0, 0);
+                    d3dDevice.ImmediateContext.CopySubresourceRegion(sourceTexture, 0, clampedRegion, _clientGpuTexture, 0, 0, 0, 0);
+                }
+                else if (clientW != srcW || clientH != srcH)
+                {
+                    var fullRegion = new ResourceRegion(0, 0, 0, clientW, clientH, 1);
+                    d3dDevice.ImmediateContext.CopySubresourceRegion(sourceTexture, 0, fullRegion, _clientGpuTexture, 0, 0, 0, 0);
                 }
                 else
                 {

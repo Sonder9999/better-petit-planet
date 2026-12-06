@@ -45,7 +45,7 @@ public partial class MusicPageViewModel : ObservableObject
     private string _songsDirectory = string.Empty;
 
     [ObservableProperty]
-    private string _selectedInstrument = "竖笛";
+    private string _selectedInstrument = "全部乐器";
 
     [ObservableProperty]
     private string _selectedFormat = "全部格式";
@@ -120,6 +120,9 @@ public partial class MusicPageViewModel : ObservableObject
     private string _playbackModeToolTip = "播放模式：单曲播放 (弹完停止)";
 
     public string MusicFolderDisplayText => string.IsNullOrWhiteSpace(SongsDirectory) ? "尚未选择目录" : SongsDirectory;
+    public string EmptyLibraryHintText => string.IsNullOrWhiteSpace(SongsDirectory) || !Directory.Exists(SongsDirectory)
+        ? "尚未选择有效的曲谱目录，点击右上角“选择目录”导入乐谱"
+        : "当前目录下未找到可识别的 Petit JSON 曲谱（暂仅支持专用 JSON 格式），或已被当前筛选条件隐藏";
     public string InputModeDisplayText => IsMouseInput ? "鼠标" : "键盘";
 
     public ObservableCollection<SongSectionMarker> SectionMarkers { get; } = [];
@@ -131,13 +134,14 @@ public partial class MusicPageViewModel : ObservableObject
 
     public ObservableCollection<SongItemViewModel> Songs { get; } = [];
     private readonly ObservableCollection<SongItemViewModel> _allSongs = [];
+    private int _refreshVersion;
 
     public ObservableCollection<string> AvailableInstruments { get; } = new(
-        BetterPetitPlanet.GameTask.Music.Instrument.InstrumentRegistry.Default
-            .GetAllProfiles()
-            .Select(p => p.DisplayName)
-            .Append("全部乐器"));
-    public ObservableCollection<string> AvailableFormats { get; } = ["全部格式", "Petit JSON", "MIDI"];
+        new[] { "全部乐器" }.Concat(
+            BetterPetitPlanet.GameTask.Music.Instrument.InstrumentRegistry.Default
+                .GetAllProfiles()
+                .Select(p => p.DisplayName)));
+    public ObservableCollection<string> AvailableFormats { get; } = ["全部格式", "Petit JSON"];
 
     [ObservableProperty]
     private string _instrumentStatusText = "检测中...";
@@ -163,14 +167,26 @@ public partial class MusicPageViewModel : ObservableObject
         _coordinator = coordinator;
 
         _songsDirectory = _configService.Config.Music.SongsDirectory;
-        _selectedInstrument = _configService.Config.Music.SelectedInstrument;
-        if (string.IsNullOrWhiteSpace(_selectedInstrument) || _selectedInstrument == "全部乐器")
+        bool configDirty = false;
+
+        _selectedInstrument = NormalizeInstrumentSelection(_configService.Config.Music.SelectedInstrument);
+        if (!string.Equals(_configService.Config.Music.SelectedInstrument, _selectedInstrument, StringComparison.Ordinal))
         {
-            _selectedInstrument = "竖笛";
-            _configService.Config.Music.SelectedInstrument = "竖笛";
+            _configService.Config.Music.SelectedInstrument = _selectedInstrument;
+            configDirty = true;
+        }
+
+        _selectedFormat = NormalizeFormatSelection(_configService.Config.Music.SelectedFormat);
+        if (!string.Equals(_configService.Config.Music.SelectedFormat, _selectedFormat, StringComparison.Ordinal))
+        {
+            _configService.Config.Music.SelectedFormat = _selectedFormat;
+            configDirty = true;
+        }
+
+        if (configDirty)
+        {
             _configService.Save();
         }
-        _selectedFormat = _configService.Config.Music.SelectedFormat;
         _isMouseInput = _configService.Config.Music.InputMode == MusicInputMode.Mouse;
         _playbackMode = _configService.Config.Music.PlaybackMode;
         UpdatePlaybackModeDisplay(_playbackMode);
@@ -590,6 +606,7 @@ public partial class MusicPageViewModel : ObservableObject
         {
             SongsDirectory = dialog.SelectedPath;
             OnPropertyChanged(nameof(MusicFolderDisplayText));
+            OnPropertyChanged(nameof(EmptyLibraryHintText));
             _configService.Config.Music.SongsDirectory = SongsDirectory;
             _configService.Save();
             _ = RefreshSongsAsync();
@@ -601,6 +618,7 @@ public partial class MusicPageViewModel : ObservableObject
     {
         SongsDirectory = string.Empty;
         OnPropertyChanged(nameof(MusicFolderDisplayText));
+        OnPropertyChanged(nameof(EmptyLibraryHintText));
         _configService.Config.Music.SongsDirectory = string.Empty;
         _configService.Save();
         Songs.Clear();
@@ -663,9 +681,11 @@ public partial class MusicPageViewModel : ObservableObject
     [RelayCommand]
     private async Task RefreshSongsAsync()
     {
+        int version = System.Threading.Interlocked.Increment(ref _refreshVersion);
         IsRefreshing = true;
         try
         {
+            OnPropertyChanged(nameof(EmptyLibraryHintText));
             _allSongs.Clear();
             Songs.Clear();
 
@@ -675,6 +695,10 @@ public partial class MusicPageViewModel : ObservableObject
             }
 
             var scores = await _libraryService.ScanAndLoadScoresAsync(SongsDirectory, SelectedInstrument);
+            if (version != _refreshVersion)
+            {
+                return;
+            }
 
             foreach (var timeline in scores)
             {
@@ -696,7 +720,10 @@ public partial class MusicPageViewModel : ObservableObject
         }
         finally
         {
-            IsRefreshing = false;
+            if (version == _refreshVersion)
+            {
+                IsRefreshing = false;
+            }
         }
     }
 
@@ -825,6 +852,7 @@ public partial class MusicPageViewModel : ObservableObject
     {
         if (value?.Timeline != null)
         {
+            _libraryService.SyncCurrentSong(value.FilePath);
             if (_coordinator != null) _coordinator.LoadTimeline(value.Timeline);
             else _playbackService.LoadTimeline(value.Timeline);
             SetupSongDisplay(value.Timeline);
@@ -953,8 +981,73 @@ public partial class MusicPageViewModel : ObservableObject
 
     partial void OnSelectedInstrumentChanged(string value)
     {
-        _configService.Config.Music.SelectedInstrument = value;
+        var normalized = NormalizeInstrumentSelection(value);
+        if (!string.Equals(normalized, value, StringComparison.Ordinal))
+        {
+            SelectedInstrument = normalized;
+            return;
+        }
+        _configService.Config.Music.SelectedInstrument = normalized;
         _configService.Save();
         _ = RefreshSongsAsync();
+    }
+
+    partial void OnSelectedFormatChanged(string value)
+    {
+        var normalized = NormalizeFormatSelection(value);
+        if (!string.Equals(normalized, value, StringComparison.Ordinal))
+        {
+            SelectedFormat = normalized;
+            return;
+        }
+        _configService.Config.Music.SelectedFormat = normalized;
+        _configService.Save();
+        ApplyFilter();
+    }
+
+    private string NormalizeInstrumentSelection(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return "全部乐器";
+        }
+
+        var trimmed = value.Trim();
+        if (string.Equals(trimmed, "全部乐器", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(trimmed, "全部", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(trimmed, "all", StringComparison.OrdinalIgnoreCase))
+        {
+            return "全部乐器";
+        }
+
+        if (AvailableInstruments.Contains(trimmed))
+        {
+            return trimmed;
+        }
+
+        if (BetterPetitPlanet.GameTask.Music.Instrument.InstrumentRegistry.Default.TryGetProfile(trimmed, out var profile) &&
+            profile != null &&
+            AvailableInstruments.Contains(profile.DisplayName))
+        {
+            return profile.DisplayName;
+        }
+
+        return "全部乐器";
+    }
+
+    private string NormalizeFormatSelection(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return "全部格式";
+        }
+
+        var trimmed = value.Trim();
+        if (AvailableFormats.Contains(trimmed))
+        {
+            return trimmed;
+        }
+
+        return "全部格式";
     }
 }

@@ -10,6 +10,7 @@ using BetterPetitPlanet.Core.Process;
 using BetterPetitPlanet.GameTask;
 using BetterPetitPlanet.GameCapture;
 using Serilog;
+using Wpf.Ui.Controls;
 
 namespace BetterPetitPlanet.ViewModel.Pages;
 
@@ -33,7 +34,13 @@ public partial class HomePageViewModel : ObservableObject
     private bool _isCapturing;
 
     [ObservableProperty]
+    private bool _isCaptureBusy;
+
+    [ObservableProperty]
     private string _captureButtonText = "启动";
+
+    [ObservableProperty]
+    private SymbolRegular _captureButtonSymbol = SymbolRegular.Play24;
 
     [ObservableProperty]
     private string _captureStatusDescription = "截图器启动后才能使用各项功能，点击展开启动相关配置。";
@@ -95,6 +102,7 @@ public partial class HomePageViewModel : ObservableObject
         if (_taskManager != null)
         {
             _taskManager.StateChanged += OnCaptureStateChanged;
+            OnCaptureStateChanged(_taskManager.IsRunning);
         }
         if (_processDetector != null)
         {
@@ -136,6 +144,7 @@ public partial class HomePageViewModel : ObservableObject
         {
             IsCapturing = running;
             CaptureButtonText = running ? "停止" : "启动";
+            CaptureButtonSymbol = running ? SymbolRegular.Stop24 : SymbolRegular.Play24;
             CaptureStatusDescription = running
                 ? "截图器正在运行中，实时监控游戏画面..."
                 : "截图器启动后才能使用各项功能，点击展开启动相关配置。";
@@ -152,37 +161,56 @@ public partial class HomePageViewModel : ObservableObject
     }
 
     [RelayCommand]
-    private void ToggleCapture()
+    private async Task ToggleCaptureAsync()
     {
-        if (_taskManager == null) return;
+        if (_taskManager == null || IsCaptureBusy) return;
 
-        if (_taskManager.IsRunning)
+        IsCaptureBusy = true;
+        try
         {
-            _taskManager.Stop();
-        }
-        else
-        {
-            if (_processDetector != null && !_processDetector.IsGameRunning())
+            if (_taskManager.IsRunning)
             {
-                if (AutoStartGame)
-                {
-                    LaunchGame();
-                    System.Threading.Thread.Sleep(1000);
-                }
+                _taskManager.Stop();
+                OnCaptureStateChanged(_taskManager.IsRunning);
+                return;
+            }
 
-                if (!_processDetector.IsGameRunning())
+            CaptureButtonText = "启动中...";
+
+            if (_processDetector != null)
+            {
+                bool running = await Task.Run(() => _processDetector.IsGameRunning());
+                if (!running)
                 {
-                    Log.Warning("未检测到星布谷地游戏运行");
-                    System.Windows.MessageBox.Show(
-                        "未检测到星布谷地游戏（PetitPlanet.exe）正在运行，无法启动截图器。\n\n请先启动游戏，或在下方配置游戏路径后开启“自动拉起游戏”。",
-                        "星布谷地 - 截图器启动提示",
-                        System.Windows.MessageBoxButton.OK,
-                        System.Windows.MessageBoxImage.Warning);
-                    return;
+                    if (AutoStartGame)
+                    {
+                        LaunchGame();
+                        await Task.Delay(1000);
+                        running = await Task.Run(() => _processDetector.IsGameRunning());
+                    }
+
+                    if (!running)
+                    {
+                        Log.Warning("未检测到星布谷地游戏运行");
+                        OnCaptureStateChanged(false);
+                        System.Windows.MessageBox.Show(
+                            "未检测到星布谷地游戏（PetitPlanet.exe）正在运行，无法启动截图器。\n\n请先启动游戏，或在下方配置游戏路径后开启“自动拉起游戏”。",
+                            "星布谷地 - 截图器启动提示",
+                            System.Windows.MessageBoxButton.OK,
+                            System.Windows.MessageBoxImage.Warning);
+                        return;
+                    }
                 }
             }
 
-            bool started = _taskManager.Start();
+            bool started = _taskManager.StartWithCachedTarget();
+            if (!started)
+            {
+                started = _taskManager.Start();
+            }
+
+            OnCaptureStateChanged(_taskManager.IsRunning);
+
             if (!started)
             {
                 Log.Warning("截图器启动失败");
@@ -192,6 +220,10 @@ public partial class HomePageViewModel : ObservableObject
                     System.Windows.MessageBoxButton.OK,
                     System.Windows.MessageBoxImage.Error);
             }
+        }
+        finally
+        {
+            IsCaptureBusy = false;
         }
     }
 

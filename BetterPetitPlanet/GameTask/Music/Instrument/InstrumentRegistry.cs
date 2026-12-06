@@ -316,6 +316,45 @@ public sealed class InstrumentRegistry : IInstrumentRegistry
         return false;
     }
 
+    public static double ComputeUniformUiScale(int clientWidth, int clientHeight, double baseWidth = 2560.0, double baseHeight = 1440.0)
+    {
+        if (clientWidth <= 0 || clientHeight <= 0 || baseWidth <= 0 || baseHeight <= 0)
+        {
+            return 1.0;
+        }
+        return Math.Min(clientWidth / baseWidth, clientHeight / baseHeight);
+    }
+
+    public static (double X, double Y) MapBottomCenterPoint(
+        double baseX,
+        double baseY,
+        int clientWidth,
+        int clientHeight,
+        double baseWidth = 2560.0,
+        double baseHeight = 1440.0)
+    {
+        double uiScale = ComputeUniformUiScale(clientWidth, clientHeight, baseWidth, baseHeight);
+        double mappedX = (clientWidth / 2.0) + (baseX - baseWidth / 2.0) * uiScale;
+        double mappedY = clientHeight - (baseHeight - baseY) * uiScale;
+        return (mappedX, mappedY);
+    }
+
+    public static (double X, double Y, double W, double H, double UiScale) MapBottomCenterRect(
+        double baseX,
+        double baseY,
+        double baseW,
+        double baseH,
+        int clientWidth,
+        int clientHeight,
+        double baseWidth = 2560.0,
+        double baseHeight = 1440.0)
+    {
+        double uiScale = ComputeUniformUiScale(clientWidth, clientHeight, baseWidth, baseHeight);
+        double mappedX = (clientWidth / 2.0) + (baseX - baseWidth / 2.0) * uiScale;
+        double mappedY = clientHeight - (baseHeight - baseY) * uiScale;
+        return (mappedX, mappedY, baseW * uiScale, baseH * uiScale, uiScale);
+    }
+
     public bool TryGetScaledCoordinate(string instrumentId, string keyOrChord, int clientWidth, int clientHeight, out int clientX, out int clientY)
     {
         clientX = 0;
@@ -337,11 +376,16 @@ public sealed class InstrumentRegistry : IInstrumentRegistry
             return false;
         }
 
-        double scaleX = clientWidth / profile.BaseResolution.Width;
-        double scaleY = clientHeight / profile.BaseResolution.Height;
+        var (mappedX, mappedY) = MapBottomCenterPoint(
+            baseX,
+            baseY,
+            clientWidth,
+            clientHeight,
+            profile.BaseResolution.Width,
+            profile.BaseResolution.Height);
 
-        clientX = (int)Math.Round(baseX * scaleX);
-        clientY = (int)Math.Round(baseY * scaleY);
+        clientX = (int)Math.Round(mappedX);
+        clientY = (int)Math.Round(mappedY);
         return true;
     }
 

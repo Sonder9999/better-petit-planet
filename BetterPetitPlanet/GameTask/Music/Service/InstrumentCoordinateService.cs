@@ -82,11 +82,11 @@ public sealed class InstrumentCoordinateService
         var key = keyOrNote.Trim().ToUpperInvariant();
         if (FallbackRecorderBaseCoordinates.TryGetValue(key, out var basePoint))
         {
-            double scaleX = clientWidth / BaseWidth;
-            double scaleY = clientHeight / BaseHeight;
+            var (mappedX, mappedY) = InstrumentRegistry.MapBottomCenterPoint(
+                basePoint.X, basePoint.Y, clientWidth, clientHeight, BaseWidth, BaseHeight);
 
-            clientX = (int)Math.Round(basePoint.X * scaleX);
-            clientY = (int)Math.Round(basePoint.Y * scaleY);
+            clientX = (int)Math.Round(mappedX);
+            clientY = (int)Math.Round(mappedY);
             return true;
         }
 

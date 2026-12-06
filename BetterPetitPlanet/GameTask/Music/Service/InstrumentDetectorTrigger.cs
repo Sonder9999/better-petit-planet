@@ -88,21 +88,12 @@ public sealed class InstrumentDetectorTrigger : ITaskTrigger
         }
 
         // 内存优化：严禁全画幅克隆 2560x1440 BGRA 图像 (14.7MB)！
-        // 乐器演奏区域在 2560x1440 基准下约 X: 500, Y: 1100, W: 1550, H: 250。
-        // 仅对该局部 ROI 通过 GPU Direct3D11 CopySubresourceRegion 或子图建立克隆 (约 1.5MB，内存开销缩减 90% 以上)。
-        double scaleX = frameW / 2560.0;
-        double scaleY = frameH / 1440.0;
-
-        int roiX = (int)Math.Round(500.0 * scaleX);
-        int roiY = (int)Math.Round(1100.0 * scaleY);
-        int roiW = (int)Math.Round(1550.0 * scaleX);
-        int roiH = (int)Math.Round(250.0 * scaleY);
-
-        roiX = Math.Clamp(roiX, 0, frameW - 1);
-        roiY = Math.Clamp(roiY, 0, frameH - 1);
-        roiW = Math.Clamp(roiW, 1, frameW - roiX);
-        roiH = Math.Clamp(roiH, 1, frameH - roiY);
-        var roiRect = new Rect(roiX, roiY, roiW, roiH);
+        // 使用底部居中统一缩放 ROI（兼容 16:9 及非 16:9 窗口化/16:10/带鱼屏），仅回读局部区域。
+        var roiRect = InstrumentDetector.ComputeInstrumentRoi(frameW, frameH);
+        int effectiveRoiX = roiRect.X;
+        int effectiveRoiY = roiRect.Y;
+        int effectiveFullW = frameW;
+        int effectiveFullH = frameH;
 
         Mat roiCopy;
         try
@@ -114,6 +105,16 @@ public sealed class InstrumentDetectorTrigger : ITaskTrigger
             if (roiFrame != null && !roiFrame.Frame.Empty())
             {
                 roiCopy = roiFrame.Frame.Clone();
+                if (roiFrame.RoiRect.Width > 0 && roiFrame.RoiRect.Height > 0)
+                {
+                    effectiveRoiX = roiFrame.RoiRect.X;
+                    effectiveRoiY = roiFrame.RoiRect.Y;
+                }
+                if (roiFrame.OriginalWindowSize.Width > 0 && roiFrame.OriginalWindowSize.Height > 0)
+                {
+                    effectiveFullW = roiFrame.OriginalWindowSize.Width;
+                    effectiveFullH = roiFrame.OriginalWindowSize.Height;
+                }
             }
             else
             {
@@ -123,7 +124,12 @@ public sealed class InstrumentDetectorTrigger : ITaskTrigger
                     Interlocked.Exchange(ref _isProcessing, 0);
                     return;
                 }
-                using var subMat = new Mat(full, roiRect);
+                effectiveFullW = full.Width;
+                effectiveFullH = full.Height;
+                var fullRoi = InstrumentDetector.ComputeInstrumentRoi(effectiveFullW, effectiveFullH);
+                effectiveRoiX = fullRoi.X;
+                effectiveRoiY = fullRoi.Y;
+                using var subMat = new Mat(full, fullRoi);
                 roiCopy = subMat.Clone();
             }
         }
@@ -160,11 +166,8 @@ public sealed class InstrumentDetectorTrigger : ITaskTrigger
                     }
                 }
 
-                // 送入分阶段多乐器识别引擎
-                var result = _detector.DetectFull(roiCopy, roiX, roiY, frameW, frameH, currentSequence);
-
-                // 将识别结果汇报给状态机以驱动状态跃迁
-                _stateMachine?.ReportDetectionResult(result, Stopwatch.GetTimestamp() * 1000.0 / Stopwatch.Frequency);
+                // 送入分阶段多乐器识别引擎（状态机由 MusicSessionCoordinator -> MusicReadinessGate 单一路径汇报，避免同帧重复计数）
+                _detector.DetectFull(roiCopy, effectiveRoiX, effectiveRoiY, effectiveFullW, effectiveFullH, currentSequence);
 
                 // 完成后更新最新生效序号
                 lock (_sequenceLock)

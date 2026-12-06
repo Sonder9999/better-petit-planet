@@ -226,6 +226,26 @@ public sealed class InstrumentDetector : IDisposable
         return result;
     }
 
+    /// <summary>
+    /// 计算当前客户区尺寸下的乐器 HUD 局部 ROI（兼容 16:9 及非 16:9 窗口化/带鱼屏/16:10 底部居中缩放）。
+    /// </summary>
+    public static Rect ComputeInstrumentRoi(int fullWidth, int fullHeight)
+    {
+        if (fullWidth <= 0 || fullHeight <= 0)
+        {
+            return new Rect(0, 0, 1, 1);
+        }
+
+        var (rx, ry, rw, rh, _) = InstrumentRegistry.MapBottomCenterRect(
+            480.0, 1085.0, 1600.0, 275.0, fullWidth, fullHeight);
+
+        int roiX = Math.Clamp((int)Math.Floor(rx), 0, fullWidth - 1);
+        int roiY = Math.Clamp((int)Math.Floor(ry), 0, fullHeight - 1);
+        int roiW = Math.Clamp((int)Math.Ceiling(rw), 1, fullWidth - roiX);
+        int roiH = Math.Clamp((int)Math.Ceiling(rh), 1, fullHeight - roiY);
+        return new Rect(roiX, roiY, roiW, roiH);
+    }
+
     private InstrumentDetectionResult DetectAlgorithm(
         Mat? frame,
         int roiOffsetX,
@@ -267,20 +287,17 @@ public sealed class InstrumentDetector : IDisposable
             }
         }
 
-        double scaleX = fullWidth / 2560.0;
-        double scaleY = fullHeight / 1440.0;
-
         // 若模板因故未加载，自动退化至纯 OCR 识别（向下兼容）
         if (!IsTemplateLoaded)
         {
-            return DetectPureOcrFallback(frame, scaleX, scaleY, roiOffsetX, roiOffsetY);
+            return DetectPureOcrFallback(frame, fullWidth, fullHeight, roiOffsetX, roiOffsetY);
         }
 
         // =========================================================================
         // Stage 1: 按键快速初筛短路 (KeyAnchor Fast Filter)
         // =========================================================================
-        double scoreA = MatchKeyTemplate(frame, "key_A", 574, 1272, 48, 38, scaleX, scaleY, roiOffsetX, roiOffsetY);
-        double scoreL = MatchKeyTemplate(frame, "key_L", 1936, 1272, 48, 38, scaleX, scaleY, roiOffsetX, roiOffsetY);
+        double scoreA = MatchKeyTemplate(frame, "key_A", 574, 1272, 48, 38, fullWidth, fullHeight, roiOffsetX, roiOffsetY);
+        double scoreL = MatchKeyTemplate(frame, "key_L", 1936, 1272, 48, 38, fullWidth, fullHeight, roiOffsetX, roiOffsetY);
         double keyAvg = (scoreA + scoreL) / 2.0;
         double keyMax = Math.Max(scoreA, scoreL);
 
@@ -312,8 +329,8 @@ public sealed class InstrumentDetector : IDisposable
                     anchor.Bounds.Y,
                     anchor.Bounds.Width,
                     anchor.Bounds.Height,
-                    scaleX,
-                    scaleY,
+                    fullWidth,
+                    fullHeight,
                     roiOffsetX,
                     roiOffsetY);
 
@@ -402,13 +419,13 @@ public sealed class InstrumentDetector : IDisposable
             };
         }
 
-        return ExecuteOcrFallback(frame, scaleX, scaleY, roiOffsetX, roiOffsetY, profiles, sortedCandidates);
+        return ExecuteOcrFallback(frame, fullWidth, fullHeight, roiOffsetX, roiOffsetY, profiles, sortedCandidates);
     }
 
     private InstrumentDetectionResult ExecuteOcrFallback(
         Mat frame,
-        double scaleX,
-        double scaleY,
+        int fullWidth,
+        int fullHeight,
         int roiOffsetX,
         int roiOffsetY,
         IReadOnlyList<InstrumentProfile> profiles,
@@ -442,7 +459,7 @@ public sealed class InstrumentDetector : IDisposable
                 int baseW = target.Bounds.Width + 2 * pad;
                 int baseH = target.Bounds.Height + 2 * pad;
 
-                if (TryCropRegion(frame, baseX, baseY, baseW, baseH, scaleX, scaleY, roiOffsetX, roiOffsetY, out var cropMat))
+                if (TryCropRegion(frame, baseX, baseY, baseW, baseH, fullWidth, fullHeight, roiOffsetX, roiOffsetY, out var cropMat))
                 {
                     using (cropMat)
                     {
@@ -521,8 +538,8 @@ public sealed class InstrumentDetector : IDisposable
 
     private InstrumentDetectionResult DetectPureOcrFallback(
         Mat frame,
-        double scaleX,
-        double scaleY,
+        int fullWidth,
+        int fullHeight,
         int roiOffsetX,
         int roiOffsetY)
     {
@@ -542,7 +559,7 @@ public sealed class InstrumentDetector : IDisposable
         int numberHits = 0;
         foreach (var target in InstrumentTargets.Numbers)
         {
-            if (TryCropRegion(frame, target.X, target.Y, target.Width, target.Height, scaleX, scaleY, roiOffsetX, roiOffsetY, out var cropMat))
+            if (TryCropRegion(frame, target.X, target.Y, target.Width, target.Height, fullWidth, fullHeight, roiOffsetX, roiOffsetY, out var cropMat))
             {
                 using (cropMat)
                 {
@@ -586,19 +603,19 @@ public sealed class InstrumentDetector : IDisposable
         int baseY,
         int baseW,
         int baseH,
-        double scaleX,
-        double scaleY,
+        int fullWidth,
+        int fullHeight,
         int roiOffsetX,
         int roiOffsetY)
     {
         if (_keyTemplates.TryGetValue(anchorName, out var tmplMat))
         {
-            return MatchTemplateInFrame(frame, tmplMat, baseX, baseY, baseW, baseH, scaleX, scaleY, roiOffsetX, roiOffsetY);
+            return MatchTemplateInFrame(frame, tmplMat, baseX, baseY, baseW, baseH, fullWidth, fullHeight, roiOffsetX, roiOffsetY);
         }
 
         if (_targetTemplates.TryGetValue(anchorName, out tmplMat))
         {
-            return MatchTemplateInFrame(frame, tmplMat, baseX, baseY, baseW, baseH, scaleX, scaleY, roiOffsetX, roiOffsetY);
+            return MatchTemplateInFrame(frame, tmplMat, baseX, baseY, baseW, baseH, fullWidth, fullHeight, roiOffsetX, roiOffsetY);
         }
 
         return 0.0;
@@ -612,19 +629,19 @@ public sealed class InstrumentDetector : IDisposable
         int baseY,
         int baseW,
         int baseH,
-        double scaleX,
-        double scaleY,
+        int fullWidth,
+        int fullHeight,
         int roiOffsetX,
         int roiOffsetY)
     {
         if (_exclusiveTemplates.TryGetValue(instrumentId, out var dict) && dict.TryGetValue(targetName, out var tmplMat))
         {
-            return MatchTemplateInFrame(frame, tmplMat, baseX, baseY, baseW, baseH, scaleX, scaleY, roiOffsetX, roiOffsetY);
+            return MatchTemplateInFrame(frame, tmplMat, baseX, baseY, baseW, baseH, fullWidth, fullHeight, roiOffsetX, roiOffsetY);
         }
 
         if (_targetTemplates.TryGetValue(targetName, out tmplMat))
         {
-            return MatchTemplateInFrame(frame, tmplMat, baseX, baseY, baseW, baseH, scaleX, scaleY, roiOffsetX, roiOffsetY);
+            return MatchTemplateInFrame(frame, tmplMat, baseX, baseY, baseW, baseH, fullWidth, fullHeight, roiOffsetX, roiOffsetY);
         }
 
         return 0.0;
@@ -637,18 +654,16 @@ public sealed class InstrumentDetector : IDisposable
         int baseY,
         int baseW,
         int baseH,
-        double scaleX,
-        double scaleY,
+        int fullWidth,
+        int fullHeight,
         int roiOffsetX,
         int roiOffsetY)
     {
         if (frame.Empty() || tmplMat.Empty()) return 0.0;
 
-        // 换算当前分辨率下的坐标
-        double scaledX = baseX * scaleX;
-        double scaledY = baseY * scaleY;
-        double scaledW = baseW * scaleX;
-        double scaledH = baseH * scaleY;
+        // 使用底部居中统一缩放（16:9 下与直接按宽高缩放等价，非 16:9 窗口化/16:10/带鱼屏下保持 HUD 比例不拉伸）
+        var (scaledX, scaledY, scaledW, scaledH, uiScale) = InstrumentRegistry.MapBottomCenterRect(
+            baseX, baseY, baseW, baseH, fullWidth, fullHeight);
 
         // 转换为相对于当前帧（可能为 ROI 子图）的坐标
         double frameTargetX = scaledX - roiOffsetX;
@@ -658,9 +673,9 @@ public sealed class InstrumentDetector : IDisposable
         int tmplScaledW = Math.Max(1, (int)Math.Round(scaledW));
         int tmplScaledH = Math.Max(1, (int)Math.Round(scaledH));
 
-        // 搜索区域适当增加 padding，允许微小 UI 抖动或尺寸舍入偏移
-        int padX = Math.Max(6, (int)Math.Round(12 * scaleX));
-        int padY = Math.Max(6, (int)Math.Round(10 * scaleY));
+        // 搜索区域适当增加 padding，允许窗口化/DPI 微小 UI 抖动或尺寸舍入偏移
+        int padX = Math.Max(10, (int)Math.Round(18 * uiScale));
+        int padY = Math.Max(10, (int)Math.Round(16 * uiScale));
 
         int searchX = (int)Math.Round(frameTargetX - padX);
         int searchY = (int)Math.Round(frameTargetY - padY);
@@ -699,7 +714,10 @@ public sealed class InstrumentDetector : IDisposable
 
             if (tmplMat.Width != tmplScaledW || tmplMat.Height != tmplScaledH)
             {
-                Cv2.Resize(tmplMat, scaledTmpl, new Size(tmplScaledW, tmplScaledH));
+                var interp = (tmplScaledW < tmplMat.Width || tmplScaledH < tmplMat.Height)
+                    ? InterpolationFlags.Area
+                    : InterpolationFlags.Linear;
+                Cv2.Resize(tmplMat, scaledTmpl, new Size(tmplScaledW, tmplScaledH), 0, 0, interp);
             }
             else
             {
@@ -724,17 +742,19 @@ public sealed class InstrumentDetector : IDisposable
         int baseY,
         int baseW,
         int baseH,
-        double scaleX,
-        double scaleY,
+        int fullWidth,
+        int fullHeight,
         int roiOffsetX,
         int roiOffsetY,
         out Mat cropMat)
     {
         cropMat = null!;
-        int x = (int)Math.Round(baseX * scaleX) - roiOffsetX;
-        int y = (int)Math.Round(baseY * scaleY) - roiOffsetY;
-        int w = (int)Math.Round(baseW * scaleX);
-        int h = (int)Math.Round(baseH * scaleY);
+        var (scaledX, scaledY, scaledW, scaledH, _) = InstrumentRegistry.MapBottomCenterRect(
+            baseX, baseY, baseW, baseH, fullWidth, fullHeight);
+        int x = (int)Math.Round(scaledX) - roiOffsetX;
+        int y = (int)Math.Round(scaledY) - roiOffsetY;
+        int w = (int)Math.Round(scaledW);
+        int h = (int)Math.Round(scaledH);
 
         if (x < 0) { w += x; x = 0; }
         if (y < 0) { h += y; y = 0; }

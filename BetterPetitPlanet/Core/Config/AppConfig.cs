@@ -125,7 +125,7 @@ public sealed class MusicConfig
     public bool AutomaticPlaybackEnabled { get; set; } = true;
     public int PreparationMs { get; set; } = 3000;
     public string SongsDirectory { get; set; } = string.Empty;
-    public string SelectedInstrument { get; set; } = "竖笛";
+    public string SelectedInstrument { get; set; } = "全部乐器";
     public string SelectedFormat { get; set; } = "全部格式";
     public double PlaybackSpeed { get; set; } = 1.0;
     public MusicInputMode InputMode { get; set; } = MusicInputMode.Keyboard;

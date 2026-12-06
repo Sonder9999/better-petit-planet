@@ -444,7 +444,7 @@
                                            TextAlignment="Center"
                                            FontSize="12"
                                            Foreground="{DynamicResource TextFillColorSecondaryBrush}"
-                                           Text="尚未选择有效的曲谱目录，点击右上角“选择目录”导入乐谱"
+                                           Text="{Binding EmptyLibraryHintText}"
                                            TextWrapping="Wrap" />
                             </StackPanel>
                         </Border>

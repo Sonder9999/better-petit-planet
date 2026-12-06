@@ -94,6 +94,18 @@ public sealed class MusicLibraryService
         return null;
     }
 
+    public bool SyncCurrentSong(string? filePath)
+    {
+        if (string.IsNullOrWhiteSpace(filePath)) return false;
+        int idx = _cachedScores.FindIndex(s => string.Equals(s.FilePath, filePath, StringComparison.OrdinalIgnoreCase));
+        if (idx >= 0)
+        {
+            _currentIndex = idx;
+            return true;
+        }
+        return false;
+    }
+
     public PerformanceTimeline? GetNextSong()
     {
         if (_cachedScores.Count == 0) return null;
