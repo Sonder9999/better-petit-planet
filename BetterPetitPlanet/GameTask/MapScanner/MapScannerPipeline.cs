@@ -6,6 +6,7 @@ using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using BetterPetitPlanet.GameTask.AutoPick.Ocr;
+using BetterPetitPlanet.GameTask.MapScanner.Reconstruct;
 using Microsoft.Extensions.Logging;
 using Newtonsoft.Json;
 using OpenCvSharp;
@@ -294,7 +295,8 @@ public sealed partial class MapScannerPipeline
                 using (squareValid)
                 using (gridLineMask)
                 {
-                    model = MapTerrainModeler.BuildTerrainModel(
+                    TerrainModel? fusedModel = TryBuildGameCacheTerrainModel(rectCellPx, onProgress, tileCount, notes);
+                    model = fusedModel ?? MapTerrainModeler.BuildTerrainModel(
                         squareBgr, cellPx: rectCellPx, validMask: squareValid,
                         excludeMask: gridLineMask, smoothIsolated: true);
                     preview = MapTerrainModeler.RenderModelPreview(model, scale: 8, chunkSize: MapChunkGridDetector.ChunkSize);
@@ -476,6 +478,56 @@ public sealed partial class MapScannerPipeline
             currFrame.Dispose();
             prevCrop.Dispose();
             throw;
+        }
+    }
+
+    private TerrainModel? TryBuildGameCacheTerrainModel(
+        int cellPx,
+        Action<MapScannerProgressUpdate>? onProgress,
+        int tileCount,
+        List<string> notes)
+    {
+        if (!_options.UseGameCacheTerrainFusion)
+            return null;
+
+        try
+        {
+            string snapRoot = !string.IsNullOrWhiteSpace(_options.CacheSnapshotDirectory)
+                ? _options.CacheSnapshotDirectory
+                : Path.Combine(AppContext.BaseDirectory, "data", "map_scanner", "cache_snapshot");
+
+            onProgress?.Invoke(new MapScannerProgressUpdate(
+                MapScannerStage.ModelingTerrain, 90,
+                "正在只读拷贝本地 BTID/NVDB 游戏地形缓存并融合重建...",
+                CapturedTiles: tileCount));
+
+            var key = new MapKey();
+            var grid = new WorldGrid();
+            var snapshot = GameCacheSnapshotService.SyncReadOnlySnapshot(
+                snapRoot, _options.GameExecutablePath, key, _logger);
+            var masks = BtidNvdbParser.LoadBtidMasks(snapshot, key, grid);
+            var polygons = BtidNvdbParser.ParseNvdb(File.ReadAllBytes(snapshot.NavmeshPath), surface: 0, key: key);
+            if (polygons.Count == 0)
+                throw new InvalidDataException($"Navmesh surface is empty: {snapshot.NavmeshPath}");
+
+            var nav = BtidNvdbParser.RasterizeNavmesh(polygons, grid);
+            var fused = GameCacheTerrainFuser.FuseToTerrainModel(snapshot, nav, masks, cellPx: cellPx);
+
+            notes.Add($"game_cache_fusion=btid_nvdb(uid={fused.Uid}, beach={fused.BeachCells}, fishing={fused.FishingCells}, cliff={fused.CliffCells}, farmland={fused.FarmlandCells})");
+            _logger?.LogInformation(
+                "BTID/NVDB fusion succeeded: UID={Uid}, beach={Beach}, fishing={Fishing}, cliff={Cliff}, farmland={Farmland}",
+                fused.Uid, fused.BeachCells, fused.FishingCells, fused.CliffCells, fused.FarmlandCells);
+            return fused.Model;
+        }
+        catch (Exception ex)
+        {
+            _logger?.LogWarning(ex, "[MapScanner] BTID/NVDB 缓存融合失败，已回退为纯视觉地形建模");
+            notes.Add($"game_cache_fusion_fallback={ex.Message}");
+            onProgress?.Invoke(new MapScannerProgressUpdate(
+                MapScannerStage.ModelingTerrain, 91,
+                $"本地地形缓存融合跳过（{ex.Message}），已自动回退纯视觉建模",
+                CapturedTiles: tileCount));
+            return null;
         }
     }
 

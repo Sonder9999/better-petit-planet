@@ -33,6 +33,7 @@ public partial class MapScannerPageViewModel : ObservableObject
     [ObservableProperty] private int _postMoveSettleMs;
     [ObservableProperty] private int _targetZoomClicks;
     [ObservableProperty] private bool _enableChunkGridRectification;
+    [ObservableProperty] private bool _useGameCacheTerrainFusion;
 
     [ObservableProperty] private bool _isRunning;
     [ObservableProperty] private string _statusMessage = string.Empty;
@@ -77,6 +78,7 @@ public partial class MapScannerPageViewModel : ObservableObject
         _postMoveSettleMs = service.PostMoveSettleMs;
         _targetZoomClicks = service.TargetZoomClicks;
         _enableChunkGridRectification = service.EnableChunkGridRectification;
+        _useGameCacheTerrainFusion = service.UseGameCacheTerrainFusion;
         _suppressPresetSync = false;
 
         RefreshDetectedWindowResolution();
@@ -91,7 +93,7 @@ public partial class MapScannerPageViewModel : ObservableObject
         {
             string tag = suggested == "2K" ? "2K 已验证" : "1080p 暂定";
             DetectedWindowResolutionText = $"当前窗口：{w} × {h}（匹配 {tag}）";
-            if (!_isRunning && _service.ResolutionPreset == "Auto")
+            if (!IsRunning && _service.ResolutionPreset == "Auto")
             {
                 int targetH = suggested == "1080p" ? 160 : 55;
                 int targetV = suggested == "1080p" ? 140 : 50;
@@ -147,6 +149,7 @@ public partial class MapScannerPageViewModel : ObservableObject
 
     partial void OnTargetZoomClicksChanged(int value) => _service.TargetZoomClicks = value;
     partial void OnEnableChunkGridRectificationChanged(bool value) => _service.EnableChunkGridRectification = value;
+    partial void OnUseGameCacheTerrainFusionChanged(bool value) => _service.UseGameCacheTerrainFusion = value;
 
     private void MarkCustomPresetIfManual()
     {

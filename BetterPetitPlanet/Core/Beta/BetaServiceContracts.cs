@@ -28,6 +28,7 @@ public interface IMapScannerService : IBetaModuleService
     int PostMoveSettleMs { get; set; }
     int TargetZoomClicks { get; set; }
     bool EnableChunkGridRectification { get; set; }
+    bool UseGameCacheTerrainFusion { get; set; }
     string OutputDirectoryPath { get; }
     string CapturesDirectoryPath { get; }
     MapScannerSnapshot CurrentSnapshot { get; }

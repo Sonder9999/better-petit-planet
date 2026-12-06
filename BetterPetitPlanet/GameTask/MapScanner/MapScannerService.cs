@@ -189,6 +189,18 @@ public sealed class MapScannerService : IMapScannerService
         }
     }
 
+    public bool UseGameCacheTerrainFusion
+    {
+        get => _configService.Config.MapScanner.UseGameCacheTerrainFusion;
+        set
+        {
+            if (_configService.Config.MapScanner.UseGameCacheTerrainFusion == value) return;
+            _configService.Config.MapScanner.UseGameCacheTerrainFusion = value;
+            _configService.Save();
+            RecordLog("Info", $"结合游戏本地地形缓存 (BTID/NVDB 只读拷贝): {(value ? "已开启" : "已关闭")}");
+        }
+    }
+
     public Task<string> StartAsync(CancellationToken cancellationToken = default) =>
         StartWorkflowAsync(isOfflineStitch: false, capturesDir: null, cancellationToken);
 
@@ -390,7 +402,7 @@ public sealed class MapScannerService : IMapScannerService
         try { _runCts?.Cancel(); } catch { }
     }
 
-    private static MapScannerOptions BuildOptions(MapScannerConfig cfg) => new()
+    private MapScannerOptions BuildOptions(MapScannerConfig cfg) => new()
     {
         OpenMapKey = cfg.OpenMapKey,
         PanUpKey = cfg.PanUpKey,
@@ -411,6 +423,9 @@ public sealed class MapScannerService : IMapScannerService
         PhaseResponseMin = cfg.PhaseResponseMin,
         GridCellPx = cfg.GridCellPx,
         EnableChunkGridRectification = cfg.EnableChunkGridRectification,
+        UseGameCacheTerrainFusion = cfg.UseGameCacheTerrainFusion,
+        GameExecutablePath = _configService.Config.General.GameExecutablePath,
+        CacheSnapshotDirectory = Path.Combine(AppContext.BaseDirectory, "data", "map_scanner", "cache_snapshot"),
     };
 
     private static byte[]? EncodeThumbnailPng(Mat mat)

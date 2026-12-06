@@ -35,6 +35,7 @@ public sealed class MapScannerConfig
     public double PhaseResponseMin { get; set; } = 0.55;
     public int GridCellPx { get; set; } = 24;
     public bool EnableChunkGridRectification { get; set; } = true;
+    public bool UseGameCacheTerrainFusion { get; set; } = false;
 }
 
 public sealed class RhythmGameConfig

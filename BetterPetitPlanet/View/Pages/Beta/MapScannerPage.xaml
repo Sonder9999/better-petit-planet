@@ -202,6 +202,21 @@
                                                  IsEnabled="{Binding CanStart}"
                                                  IsChecked="{Binding EnableChunkGridRectification, Mode=TwoWay}" />
                             </Grid>
+
+                            <Grid Margin="0,8,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Margin="0,0,10,0">
+                                    <TextBlock FontSize="13" FontWeight="Medium" Text="结合本地地形缓存矫正 (只读)" />
+                                    <TextBlock FontSize="11" Foreground="{DynamicResource TextFillColorTertiaryBrush}"
+                                               Text="只读拷贝 LocalLow 游戏地形缓存 (BTID/NVDB) 修正雪地、阴影与海岸线高程，不改动游戏文件" TextWrapping="Wrap" />
+                                </StackPanel>
+                                <ui:ToggleSwitch Grid.Column="1" VerticalAlignment="Center"
+                                                 IsEnabled="{Binding CanStart}"
+                                                 IsChecked="{Binding UseGameCacheTerrainFusion, Mode=TwoWay}" />
+                            </Grid>
                         </StackPanel>
                     </Border>
 

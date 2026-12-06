@@ -49,6 +49,9 @@ public sealed record MapScannerOptions
     public double PhaseResponseMin { get; init; } = 0.55;
     public int GridCellPx { get; init; } = 24;
     public bool EnableChunkGridRectification { get; init; } = true;
+    public bool UseGameCacheTerrainFusion { get; init; } = false;
+    public string? GameExecutablePath { get; init; }
+    public string? CacheSnapshotDirectory { get; init; }
     public MapUiConfig Ui { get; init; } = new();
 }
 
