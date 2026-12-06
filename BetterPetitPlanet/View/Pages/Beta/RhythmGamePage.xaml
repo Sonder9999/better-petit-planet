@@ -168,19 +168,22 @@
                         </StackPanel>
                     </Border>
 
-                    <!-- Future Roadmap (TODO) -->
+                    <!-- Usage Note & Future Roadmap -->
                     <Border Style="{StaticResource BppCardStyle}">
                         <StackPanel>
                             <Grid Margin="0,0,0,6">
-                                <TextBlock FontSize="13.5" FontWeight="SemiBold" Text="后续规划" />
+                                <TextBlock FontSize="13.5" FontWeight="SemiBold" Text="当前限制与后续规划" />
                                 <Border HorizontalAlignment="Right" Padding="6,1" CornerRadius="4"
                                         Background="{DynamicResource BppAmberTintBrush}">
-                                    <TextBlock FontSize="10.5" Foreground="{DynamicResource BppAmberBrush}" Text="待办" />
+                                    <TextBlock FontSize="10.5" Foreground="{DynamicResource BppAmberBrush}" Text="Beta" />
                                 </Border>
                             </Grid>
-                            <TextBlock FontSize="12" TextWrapping="Wrap"
+                            <TextBlock Margin="0,0,0,6" FontSize="12" TextWrapping="Wrap"
                                        Foreground="{DynamicResource TextFillColorSecondaryBrush}"
-                                       Text="单曲识别：基于前几个音节与旋律特征自动识别当前曲目与难度，匹配专属节奏参数。" />
+                                       Text="已知限制：简单/普通难度表现较稳；困难等高难度密集连拍（如短间隔连续同键）的识别与判定精度目前支持仍不够理想。" />
+                            <TextBlock FontSize="12" TextWrapping="Wrap"
+                                       Foreground="{DynamicResource TextFillColorTertiaryBrush}"
+                                       Text="后续待办：单曲识别（基于前几个音节与旋律特征自动识别曲目及难度，匹配专属节奏参数）。" />
                         </StackPanel>
                     </Border>
                 </StackPanel>

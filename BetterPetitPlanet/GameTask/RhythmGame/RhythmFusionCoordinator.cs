@@ -240,7 +240,7 @@ public sealed class RhythmFusionCoordinator
                     }
                     else
                     {
-                        _hostTurnVisualStart = Math.Max(0, nowSeconds - 0.30);
+                        _hostTurnVisualStart = Math.Max(0, nowSeconds - 0.26);
                         _audioHostAnchored = false;
                         _engine.Accept(new RhythmAudioCue(RhythmCueKind.T, _hostTurnVisualStart, 0.90));
                         Log("Info", "turn.host.visual_start",
@@ -252,7 +252,7 @@ public sealed class RhythmFusionCoordinator
                 }
                 else if (_currentTurn == RhythmTurnState.Player)
                 {
-                    _playerTurnVisualStart = Math.Max(0, nowSeconds - 0.12);
+                    _playerTurnVisualStart = Math.Max(0, nowSeconds - 0.06);
                     _audioPlayerAnchored = false;
 
                     if (_lastAudioL is { } cachedL &&
@@ -453,13 +453,13 @@ public sealed class RhythmFusionCoordinator
         _troughD = Math.Min(_troughD, Math.Max(0.0, g.ScoreD));
 
         var (hiScore, hiMargin, minProm) = g.Kind == RhythmCueKind.W
-            ? (0.28, 0.22, 0.19)
-            : (0.48, 0.40, 0.18);
+            ? (0.28, 0.22, 0.16)
+            : (0.48, 0.40, 0.12);
 
         double floor = g.Kind == RhythmCueKind.W ? _visWBase : 0.0;
         double prom = g.Score - Math.Max(floor, GetTrough(g.Kind));
         bool isActive = g.Score >= hiScore && g.Margin >= hiMargin && prom >= minProm &&
-                        (g.TimeSeconds - _lastVisNoteTime >= 0.18);
+                        (g.TimeSeconds - _lastVisNoteTime >= 0.15);
 
         if (isActive)
         {
@@ -550,7 +550,7 @@ public sealed class RhythmFusionCoordinator
         if (rawEstOnset < anchor + 0.28) return;
 
         double estOnset = rawEstOnset;
-        bool alreadyRecorded = _engine.Status.Recorded.Any(n => Math.Abs(n.TimeSeconds - estOnset) < 0.18);
+        bool alreadyRecorded = _engine.Status.Recorded.Any(n => Math.Abs(n.TimeSeconds - estOnset) < 0.14);
         if (!alreadyRecorded && _engine.TryInsertRecordedNote(new RhythmAudioCue(peak.Kind, estOnset, 0.85)))
         {
             Log("Info", "vision.note.detected",
