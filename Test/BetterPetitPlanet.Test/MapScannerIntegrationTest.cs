@@ -16,6 +16,8 @@ public sealed class MapScannerIntegrationTest(ITestOutputHelper output)
 {
     private const string Real2KCapturesDir =
         @"D:\Coding\Game\petit_planet\map_scanner\map_scanner\data\captures\scan_20261206_134813";
+    private const string NewSnowy2KCapturesDir =
+        @"D:\Coding\Game\petit_planet\map_scanner\map_scanner\data\captures\scan_20261206_222022";
 
     [Fact]
     public void UiInspector_DetectsToggleAndStallAndRejectsWorldHud()
@@ -177,5 +179,37 @@ public sealed class MapScannerIntegrationTest(ITestOutputHelper output)
         {
             try { Directory.Delete(tempOut, recursive: true); } catch { }
         }
+    }
+
+    [Fact]
+    public async Task OfflineStitchCaptures_NewSnowy2KScan_ProducesValidSquareMosaic()
+    {
+        if (!Directory.Exists(NewSnowy2KCapturesDir))
+        {
+            output.WriteLine($"Skipping new snowy 2K scan test: not found at {NewSnowy2KCapturesDir}");
+            return;
+        }
+
+        string outDir = @"D:\Coding\Game\petit_planet\better-petit-planet\release\data\map_scanner\output";
+        Directory.CreateDirectory(outDir);
+
+        var pipeline = new MapScannerPipeline(new MapScannerOptions());
+        var report = await pipeline.StitchCapturesAsync(
+            NewSnowy2KCapturesDir,
+            outDir,
+            onProgress: null,
+            cancellationToken: CancellationToken.None);
+
+        output.WriteLine($"NewSnowy2K Mode: {report.Mode}");
+        output.WriteLine($"Tiles: {report.FramesStitched}/{report.FramesSampled}");
+        output.WriteLine($"Canvas: {report.CanvasWidth}x{report.CanvasHeight}");
+        output.WriteLine($"Median residual: {report.MedianResidualPx:F3} px");
+        if (report.ChunkGrid is { } g)
+            output.WriteLine($"ChunkGrid: {g.ChunksX}x{g.ChunksY} chunks ({g.CellsX}x{g.CellsY} cells), pitch={g.ChunkWidthPx:F1}x{g.ChunkHeightPx:F1}");
+
+        Assert.True(report.FramesStitched >= 150, $"Expected >=150 stitched tiles, got {report.FramesStitched}");
+        Assert.True(report.MedianResidualPx < 2.0, $"Median residual too high: {report.MedianResidualPx}");
+        Assert.NotNull(report.ChunkGrid);
+        Assert.True(File.Exists(report.SquareStitchedPath!));
     }
 }

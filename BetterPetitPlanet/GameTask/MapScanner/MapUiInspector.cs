@@ -51,13 +51,14 @@ public static class MapUiInspector
         Cv2.Resize(currCrop, currSmall, smallSize, 0, 0, InterpolationFlags.Area);
         Cv2.Absdiff(prevSmall, currSmall, delta);
 
-        // Compute overall mean across all channels and 90th percentile of all byte elements.
+        // Compute overall mean across all channels and 75th percentile of all byte elements.
+        // Using P75 instead of P90 keeps stall detection immune to sparse moving snow/rain/ocean particles.
         var meanScalar = Cv2.Mean(delta);
         int channels = delta.Channels();
         double mean = 0;
         for (int c = 0; c < channels; c++) mean += meanScalar[c];
         mean /= Math.Max(1, channels);
-        if (mean > stallMadThreshold) return false;
+        if (mean > stallMadThreshold + 1.0) return false;
 
         int totalBytes = delta.Rows * delta.Cols * channels;
         var histogram = new int[256];
@@ -68,7 +69,7 @@ public static class MapUiInspector
             for (int i = 0; i < totalBytes; i++) histogram[ptr[i]]++;
         }
 
-        double targetRank = 0.90 * (totalBytes - 1);
+        double targetRank = 0.75 * (totalBytes - 1);
         int lowerIdx = (int)Math.Floor(targetRank);
         int upperIdx = (int)Math.Ceiling(targetRank);
         double frac = targetRank - lowerIdx;
@@ -92,8 +93,8 @@ public static class MapUiInspector
             }
         }
 
-        double p90 = lowerVal + frac * (upperVal - lowerVal);
-        return p90 <= stallMadThreshold + 1.0;
+        double p75 = lowerVal + frac * (upperVal - lowerVal);
+        return p75 <= stallMadThreshold;
     }
 
     public static MapUiState InspectMapUi(Mat frame, MapUiConfig uiConfig)

@@ -885,7 +885,7 @@ public static class MapBundleStitcher
                 }
             }
         }
-        return (blueTop / (double)Math.Max(1, topH * w)) >= 0.94 &&
+        return (blueTop / (double)Math.Max(1, topH * w)) >= 0.85 &&
                (greenAll / (double)Math.Max(1, h * w)) < 0.015;
     }
 
@@ -907,6 +907,6 @@ public static class MapBundleStitcher
                 }
             }
         }
-        return (blueTop / (double)Math.Max(1, halfH * w)) >= 0.97;
+        return (blueTop / (double)Math.Max(1, halfH * w)) >= 0.85;
     }
 }
