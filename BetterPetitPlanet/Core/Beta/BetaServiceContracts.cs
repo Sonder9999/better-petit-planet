@@ -1,25 +1,21 @@
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
+using BetterPetitPlanet.GameTask.RhythmGame;
 
 namespace BetterPetitPlanet.Core.Beta;
 
-// 1. 音游节奏助手 (petit_music_game)
-public interface IRhythmGameService : IBetaModuleService, IVisionPreviewProvider
+// 1. 音游节奏助手 (音频 + 视觉双通道识别，支持进程级 WASAPI 回环)
+public interface IRhythmGameService : IBetaModuleService
 {
     bool SendInputEnabled { get; set; }
+    bool UseProcessLoopback { get; set; }
     bool FirstBeatRecoveryEnabled { get; set; }
     int LatencyOffsetMs { get; set; }
-    string MainConfigPath { get; set; }
-    string AudioProfilePath { get; set; }
-    int PerfectCount { get; }
-    int GoodCount { get; }
-    int MissCount { get; }
-    IReadOnlyList<string> RecentEvents { get; }
-    IReadOnlyList<string> DemoOffsets { get; }
-    IReadOnlyList<string> PendingQueue { get; }
-    Task<string> ReloadConfigAsync(CancellationToken cancellationToken = default);
-    Task<string> ToggleRecordingAsync(CancellationToken cancellationToken = default);
+    string LogDirectoryPath { get; }
+    RhythmSessionSnapshot CurrentSnapshot { get; }
+    Task Completion { get; }
+    void RequestStop(long deadlineMs);
 }
 
 // 2. 全岛地图扫描 (map_scanner)

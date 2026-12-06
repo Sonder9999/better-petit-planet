@@ -9,6 +9,17 @@ public sealed class AppConfig
     public AutoPickConfig AutoPick { get; set; } = new();
     public MusicConfig Music { get; set; } = new();
     public HotkeyConfig Hotkey { get; set; } = new();
+    public RhythmGameConfig RhythmGame { get; set; } = new();
+}
+
+public sealed class RhythmGameConfig
+{
+    public bool SendInputEnabled { get; set; } = false;
+    public bool UseProcessLoopback { get; set; } = true;
+    public bool FirstBeatRecoveryEnabled { get; set; } = true;
+    public int LatencyOffsetMs { get; set; } = 0;
+    public int HoldMilliseconds { get; set; } = 35;
+    public double SceneThreshold { get; set; } = 0.80;
 }
 
 public sealed class GeneralConfig

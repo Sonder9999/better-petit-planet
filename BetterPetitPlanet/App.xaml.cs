@@ -17,6 +17,7 @@ using BetterPetitPlanet.GameTask.Music.Overlay;
 using BetterPetitPlanet.GameTask.Music.Rendering;
 using BetterPetitPlanet.GameTask.Music.Service;
 using BetterPetitPlanet.GameTask.Music.Skins;
+using BetterPetitPlanet.GameTask.RhythmGame;
 using BetterPetitPlanet.View;
 using BetterPetitPlanet.View.Pages;
 using BetterPetitPlanet.View.Pages.Beta;
@@ -44,6 +45,7 @@ public partial class App : Application
     private MusicSessionCoordinator? _musicSession;
     private HotkeyService? _hotkeys;
     private MusicOverlayPresenter? _overlay;
+    private IRhythmGameService? _rhythmGame;
     private IConfigService? _configuration;
     private int _shutdownBudgetMs = 2000;
     private int _closing;
@@ -63,6 +65,7 @@ public partial class App : Application
             new("Overlay dispatcher admission", deadline => _overlay?.RequestStop(deadline), () => _overlay?.Completion ?? Task.CompletedTask),
             new("Hotkeys", deadline => _hotkeys?.RequestStop(deadline), () => _hotkeys?.Completion ?? Task.CompletedTask),
             new("Music session", deadline => _musicSession?.RequestStop(deadline), () => _musicSession?.Completion ?? Task.CompletedTask),
+            new("Rhythm game", deadline => _rhythmGame?.RequestStop(deadline), () => _rhythmGame?.Completion ?? Task.CompletedTask),
             new("Pickup", deadline => _pickup?.RequestStop(deadline), () => _pickup?.Completion ?? Task.CompletedTask),
             new("Capture", deadline => _capture?.RequestStop(deadline), () => _capture?.Completion ?? Task.CompletedTask),
             new("Playback", deadline => _playback?.RequestShutdown(deadline), () => _playback?.Completion ?? Task.CompletedTask)
@@ -188,8 +191,8 @@ public partial class App : Application
             services.AddSingleton<SettingsPage>();
             services.AddSingleton<SettingsPageViewModel>();
 
-            // Beta Reserved Interfaces (swap Stub* with real module implementations when migrating backends)
-            services.AddSingleton<IRhythmGameService, StubRhythmGameService>();
+            // Beta Services (RhythmGame integrated; remaining modules reserved as stubs)
+            services.AddSingleton<IRhythmGameService, RhythmGameService>();
             services.AddSingleton<IMapScannerService, StubMapScannerService>();
             services.AddSingleton<IModelingPreviewService, StubModelingPreviewService>();
             services.AddSingleton<IMinimapNavigationService, StubMinimapNavigationService>();
@@ -290,6 +293,8 @@ public partial class App : Application
             var overlayPresenter = _host.Services.GetRequiredService<MusicOverlayPresenter>();
             _overlay = overlayPresenter;
             overlayPresenter.Start();
+
+            _rhythmGame = _host.Services.GetRequiredService<IRhythmGameService>();
 
             // Pre-resolve ViewModels that listen to background trigger/hotkey events
             _host.Services.GetRequiredService<TriggerSettingsPageViewModel>();
