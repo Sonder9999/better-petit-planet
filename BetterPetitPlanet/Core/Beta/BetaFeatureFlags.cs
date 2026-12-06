@@ -8,7 +8,7 @@ public static class BetaFeatureFlags
 {
     // Beta · 玩法与地图
     public static bool RhythmGame => true;
-    public static bool MapScanner => false;
+    public static bool MapScanner => true;
     public static bool ModelingPreview => false;
     public static bool MinimapNavigation => false;
 
