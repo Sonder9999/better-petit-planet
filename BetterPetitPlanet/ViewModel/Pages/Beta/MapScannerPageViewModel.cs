@@ -35,12 +35,13 @@ public partial class MapScannerPageViewModel : ObservableObject
     [ObservableProperty] private string _outputSummaryText = "暂无产物";
     [ObservableProperty] private string _elapsedText = "0.0 s";
 
-    [ObservableProperty] private string _selectedPreviewKind = "stitched";
+    [ObservableProperty] private string _selectedPreviewKind = "square";
     [ObservableProperty] private BitmapImage? _previewImage;
     [ObservableProperty] private string _previewCaption = "启动实时扫描或离线重拼后，此处显示当前采集画面与拼接产物";
     [ObservableProperty] private IReadOnlyList<string> _recentLogs = [];
 
     [ObservableProperty] private string? _stitchedImagePath;
+    [ObservableProperty] private string? _squareStitchedPath;
     [ObservableProperty] private string? _terrainPreviewPath;
     [ObservableProperty] private string? _gridComparisonPath;
     [ObservableProperty] private string? _petitMakerSavePath;
@@ -50,6 +51,7 @@ public partial class MapScannerPageViewModel : ObservableObject
     public bool CanStop => IsRunning;
     public bool HasPreviewImage => PreviewImage is not null;
     public bool HasStitchedOutput => !string.IsNullOrEmpty(StitchedImagePath) && File.Exists(StitchedImagePath);
+    public bool HasSquareOutput => !string.IsNullOrEmpty(SquareStitchedPath) && File.Exists(SquareStitchedPath);
     public bool HasTerrainOutput => !string.IsNullOrEmpty(TerrainPreviewPath) && File.Exists(TerrainPreviewPath);
     public bool HasComparisonOutput => !string.IsNullOrEmpty(GridComparisonPath) && File.Exists(GridComparisonPath);
     public bool HasPetitMakerOutput => !string.IsNullOrEmpty(PetitMakerSavePath) && File.Exists(PetitMakerSavePath);
@@ -84,6 +86,7 @@ public partial class MapScannerPageViewModel : ObservableObject
     partial void OnPreviewImageChanged(BitmapImage? value) => OnPropertyChanged(nameof(HasPreviewImage));
 
     partial void OnStitchedImagePathChanged(string? value) => OnPropertyChanged(nameof(HasStitchedOutput));
+    partial void OnSquareStitchedPathChanged(string? value) => OnPropertyChanged(nameof(HasSquareOutput));
     partial void OnTerrainPreviewPathChanged(string? value) => OnPropertyChanged(nameof(HasTerrainOutput));
     partial void OnGridComparisonPathChanged(string? value) => OnPropertyChanged(nameof(HasComparisonOutput));
     partial void OnPetitMakerSavePathChanged(string? value) => OnPropertyChanged(nameof(HasPetitMakerOutput));
@@ -147,6 +150,7 @@ public partial class MapScannerPageViewModel : ObservableObject
             : ["日志将同步写入 data/logs/better_petit_planet.log"];
 
         StitchedImagePath = snap.StitchedImagePath;
+        SquareStitchedPath = snap.SquareStitchedPath;
         TerrainPreviewPath = snap.TerrainPreviewPath;
         GridComparisonPath = snap.GridComparisonPath;
         PetitMakerSavePath = snap.PetitMakerSavePath;
@@ -168,8 +172,11 @@ public partial class MapScannerPageViewModel : ObservableObject
     {
         string? targetPath = SelectedPreviewKind switch
         {
+            "square" when HasSquareOutput => SquareStitchedPath,
+            "stitched" when HasStitchedOutput => StitchedImagePath,
             "terrain" when HasTerrainOutput => TerrainPreviewPath,
             "comparison" when HasComparisonOutput => GridComparisonPath,
+            _ when HasSquareOutput => SquareStitchedPath,
             _ when HasStitchedOutput => StitchedImagePath,
             _ when HasTerrainOutput => TerrainPreviewPath,
             _ => null
@@ -180,6 +187,7 @@ public partial class MapScannerPageViewModel : ObservableObject
             PreviewImage = DecodeBitmapFromFile(targetPath);
             PreviewCaption = SelectedPreviewKind switch
             {
+                "square" when HasSquareOutput => $"16×16 正方形区块矫正全图 ({Path.GetFileName(targetPath)})",
                 "terrain" => $"2.5D 高程与地形分类预览 ({Path.GetFileName(targetPath)})",
                 "comparison" => $"16×16 正方形区块矫正对比图 ({Path.GetFileName(targetPath)})",
                 _ => $"全岛无缝拼接结果 ({Path.GetFileName(targetPath)})"
@@ -269,7 +277,8 @@ public partial class MapScannerPageViewModel : ObservableObject
     [RelayCommand]
     private void OpenStitchedImage()
     {
-        if (HasStitchedOutput) OpenShellPath(StitchedImagePath!, createIfDir: false);
+        if (HasSquareOutput) OpenShellPath(SquareStitchedPath!, createIfDir: false);
+        else if (HasStitchedOutput) OpenShellPath(StitchedImagePath!, createIfDir: false);
     }
 
     [RelayCommand]

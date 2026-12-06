@@ -235,6 +235,7 @@ public sealed class MapScannerService : IMapScannerService
                         ElapsedSeconds = sw.Elapsed.TotalSeconds,
                         ActiveCapturesDirectory = report.CapturesDirectory,
                         StitchedImagePath = report.StitchedImagePath,
+                        SquareStitchedPath = report.SquareStitchedPath,
                         TerrainPreviewPath = report.TerrainPreviewPath,
                         GridComparisonPath = report.GridComparisonPath,
                         PetitMakerSavePath = report.PetitMakerSavePath,
@@ -359,6 +360,7 @@ public sealed class MapScannerService : IMapScannerService
     private MapScannerSnapshot CreateIdleSnapshot()
     {
         string stitched = Path.Combine(OutputDirectoryPath, "live_stitched.png");
+        string square = Path.Combine(OutputDirectoryPath, "live_stitched_square.png");
         string preview = Path.Combine(OutputDirectoryPath, "live_terrain_preview.png");
         string comparison = Path.Combine(OutputDirectoryPath, "live_grid_comparison.png");
         string pmSave = Path.Combine(OutputDirectoryPath, "live_petitmaker_save.json");
@@ -379,6 +381,7 @@ public sealed class MapScannerService : IMapScannerService
             ElapsedSeconds: 0,
             ActiveCapturesDirectory: Directory.Exists(CapturesDirectoryPath) ? CapturesDirectoryPath : null,
             StitchedImagePath: File.Exists(stitched) ? stitched : null,
+            SquareStitchedPath: File.Exists(square) ? square : null,
             TerrainPreviewPath: File.Exists(preview) ? preview : null,
             GridComparisonPath: File.Exists(comparison) ? comparison : null,
             PetitMakerSavePath: File.Exists(pmSave) ? pmSave : null,

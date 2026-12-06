@@ -56,19 +56,26 @@ public sealed class LiveMapWindowAdapter : IMapWindowAdapter
         if (_hwnd == IntPtr.Zero && !TryFindWindow(out _))
             return false;
         if (_processDetector.IsGameForeground())
+        {
+            Thread.Sleep(100);
             return true;
+        }
 
         _processDetector.ActivateGameWindow();
         long deadline = Environment.TickCount64 + Math.Max(200, timeoutMs);
         while (Environment.TickCount64 < deadline)
         {
-            if (_processDetector.IsGameForeground()) return true;
+            if (_processDetector.IsGameForeground())
+            {
+                Thread.Sleep(150);
+                return true;
+            }
             Thread.Sleep(50);
         }
         return _processDetector.IsGameForeground();
     }
 
-    public bool IsForeground() => _processDetector.IsGameForegroundCached();
+    public bool IsForeground() => _processDetector.IsGameForeground();
 
     public MapClientRect GetClientRect()
     {
@@ -122,7 +129,7 @@ public sealed class LiveMapInputAdapter : IMapInputAdapter
 
     public async Task PressAndHoldAsync(string keyName, int holdMs, CancellationToken cancellationToken)
     {
-        if (!_processDetector.IsGameForegroundCached() || cancellationToken.IsCancellationRequested)
+        if (!_processDetector.IsGameForeground() || cancellationToken.IsCancellationRequested)
             return;
 
         ushort scancode = HardwareInputSimulator.GetScancode(keyName);
@@ -148,7 +155,7 @@ public sealed class LiveMapInputAdapter : IMapInputAdapter
 
     public async Task ClickNormalizedAsync(MapClientRect rect, NormalizedPoint point, int hoverMs, CancellationToken cancellationToken)
     {
-        if (!_processDetector.IsGameForegroundCached() || cancellationToken.IsCancellationRequested)
+        if (!_processDetector.IsGameForeground() || cancellationToken.IsCancellationRequested)
             return;
 
         var (sx, sy) = rect.ToScreenPoint(point);
@@ -156,7 +163,7 @@ public sealed class LiveMapInputAdapter : IMapInputAdapter
         if (hoverMs > 0)
             await Task.Delay(Math.Clamp(hoverMs, 10, 500), cancellationToken).ConfigureAwait(false);
 
-        if (!_processDetector.IsGameForegroundCached() || cancellationToken.IsCancellationRequested)
+        if (!_processDetector.IsGameForeground() || cancellationToken.IsCancellationRequested)
             return;
 
         var down = new User32.INPUT
@@ -170,9 +177,11 @@ public sealed class LiveMapInputAdapter : IMapInputAdapter
             mi = new User32.MOUSEINPUT { dwFlags = User32.MOUSEEVENTF.MOUSEEVENTF_LEFTUP }
         };
 
-        User32.SendInput(1, [down], Marshal.SizeOf<User32.INPUT>());
-        await Task.Delay(40, cancellationToken).ConfigureAwait(false);
-        User32.SendInput(1, [up], Marshal.SizeOf<User32.INPUT>());
+        uint sentDown = User32.SendInput(1, [down], Marshal.SizeOf<User32.INPUT>());
+        await Task.Delay(30, cancellationToken).ConfigureAwait(false);
+        uint sentUp = User32.SendInput(1, [up], Marshal.SizeOf<User32.INPUT>());
+        if (sentDown == 0 || sentUp == 0)
+            _logger?.LogWarning("[MapScanner] 鼠标点击 ({X},{Y}) 未生效 (down={Down}, up={Up})", sx, sy, sentDown, sentUp);
     }
 
     public void ReleaseAllKeys()

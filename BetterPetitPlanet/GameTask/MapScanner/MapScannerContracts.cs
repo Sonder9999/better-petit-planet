@@ -35,16 +35,16 @@ public sealed record MapScannerOptions
     public string PanDownKey { get; init; } = "S";
     public string PanLeftKey { get; init; } = "A";
     public string PanRightKey { get; init; } = "D";
-    public int HorizontalHoldMs { get; init; } = 160;
-    public int VerticalHoldMs { get; init; } = 140;
-    public int PostMoveSettleMs { get; init; } = 420;
+    public int HorizontalHoldMs { get; init; } = 55;
+    public int VerticalHoldMs { get; init; } = 50;
+    public int PostMoveSettleMs { get; init; } = 400;
     public int CornerSeekHoldMs { get; init; } = 500;
     public int CornerSeekMaxSteps { get; init; } = 14;
     public int ClickHoverMs { get; init; } = 50;
     public int TargetZoomClicks { get; init; } = 8;
     public int MaxRows { get; init; } = 24;
     public int MaxCols { get; init; } = 26;
-    public double StallMadThreshold { get; init; } = 1.4;
+    public double StallMadThreshold { get; init; } = 2.0;
     public int StallConfirmSteps { get; init; } = 2;
     public double PhaseResponseMin { get; init; } = 0.55;
     public int GridCellPx { get; init; } = 24;
@@ -218,6 +218,7 @@ public sealed record MapScannerSnapshot(
     double ElapsedSeconds,
     string? ActiveCapturesDirectory,
     string? StitchedImagePath,
+    string? SquareStitchedPath,
     string? TerrainPreviewPath,
     string? GridComparisonPath,
     string? PetitMakerSavePath,
