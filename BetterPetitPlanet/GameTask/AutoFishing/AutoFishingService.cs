@@ -8,6 +8,8 @@ using System.Linq;
 using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using BetterPetitPlanet.Core.Beta;
 using BetterPetitPlanet.Core.Config;
 using BetterPetitPlanet.Core.Process;
@@ -585,17 +587,62 @@ public sealed class AutoFishingService : IAutoFishingService, IDisposable
         }
 
         string modeTag = _fishingMode == ReelModeFastBetaLabel ? "快速收杆(Beta)" : "常规收杆";
+        ImageSource? previewImage = CreateFrozenPreviewImage(frame);
         var snap = new VisionPreviewSnapshot(
             "实时视觉识别画框预览 (鱼竿与收杆)",
             $"LIVE · {obs.FrameWidth}×{obs.FrameHeight} · {latencyMs:0.0} ms · {intervalMs}ms 轮询 · {modeTag}",
             $"工具: {_detectedToolText} | 阶段: {_stateMachineStage} | 张力: {_tensionStatusText}",
-            boxes);
+            boxes,
+            previewImage);
 
         lock (_stateLock)
         {
             _previewSnapshot = snap;
             _lastFrameClone?.Dispose();
             _lastFrameClone = frame.Clone();
+        }
+    }
+
+    private static ImageSource? CreateFrozenPreviewImage(Mat bgrFrame)
+    {
+        if (bgrFrame.Empty() || bgrFrame.Channels() != 3)
+            return null;
+
+        const int maxPreviewWidth = 960;
+        Mat src = bgrFrame;
+        Mat? resized = null;
+        try
+        {
+            if (bgrFrame.Width > maxPreviewWidth)
+            {
+                int targetH = Math.Max(1, (int)Math.Round(bgrFrame.Height * (maxPreviewWidth / (double)bgrFrame.Width)));
+                resized = new Mat();
+                Cv2.Resize(bgrFrame, resized, new OpenCvSharp.Size(maxPreviewWidth, targetH), 0, 0, InterpolationFlags.Linear);
+                src = resized;
+            }
+
+            int stride = (int)src.Step();
+            int bufferSize = stride * src.Height;
+            var bmp = BitmapSource.Create(
+                src.Width,
+                src.Height,
+                96,
+                96,
+                PixelFormats.Bgr24,
+                null,
+                src.Data,
+                bufferSize,
+                stride);
+            bmp.Freeze();
+            return bmp;
+        }
+        catch
+        {
+            return null;
+        }
+        finally
+        {
+            resized?.Dispose();
         }
     }
 
@@ -754,7 +801,7 @@ public sealed class AutoFishingService : IAutoFishingService, IDisposable
         if (clientRect.Width <= 0 || clientRect.Height <= 0)
             return null;
 
-        using var bmp = new Bitmap(clientRect.Width, clientRect.Height, PixelFormat.Format24bppRgb);
+        using var bmp = new Bitmap(clientRect.Width, clientRect.Height, System.Drawing.Imaging.PixelFormat.Format24bppRgb);
         using (var g = Graphics.FromImage(bmp))
         {
             g.CopyFromScreen(

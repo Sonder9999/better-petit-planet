@@ -159,6 +159,7 @@
                                              PanelTitle="{Binding Preview.PanelTitle}"
                                              StatusStripText="{Binding Preview.StatusStripText}"
                                              FooterNote="{Binding Preview.FooterNote}"
+                                             PreviewImage="{Binding Preview.PreviewImage}"
                                              OverlayBoxes="{Binding Preview.Boxes}"
                                              ShowRoiOverlay="{Binding ShowRoiOverlay, Mode=TwoWay}"
                                              CaptureSnapshotCommand="{Binding CaptureSnapshotCommand}" />

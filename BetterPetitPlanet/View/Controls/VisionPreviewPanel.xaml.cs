@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Windows;
 using System.Windows.Controls;
@@ -28,6 +29,10 @@ public partial class VisionPreviewPanel : UserControl
     public static readonly DependencyProperty OverlayBoxesProperty =
         DependencyProperty.Register(nameof(OverlayBoxes), typeof(IEnumerable<VisionOverlayBox>), typeof(VisionPreviewPanel),
             new PropertyMetadata(null, OnOverlayVisualChanged));
+
+    public static readonly DependencyProperty PreviewImageProperty =
+        DependencyProperty.Register(nameof(PreviewImage), typeof(ImageSource), typeof(VisionPreviewPanel),
+            new PropertyMetadata(null, OnPreviewImageChanged));
 
     public static readonly DependencyProperty CaptureSnapshotCommandProperty =
         DependencyProperty.Register(nameof(CaptureSnapshotCommand), typeof(ICommand), typeof(VisionPreviewPanel),
@@ -63,6 +68,12 @@ public partial class VisionPreviewPanel : UserControl
         set => SetValue(OverlayBoxesProperty, value);
     }
 
+    public ImageSource? PreviewImage
+    {
+        get => (ImageSource?)GetValue(PreviewImageProperty);
+        set => SetValue(PreviewImageProperty, value);
+    }
+
     public ICommand? CaptureSnapshotCommand
     {
         get => (ICommand?)GetValue(CaptureSnapshotCommandProperty);
@@ -72,6 +83,15 @@ public partial class VisionPreviewPanel : UserControl
     public VisionPreviewPanel()
     {
         InitializeComponent();
+    }
+
+    private static void OnPreviewImageChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
+    {
+        if (d is VisionPreviewPanel panel)
+        {
+            panel.PlaceholderPanel.Visibility = e.NewValue is ImageSource ? Visibility.Collapsed : Visibility.Visible;
+            panel.RedrawBoxes();
+        }
     }
 
     private static void OnOverlayVisualChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
@@ -93,10 +113,33 @@ public partial class VisionPreviewPanel : UserControl
         if (!ShowRoiOverlay || OverlayBoxes == null)
             return;
 
-        double w = OverlayCanvas.ActualWidth;
-        double h = OverlayCanvas.ActualHeight;
-        if (w <= 10 || h <= 10)
+        double canvasW = OverlayCanvas.ActualWidth;
+        double canvasH = OverlayCanvas.ActualHeight;
+        if (canvasW <= 10 || canvasH <= 10)
             return;
+
+        // Compute exact letterboxed rect of the live PreviewImage (Stretch="Uniform")
+        double originX = 0;
+        double originY = 0;
+        double drawW = canvasW;
+        double drawH = canvasH;
+        if (PreviewImage is { Width: > 0, Height: > 0 } img)
+        {
+            double imgAspect = img.Width / img.Height;
+            double canvasAspect = canvasW / canvasH;
+            if (canvasAspect > imgAspect)
+            {
+                drawH = canvasH;
+                drawW = canvasH * imgAspect;
+                originX = (canvasW - drawW) * 0.5;
+            }
+            else
+            {
+                drawW = canvasW;
+                drawH = canvasW / imgAspect;
+                originY = (canvasH - drawH) * 0.5;
+            }
+        }
 
         foreach (var box in OverlayBoxes)
         {
@@ -113,10 +156,10 @@ public partial class VisionPreviewPanel : UserControl
             var strokeBrush = new SolidColorBrush(color);
             var fillBrush = new SolidColorBrush(Color.FromArgb(30, color.R, color.G, color.B));
 
-            double bx = box.LeftPercent * w;
-            double by = box.TopPercent * h;
-            double bw = System.Math.Max(40, box.WidthPercent * w);
-            double bh = System.Math.Max(28, box.HeightPercent * h);
+            double bx = originX + box.LeftPercent * drawW;
+            double by = originY + box.TopPercent * drawH;
+            double bw = Math.Max(24, box.WidthPercent * drawW);
+            double bh = Math.Max(20, box.HeightPercent * drawH);
 
             var rectBorder = new Border
             {
@@ -124,34 +167,34 @@ public partial class VisionPreviewPanel : UserControl
                 Height = bh,
                 Background = fillBrush,
                 BorderBrush = strokeBrush,
-                BorderThickness = new Thickness(1.6),
-                CornerRadius = new CornerRadius(5)
+                BorderThickness = new Thickness(1.8),
+                CornerRadius = new CornerRadius(4)
             };
+
+            Canvas.SetLeft(rectBorder, bx);
+            Canvas.SetTop(rectBorder, by);
+            OverlayCanvas.Children.Add(rectBorder);
 
             var labelPill = new Border
             {
-                Background = new SolidColorBrush(Color.FromArgb(225, 11, 15, 25)),
+                Background = new SolidColorBrush(Color.FromArgb(220, 11, 15, 25)),
                 BorderBrush = strokeBrush,
                 BorderThickness = new Thickness(1),
                 CornerRadius = new CornerRadius(4),
-                Padding = new Thickness(6, 2, 6, 2),
-                HorizontalAlignment = HorizontalAlignment.Left,
-                VerticalAlignment = VerticalAlignment.Top,
-                Margin = new Thickness(4, 4, 4, 4),
+                Padding = new Thickness(6, 1.5, 6, 1.5),
                 Child = new TextBlock
                 {
                     Text = box.Label,
                     FontSize = 11,
                     FontWeight = FontWeights.SemiBold,
-                    Foreground = strokeBrush,
-                    TextTrimming = TextTrimming.CharacterEllipsis
+                    Foreground = strokeBrush
                 }
             };
 
-            rectBorder.Child = labelPill;
-            Canvas.SetLeft(rectBorder, bx);
-            Canvas.SetTop(rectBorder, by);
-            OverlayCanvas.Children.Add(rectBorder);
+            double labelTop = by >= 22 ? by - 21 : by + 2;
+            Canvas.SetLeft(labelPill, bx);
+            Canvas.SetTop(labelPill, labelTop);
+            OverlayCanvas.Children.Add(labelPill);
         }
     }
 }

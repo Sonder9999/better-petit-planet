@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
+using System.Windows.Media;
 
 namespace BetterPetitPlanet.Core.Beta;
 
@@ -36,7 +37,8 @@ public sealed record VisionPreviewSnapshot(
     string PanelTitle,
     string StatusStripText,
     string FooterNote,
-    IReadOnlyList<VisionOverlayBox> Boxes);
+    IReadOnlyList<VisionOverlayBox> Boxes,
+    ImageSource? PreviewImage = null);
 
 /// <summary>
 /// Common lifecycle contract for all Beta experimental modules.
