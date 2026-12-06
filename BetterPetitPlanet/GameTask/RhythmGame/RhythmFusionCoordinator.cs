@@ -38,8 +38,12 @@ public sealed class RhythmFusionCoordinator
     private byte[]? _previewPng;
     private bool _gateOpen;
     private double _gateSince;
+    private int _consecutiveSceneLossFrames;
     private int _completedRounds;
     private int _dispatchedKeyCount;
+
+    private const double SceneHoldThreshold = 0.65;
+    private const int SceneLossDebounceFrames = 6;
 
     public bool FirstBeatRecoveryEnabled { get; set; }
 
@@ -113,7 +117,7 @@ public sealed class RhythmFusionCoordinator
                     }
 
                     matchedGesture = FindBestGesture(cue.TimeSeconds);
-                    if (matchedGesture is not null && matchedGesture.Margin >= 0.06)
+                    if (matchedGesture is not null && IsStrongGestureOverride(matchedGesture))
                         effectiveCue = cue with { Kind = matchedGesture.Kind };
 
                     double troughRaise = matchedGesture is not null && matchedGesture.Kind == effectiveCue.Kind
@@ -122,7 +126,7 @@ public sealed class RhythmFusionCoordinator
                     SetTrough(effectiveCue.Kind, Math.Max(GetTrough(effectiveCue.Kind), troughRaise));
                     _lastVisNoteTime = Math.Max(_lastVisNoteTime, effectiveCue.TimeSeconds + 0.12);
                     if (_pendingVisPeak is { } pp && pp.Kind == effectiveCue.Kind &&
-                        Math.Abs((pp.TimeSeconds - 0.12) - effectiveCue.TimeSeconds) < 0.26)
+                        Math.Abs((pp.TimeSeconds - 0.12) - effectiveCue.TimeSeconds) < 0.20)
                     {
                         _pendingVisPeak = null;
                         _visPeakAge = 0;
@@ -137,7 +141,6 @@ public sealed class RhythmFusionCoordinator
                         _playerTurnVisualStart >= 0 && Math.Abs(cue.TimeSeconds - _playerTurnVisualStart) < 0.9)
                     {
                         effectiveCue = cue with { Kind = RhythmCueKind.L };
-                        _audioPlayerAnchored = true;
                     }
                     else
                     {
@@ -162,6 +165,8 @@ public sealed class RhythmFusionCoordinator
             else
             {
                 plan = _engine.Accept(effectiveCue);
+                if (plan.Count > 0 && _currentTurn == RhythmTurnState.Player && effectiveCue.Kind == RhythmCueKind.L)
+                    _audioPlayerAnchored = true;
             }
 
             bool cancelPresses = effectiveCue.Kind == RhythmCueKind.T && _engine.HostStartSeconds != oldStart;
@@ -189,6 +194,15 @@ public sealed class RhythmFusionCoordinator
             bool shouldCancelPresses = false;
             _vision = frame.State;
             if (frame.PreviewPng is not null) _previewPng = frame.PreviewPng;
+
+            if (frame.State.IsGameScene || (_gateOpen && frame.State.Confidence >= SceneHoldThreshold))
+            {
+                _consecutiveSceneLossFrames = 0;
+            }
+            else if (_gateOpen)
+            {
+                _consecutiveSceneLossFrames++;
+            }
 
             if (frame.Gesture is not null)
             {
@@ -243,14 +257,14 @@ public sealed class RhythmFusionCoordinator
 
                     if (_lastAudioL is { } cachedL &&
                         nowSeconds - cachedL.TimeSeconds >= -0.05 &&
-                        nowSeconds - cachedL.TimeSeconds <= 0.65 &&
+                        nowSeconds - cachedL.TimeSeconds <= 0.40 &&
                         _engine.Status.Phase == RhythmRoundPhase.Recording &&
                         _engine.Status.Recorded.Count > 0)
                     {
-                        _audioPlayerAnchored = true;
                         var plan = _engine.Accept(cachedL with { Kind = RhythmCueKind.L });
                         if (plan.Count > 0)
                         {
+                            _audioPlayerAnchored = true;
                             Log("Info", "round.scheduled",
                                 $"source=cached_audio_L count={plan.Count} keys=[{FormatPlan(plan)}]");
                         }
@@ -275,7 +289,9 @@ public sealed class RhythmFusionCoordinator
         lock (_sync)
         {
             bool shouldCancelPresses = false;
-            bool allowed = isTargetForeground && _vision.IsGameScene && isAudioFresh;
+            bool sceneAllowed = _vision.IsGameScene ||
+                                (_gateOpen && _consecutiveSceneLossFrames < SceneLossDebounceFrames);
+            bool allowed = isTargetForeground && sceneAllowed && isAudioFresh;
             _engine.SetGate(allowed);
 
             if (allowed != _gateOpen)
@@ -443,7 +459,7 @@ public sealed class RhythmFusionCoordinator
         double floor = g.Kind == RhythmCueKind.W ? _visWBase : 0.0;
         double prom = g.Score - Math.Max(floor, GetTrough(g.Kind));
         bool isActive = g.Score >= hiScore && g.Margin >= hiMargin && prom >= minProm &&
-                        (g.TimeSeconds - _lastVisNoteTime >= 0.24);
+                        (g.TimeSeconds - _lastVisNoteTime >= 0.18);
 
         if (isActive)
         {
@@ -484,6 +500,9 @@ public sealed class RhythmFusionCoordinator
             CommitVisualPeak(peak, tailFlush: false);
         }
     }
+
+    private static bool IsStrongGestureOverride(RhythmGestureReading g) =>
+        g.Margin >= 0.08 && (g.Kind == RhythmCueKind.W ? g.Score >= 0.35 : g.Score >= 0.55);
 
     private RhythmGestureReading? FindBestGesture(double cueTime)
     {
@@ -526,8 +545,12 @@ public sealed class RhythmFusionCoordinator
     private void CommitVisualPeak(RhythmGestureReading peak, bool tailFlush)
     {
         double anchor = _engine.HostStartSeconds ?? _hostTurnVisualStart;
-        double estOnset = Math.Max(anchor + 0.15, peak.TimeSeconds - 0.12);
-        bool alreadyRecorded = _engine.Status.Recorded.Any(n => Math.Abs(n.TimeSeconds - estOnset) < 0.26);
+        double rawEstOnset = peak.TimeSeconds - 0.12;
+        // Reject lingering poses from the previous player turn right at host turn start (< +0.28s).
+        if (rawEstOnset < anchor + 0.28) return;
+
+        double estOnset = rawEstOnset;
+        bool alreadyRecorded = _engine.Status.Recorded.Any(n => Math.Abs(n.TimeSeconds - estOnset) < 0.18);
         if (!alreadyRecorded && _engine.TryInsertRecordedNote(new RhythmAudioCue(peak.Kind, estOnset, 0.85)))
         {
             Log("Info", "vision.note.detected",

@@ -6,7 +6,7 @@
     "lastBin":  350,
     "magnitudeScale":  8,
     "peakLookaheadFrames":  3,
-    "refractorySeconds":  0.22,
+    "refractorySeconds":  0.16,
     "templates":  [
                       {
                           "kind":  "T",

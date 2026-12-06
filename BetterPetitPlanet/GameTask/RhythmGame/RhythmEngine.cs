@@ -113,7 +113,8 @@ public sealed class RhythmEngine
             return false;
         }
 
-        if (_recorded.Any(n => n.Kind == cue.Kind && Math.Abs(n.TimeSeconds - cue.TimeSeconds) < _options.CooldownSeconds))
+        // Deduplicate any note (same or different kind) within CooldownSeconds to prevent dual-channel double-triggers on the same beat.
+        if (_recorded.Any(n => Math.Abs(n.TimeSeconds - cue.TimeSeconds) < _options.CooldownSeconds))
         {
             return false;
         }

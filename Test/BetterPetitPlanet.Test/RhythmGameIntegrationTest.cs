@@ -114,6 +114,9 @@ public sealed class RhythmGameIntegrationTest(ITestOutputHelper output)
     [InlineData(
         @"D:\Coding\Game\petit_planet\better-petit-planet\assets\2026-12-06 19-27-59.mp4",
         @"D:\Coding\Game\petit_planet\better-petit-planet\better_petit_planet\.temp_assets\rhythm_test\video2.wav")]
+    [InlineData(
+        @"D:\Coding\Game\petit_planet\better-petit-planet\assets\2026-12-06 20-36-03.mp4",
+        @"D:\Coding\Game\petit_planet\better-petit-planet\better_petit_planet\.temp_assets\rhythm_test\video3_hard.wav")]
     public async Task OfflineVideoReplay_DualChannelFusion(string videoPath, string wavPath)
     {
         if (!File.Exists(videoPath) || !File.Exists(wavPath))
