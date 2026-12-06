@@ -5,6 +5,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using BetterPetitPlanet.GameTask.AutoPick.Ocr;
 using BetterPetitPlanet.GameTask.MapScanner;
+using BetterPetitPlanet.GameTask.MapScanner.Reconstruct;
 using Newtonsoft.Json.Linq;
 using OpenCvSharp;
 using Xunit;
@@ -211,5 +212,46 @@ public sealed class MapScannerIntegrationTest(ITestOutputHelper output)
         Assert.True(report.MedianResidualPx < 2.0, $"Median residual too high: {report.MedianResidualPx}");
         Assert.NotNull(report.ChunkGrid);
         Assert.True(File.Exists(report.SquareStitchedPath!));
+    }
+
+    [Fact]
+    public void GameCacheFusion_CopiesReadOnlySnapshotAndFusesBtidNvdb()
+    {
+        string tempSnap = Path.Combine(Path.GetTempPath(), $"bpp_btid_snap_{Guid.NewGuid():N}");
+        try
+        {
+            var key = new MapKey();
+            var grid = new WorldGrid();
+            GameCacheSnapshot snapshot;
+            try
+            {
+                snapshot = GameCacheSnapshotService.SyncReadOnlySnapshot(tempSnap, gameExecutablePath: null, key: key);
+            }
+            catch (Exception ex) when (ex is DirectoryNotFoundException or FileNotFoundException)
+            {
+                output.WriteLine($"Skipping local game cache test: {ex.Message}");
+                return;
+            }
+
+            var masks = BtidNvdbParser.LoadBtidMasks(snapshot, key, grid);
+            var polygons = BtidNvdbParser.ParseNvdb(File.ReadAllBytes(snapshot.NavmeshPath), surface: 0, key: key);
+            Assert.NotEmpty(polygons);
+
+            var nav = BtidNvdbParser.RasterizeNavmesh(polygons, grid);
+            var fused = GameCacheTerrainFuser.FuseToTerrainModel(snapshot, nav, masks, cellPx: 32);
+
+            output.WriteLine($"UID={fused.Uid}, Nav={fused.NavmeshName}, Polygons={polygons.Count}");
+            output.WriteLine($"Grass={fused.GrassCells}, Beach={fused.BeachCells}, Fishing={fused.FishingCells}, Cliff={fused.CliffCells}, Farmland={fused.FarmlandCells}");
+
+            Assert.Equal(144, fused.Model.Rows);
+            Assert.Equal(208, fused.Model.Cols);
+            Assert.True(fused.GrassCells > 1000);
+            Assert.True(fused.BeachCells > 100);
+            Assert.True(fused.FishingCells > 20);
+        }
+        finally
+        {
+            try { Directory.Delete(tempSnap, recursive: true); } catch { }
+        }
     }
 }
