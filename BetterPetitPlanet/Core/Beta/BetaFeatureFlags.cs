@@ -1,0 +1,34 @@
+namespace BetterPetitPlanet.Core.Beta;
+
+/// <summary>
+/// 代码级 Beta 功能展示开关：默认全部关闭（false）。
+/// 后续每完成一个功能接入，只需将对应项改为 true，即可在「设置 → 显示 Beta 实验功能」开启时自动展示。
+/// </summary>
+public static class BetaFeatureFlags
+{
+    // Beta · 玩法与地图
+    public static bool RhythmGame => false;
+    public static bool MapScanner => false;
+    public static bool ModelingPreview => false;
+    public static bool MinimapNavigation => false;
+
+    // Beta · 日常自动化
+    public static bool AutoFishing => false;
+    public static bool Beachcombing => false;
+    public static bool BugCatching => false;
+    public static bool TreeFlowerFarm => false;
+    public static bool DailyRoutine => false;
+
+    // Beta · 百科与实验室
+    public static bool Recipes => false;
+    public static bool VisionLab => false;
+
+    public static bool AnyPlayAndMapEnabled =>
+        RhythmGame || MapScanner || ModelingPreview || MinimapNavigation;
+
+    public static bool AnyDailyAutomationEnabled =>
+        AutoFishing || Beachcombing || BugCatching || TreeFlowerFarm || DailyRoutine;
+
+    public static bool AnyEncyclopediaAndLabEnabled =>
+        Recipes || VisionLab;
+}

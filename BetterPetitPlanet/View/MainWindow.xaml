@@ -69,14 +69,14 @@
                     </ui:NavigationViewItem.Icon>
                 </ui:NavigationViewItem>
 
-                <!-- Beta · 玩法与地图 (接口预留) -->
+                <!-- Beta · 玩法与地图 (接口预留，由 BetaFeatureFlags 控制开放) -->
                 <ui:NavigationViewItemHeader Text="Beta · 玩法与地图"
-                                             Visibility="{Binding ShowBetaFeatures, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                                             Visibility="{Binding ShowBetaPlayAndMapHeader, Converter={StaticResource BooleanToVisibilityConverter}}" />
 
                 <ui:NavigationViewItem Content="音游助手"
                                        NavigationCacheMode="Enabled"
                                        TargetPageType="{x:Type betaPages:RhythmGamePage}"
-                                       Visibility="{Binding ShowBetaFeatures, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                       Visibility="{Binding ShowRhythmGame, Converter={StaticResource BooleanToVisibilityConverter}}">
                     <ui:NavigationViewItem.Icon>
                         <ui:SymbolIcon Symbol="Headphones24" />
                     </ui:NavigationViewItem.Icon>
@@ -85,7 +85,7 @@
                 <ui:NavigationViewItem Content="地图扫描"
                                        NavigationCacheMode="Enabled"
                                        TargetPageType="{x:Type betaPages:MapScannerPage}"
-                                       Visibility="{Binding ShowBetaFeatures, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                       Visibility="{Binding ShowMapScanner, Converter={StaticResource BooleanToVisibilityConverter}}">
                     <ui:NavigationViewItem.Icon>
                         <ui:SymbolIcon Symbol="Map24" />
                     </ui:NavigationViewItem.Icon>
@@ -94,7 +94,7 @@
                 <ui:NavigationViewItem Content="建模预览"
                                        NavigationCacheMode="Enabled"
                                        TargetPageType="{x:Type betaPages:ModelingPreviewPage}"
-                                       Visibility="{Binding ShowBetaFeatures, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                       Visibility="{Binding ShowModelingPreview, Converter={StaticResource BooleanToVisibilityConverter}}">
                     <ui:NavigationViewItem.Icon>
                         <ui:SymbolIcon Symbol="Cube24" />
                     </ui:NavigationViewItem.Icon>
@@ -103,20 +103,20 @@
                 <ui:NavigationViewItem Content="小地图寻路"
                                        NavigationCacheMode="Enabled"
                                        TargetPageType="{x:Type betaPages:MinimapNavigationPage}"
-                                       Visibility="{Binding ShowBetaFeatures, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                       Visibility="{Binding ShowMinimapNavigation, Converter={StaticResource BooleanToVisibilityConverter}}">
                     <ui:NavigationViewItem.Icon>
                         <ui:SymbolIcon Symbol="CompassNorthwest24" />
                     </ui:NavigationViewItem.Icon>
                 </ui:NavigationViewItem>
 
-                <!-- Beta · 日常自动化 (接口预留) -->
+                <!-- Beta · 日常自动化 (接口预留，由 BetaFeatureFlags 控制开放) -->
                 <ui:NavigationViewItemHeader Text="Beta · 日常自动化"
-                                             Visibility="{Binding ShowBetaFeatures, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                                             Visibility="{Binding ShowBetaDailyHeader, Converter={StaticResource BooleanToVisibilityConverter}}" />
 
                 <ui:NavigationViewItem Content="自动钓鱼"
                                        NavigationCacheMode="Enabled"
                                        TargetPageType="{x:Type betaPages:AutoFishingPage}"
-                                       Visibility="{Binding ShowBetaFeatures, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                       Visibility="{Binding ShowAutoFishing, Converter={StaticResource BooleanToVisibilityConverter}}">
                     <ui:NavigationViewItem.Icon>
                         <ui:SymbolIcon Symbol="Target24" />
                     </ui:NavigationViewItem.Icon>
@@ -125,7 +125,7 @@
                 <ui:NavigationViewItem Content="自动赶海"
                                        NavigationCacheMode="Enabled"
                                        TargetPageType="{x:Type betaPages:BeachcombingPage}"
-                                       Visibility="{Binding ShowBetaFeatures, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                       Visibility="{Binding ShowBeachcombing, Converter={StaticResource BooleanToVisibilityConverter}}">
                     <ui:NavigationViewItem.Icon>
                         <ui:SymbolIcon Symbol="Sparkle24" />
                     </ui:NavigationViewItem.Icon>
@@ -134,7 +134,7 @@
                 <ui:NavigationViewItem Content="自动捉虫"
                                        NavigationCacheMode="Enabled"
                                        TargetPageType="{x:Type betaPages:BugCatchingPage}"
-                                       Visibility="{Binding ShowBetaFeatures, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                       Visibility="{Binding ShowBugCatching, Converter={StaticResource BooleanToVisibilityConverter}}">
                     <ui:NavigationViewItem.Icon>
                         <ui:SymbolIcon Symbol="Bug24" />
                     </ui:NavigationViewItem.Icon>
@@ -143,7 +143,7 @@
                 <ui:NavigationViewItem Content="砍树 / 花田"
                                        NavigationCacheMode="Enabled"
                                        TargetPageType="{x:Type betaPages:TreeFlowerFarmPage}"
-                                       Visibility="{Binding ShowBetaFeatures, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                       Visibility="{Binding ShowTreeFlowerFarm, Converter={StaticResource BooleanToVisibilityConverter}}">
                     <ui:NavigationViewItem.Icon>
                         <ui:SymbolIcon Symbol="LeafTwo24" />
                     </ui:NavigationViewItem.Icon>
@@ -152,20 +152,20 @@
                 <ui:NavigationViewItem Content="全日常编排"
                                        NavigationCacheMode="Enabled"
                                        TargetPageType="{x:Type betaPages:DailyRoutinePage}"
-                                       Visibility="{Binding ShowBetaFeatures, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                       Visibility="{Binding ShowDailyRoutine, Converter={StaticResource BooleanToVisibilityConverter}}">
                     <ui:NavigationViewItem.Icon>
                         <ui:SymbolIcon Symbol="TaskListSquareLtr24" />
                     </ui:NavigationViewItem.Icon>
                 </ui:NavigationViewItem>
 
-                <!-- Beta · 百科与实验室 (接口预留) -->
+                <!-- Beta · 百科与实验室 (接口预留，由 BetaFeatureFlags 控制开放) -->
                 <ui:NavigationViewItemHeader Text="Beta · 百科与实验室"
-                                             Visibility="{Binding ShowBetaFeatures, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                                             Visibility="{Binding ShowBetaLabHeader, Converter={StaticResource BooleanToVisibilityConverter}}" />
 
                 <ui:NavigationViewItem Content="食谱图鉴"
                                        NavigationCacheMode="Enabled"
                                        TargetPageType="{x:Type betaPages:RecipesPage}"
-                                       Visibility="{Binding ShowBetaFeatures, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                       Visibility="{Binding ShowRecipes, Converter={StaticResource BooleanToVisibilityConverter}}">
                     <ui:NavigationViewItem.Icon>
                         <ui:SymbolIcon Symbol="Food24" />
                     </ui:NavigationViewItem.Icon>
@@ -174,7 +174,7 @@
                 <ui:NavigationViewItem Content="视觉 Lab"
                                        NavigationCacheMode="Enabled"
                                        TargetPageType="{x:Type betaPages:VisionLabPage}"
-                                       Visibility="{Binding ShowBetaFeatures, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                       Visibility="{Binding ShowVisionLab, Converter={StaticResource BooleanToVisibilityConverter}}">
                     <ui:NavigationViewItem.Icon>
                         <ui:SymbolIcon Symbol="Beaker24" />
                     </ui:NavigationViewItem.Icon>

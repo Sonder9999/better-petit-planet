@@ -136,12 +136,12 @@
                         <TextBlock Grid.Row="0"
                                    FontSize="14"
                                    FontWeight="Medium"
-                                   Text="显示 Beta 实验功能导航组" />
+                                   Text="显示 Beta 实验功能" />
                         <TextBlock Grid.Row="1"
                                    Margin="0,3,0,0"
                                    FontSize="12"
                                    Foreground="{DynamicResource TextFillColorTertiaryBrush}"
-                                   Text="开启后在左侧边栏展示音游助手、地图扫描建模、自动钓鱼、赶海、捉虫、树木花田、食谱图鉴与视觉 Lab 预留界面" />
+                                   Text="开启后在左侧边栏显示当前已开放测试的 Beta 实验功能" />
                     </Grid>
                 </ui:CardControl.Header>
                 <ui:ToggleSwitch Margin="0,0,12,0"
