@@ -1,0 +1,171 @@
+using System.Collections.Generic;
+using System.Threading;
+using System.Threading.Tasks;
+
+namespace BetterPetitPlanet.Core.Beta;
+
+// 1. 音游节奏助手 (petit_music_game)
+public interface IRhythmGameService : IBetaModuleService, IVisionPreviewProvider
+{
+    bool SendInputEnabled { get; set; }
+    bool FirstBeatRecoveryEnabled { get; set; }
+    int LatencyOffsetMs { get; set; }
+    string MainConfigPath { get; set; }
+    string AudioProfilePath { get; set; }
+    int PerfectCount { get; }
+    int GoodCount { get; }
+    int MissCount { get; }
+    IReadOnlyList<string> RecentEvents { get; }
+    IReadOnlyList<string> DemoOffsets { get; }
+    IReadOnlyList<string> PendingQueue { get; }
+    Task<string> ReloadConfigAsync(CancellationToken cancellationToken = default);
+    Task<string> ToggleRecordingAsync(CancellationToken cancellationToken = default);
+}
+
+// 2. 全岛地图扫描 (map_scanner)
+public interface IMapScannerService : IBetaModuleService, IVisionPreviewProvider
+{
+    string ResolutionBaseline { get; set; }
+    string StepPulseWidth { get; set; }
+    bool BundleAdjustmentEnabled { get; set; }
+    double ProgressPercent { get; }
+    string TileProgressText { get; }
+    string CurrentChunkText { get; }
+    string ReprojectionErrorText { get; }
+}
+
+// 3. 地形建模与 2.5D/3D 预览 (map_scanner/reconstruct + PetitMaker)
+public interface IModelingPreviewService : IBetaModuleService
+{
+    string ActiveViewMode { get; set; } // "2.5D", "2D", "3D"
+    bool ShowElevationLayers { get; set; }
+    bool ShowCoastlineBoundary { get; set; }
+    bool ShowObstaclesAndPier { get; set; }
+    bool ShowIslandPois { get; set; }
+    string TargetIslandTemplate { get; set; }
+    Task<string> RebuildTerrainModelAsync(CancellationToken cancellationToken = default);
+    Task<string> OpenLocalPetitMakerAsync(CancellationToken cancellationToken = default);
+    Task<string> ExportPetitMakerJsonAsync(CancellationToken cancellationToken = default);
+}
+
+// 4. 圆形小地图与分层寻路 (T06 预留)
+public interface IMinimapNavigationService : IBetaModuleService
+{
+    bool MinimapOverlayEnabled { get; set; }
+    bool LayeredAStarEnabled { get; set; }
+    int MinimapSizePx { get; set; }
+    int MinimapOpacityPercent { get; set; }
+    int FishingSpotsCount { get; }
+    int BeachZonesCount { get; }
+    int TreesAndOresCount { get; }
+    int FarmAndFlowerTilesCount { get; }
+}
+
+// 5. 自动钓鱼 (petit_fishing)
+public interface IAutoFishingService : IBetaModuleService, IVisionPreviewProvider
+{
+    string FishingMode { get; set; }
+    string TargetShadowFilter { get; set; }
+    bool RedLineTapControlEnabled { get; set; }
+    bool LandMaskStuckGuardEnabled { get; set; }
+    bool StaminaGuardEnabled { get; set; }
+    string StateMachineStage { get; }
+    string TensionStatusText { get; }
+    int CaughtCount { get; }
+    int GoldenShadowCount { get; }
+    double AvgFrameLatencyMs { get; }
+}
+
+// 6. 自动赶海 (T09)
+public interface IBeachcombingService : IBetaModuleService, IVisionPreviewProvider
+{
+    bool ForceWalkApproachEnabled { get; set; }
+    bool AlertExclamationStopEnabled { get; set; }
+    string PatrolRoute { get; set; }
+    string TargetFilter { get; set; }
+    int HarvestedCount { get; }
+    int AlertStopCount { get; }
+    int SpookedCount { get; }
+}
+
+// 7. 自动捉虫 (T10)
+public interface IBugCatchingService : IBetaModuleService, IVisionPreviewProvider
+{
+    bool AutoSwitchNetEnabled { get; set; }
+    bool ForceWalkEnabled { get; set; }
+    string BugTimingProfile { get; set; }
+    bool AutoSkipNewSpeciesPopup { get; set; }
+    int CaughtCount { get; }
+    int NewSpeciesCount { get; }
+    Task<string> TriggerSemiAutoSwingAsync(CancellationToken cancellationToken = default);
+}
+
+// 8. 树木、花田与农田 (T11/T12/T13 + petit_tree_flower)
+public interface ITreeFlowerFarmService : IBetaModuleService, IVisionPreviewProvider
+{
+    string ActiveSubMode { get; set; } // 砍树/摇果, 挖矿, 收花与浇水, 农田收菜
+    string TreeBehavior { get; set; }
+    bool EightNeighborPickupEnabled { get; set; }
+    bool DedupAndEscUnstuckEnabled { get; set; }
+    bool FlowerBatchWateringEnabled { get; set; }
+    bool CropHarvestWhitelistEnabled { get; set; }
+}
+
+// 9. 全日常智能编排 (T14)
+public sealed record DailyRoutineTaskItem(
+    string Id,
+    string Title,
+    string Description,
+    string StaminaTag,
+    bool IsZeroStamina,
+    bool IsEnabled);
+
+public interface IDailyRoutineService : IBetaModuleService
+{
+    IReadOnlyList<DailyRoutineTaskItem> GetTasks();
+    void SetTaskEnabled(string taskId, bool isEnabled);
+    string EstimatedStaminaText { get; }
+    Task<string> SavePresetAsync(CancellationToken cancellationToken = default);
+}
+
+// 10. 食谱图鉴与烹饪规划 (Recipes)
+public sealed record RecipeIngredientSlot(string SlotTitle, string Description, string BadgeText, bool IsPurpleQuality);
+
+public sealed record RecipeItem(
+    string Id,
+    string Name,
+    string Category, // "简易" | "招牌 Lv.5"
+    bool IsSignature,
+    bool IsUnlocked,
+    bool HasPurpleSlot,
+    bool IsStarDashRecommended,
+    string SummaryNote,
+    string ProficiencyText,
+    IReadOnlyList<RecipeIngredientSlot> Slots);
+
+public interface IRecipeCatalogService
+{
+    IReadOnlyList<RecipeItem> GetRecipes();
+    void ToggleUnlocked(string recipeId);
+    bool ToggleCookingPlan(string recipeId);
+    bool IsInCookingPlan(string recipeId);
+}
+
+// 11. 视觉检测实验室 (Vision Detection Lab)
+public sealed record LabModuleToggleItem(
+    string Id,
+    string GroupTag,
+    string Title,
+    string Description,
+    bool IsEnabled,
+    string OverlayBoxId);
+
+public interface IVisionLabService : IBetaModuleService, IVisionPreviewProvider
+{
+    IReadOnlyList<LabModuleToggleItem> GetModules();
+    void SetModuleEnabled(string moduleId, bool isEnabled);
+    bool AutoSaveAnomalySnapshots { get; set; }
+    string RegressionSummaryText { get; }
+    string AvgFrameLatencyText { get; }
+    Task<string> LoadTestVideoAsync(CancellationToken cancellationToken = default);
+}

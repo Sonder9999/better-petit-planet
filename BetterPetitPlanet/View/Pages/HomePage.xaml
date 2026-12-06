@@ -8,8 +8,9 @@
       Title="HomePage"
       d:DataContext="{d:DesignInstance Type=viewModel:HomePageViewModel}"
       mc:Ignorable="d">
-    <StackPanel Margin="42,16,42,12">
-        <!-- 顶部官方视觉 Banner 卡片 (纯远程链接流式加载，支持官网更新自适应与四角圆角裁切) -->
+    <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+        <StackPanel Margin="{StaticResource PagePadding}">
+            <!-- 顶部官方视觉 Banner 卡片 (纯远程链接流式加载，支持官网更新自适应与四角圆角裁切) -->
         <Border x:Name="BannerCard"
                 Height="200"
                 Margin="0,0,0,16"
@@ -397,4 +398,5 @@
                            Icon="{ui:SymbolIcon Open24}" />
             </ui:CardControl>
         </StackPanel>
+    </ScrollViewer>
 </Page>

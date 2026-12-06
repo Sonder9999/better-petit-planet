@@ -13,7 +13,35 @@
 
             <!-- Design Tokens -->
             <CornerRadius x:Key="ControlCornerRadius">6</CornerRadius>
-            <Thickness x:Key="PagePadding">42,16,42,24</Thickness>
+            <Thickness x:Key="PagePadding">32,16,32,24</Thickness>
+
+            <!-- Adaptive Semantic Brushes (Updated dynamically by ThemeService on Light/Dark switch) -->
+            <SolidColorBrush x:Key="BppSurfaceCardBrush" Color="#161B22" />
+            <SolidColorBrush x:Key="BppSurfaceElevatedBrush" Color="#21262D" />
+            <SolidColorBrush x:Key="BppBorderSubtleBrush" Color="#30363D" />
+            <SolidColorBrush x:Key="BppPreviewBgBrush" Color="#0B0F19" />
+
+            <SolidColorBrush x:Key="BppSkyBrush" Color="#38BDF8" />
+            <SolidColorBrush x:Key="BppSkyTintBrush" Color="#2238BDF8" />
+            <SolidColorBrush x:Key="BppGoldBrush" Color="#FFB900" />
+            <SolidColorBrush x:Key="BppGoldTintBrush" Color="#24FFB900" />
+            <SolidColorBrush x:Key="BppGreenBrush" Color="#34D399" />
+            <SolidColorBrush x:Key="BppGreenTintBrush" Color="#2234D399" />
+            <SolidColorBrush x:Key="BppPurpleBrush" Color="#C084FC" />
+            <SolidColorBrush x:Key="BppPurpleTintBrush" Color="#26C084FC" />
+            <SolidColorBrush x:Key="BppAmberBrush" Color="#F59E0B" />
+            <SolidColorBrush x:Key="BppAmberTintBrush" Color="#24F59E0B" />
+            <SolidColorBrush x:Key="BppRedBrush" Color="#F43F5E" />
+            <SolidColorBrush x:Key="BppRedTintBrush" Color="#24F43F5E" />
+
+            <!-- Shared Card Style -->
+            <Style x:Key="BppCardStyle" TargetType="Border">
+                <Setter Property="Padding" Value="16" />
+                <Setter Property="Background" Value="{DynamicResource CardBackgroundFillColorDefaultBrush}" />
+                <Setter Property="BorderBrush" Value="{DynamicResource CardStrokeColorDefaultBrush}" />
+                <Setter Property="BorderThickness" Value="1" />
+                <Setter Property="CornerRadius" Value="8" />
+            </Style>
 
             <!-- Converters -->
             <BooleanToVisibilityConverter x:Key="BooleanToVisibilityConverter" />

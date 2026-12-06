@@ -8,16 +8,144 @@
       Title="SettingsPage"
       d:DataContext="{d:DesignInstance Type=viewModel:SettingsPageViewModel}"
       mc:Ignorable="d">
-    <StackPanel Margin="{StaticResource PagePadding}">
-        <TextBlock Margin="0,0,0,4"
-                       FontSize="18"
-                       FontWeight="SemiBold"
-                       Foreground="{DynamicResource TextFillColorPrimaryBrush}"
-                       Text="通用设置" />
-            <TextBlock Margin="0,0,0,16"
-                       FontSize="12"
-                       Foreground="{DynamicResource TextFillColorTertiaryBrush}"
-                       Text="配置星布谷地游戏环境、捕获通道及程序运行参数" />
+    <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+        <StackPanel Margin="{StaticResource PagePadding}">
+            <Grid Margin="0,0,0,16">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <StackPanel Grid.Column="0">
+                    <TextBlock Margin="0,0,0,4"
+                               FontSize="20"
+                               FontWeight="SemiBold"
+                               Foreground="{DynamicResource TextFillColorPrimaryBrush}"
+                               Text="通用设置与主题接口" />
+                    <TextBlock FontSize="12"
+                               Foreground="{DynamicResource TextFillColorTertiaryBrush}"
+                               Text="配置星布谷地游戏环境、深浅色自动切换接口与 Beta 实验功能可见性" />
+                </StackPanel>
+                <Border Grid.Column="1"
+                        Padding="10,4"
+                        VerticalAlignment="Center"
+                        Background="{DynamicResource BppSkyTintBrush}"
+                        CornerRadius="6">
+                    <TextBlock FontSize="11.5"
+                               FontWeight="SemiBold"
+                               Foreground="{DynamicResource BppSkyBrush}"
+                               Text="{Binding CurrentThemePreviewLabel}" />
+                </Border>
+            </Grid>
+
+            <!-- 外观与深浅色主题切换 (ThemeService 统一接口) -->
+            <ui:CardExpander Margin="0,0,0,12"
+                             ContentPadding="0"
+                             Icon="{ui:SymbolIcon Color24}"
+                             IsExpanded="True">
+                <ui:CardExpander.Header>
+                    <Grid>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+                        <TextBlock Grid.Row="0"
+                                   FontSize="14"
+                                   FontWeight="Medium"
+                                   Text="外观与深浅色主题切换 (ThemeService)" />
+                        <TextBlock Grid.Row="1"
+                                   Margin="0,3,0,0"
+                                   FontSize="12"
+                                   Foreground="{DynamicResource TextFillColorTertiaryBrush}"
+                                   Text="支持全局深色 / 浅色 / 跟随系统实时热切换，食谱图鉴等模块自动同步" />
+                    </Grid>
+                </ui:CardExpander.Header>
+
+                <StackPanel>
+                    <Grid Margin="16">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel>
+                            <TextBlock FontWeight="Medium" Text="主题模式" />
+                            <TextBlock Margin="0,3,0,0"
+                                       FontSize="12"
+                                       Foreground="{DynamicResource TextFillColorTertiaryBrush}"
+                                       Text="支持「跟随系统 (Auto)」「深色 Fluent」「浅色 Fluent」实时热切换" />
+                        </StackPanel>
+                        <ComboBox Grid.Column="1"
+                                  Width="180"
+                                  Margin="0,0,8,0"
+                                  ItemsSource="{Binding ThemeModeOptions}"
+                                  SelectedItem="{Binding SelectedThemeMode, Mode=TwoWay}" />
+                    </Grid>
+
+                    <Separator Margin="-18,0" BorderThickness="0,1,0,0" />
+
+                    <Grid Margin="16">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel>
+                            <TextBlock FontWeight="Medium" Text="按时间段自动切换深浅色" />
+                            <TextBlock Margin="0,3,0,0"
+                                       FontSize="12"
+                                       Foreground="{DynamicResource TextFillColorTertiaryBrush}"
+                                       Text="日间 (07:00-19:00) 自动浅色，夜间自动切回深色护眼模式" />
+                        </StackPanel>
+                        <ui:ToggleSwitch Grid.Column="1"
+                                         Margin="0,0,8,0"
+                                         VerticalAlignment="Center"
+                                         IsChecked="{Binding AutoSwitchThemeByTime, Mode=TwoWay}" />
+                    </Grid>
+
+                    <Separator Margin="-18,0" BorderThickness="0,1,0,0" />
+
+                    <Grid Margin="16">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel>
+                            <TextBlock FontWeight="Medium" Text="窗体背景材质" />
+                            <TextBlock Margin="0,3,0,0"
+                                       FontSize="12"
+                                       Foreground="{DynamicResource TextFillColorTertiaryBrush}"
+                                       Text="Windows 11 Mica / Acrylic 材质适配，低配机可降级为 None 纯色" />
+                        </StackPanel>
+                        <ComboBox Grid.Column="1"
+                                  Width="140"
+                                  Margin="0,0,8,0"
+                                  ItemsSource="{Binding BackdropOptions}"
+                                  SelectedItem="{Binding SelectedBackdrop, Mode=TwoWay}" />
+                    </Grid>
+                </StackPanel>
+            </ui:CardExpander>
+
+            <!-- Beta 实验功能导航开关 -->
+            <ui:CardControl Margin="0,0,0,12"
+                            Icon="{ui:SymbolIcon Beaker24}">
+                <ui:CardControl.Header>
+                    <Grid>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+                        <TextBlock Grid.Row="0"
+                                   FontSize="14"
+                                   FontWeight="Medium"
+                                   Text="显示 Beta 实验功能导航组" />
+                        <TextBlock Grid.Row="1"
+                                   Margin="0,3,0,0"
+                                   FontSize="12"
+                                   Foreground="{DynamicResource TextFillColorTertiaryBrush}"
+                                   Text="开启后在左侧边栏展示音游助手、地图扫描建模、自动钓鱼、赶海、捉虫、树木花田、食谱图鉴与视觉 Lab 预留界面" />
+                    </Grid>
+                </ui:CardControl.Header>
+                <ui:ToggleSwitch Margin="0,0,12,0"
+                                 IsChecked="{Binding ShowBetaFeatures, Mode=TwoWay}" />
+            </ui:CardControl>
 
             <!-- 目标进程名称 -->
             <ui:CardControl Margin="0,0,0,12"
@@ -43,7 +171,6 @@
                             Margin="0,0,12,0"
                             Text="{Binding ProcessName, Mode=TwoWay}" />
             </ui:CardControl>
-
 
             <!-- 日志目录 -->
             <ui:CardControl Margin="0,0,0,12"
@@ -71,4 +198,5 @@
                            Icon="{ui:SymbolIcon FolderOpen24}" />
             </ui:CardControl>
         </StackPanel>
-    </Page>
+    </ScrollViewer>
+</Page>

@@ -1,0 +1,198 @@
+<Page x:Class="BetterPetitPlanet.View.Pages.Beta.RecipesPage"
+      xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+      xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+      xmlns:controls="clr-namespace:BetterPetitPlanet.View.Controls"
+      xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
+      Title="RecipesPage">
+    <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+        <StackPanel Margin="{StaticResource PagePadding}">
+            <Grid Margin="0,0,0,12">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <StackPanel Grid.Column="0">
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <TextBlock FontSize="20" FontWeight="SemiBold"
+                                   Foreground="{DynamicResource TextFillColorPrimaryBrush}"
+                                   Text="食谱图鉴与烹饪规划" />
+                        <Border Margin="10,0,0,0" Padding="7,2" VerticalAlignment="Center"
+                                Background="{DynamicResource BppGoldTintBrush}" CornerRadius="4">
+                            <TextBlock FontSize="11" FontWeight="SemiBold"
+                                       Foreground="{DynamicResource BppGoldBrush}" Text="简易 44 + 招牌 43" />
+                        </Border>
+                    </StackPanel>
+                    <TextBlock Margin="0,4,0,0" FontSize="12"
+                               Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                               Text="覆盖 44 道简易食谱 + 43 道招牌食谱，支持深色/浅色主题自动切换" />
+                </StackPanel>
+                <Border Grid.Column="1" Padding="10,5" VerticalAlignment="Center"
+                        Background="{DynamicResource BppSkyTintBrush}" CornerRadius="6">
+                    <TextBlock FontSize="11.5" FontWeight="SemiBold"
+                               Foreground="{DynamicResource BppSkyBrush}"
+                               Text="{Binding CurrentThemeLabel}" />
+                </Border>
+            </Grid>
+
+            <controls:BetaBannerBar Message="{Binding StatusMessage}"
+                                    ContractHint="预留接口：IRecipeCatalogService（后续接入全量 87 道食谱数据与背包食材 OCR 盘点）"
+                                    StatusBadge="深浅主题同步" />
+
+            <!-- Filter & Search Bar -->
+            <Grid Margin="0,0,0,14">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="260" />
+                </Grid.ColumnDefinitions>
+                <WrapPanel Grid.Column="0" VerticalAlignment="Center">
+                    <ui:Button Margin="0,0,8,4" Command="{Binding SelectCategoryCommand}"
+                               CommandParameter="全部食谱 (87)" Content="全部食谱 (87)" />
+                    <ui:Button Margin="0,0,8,4" Command="{Binding SelectCategoryCommand}"
+                               CommandParameter="简易食谱 (44)" Content="简易食谱 (44)" />
+                    <ui:Button Margin="0,0,8,4" Command="{Binding SelectCategoryCommand}"
+                               CommandParameter="招牌食谱 Lv.5 (43)" Content="招牌食谱 Lv.5 (43)" />
+                    <ui:Button Margin="0,0,0,4" Command="{Binding SelectCategoryCommand}"
+                               CommandParameter="星跃订单推荐" Content="星跃订单推荐" />
+                </WrapPanel>
+                <ui:TextBox Grid.Column="1"
+                            PlaceholderText="搜索食谱 / 食材..."
+                            Text="{Binding SearchQuery, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+            </Grid>
+
+            <!-- Master / Detail Layout -->
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="420" />
+                    <ColumnDefinition Width="14" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+
+                <!-- Left Recipe List -->
+                <Border Grid.Column="0" Style="{StaticResource BppCardStyle}" Padding="10">
+                    <ListView ItemsSource="{Binding FilteredRecipes}"
+                              SelectedItem="{Binding SelectedRecipe, Mode=TwoWay}"
+                              BorderThickness="0" Background="Transparent"
+                              ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                        <ListView.ItemContainerStyle>
+                            <Style TargetType="ListViewItem">
+                                <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                                <Setter Property="Padding" Value="0" />
+                                <Setter Property="Margin" Value="0,0,0,6" />
+                            </Style>
+                        </ListView.ItemContainerStyle>
+                        <ListView.ItemTemplate>
+                            <DataTemplate>
+                                <Border Padding="12,10"
+                                        Background="{DynamicResource BppSurfaceElevatedBrush}"
+                                        BorderBrush="{DynamicResource BppBorderSubtleBrush}"
+                                        BorderThickness="1" CornerRadius="6">
+                                    <StackPanel>
+                                        <Grid>
+                                            <TextBlock FontSize="14" FontWeight="SemiBold"
+                                                       Foreground="{DynamicResource TextFillColorPrimaryBrush}"
+                                                       Text="{Binding Name}" />
+                                            <StackPanel HorizontalAlignment="Right" Orientation="Horizontal">
+                                                <Border Margin="0,0,4,0" Padding="6,2"
+                                                        Background="{DynamicResource BppGoldTintBrush}" CornerRadius="4">
+                                                    <TextBlock FontSize="10.5" Foreground="{DynamicResource BppGoldBrush}"
+                                                               Text="{Binding Category}" />
+                                                </Border>
+                                                <Border Padding="6,2"
+                                                        Background="{DynamicResource BppPurpleTintBrush}" CornerRadius="4"
+                                                        Visibility="{Binding HasPurpleSlot, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                                    <TextBlock FontSize="10.5" Foreground="{DynamicResource BppPurpleBrush}"
+                                                               Text="紫色品质槽" />
+                                                </Border>
+                                            </StackPanel>
+                                        </Grid>
+                                        <TextBlock Margin="0,4,0,0" FontSize="11.5"
+                                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                                   Text="{Binding SummaryNote}" TextWrapping="Wrap" />
+                                    </StackPanel>
+                                </Border>
+                            </DataTemplate>
+                        </ListView.ItemTemplate>
+                    </ListView>
+                </Border>
+
+                <!-- Right Recipe Detail & Economy Tips -->
+                <StackPanel Grid.Column="2">
+                    <Border Style="{StaticResource BppCardStyle}" Margin="0,0,0,12"
+                            DataContext="{Binding SelectedRecipe}">
+                        <StackPanel>
+                            <Grid Margin="0,0,0,10">
+                                <StackPanel>
+                                    <TextBlock FontSize="17" FontWeight="SemiBold"
+                                               Foreground="{DynamicResource TextFillColorPrimaryBrush}"
+                                               Text="{Binding Name, StringFormat={}{0} · 食谱详情}" />
+                                    <TextBlock Margin="0,3,0,0" FontSize="12"
+                                               Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                               Text="{Binding ProficiencyText}" />
+                                </StackPanel>
+                                <Border HorizontalAlignment="Right" VerticalAlignment="Top"
+                                        Padding="8,3" Background="{DynamicResource BppGoldTintBrush}" CornerRadius="4"
+                                        Visibility="{Binding IsStarDashRecommended, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                    <TextBlock FontSize="11" FontWeight="SemiBold"
+                                               Foreground="{DynamicResource BppGoldBrush}" Text="星跃订单高收益" />
+                                </Border>
+                            </Grid>
+
+                            <ItemsControl ItemsSource="{Binding Slots}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Border Margin="0,0,0,8" Padding="10,8"
+                                                Background="{DynamicResource BppSurfaceElevatedBrush}"
+                                                BorderBrush="{DynamicResource BppBorderSubtleBrush}"
+                                                BorderThickness="1" CornerRadius="6">
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                </Grid.ColumnDefinitions>
+                                                <StackPanel Margin="0,0,8,0">
+                                                    <TextBlock FontSize="13" FontWeight="Medium" Text="{Binding SlotTitle}" />
+                                                    <TextBlock Margin="0,2,0,0" FontSize="11.5"
+                                                               Foreground="{DynamicResource TextFillColorTertiaryBrush}"
+                                                               Text="{Binding Description}" TextWrapping="Wrap" />
+                                                </StackPanel>
+                                                <Border Grid.Column="1" Padding="7,2" VerticalAlignment="Center"
+                                                        Background="{DynamicResource BppPurpleTintBrush}" CornerRadius="4">
+                                                    <TextBlock FontSize="11" FontWeight="SemiBold"
+                                                               Foreground="{DynamicResource BppPurpleBrush}"
+                                                               Text="{Binding BadgeText}" />
+                                                </Border>
+                                            </Grid>
+                                        </Border>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+
+                            <StackPanel Margin="0,8,0,0" Orientation="Horizontal">
+                                <ui:Button Margin="0,0,8,0" Appearance="Primary"
+                                           Command="{Binding DataContext.ToggleCookingPlanCommand, RelativeSource={RelativeSource AncestorType=Page}}"
+                                           Content="{Binding DataContext.CookingPlanButtonText, RelativeSource={RelativeSource AncestorType=Page}}" />
+                                <ui:Button Command="{Binding DataContext.ToggleUnlockedCommand, RelativeSource={RelativeSource AncestorType=Page}}"
+                                           Content="{Binding DataContext.UnlockButtonText, RelativeSource={RelativeSource AncestorType=Page}}" />
+                            </StackPanel>
+                        </StackPanel>
+                    </Border>
+
+                    <Border Style="{StaticResource BppCardStyle}">
+                        <StackPanel>
+                            <TextBlock FontSize="14" FontWeight="SemiBold" Text="烹饪经济小贴士" />
+                            <TextBlock Margin="0,2,0,8" FontSize="11.5"
+                                       Foreground="{DynamicResource TextFillColorTertiaryBrush}"
+                                       Text="基于实测收益规则自动提示" />
+                            <TextBlock Margin="0,2" FontSize="12.5"
+                                       Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                       Text="• 冲级优先解锁未制作的新食谱 (+10 XP)，重复制作仅 +1 XP。" TextWrapping="Wrap" />
+                            <TextBlock Margin="0,4,0,0" FontSize="12.5"
+                                       Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                       Text="• 稀有鱼与大体型鱼直接售卖利润更高；低价鱼用来烹饪刷熟练度交星跃订单。" TextWrapping="Wrap" />
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+            </Grid>
+        </StackPanel>
+    </ScrollViewer>
+</Page>

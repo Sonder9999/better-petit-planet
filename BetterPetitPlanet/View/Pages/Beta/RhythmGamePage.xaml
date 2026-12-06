@@ -1,0 +1,250 @@
+<Page x:Class="BetterPetitPlanet.View.Pages.Beta.RhythmGamePage"
+      xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+      xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+      xmlns:controls="clr-namespace:BetterPetitPlanet.View.Controls"
+      xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
+      Title="RhythmGamePage">
+    <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+        <StackPanel Margin="{StaticResource PagePadding}">
+            <!-- Page Header -->
+            <Grid Margin="0,0,0,12">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <StackPanel Grid.Column="0">
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <TextBlock FontSize="20" FontWeight="SemiBold"
+                                   Foreground="{DynamicResource TextFillColorPrimaryBrush}"
+                                   Text="音游节奏助手 (独立界面)" />
+                        <Border Margin="10,0,0,0" Padding="7,2" VerticalAlignment="Center"
+                                Background="{DynamicResource BppGreenTintBrush}" CornerRadius="4">
+                            <TextBlock FontSize="11" FontWeight="SemiBold"
+                                       Foreground="{DynamicResource BppGreenBrush}"
+                                       Text="v4 实测零误触" />
+                        </Border>
+                    </StackPanel>
+                    <TextBlock Margin="0,4,0,0" FontSize="12"
+                               Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                               Text="集成 petit_music_game：音频指纹识别 + 实时游戏截图 ROI 框选 + 观察/按键双模式" />
+                </StackPanel>
+                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                    <ui:Button Margin="0,0,8,0" Command="{Binding CaptureSnapshotCommand}"
+                               Content="截取当前画面" Icon="{ui:SymbolIcon Camera24}" />
+                    <ui:Button Command="{Binding ToggleRecordingCommand}"
+                               Content="录制回放 .mkv" Icon="{ui:SymbolIcon Record24}" />
+                </StackPanel>
+            </Grid>
+
+            <controls:BetaBannerBar Message="{Binding StatusMessage}"
+                                    ContractHint="预留接口：IRhythmGameService（后续直接迁移 petit_music_game WASAPI + Sobel 视觉核心）"
+                                    StatusBadge="{Binding ModeBadgeText}" />
+
+            <!-- Main Two-Column Workbench -->
+            <Grid Margin="0,0,0,14">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="380" />
+                    <ColumnDefinition Width="14" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+
+                <!-- Left Controls -->
+                <StackPanel Grid.Column="0">
+                    <Border Style="{StaticResource BppCardStyle}" Margin="0,0,0,12">
+                        <StackPanel>
+                            <Grid Margin="0,0,0,10">
+                                <StackPanel>
+                                    <TextBlock FontSize="14" FontWeight="SemiBold" Text="运行模式与控制" />
+                                    <TextBlock Margin="0,2,0,0" FontSize="11.5"
+                                               Foreground="{DynamicResource TextFillColorTertiaryBrush}"
+                                               Text="F8 切换观察/按键 · F10 紧急停止" />
+                                </StackPanel>
+                                <Border HorizontalAlignment="Right" VerticalAlignment="Top"
+                                        Padding="7,2" Background="{DynamicResource BppSkyTintBrush}" CornerRadius="4">
+                                    <TextBlock FontSize="11" Foreground="{DynamicResource BppSkyBrush}"
+                                               Text="{Binding ModeBadgeText}" />
+                                </Border>
+                            </Grid>
+
+                            <Grid Margin="0,6">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Margin="0,0,10,0">
+                                    <TextBlock FontSize="13" FontWeight="Medium" Text="启用实际按键 (SendInput)" />
+                                    <TextBlock FontSize="11" Foreground="{DynamicResource TextFillColorTertiaryBrush}"
+                                               Text="默认关闭；调整系统音量后先用观察模式校验" TextWrapping="Wrap" />
+                                </StackPanel>
+                                <ui:ToggleSwitch Grid.Column="1" VerticalAlignment="Center"
+                                                 IsChecked="{Binding SendInputEnabled, Mode=TwoWay}" />
+                            </Grid>
+
+                            <Grid Margin="0,6">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Margin="0,0,10,0">
+                                    <TextBlock FontSize="13" FontWeight="Medium" Text="首拍回放补救 (recentGestures)" />
+                                    <TextBlock FontSize="11" Foreground="{DynamicResource TextFillColorTertiaryBrush}"
+                                               Text="从 cachedT.TimeSeconds 补回 banner 淡入期漏掉的首拍音符" TextWrapping="Wrap" />
+                                </StackPanel>
+                                <ui:ToggleSwitch Grid.Column="1" VerticalAlignment="Center"
+                                                 IsChecked="{Binding FirstBeatRecoveryEnabled, Mode=TwoWay}" />
+                            </Grid>
+
+                            <Grid Margin="0,6,0,12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Margin="0,0,10,0">
+                                    <TextBlock FontSize="13" FontWeight="Medium" Text="延迟补偿 (ms)" />
+                                    <TextBlock FontSize="11" Foreground="{DynamicResource TextFillColorTertiaryBrush}"
+                                               Text="回放时刻 = L + (音符时刻 - T) + 补偿" />
+                                </StackPanel>
+                                <ui:TextBox Grid.Column="1" Width="80"
+                                            Text="{Binding LatencyOffsetMs, Mode=TwoWay}" />
+                            </Grid>
+
+                            <UniformGrid Columns="3">
+                                <ui:Button Margin="0,0,6,0" HorizontalAlignment="Stretch" Appearance="Primary"
+                                           Command="{Binding StartListeningCommand}" Content="开始监听" />
+                                <ui:Button Margin="3,0" HorizontalAlignment="Stretch"
+                                           Command="{Binding StopListeningCommand}" Content="停止" />
+                                <ui:Button Margin="6,0,0,0" HorizontalAlignment="Stretch"
+                                           Command="{Binding ReloadConfigCommand}" Content="重载配置" />
+                            </UniformGrid>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Audio & Vision Config -->
+                    <Border Style="{StaticResource BppCardStyle}" Margin="0,0,0,12">
+                        <StackPanel>
+                            <TextBlock FontSize="14" FontWeight="SemiBold" Text="音频与视觉配置" />
+                            <TextBlock Margin="0,2,0,10" FontSize="11.5"
+                                       Foreground="{DynamicResource TextFillColorTertiaryBrush}"
+                                       Text="WASAPI 默认输出设备 + Sobel 姿态模板" />
+                            <Grid Margin="0,4">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel>
+                                    <TextBlock FontSize="12.5" FontWeight="Medium" Text="主配置文件" />
+                                    <TextBlock FontSize="11" Foreground="{DynamicResource TextFillColorTertiaryBrush}"
+                                               Text="{Binding MainConfigPath}" />
+                                </StackPanel>
+                                <ui:Button Grid.Column="1" Padding="10,4" Content="选择"
+                                           Command="{Binding ReloadConfigCommand}" />
+                            </Grid>
+                            <Grid Margin="0,6,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel>
+                                    <TextBlock FontSize="12.5" FontWeight="Medium" Text="音频指纹" />
+                                    <TextBlock FontSize="11" Foreground="{DynamicResource TextFillColorTertiaryBrush}"
+                                               Text="{Binding AudioProfilePath}" />
+                                </StackPanel>
+                                <ui:Button Grid.Column="1" Padding="10,4" Content="校准"
+                                           Command="{Binding ReloadConfigCommand}" />
+                            </Grid>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Stats Row -->
+                    <UniformGrid Columns="3">
+                        <Border Style="{StaticResource BppCardStyle}" Margin="0,0,6,0" Padding="12">
+                            <StackPanel>
+                                <TextBlock FontSize="11" Foreground="{DynamicResource TextFillColorTertiaryBrush}" Text="Perfect" />
+                                <TextBlock Margin="0,4,0,0" FontSize="22" FontWeight="Bold"
+                                           Foreground="{DynamicResource BppGreenBrush}" Text="{Binding PerfectCount}" />
+                            </StackPanel>
+                        </Border>
+                        <Border Style="{StaticResource BppCardStyle}" Margin="3,0" Padding="12">
+                            <StackPanel>
+                                <TextBlock FontSize="11" Foreground="{DynamicResource TextFillColorTertiaryBrush}" Text="Good" />
+                                <TextBlock Margin="0,4,0,0" FontSize="22" FontWeight="Bold"
+                                           Foreground="{DynamicResource BppSkyBrush}" Text="{Binding GoodCount}" />
+                            </StackPanel>
+                        </Border>
+                        <Border Style="{StaticResource BppCardStyle}" Margin="6,0,0,0" Padding="12">
+                            <StackPanel>
+                                <TextBlock FontSize="11" Foreground="{DynamicResource TextFillColorTertiaryBrush}" Text="Miss" />
+                                <TextBlock Margin="0,4,0,0" FontSize="22" FontWeight="Bold"
+                                           Foreground="{DynamicResource BppAmberBrush}" Text="{Binding MissCount}" />
+                            </StackPanel>
+                        </Border>
+                    </UniformGrid>
+                </StackPanel>
+
+                <!-- Right Preview -->
+                <controls:VisionPreviewPanel Grid.Column="2"
+                                             PanelTitle="{Binding Preview.PanelTitle}"
+                                             StatusStripText="{Binding Preview.StatusStripText}"
+                                             FooterNote="{Binding Preview.FooterNote}"
+                                             OverlayBoxes="{Binding Preview.Boxes}"
+                                             ShowRoiOverlay="{Binding ShowRoiOverlay, Mode=TwoWay}"
+                                             CaptureSnapshotCommand="{Binding CaptureSnapshotCommand}" />
+            </Grid>
+
+            <!-- Bottom Three-Column Event Queues -->
+            <UniformGrid Columns="3">
+                <Border Style="{StaticResource BppCardStyle}" Margin="0,0,8,0">
+                    <StackPanel>
+                        <Grid Margin="0,0,0,8">
+                            <TextBlock FontSize="13.5" FontWeight="SemiBold" Text="最近识别事件" />
+                            <TextBlock HorizontalAlignment="Right" FontSize="11"
+                                       Foreground="{DynamicResource BppSkyBrush}" Text="T/L/W/A/D" />
+                        </Grid>
+                        <ItemsControl ItemsSource="{Binding RecentEvents}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <TextBlock Margin="0,3" FontFamily="Consolas, Segoe UI" FontSize="12"
+                                               Foreground="{DynamicResource TextFillColorSecondaryBrush}" Text="{Binding}" />
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+                </Border>
+                <Border Style="{StaticResource BppCardStyle}" Margin="4,0">
+                    <StackPanel>
+                        <Grid Margin="0,0,0,8">
+                            <TextBlock FontSize="13.5" FontWeight="SemiBold" Text="示范偏移 (秒)" />
+                            <TextBlock HorizontalAlignment="Right" FontSize="11"
+                                       Foreground="{DynamicResource BppGoldBrush}" Text="4 拍" />
+                        </Grid>
+                        <ItemsControl ItemsSource="{Binding DemoOffsets}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <TextBlock Margin="0,3" FontFamily="Consolas, Segoe UI" FontSize="12"
+                                               Foreground="{DynamicResource TextFillColorSecondaryBrush}" Text="{Binding}" />
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+                </Border>
+                <Border Style="{StaticResource BppCardStyle}" Margin="8,0,0,0">
+                    <StackPanel>
+                        <Grid Margin="0,0,0,8">
+                            <TextBlock FontSize="13.5" FontWeight="SemiBold" Text="等待回放队列" />
+                            <TextBlock HorizontalAlignment="Right" FontSize="11"
+                                       Foreground="{DynamicResource BppGreenBrush}" Text="即将触发" />
+                        </Grid>
+                        <ItemsControl ItemsSource="{Binding PendingQueue}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <TextBlock Margin="0,3" FontFamily="Consolas, Segoe UI" FontSize="12"
+                                               Foreground="{DynamicResource TextFillColorSecondaryBrush}" Text="{Binding}" />
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+                </Border>
+            </UniformGrid>
+        </StackPanel>
+    </ScrollViewer>
+</Page>

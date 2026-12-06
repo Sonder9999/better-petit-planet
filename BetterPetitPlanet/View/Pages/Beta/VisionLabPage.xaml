@@ -1,0 +1,125 @@
+<Page x:Class="BetterPetitPlanet.View.Pages.Beta.VisionLabPage"
+      xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+      xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+      xmlns:controls="clr-namespace:BetterPetitPlanet.View.Controls"
+      xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
+      Title="VisionLabPage">
+    <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+        <StackPanel Margin="{StaticResource PagePadding}">
+            <StackPanel Margin="0,0,0,12">
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <TextBlock FontSize="20" FontWeight="SemiBold"
+                               Foreground="{DynamicResource TextFillColorPrimaryBrush}"
+                               Text="视觉检测实验室 (Vision Detection Lab)" />
+                    <Border Margin="10,0,0,0" Padding="7,2" VerticalAlignment="Center"
+                            Background="{DynamicResource BppGreenTintBrush}" CornerRadius="4">
+                        <TextBlock FontSize="11" FontWeight="SemiBold"
+                                   Foreground="{DynamicResource BppGreenBrush}" Text="20/20 流水线通过" />
+                    </Border>
+                    <Border Margin="6,0,0,0" Padding="7,2" VerticalAlignment="Center"
+                            Background="{DynamicResource BppSkyTintBrush}" CornerRadius="4">
+                        <TextBlock FontSize="11" FontWeight="SemiBold"
+                                   Foreground="{DynamicResource BppSkyBrush}" Text="{Binding AvgFrameLatencyText}" />
+                    </Border>
+                </StackPanel>
+                <TextBlock Margin="0,4,0,0" FontSize="12"
+                           Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                           Text="统一调试 better-petit-planet/lab 全部 20 个视觉感知与守护模块，实时叠加彩色识别框" />
+            </StackPanel>
+
+            <controls:BetaBannerBar Message="{Binding StatusMessage}"
+                                    ContractHint="预留接口：IVisionLabService（后续直接引用 BetterPetitPlanet.Automation.Core 20 个视觉模块）"
+                                    StatusBadge="{Binding RegressionSummaryText}" />
+
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="380" />
+                    <ColumnDefinition Width="14" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+
+                <StackPanel Grid.Column="0">
+                    <Border Style="{StaticResource BppCardStyle}" Margin="0,0,0,12">
+                        <StackPanel>
+                            <Grid Margin="0,0,0,10">
+                                <StackPanel>
+                                    <TextBlock FontSize="14" FontWeight="SemiBold" Text="实时叠加检测模块 (20 原子模块)" />
+                                    <TextBlock Margin="0,2,0,0" FontSize="11.5"
+                                               Foreground="{DynamicResource TextFillColorTertiaryBrush}"
+                                               Text="勾选后在右侧实时画面中绘制对应 ROI 与检测框" />
+                                </StackPanel>
+                                <Border HorizontalAlignment="Right" VerticalAlignment="Top"
+                                        Padding="7,2" Background="{DynamicResource BppSkyTintBrush}" CornerRadius="4">
+                                    <TextBlock FontSize="11" Foreground="{DynamicResource BppSkyBrush}" Text="1080p 基准" />
+                                </Border>
+                            </Grid>
+
+                            <ItemsControl ItemsSource="{Binding Modules}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Grid Margin="0,6">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel Margin="0,0,8,0">
+                                                <TextBlock FontSize="13" FontWeight="Medium" Text="{Binding Title}" />
+                                                <TextBlock FontSize="11" Foreground="{DynamicResource TextFillColorTertiaryBrush}"
+                                                           Text="{Binding Description}" />
+                                            </StackPanel>
+                                            <ui:ToggleSwitch Grid.Column="1" VerticalAlignment="Center"
+                                                             IsChecked="{Binding IsEnabled, Mode=TwoWay}" />
+                                        </Grid>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+                    </Border>
+
+                    <Border Style="{StaticResource BppCardStyle}">
+                        <StackPanel>
+                            <Grid Margin="0,0,0,10">
+                                <TextBlock FontSize="14" FontWeight="SemiBold" Text="离线回归与异常帧快照" />
+                                <Border HorizontalAlignment="Right" Padding="7,2"
+                                        Background="{DynamicResource BppGreenTintBrush}" CornerRadius="4">
+                                    <TextBlock FontSize="11" FontWeight="SemiBold"
+                                               Foreground="{DynamicResource BppGreenBrush}"
+                                               Text="{Binding RegressionSummaryText}" />
+                                </Border>
+                            </Grid>
+
+                            <Grid Margin="0,4,0,12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Margin="0,0,8,0">
+                                    <TextBlock FontSize="13" FontWeight="Medium" Text="异常 / 超时帧自动留档" />
+                                    <TextBlock FontSize="11" Foreground="{DynamicResource TextFillColorTertiaryBrush}"
+                                               Text="保存带画框 PNG 至 lab/snapshots" />
+                                </StackPanel>
+                                <ui:ToggleSwitch Grid.Column="1" VerticalAlignment="Center"
+                                                 IsChecked="{Binding AutoSaveAnomalySnapshots, Mode=TwoWay}" />
+                            </Grid>
+
+                            <UniformGrid Columns="2">
+                                <ui:Button Margin="0,0,6,0" HorizontalAlignment="Stretch" Appearance="Primary"
+                                           Command="{Binding CaptureSnapshotCommand}" Content="抓取当前帧快照" />
+                                <ui:Button Margin="6,0,0,0" HorizontalAlignment="Stretch"
+                                           Command="{Binding LoadTestVideoCommand}" Content="加载测试视频" />
+                            </UniformGrid>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+
+                <controls:VisionPreviewPanel Grid.Column="2"
+                                             PanelTitle="{Binding Preview.PanelTitle}"
+                                             StatusStripText="{Binding Preview.StatusStripText}"
+                                             FooterNote="{Binding Preview.FooterNote}"
+                                             OverlayBoxes="{Binding Preview.Boxes}"
+                                             ShowRoiOverlay="{Binding ShowRoiOverlay, Mode=TwoWay}"
+                                             CaptureSnapshotCommand="{Binding CaptureSnapshotCommand}" />
+            </Grid>
+        </StackPanel>
+    </ScrollViewer>
+</Page>

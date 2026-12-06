@@ -5,8 +5,10 @@ using System.Threading;
 using System.Windows;
 using System.Windows.Threading;
 using System.Threading.Tasks;
+using BetterPetitPlanet.Core.Beta;
 using BetterPetitPlanet.Core.Config;
 using BetterPetitPlanet.Core.Process;
+using BetterPetitPlanet.Core.Services;
 using BetterPetitPlanet.GameTask;
 using BetterPetitPlanet.GameTask.AutoPick;
 using BetterPetitPlanet.GameTask.AutoPick.Ocr;
@@ -17,8 +19,10 @@ using BetterPetitPlanet.GameTask.Music.Service;
 using BetterPetitPlanet.GameTask.Music.Skins;
 using BetterPetitPlanet.View;
 using BetterPetitPlanet.View.Pages;
+using BetterPetitPlanet.View.Pages.Beta;
 using BetterPetitPlanet.ViewModel;
 using BetterPetitPlanet.ViewModel.Pages;
+using BetterPetitPlanet.ViewModel.Pages.Beta;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -104,6 +108,7 @@ public partial class App : Application
         {
             // Core & Process
             services.AddSingleton<IConfigService, ConfigService>();
+            services.AddSingleton<BetterPetitPlanet.Core.Services.IThemeService, BetterPetitPlanet.Core.Services.ThemeService>();
             services.AddSingleton<GameProcessDetector>();
             services.AddSingleton<BetterPetitPlanet.Core.Web.OfficialCoverService>();
             services.AddSingleton<TaskTriggerDispatcher>();
@@ -183,6 +188,43 @@ public partial class App : Application
             services.AddSingleton<SettingsPage>();
             services.AddSingleton<SettingsPageViewModel>();
 
+            // Beta Reserved Interfaces (swap Stub* with real module implementations when migrating backends)
+            services.AddSingleton<IRhythmGameService, StubRhythmGameService>();
+            services.AddSingleton<IMapScannerService, StubMapScannerService>();
+            services.AddSingleton<IModelingPreviewService, StubModelingPreviewService>();
+            services.AddSingleton<IMinimapNavigationService, StubMinimapNavigationService>();
+            services.AddSingleton<IAutoFishingService, StubAutoFishingService>();
+            services.AddSingleton<IBeachcombingService, StubBeachcombingService>();
+            services.AddSingleton<IBugCatchingService, StubBugCatchingService>();
+            services.AddSingleton<ITreeFlowerFarmService, StubTreeFlowerFarmService>();
+            services.AddSingleton<IDailyRoutineService, StubDailyRoutineService>();
+            services.AddSingleton<IRecipeCatalogService, StubRecipeCatalogService>();
+            services.AddSingleton<IVisionLabService, StubVisionLabService>();
+
+            // Beta Pages & ViewModels
+            services.AddSingleton<RhythmGamePage>();
+            services.AddSingleton<RhythmGamePageViewModel>();
+            services.AddSingleton<MapScannerPage>();
+            services.AddSingleton<MapScannerPageViewModel>();
+            services.AddSingleton<ModelingPreviewPage>();
+            services.AddSingleton<ModelingPreviewPageViewModel>();
+            services.AddSingleton<MinimapNavigationPage>();
+            services.AddSingleton<MinimapNavigationPageViewModel>();
+            services.AddSingleton<AutoFishingPage>();
+            services.AddSingleton<AutoFishingPageViewModel>();
+            services.AddSingleton<BeachcombingPage>();
+            services.AddSingleton<BeachcombingPageViewModel>();
+            services.AddSingleton<BugCatchingPage>();
+            services.AddSingleton<BugCatchingPageViewModel>();
+            services.AddSingleton<TreeFlowerFarmPage>();
+            services.AddSingleton<TreeFlowerFarmPageViewModel>();
+            services.AddSingleton<DailyRoutinePage>();
+            services.AddSingleton<DailyRoutinePageViewModel>();
+            services.AddSingleton<RecipesPage>();
+            services.AddSingleton<RecipesPageViewModel>();
+            services.AddSingleton<VisionLabPage>();
+            services.AddSingleton<VisionLabPageViewModel>();
+
             services.AddTransient<BetterPetitPlanet.ViewModel.Windows.MusicOverlaySettingsViewModel>();
         })
         .Build();
@@ -209,6 +251,7 @@ public partial class App : Application
             await _host.StartAsync();
             await _host.Services.GetRequiredService<IConfigService>().InitializeAsync();
             _configuration = _host.Services.GetRequiredService<IConfigService>();
+            _host.Services.GetRequiredService<BetterPetitPlanet.Core.Services.IThemeService>().Initialize();
             _shutdownBudgetMs = Math.Clamp(_host.Services.GetRequiredService<IConfigService>().Config.General.ShutdownBudgetMs, 100, 30000);
 
             bool isAdmin = IsAdministrator();

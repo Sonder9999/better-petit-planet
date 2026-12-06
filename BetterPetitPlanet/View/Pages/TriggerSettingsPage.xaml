@@ -11,12 +11,17 @@
 
     <Page.Resources />
 
-    <StackPanel Margin="{StaticResource PagePadding}">
-        <TextBlock Margin="0,0,0,14"
-                       FontSize="18"
+    <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+        <StackPanel Margin="{StaticResource PagePadding}">
+            <TextBlock Margin="0,0,0,4"
+                       FontSize="20"
                        FontWeight="SemiBold"
                        Foreground="{DynamicResource TextFillColorPrimaryBrush}"
                        Text="实时触发的自动化任务设置" />
+            <TextBlock Margin="0,0,0,16"
+                       FontSize="12"
+                       Foreground="{DynamicResource TextFillColorTertiaryBrush}"
+                       Text="配置自动拾取识别引擎、触发按键与黑白名单过滤策略" />
 
             <!-- 自动拾取主卡片 -->
             <ui:CardExpander Margin="0,0,0,12"
@@ -355,5 +360,6 @@
                 </StackPanel>
             </ui:CardExpander>
 
-    </StackPanel>
+        </StackPanel>
+    </ScrollViewer>
 </Page>

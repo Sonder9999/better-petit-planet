@@ -1,0 +1,113 @@
+<Page x:Class="BetterPetitPlanet.View.Pages.Beta.DailyRoutinePage"
+      xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+      xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+      xmlns:controls="clr-namespace:BetterPetitPlanet.View.Controls"
+      xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
+      Title="DailyRoutinePage">
+    <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+        <StackPanel Margin="{StaticResource PagePadding}">
+            <Grid Margin="0,0,0,12">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <StackPanel Grid.Column="0">
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <TextBlock FontSize="20" FontWeight="SemiBold"
+                                   Foreground="{DynamicResource TextFillColorPrimaryBrush}"
+                                   Text="全日常智能编排" />
+                        <Border Margin="10,0,0,0" Padding="7,2" VerticalAlignment="Center"
+                                Background="{DynamicResource BppPurpleTintBrush}" CornerRadius="4">
+                            <TextBlock FontSize="11" FontWeight="SemiBold"
+                                       Foreground="{DynamicResource BppPurpleBrush}" Text="T14 预留总控" />
+                        </Border>
+                    </StackPanel>
+                    <TextBlock Margin="0,4,0,0" FontSize="12"
+                               Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                               Text="统一串联所有日常模块，按体力最优策略一键挂机运行" />
+                </StackPanel>
+                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                    <ui:Button Margin="0,0,8,0" Appearance="Primary"
+                               Command="{Binding RunAllDailyCommand}" Content="一键执行今日全日常" Icon="{ui:SymbolIcon Play24}" />
+                    <ui:Button Command="{Binding SavePresetCommand}" Content="保存方案" />
+                </StackPanel>
+            </Grid>
+
+            <controls:BetaBannerBar Message="{Binding StatusMessage}"
+                                    ContractHint="预留接口：IDailyRoutineService（遵循「先 0 体力任务 → 后耗体力任务」编排策略）"
+                                    StatusBadge="T14 编排预留" />
+
+            <!-- Ordered Task Queue -->
+            <Border Style="{StaticResource BppCardStyle}" Margin="0,0,0,14">
+                <StackPanel>
+                    <TextBlock FontSize="15" FontWeight="SemiBold" Text="全日常智能编排队列 (体力最优执行顺序 · 预留)" />
+                    <TextBlock Margin="0,3,0,14" FontSize="12"
+                               Foreground="{DynamicResource TextFillColorTertiaryBrush}"
+                               Text="遵循「先 0 体力任务 → 后耗体力任务」策略，自动与小地图及饱食度熔断器联动" />
+
+                    <ItemsControl ItemsSource="{Binding Tasks}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Border Margin="0,0,0,8" Padding="12,10"
+                                        Background="{DynamicResource BppSurfaceElevatedBrush}"
+                                        BorderBrush="{DynamicResource BppBorderSubtleBrush}"
+                                        BorderThickness="1" CornerRadius="6">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <CheckBox Grid.Column="0" VerticalAlignment="Center" Margin="0,0,10,0"
+                                                  IsChecked="{Binding IsEnabled, Mode=TwoWay}" />
+                                        <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                            <TextBlock FontSize="13.5" FontWeight="Medium" Text="{Binding Title}" />
+                                            <TextBlock Margin="0,2,0,0" FontSize="11.5"
+                                                       Foreground="{DynamicResource TextFillColorTertiaryBrush}"
+                                                       Text="{Binding Description}" />
+                                        </StackPanel>
+                                        <Border Grid.Column="2" Padding="8,3" VerticalAlignment="Center"
+                                                Background="{DynamicResource BppSkyTintBrush}" CornerRadius="4">
+                                            <TextBlock FontSize="11" FontWeight="SemiBold"
+                                                       Foreground="{DynamicResource BppSkyBrush}"
+                                                       Text="{Binding StaminaTag}" />
+                                        </Border>
+                                    </Grid>
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </StackPanel>
+            </Border>
+
+            <!-- Summary KPI Cards -->
+            <UniformGrid Columns="3">
+                <Border Style="{StaticResource BppCardStyle}" Margin="0,0,8,0">
+                    <StackPanel>
+                        <TextBlock FontSize="12" Foreground="{DynamicResource TextFillColorTertiaryBrush}" Text="今日预估体力" />
+                        <TextBlock Margin="0,6,0,2" FontSize="22" FontWeight="Bold"
+                                   Foreground="{DynamicResource BppGreenBrush}" Text="{Binding EstimatedStaminaText}" />
+                        <TextBlock FontSize="11.5" Foreground="{DynamicResource TextFillColorTertiaryBrush}" Text="Z 键餐食包 3 槽已满" />
+                    </StackPanel>
+                </Border>
+                <Border Style="{StaticResource BppCardStyle}" Margin="4,0">
+                    <StackPanel>
+                        <TextBlock FontSize="12" Foreground="{DynamicResource TextFillColorTertiaryBrush}" Text="已编排任务" />
+                        <TextBlock Margin="0,6,0,2" FontSize="22" FontWeight="Bold"
+                                   Foreground="{DynamicResource BppSkyBrush}" Text="{Binding EnabledTaskCountText}" />
+                        <TextBlock FontSize="11.5" Foreground="{DynamicResource TextFillColorTertiaryBrush}"
+                                   Text="{Binding EnabledTaskBreakdownText}" />
+                    </StackPanel>
+                </Border>
+                <Border Style="{StaticResource BppCardStyle}" Margin="8,0,0,0">
+                    <StackPanel>
+                        <TextBlock FontSize="12" Foreground="{DynamicResource TextFillColorTertiaryBrush}" Text="每日商店 OCR (远期)" />
+                        <TextBlock Margin="0,6,0,2" FontSize="22" FontWeight="Bold"
+                                   Foreground="{DynamicResource BppGoldBrush}" Text="规划中" />
+                        <TextBlock FontSize="11.5" Foreground="{DynamicResource TextFillColorTertiaryBrush}" Text="预留每日商店聚合入口" />
+                    </StackPanel>
+                </Border>
+            </UniformGrid>
+        </StackPanel>
+    </ScrollViewer>
+</Page>

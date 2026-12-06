@@ -20,6 +20,14 @@ public sealed class GeneralConfig
     public bool RunInBackground { get; set; } = false;
     /// <summary>Cooperative shutdown waiting budget; native calls cannot be forcibly canceled.</summary>
     public int ShutdownBudgetMs { get; set; } = 2000;
+    /// <summary>UI theme mode: Auto, Dark, or Light.</summary>
+    public string ThemeMode { get; set; } = "Dark";
+    /// <summary>Automatically switch Light (07:00-19:00) and Dark (19:00-07:00).</summary>
+    public bool AutoSwitchThemeByTime { get; set; } = false;
+    /// <summary>Window backdrop material: Mica, Acrylic, or None.</summary>
+    public string WindowBackdrop { get; set; } = "Mica";
+    /// <summary>Whether to display Beta experimental feature pages in navigation.</summary>
+    public bool ShowBetaFeatures { get; set; } = true;
 }
 
 public sealed class AutoPickConfig
