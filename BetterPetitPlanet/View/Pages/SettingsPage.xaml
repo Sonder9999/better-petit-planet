@@ -7,7 +7,8 @@
       xmlns:viewModel="clr-namespace:BetterPetitPlanet.ViewModel.Pages"
       Title="SettingsPage"
       d:DataContext="{d:DesignInstance Type=viewModel:SettingsPageViewModel}"
-      mc:Ignorable="d">
+      mc:Ignorable="d"
+      Foreground="{DynamicResource TextFillColorPrimaryBrush}">
     <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
         <StackPanel Margin="{StaticResource PagePadding}">
             <Grid Margin="0,0,0,16">

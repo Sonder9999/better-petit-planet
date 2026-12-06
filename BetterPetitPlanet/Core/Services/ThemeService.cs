@@ -151,27 +151,27 @@ public sealed class ThemeService : IThemeService
         bool isDark = theme == ApplicationTheme.Dark;
 
         SetBrush(resources, "BppSurfaceCardBrush", isDark ? "#161B22" : "#FFFFFF");
-        SetBrush(resources, "BppSurfaceElevatedBrush", isDark ? "#21262D" : "#F3F6FA");
-        SetBrush(resources, "BppBorderSubtleBrush", isDark ? "#30363D" : "#D8E0EA");
-        SetBrush(resources, "BppPreviewBgBrush", isDark ? "#0B0F19" : "#111827");
+        SetBrush(resources, "BppSurfaceElevatedBrush", isDark ? "#1F242C" : "#F5F7FA");
+        SetBrush(resources, "BppBorderSubtleBrush", isDark ? "#2D333B" : "#E2E8F0");
+        SetBrush(resources, "BppPreviewBgBrush", isDark ? "#0D1117" : "#111827");
 
-        SetBrush(resources, "BppSkyBrush", isDark ? "#38BDF8" : "#0284C7");
-        SetBrush(resources, "BppSkyTintBrush", isDark ? "#2238BDF8" : "#1A0284C7");
+        SetBrush(resources, "BppSkyBrush", isDark ? "#60C5F7" : "#0369A1");
+        SetBrush(resources, "BppSkyTintBrush", isDark ? "#1E38BDF8" : "#140369A1");
 
-        SetBrush(resources, "BppGoldBrush", isDark ? "#FFB900" : "#B45309");
-        SetBrush(resources, "BppGoldTintBrush", isDark ? "#24FFB900" : "#1FB45309");
+        SetBrush(resources, "BppGoldBrush", isDark ? "#EAB308" : "#A16207");
+        SetBrush(resources, "BppGoldTintBrush", isDark ? "#1CEAB308" : "#14A16207");
 
-        SetBrush(resources, "BppGreenBrush", isDark ? "#34D399" : "#059669");
-        SetBrush(resources, "BppGreenTintBrush", isDark ? "#2234D399" : "#1A059669");
+        SetBrush(resources, "BppGreenBrush", isDark ? "#4ADE80" : "#15803D");
+        SetBrush(resources, "BppGreenTintBrush", isDark ? "#1C34D399" : "#1415803D");
 
-        SetBrush(resources, "BppPurpleBrush", isDark ? "#C084FC" : "#7C3AED");
-        SetBrush(resources, "BppPurpleTintBrush", isDark ? "#26C084FC" : "#1A7C3AED");
+        SetBrush(resources, "BppPurpleBrush", isDark ? "#C084FC" : "#6D28D9");
+        SetBrush(resources, "BppPurpleTintBrush", isDark ? "#1EC084FC" : "#146D28D9");
 
-        SetBrush(resources, "BppAmberBrush", isDark ? "#F59E0B" : "#D97706");
-        SetBrush(resources, "BppAmberTintBrush", isDark ? "#24F59E0B" : "#1AD97706");
+        SetBrush(resources, "BppAmberBrush", isDark ? "#FBBF24" : "#B45309");
+        SetBrush(resources, "BppAmberTintBrush", isDark ? "#1CF59E0B" : "#14B45309");
 
-        SetBrush(resources, "BppRedBrush", isDark ? "#F43F5E" : "#DC2626");
-        SetBrush(resources, "BppRedTintBrush", isDark ? "#24F43F5E" : "#1ADC2626");
+        SetBrush(resources, "BppRedBrush", isDark ? "#FB7185" : "#BE123C");
+        SetBrush(resources, "BppRedTintBrush", isDark ? "#1CF43F5E" : "#14BE123C");
     }
 
     private static void SetBrush(ResourceDictionary resources, string key, string hex)

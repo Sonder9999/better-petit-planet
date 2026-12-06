@@ -29,29 +29,6 @@
             <ui:TitleBar.Icon>
                 <ui:SymbolIcon Symbol="Games24" />
             </ui:TitleBar.Icon>
-            <ui:TitleBar.TrailingContent>
-                <StackPanel Margin="0,0,10,0" Orientation="Horizontal" VerticalAlignment="Center">
-                    <Border Margin="0,0,6,0"
-                            Padding="8,2"
-                            Background="{DynamicResource BppGoldTintBrush}"
-                            CornerRadius="4"
-                            VerticalAlignment="Center">
-                        <TextBlock FontSize="11"
-                                   FontWeight="SemiBold"
-                                   Foreground="{DynamicResource BppGoldBrush}"
-                                   Text="vNext Beta 预览" />
-                    </Border>
-                    <Border Padding="8,2"
-                            Background="{DynamicResource BppSkyTintBrush}"
-                            CornerRadius="4"
-                            VerticalAlignment="Center">
-                        <TextBlock FontSize="11"
-                                   FontWeight="Medium"
-                                   Foreground="{DynamicResource BppSkyBrush}"
-                                   Text="{Binding ThemeBadgeText}" />
-                    </Border>
-                </StackPanel>
-            </ui:TitleBar.TrailingContent>
         </ui:TitleBar>
 
         <ui:NavigationView x:Name="RootNavigation"

@@ -7,7 +7,8 @@
       xmlns:viewModel="clr-namespace:BetterPetitPlanet.ViewModel.Pages"
       Title="HomePage"
       d:DataContext="{d:DesignInstance Type=viewModel:HomePageViewModel}"
-      mc:Ignorable="d">
+      mc:Ignorable="d"
+      Foreground="{DynamicResource TextFillColorPrimaryBrush}">
     <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
         <StackPanel Margin="{StaticResource PagePadding}">
             <!-- 顶部官方视觉 Banner 卡片 (纯远程链接流式加载，支持官网更新自适应与四角圆角裁切) -->

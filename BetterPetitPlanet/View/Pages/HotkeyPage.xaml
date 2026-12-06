@@ -8,7 +8,8 @@
       xmlns:viewModel="clr-namespace:BetterPetitPlanet.ViewModel.Pages"
       Title="HotkeyPage"
       d:DataContext="{d:DesignInstance Type=viewModel:HotkeyPageViewModel}"
-      mc:Ignorable="d">
+      mc:Ignorable="d"
+      Foreground="{DynamicResource TextFillColorPrimaryBrush}">
     <ScrollViewer HorizontalScrollBarVisibility="Disabled"
                   VerticalScrollBarVisibility="Auto">
         <StackPanel Margin="{StaticResource PagePadding}">
