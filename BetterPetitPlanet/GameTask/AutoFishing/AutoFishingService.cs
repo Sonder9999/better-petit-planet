@@ -48,8 +48,10 @@ public sealed class AutoFishingService : IAutoFishingService, IDisposable
     private string _stateMachineStage = "待机";
     private string _tensionStatusText = "未进入收杆";
     private string _detectedToolText = "未检测";
+    private string _shadowStatusText = "未检测到鱼影";
     private int _caughtCount;
     private int _goldenShadowCount;
+    private bool _lastFrameHadGolden;
     private double _avgFrameLatencyMs;
     private VisionPreviewSnapshot _previewSnapshot;
     private Mat? _lastFrameClone;
@@ -62,6 +64,7 @@ public sealed class AutoFishingService : IAutoFishingService, IDisposable
     private bool _autoEquipRodEnabled;
     private bool _autoHookOnBiteEnabled;
     private bool _enableLineRegionLock;
+    private bool _enableShadowDetection;
 
     public BetaModuleDescriptor Descriptor { get; } = new(
         "auto-fishing",
@@ -93,6 +96,7 @@ public sealed class AutoFishingService : IAutoFishingService, IDisposable
         _autoEquipRodEnabled = cfg.AutoEquipRodEnabled;
         _autoHookOnBiteEnabled = cfg.AutoHookOnBiteEnabled;
         _enableLineRegionLock = cfg.EnableLineRegionLock;
+        _enableShadowDetection = cfg.EnableShadowDetection;
         _landMaskStuckGuardEnabled = false;
         _staminaGuardEnabled = false;
 
@@ -180,6 +184,19 @@ public sealed class AutoFishingService : IAutoFishingService, IDisposable
         }
     }
 
+    public bool EnableShadowDetection
+    {
+        get => _enableShadowDetection;
+        set
+        {
+            if (_enableShadowDetection == value) return;
+            _enableShadowDetection = value;
+            _configService.Config.AutoFishing.EnableShadowDetection = value;
+            _configService.Save();
+            NotifyStateChanged();
+        }
+    }
+
     public bool LandMaskStuckGuardEnabled
     {
         get => _landMaskStuckGuardEnabled;
@@ -201,6 +218,7 @@ public sealed class AutoFishingService : IAutoFishingService, IDisposable
     public string StateMachineStage => Volatile.Read(ref _stateMachineStage);
     public string TensionStatusText => Volatile.Read(ref _tensionStatusText);
     public string DetectedToolText => Volatile.Read(ref _detectedToolText);
+    public string ShadowStatusText => Volatile.Read(ref _shadowStatusText);
     public int CaughtCount => Volatile.Read(ref _caughtCount);
     public int GoldenShadowCount => Volatile.Read(ref _goldenShadowCount);
     public double AvgFrameLatencyMs => Volatile.Read(ref _avgFrameLatencyMs);
@@ -375,8 +393,9 @@ public sealed class AutoFishingService : IAutoFishingService, IDisposable
                     continue;
                 }
 
-                // Sync live config changes (e.g. user toggles Normal <-> FastBeta while running)
+                // Sync live config changes (e.g. user toggles Normal <-> FastBeta or shadow filter while running)
                 engine.Options = BuildCurrentOptions();
+                pipeline.ShadowDetector.PreferGolden = _targetShadowFilter != "五条小鱼群优先";
 
                 long frameStartMs = clock.ElapsedMilliseconds;
                 using Mat? frame = CaptureClientFrame(hwnd, out var clientRect);
@@ -386,7 +405,7 @@ public sealed class AutoFishingService : IAutoFishingService, IDisposable
                     continue;
                 }
 
-                var obs = pipeline.Analyze(frame, frameStartMs);
+                var obs = pipeline.Analyze(frame, frameStartMs, detectShadow: _enableShadowDetection);
                 var cmds = engine.Step(obs);
 
                 foreach (var cmd in cmds)
@@ -450,9 +469,58 @@ public sealed class AutoFishingService : IAutoFishingService, IDisposable
         _stateMachineStage = FormatStage(engine.Stage);
         _tensionStatusText = FormatTensionStatus(obs.Tension, engine);
 
+        var shadow = obs.SafeShadow;
+        bool hasGoldenNow = shadow.ShadowType == ShadowType.GoldenShadow;
+        if (hasGoldenNow && !_lastFrameHadGolden)
+            _goldenShadowCount++;
+        _lastFrameHadGolden = hasGoldenNow;
+        _shadowStatusText = !_enableShadowDetection
+            ? "已关闭"
+            : shadow.ShadowType switch
+            {
+                ShadowType.GoldenShadow => $"金色鱼影 ({shadow.SafeCandidates.Count} 候选)",
+                ShadowType.FiveFishSchool => $"五条鱼群 ({shadow.SafeCandidates.Count} 候选)",
+                ShadowType.SingleShadow => $"普通鱼影 ({shadow.SafeCandidates.Count} 候选)",
+                _ => "未检测到鱼影"
+            };
+
         var boxes = new List<VisionOverlayBox>();
         double w = Math.Max(1, obs.FrameWidth);
         double h = Math.Max(1, obs.FrameHeight);
+
+        if (_enableShadowDetection && shadow.SafeCandidates.Count > 0)
+        {
+            int idx = 0;
+            foreach (var cand in shadow.SafeCandidates.Take(3))
+            {
+                if (_targetShadowFilter == "仅金色鱼影" && cand.ShadowType != ShadowType.GoldenShadow)
+                    continue;
+                idx++;
+                string color = cand.ShadowType switch
+                {
+                    ShadowType.GoldenShadow => "#FFB900",
+                    ShadowType.FiveFishSchool => "#38BDF8",
+                    _ => "#34D399"
+                };
+                string label = cand.ShadowType switch
+                {
+                    ShadowType.GoldenShadow => $"鱼影 #{idx} · 金色鱼影",
+                    ShadowType.FiveFishSchool => $"鱼影 #{idx} · 五条鱼群",
+                    _ => $"鱼影 #{idx} · 普通鱼影"
+                };
+                double bw = cand.ShadowType == ShadowType.FiveFishSchool ? 0.14 : 0.09;
+                double bh = cand.ShadowType == ShadowType.FiveFishSchool ? 0.14 : 0.10;
+                boxes.Add(new VisionOverlayBox(
+                    $"shadow-{idx}",
+                    label,
+                    Math.Clamp(cand.Center.X / w - bw * 0.5, 0, 1.0 - bw),
+                    Math.Clamp(cand.Center.Y / h - bh * 0.5, 0, 1.0 - bh),
+                    bw,
+                    bh,
+                    color,
+                    IsDashed: cand.ShadowType == ShadowType.SingleShadow));
+            }
+        }
 
         if (obs.Bite.HookBbox is { } hb)
         {

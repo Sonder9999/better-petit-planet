@@ -79,7 +79,7 @@
                                                  IsChecked="{Binding AutoHookOnBiteEnabled, Mode=TwoWay}" />
                             </Grid>
 
-                            <Grid Margin="0,6,0,12">
+                            <Grid Margin="0,6">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*" />
                                     <ColumnDefinition Width="Auto" />
@@ -92,6 +92,27 @@
                                 <ui:ToggleSwitch Grid.Column="1" VerticalAlignment="Center"
                                                  IsChecked="{Binding EnableLineRegionLock, Mode=TwoWay}" />
                             </Grid>
+
+                            <Grid Margin="0,6">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Margin="0,0,8,0">
+                                    <TextBlock FontSize="13" FontWeight="Medium" Text="鱼影检测 (实验 · 易受水波干扰)" />
+                                    <TextBlock FontSize="11" Foreground="{DynamicResource TextFillColorTertiaryBrush}"
+                                               Text="识别单鱼影 / 五条鱼群 / 金色鱼影；海浪反光环境可能误报，可随时关闭" TextWrapping="Wrap" />
+                                </StackPanel>
+                                <ui:ToggleSwitch Grid.Column="1" VerticalAlignment="Center"
+                                                 IsChecked="{Binding EnableShadowDetection, Mode=TwoWay}" />
+                            </Grid>
+
+                            <StackPanel Margin="0,4,0,12">
+                                <TextBlock FontSize="13" FontWeight="Medium" Text="鱼影目标过滤" />
+                                <ComboBox Margin="0,4,0,0" HorizontalAlignment="Stretch"
+                                          ItemsSource="{Binding ShadowFilters}"
+                                          SelectedItem="{Binding TargetShadowFilter, Mode=TwoWay}" />
+                            </StackPanel>
 
                             <UniformGrid Columns="2">
                                 <ui:Button Margin="0,0,6,0" HorizontalAlignment="Stretch" Appearance="Primary"
@@ -117,16 +138,17 @@
                                                Text="{Binding DetectedToolText}" TextTrimming="CharacterEllipsis" />
                                 </StackPanel>
                                 <StackPanel>
-                                    <TextBlock FontSize="11" Foreground="{DynamicResource TextFillColorTertiaryBrush}" Text="完成轮数" />
-                                    <TextBlock Margin="0,3,0,0" FontSize="20" FontWeight="Bold"
-                                               Foreground="{DynamicResource BppGreenBrush}"
-                                               Text="{Binding CaughtCount, StringFormat={}{0} 轮}" />
+                                    <TextBlock FontSize="11" Foreground="{DynamicResource TextFillColorTertiaryBrush}" Text="鱼影状态" />
+                                    <TextBlock Margin="0,3,0,0" FontSize="14" FontWeight="SemiBold"
+                                               Foreground="{DynamicResource BppGoldBrush}"
+                                               Text="{Binding ShadowStatusText}" TextTrimming="CharacterEllipsis" />
                                 </StackPanel>
                                 <StackPanel>
-                                    <TextBlock FontSize="11" Foreground="{DynamicResource TextFillColorTertiaryBrush}" Text="帧耗时" />
-                                    <TextBlock Margin="0,3,0,0" FontSize="20" FontWeight="Bold"
-                                               Foreground="{DynamicResource BppSkyBrush}"
-                                               Text="{Binding AvgLatencyText}" />
+                                    <TextBlock FontSize="11" Foreground="{DynamicResource TextFillColorTertiaryBrush}" Text="完成轮数 / 耗时" />
+                                    <TextBlock Margin="0,3,0,0" FontSize="14" FontWeight="SemiBold"
+                                               Foreground="{DynamicResource BppGreenBrush}">
+                                        <Run Text="{Binding CaughtCount, Mode=OneWay}" /><Run Text=" 轮 · " /><Run Text="{Binding AvgLatencyText, Mode=OneWay}" />
+                                    </TextBlock>
                                 </StackPanel>
                             </UniformGrid>
                         </StackPanel>

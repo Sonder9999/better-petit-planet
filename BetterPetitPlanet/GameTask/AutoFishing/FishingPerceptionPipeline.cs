@@ -15,13 +15,15 @@ public sealed class FishingPerceptionPipeline : IDisposable
     public HighlightPinDetector HighlightPinDetector { get; }
     public FishingBiteDetector BiteDetector { get; }
     public FishingTensionDetector TensionDetector { get; }
+    public FishingShadowDetector ShadowDetector { get; }
     public RoundLineRegionTracker? LineRegionTracker { get; }
 
     private readonly bool _ownsTemplates;
 
     public FishingPerceptionPipeline(
         FishingTemplateBank? templates = null,
-        bool enableLineRegionLock = true)
+        bool enableLineRegionLock = true,
+        bool preferGoldenShadow = true)
     {
         _ownsTemplates = templates is null;
         Templates = templates ?? FishingTemplateBank.LoadFromDirectory();
@@ -30,12 +32,13 @@ public sealed class FishingPerceptionPipeline : IDisposable
         HighlightPinDetector = new HighlightPinDetector(Templates);
         BiteDetector = new FishingBiteDetector(HighlightPinDetector);
         TensionDetector = new FishingTensionDetector();
+        ShadowDetector = new FishingShadowDetector(preferGolden: preferGoldenShadow);
         LineRegionTracker = enableLineRegionLock ? new RoundLineRegionTracker() : null;
     }
 
     public void ResetRound() => LineRegionTracker?.Reset();
 
-    public FishingFrameObservation Analyze(Mat bgr, long nowMs = 0, bool matchWheelSlots = true)
+    public FishingFrameObservation Analyze(Mat bgr, long nowMs = 0, bool matchWheelSlots = true, bool detectShadow = false)
     {
         if (bgr is null || bgr.Empty())
         {
@@ -44,7 +47,8 @@ public sealed class FishingPerceptionPipeline : IDisposable
                 new CurrentToolResult(),
                 new ToolWheelResult(),
                 new BiteResult(),
-                new TensionResult());
+                new TensionResult(),
+                new ShadowResult());
         }
 
         using Mat sharedHsv = new();
@@ -62,6 +66,10 @@ public sealed class FishingPerceptionPipeline : IDisposable
             nowMs: nowMs,
             regionTracker: LineRegionTracker,
             sharedHsv: sharedHsv);
+        bool isActivelyReeling = tension.IsReelIconPresent && !currentTool.TabVisible;
+        var shadow = detectShadow && !toolWheel.IsOpen && !isActivelyReeling
+            ? ShadowDetector.Detect(bgr)
+            : new ShadowResult();
 
         return new FishingFrameObservation(
             nowMs,
@@ -70,13 +78,15 @@ public sealed class FishingPerceptionPipeline : IDisposable
             currentTool,
             toolWheel,
             bite,
-            tension);
+            tension,
+            shadow);
     }
 
     public void Dispose()
     {
         ToolWheelDetector.Dispose();
         TensionDetector.Dispose();
+        ShadowDetector.Dispose();
         if (_ownsTemplates)
             Templates.Dispose();
     }

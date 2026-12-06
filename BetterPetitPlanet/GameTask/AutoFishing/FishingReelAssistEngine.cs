@@ -71,10 +71,11 @@ public sealed class FishingReelAssistEngine
         var cmds = new List<FishingActionCommand>();
         long nowMs = obs.TimestampMs;
 
-        // Universal fast-path: if side-view reeling icon is active (e.g. user manually hooked a big fish),
+        // Universal fast-path: if side-view reeling icon is active (Tab badge is hidden during reeling),
         // immediately enter Reeling from Idle / WaitingBite / Hooking!
         if (_stage != FishingAssistStage.Reeling &&
             !obs.ToolWheel.IsOpen &&
+            !obs.CurrentTool.TabVisible &&
             obs.Tension.IsReelIconPresent)
         {
             EnterStage(FishingAssistStage.Reeling, nowMs, cmds);

@@ -89,11 +89,13 @@ public sealed class StubAutoFishingService : BetaModuleStubBase, IAutoFishingSer
     public bool AutoEquipRodEnabled { get; set; } = true;
     public bool AutoHookOnBiteEnabled { get; set; } = true;
     public bool EnableLineRegionLock { get; set; } = true;
+    public bool EnableShadowDetection { get; set; } = true;
     public bool LandMaskStuckGuardEnabled { get; set; } = true;
     public bool StaminaGuardEnabled { get; set; } = true;
     public string StateMachineStage => "状态: 张力拉扯（预览）";
     public string TensionStatusText => "安全白线 · 长按左键";
     public string DetectedToolText => "鱼竿 (预览)";
+    public string ShadowStatusText => "金色鱼影 (预览)";
     public int CaughtCount => 24;
     public int GoldenShadowCount => 3;
     public double AvgFrameLatencyMs => 14.3;

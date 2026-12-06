@@ -73,11 +73,13 @@ public interface IAutoFishingService : IBetaModuleService, IVisionPreviewProvide
     bool AutoEquipRodEnabled { get; set; }
     bool AutoHookOnBiteEnabled { get; set; }
     bool EnableLineRegionLock { get; set; }
+    bool EnableShadowDetection { get; set; }
     bool LandMaskStuckGuardEnabled { get; set; }
     bool StaminaGuardEnabled { get; set; }
     string StateMachineStage { get; }
     string TensionStatusText { get; }
     string DetectedToolText { get; }
+    string ShadowStatusText { get; }
     int CaughtCount { get; }
     int GoldenShadowCount { get; }
     double AvgFrameLatencyMs { get; }

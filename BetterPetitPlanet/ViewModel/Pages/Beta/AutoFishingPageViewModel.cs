@@ -18,11 +18,14 @@ public partial class AutoFishingPageViewModel : ObservableObject
         AutoFishingService.ReelModeNormalLabel,
         AutoFishingService.ReelModeFastBetaLabel
     ];
+    public IReadOnlyList<string> ShadowFilters { get; } = ["金色优先 + 全钓", "仅金色鱼影", "五条小鱼群优先"];
 
     [ObservableProperty] private string _fishingMode;
+    [ObservableProperty] private string _targetShadowFilter;
     [ObservableProperty] private bool _autoEquipRodEnabled;
     [ObservableProperty] private bool _autoHookOnBiteEnabled;
     [ObservableProperty] private bool _enableLineRegionLock;
+    [ObservableProperty] private bool _enableShadowDetection;
     [ObservableProperty] private bool _showRoiOverlay;
     [ObservableProperty] private string _statusMessage;
     [ObservableProperty] private bool _isRunning;
@@ -30,7 +33,9 @@ public partial class AutoFishingPageViewModel : ObservableObject
     public string StateMachineStage => _service.StateMachineStage;
     public string TensionStatusText => _service.TensionStatusText;
     public string DetectedToolText => _service.DetectedToolText;
+    public string ShadowStatusText => _service.ShadowStatusText;
     public int CaughtCount => _service.CaughtCount;
+    public int GoldenShadowCount => _service.GoldenShadowCount;
     public string AvgLatencyText => $"{_service.AvgFrameLatencyMs:0.0}ms";
     public VisionPreviewSnapshot Preview => _service.GetPreviewSnapshot();
 
@@ -38,9 +43,11 @@ public partial class AutoFishingPageViewModel : ObservableObject
     {
         _service = service;
         _fishingMode = service.FishingMode;
+        _targetShadowFilter = service.TargetShadowFilter;
         _autoEquipRodEnabled = service.AutoEquipRodEnabled;
         _autoHookOnBiteEnabled = service.AutoHookOnBiteEnabled;
         _enableLineRegionLock = service.EnableLineRegionLock;
+        _enableShadowDetection = service.EnableShadowDetection;
         _showRoiOverlay = service.ShowRoiOverlay;
         _statusMessage = service.StatusText;
         _isRunning = service.IsRunning;
@@ -66,15 +73,19 @@ public partial class AutoFishingPageViewModel : ObservableObject
         OnPropertyChanged(nameof(StateMachineStage));
         OnPropertyChanged(nameof(TensionStatusText));
         OnPropertyChanged(nameof(DetectedToolText));
+        OnPropertyChanged(nameof(ShadowStatusText));
         OnPropertyChanged(nameof(CaughtCount));
+        OnPropertyChanged(nameof(GoldenShadowCount));
         OnPropertyChanged(nameof(AvgLatencyText));
         OnPropertyChanged(nameof(Preview));
     }
 
     partial void OnFishingModeChanged(string value) => _service.FishingMode = value;
+    partial void OnTargetShadowFilterChanged(string value) => _service.TargetShadowFilter = value;
     partial void OnAutoEquipRodEnabledChanged(bool value) => _service.AutoEquipRodEnabled = value;
     partial void OnAutoHookOnBiteEnabledChanged(bool value) => _service.AutoHookOnBiteEnabled = value;
     partial void OnEnableLineRegionLockChanged(bool value) => _service.EnableLineRegionLock = value;
+    partial void OnEnableShadowDetectionChanged(bool value) => _service.EnableShadowDetection = value;
     partial void OnShowRoiOverlayChanged(bool value) => _service.ShowRoiOverlay = value;
 
     [RelayCommand]

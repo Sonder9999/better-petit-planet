@@ -34,6 +34,29 @@ public enum TensionLevel
     RedDanger
 }
 
+public enum ShadowType
+{
+    None = 0,
+    SingleShadow,
+    FiveFishSchool,
+    GoldenShadow
+}
+
+public sealed record ShadowCandidate(
+    ShadowType ShadowType,
+    FishingPoint2f Center,
+    double Score,
+    int Area540p);
+
+public sealed record ShadowResult(
+    ShadowType ShadowType = ShadowType.None,
+    FishingPoint2f? Center = null,
+    int GoldSparklePx1080p = 0,
+    IReadOnlyList<ShadowCandidate>? Candidates = null)
+{
+    public IReadOnlyList<ShadowCandidate> SafeCandidates => Candidates ?? Array.Empty<ShadowCandidate>();
+}
+
 public enum TensionPhase
 {
     Idle = 0,
@@ -146,4 +169,8 @@ public sealed record FishingFrameObservation(
     CurrentToolResult CurrentTool,
     ToolWheelResult ToolWheel,
     BiteResult Bite,
-    TensionResult Tension);
+    TensionResult Tension,
+    ShadowResult? Shadow = null)
+{
+    public ShadowResult SafeShadow => Shadow ?? new ShadowResult();
+}
