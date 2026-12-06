@@ -38,66 +38,6 @@ public abstract class BetaModuleStubBase : IBetaModuleService
     protected void NotifyStateChanged() => StateChanged?.Invoke(this, EventArgs.Empty);
 }
 
-public sealed class StubRhythmGameService : BetaModuleStubBase, IRhythmGameService
-{
-    public StubRhythmGameService() : base(new BetaModuleDescriptor(
-        "rhythm-game", "音游节奏助手", "Beta · 玩法与地图", "Beta · v4 零误触", "petit_music_game", false))
-    { }
-
-    public bool SendInputEnabled { get; set; }
-    public bool FirstBeatRecoveryEnabled { get; set; } = true;
-    public int LatencyOffsetMs { get; set; } = 18;
-    public string MainConfigPath { get; set; } = "config/settings.example.json";
-    public string AudioProfilePath { get; set; } = "assets/audio/profile.json";
-    public int PerfectCount => 18;
-    public int GoodCount => 0;
-    public int MissCount => 2;
-    public bool ShowRoiOverlay { get; set; } = true;
-
-    public IReadOnlyList<string> RecentEvents { get; } =
-    [
-        "14.102s  [T] 节拍起始锚点",
-        "14.615s  [W] 示范音符 (+0.513s)",
-        "15.120s  [A] 示范音符 (+1.018s)",
-        "15.635s  [D] 示范音符 (+1.533s)"
-    ];
-
-    public IReadOnlyList<string> DemoOffsets { get; } =
-    [
-        "#1  W   +0.513 s   conf 0.96",
-        "#2  A   +1.018 s   conf 0.94",
-        "#3  D   +1.533 s   conf 0.95",
-        "#4  W   +2.041 s   conf 0.91"
-    ];
-
-    public IReadOnlyList<string> PendingQueue { get; } =
-    [
-        "16.650s  → 按下 W (倒计时 0.42s)",
-        "17.155s  → 按下 A (倒计时 0.93s)",
-        "17.670s  → 按下 D (倒计时 1.44s)",
-        "18.178s  → 按下 W (倒计时 1.95s)"
-    ];
-
-    public VisionPreviewSnapshot GetPreviewSnapshot() => new(
-        "音游实时截图与 ROI 识别预览",
-        "LIVE · 1920×1080 · WASAPI 48kHz · 时钟 14.320s",
-        "双通道融合：视觉辅助场景/姿态校验，音频指纹决定音符时刻 (T / L / W / A / D)",
-        [
-            new("banner", "banner_host 淡入检测 98%", 0.08, 0.08, 0.38, 0.16, "#38BDF8"),
-            new("jump", "HSV 黄绿 · 一起跳! 95%", 0.56, 0.12, 0.34, 0.16, "#34D399"),
-            new("pose", "Sobel 姿态 · pose_W (94%)", 0.28, 0.38, 0.44, 0.44, "#FFB900")
-        ]);
-
-    public Task<string> CaptureSnapshotAsync(CancellationToken cancellationToken = default) =>
-        Task.FromResult("已触发截图留档接口（IRhythmGameService.CaptureSnapshotAsync 预留）");
-
-    public Task<string> ReloadConfigAsync(CancellationToken cancellationToken = default) =>
-        Task.FromResult("已触发配置重载接口（IRhythmGameService.ReloadConfigAsync 预留）");
-
-    public Task<string> ToggleRecordingAsync(CancellationToken cancellationToken = default) =>
-        Task.FromResult("已触发 .mkv 录屏接口（IRhythmGameService.ToggleRecordingAsync 预留）");
-}
-
 public sealed class StubMapScannerService : BetaModuleStubBase, IMapScannerService
 {
     public StubMapScannerService() : base(new BetaModuleDescriptor(

@@ -1,0 +1,42 @@
+{
+    "sampleRate":  22050,
+    "fftSize":  1024,
+    "hopSize":  220,
+    "firstBin":  20,
+    "lastBin":  350,
+    "magnitudeScale":  8,
+    "peakLookaheadFrames":  3,
+    "refractorySeconds":  0.16,
+    "templates":  [
+                      {
+                          "kind":  "T",
+                          "file":  "T.wav",
+                          "threshold":  0.56,
+                          "onsetOffsetSeconds":  0
+                      },
+                      {
+                          "kind":  "L",
+                          "file":  "L.wav",
+                          "threshold":  0.58,
+                          "onsetOffsetSeconds":  0
+                      },
+                      {
+                          "kind":  "W",
+                          "file":  "W.wav",
+                          "threshold":  0.69,
+                          "onsetOffsetSeconds":  0
+                      },
+                      {
+                          "kind":  "A",
+                          "file":  "A.wav",
+                          "threshold":  0.69,
+                          "onsetOffsetSeconds":  0
+                      },
+                      {
+                          "kind":  "D",
+                          "file":  "D.wav",
+                          "threshold":  0.66,
+                          "onsetOffsetSeconds":  0
+                      }
+                  ]
+}
