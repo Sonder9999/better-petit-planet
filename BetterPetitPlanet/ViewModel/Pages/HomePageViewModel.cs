@@ -175,55 +175,81 @@ public partial class HomePageViewModel : ObservableObject
                 return;
             }
 
-            CaptureButtonText = "启动中...";
+            // 仅在启动耗时超过 250ms（如自动拉起游戏或进程扫描较慢）时才显示“启动中...”，避免常规秒开时按钮文案/宽度闪动
+            using var busyIndicatorCts = new System.Threading.CancellationTokenSource();
+            _ = ShowStartingIndicatorAfterDelayAsync(busyIndicatorCts.Token);
 
-            if (_processDetector != null)
+            try
             {
-                bool running = await Task.Run(() => _processDetector.IsGameRunning());
-                if (!running)
+                if (_processDetector != null)
                 {
-                    if (AutoStartGame)
-                    {
-                        LaunchGame();
-                        await Task.Delay(1000);
-                        running = await Task.Run(() => _processDetector.IsGameRunning());
-                    }
-
+                    bool running = await Task.Run(() => _processDetector.IsGameRunning());
                     if (!running)
                     {
-                        Log.Warning("未检测到星布谷地游戏运行");
-                        OnCaptureStateChanged(false);
-                        System.Windows.MessageBox.Show(
-                            "未检测到星布谷地游戏（PetitPlanet.exe）正在运行，无法启动截图器。\n\n请先启动游戏，或在下方配置游戏路径后开启“自动拉起游戏”。",
-                            "星布谷地 - 截图器启动提示",
-                            System.Windows.MessageBoxButton.OK,
-                            System.Windows.MessageBoxImage.Warning);
-                        return;
+                        if (AutoStartGame)
+                        {
+                            LaunchGame();
+                            await Task.Delay(1000);
+                            running = await Task.Run(() => _processDetector.IsGameRunning());
+                        }
+
+                        if (!running)
+                        {
+                            busyIndicatorCts.Cancel();
+                            Log.Warning("未检测到星布谷地游戏运行");
+                            OnCaptureStateChanged(false);
+                            System.Windows.MessageBox.Show(
+                                "未检测到星布谷地游戏（PetitPlanet.exe）正在运行，无法启动截图器。\n\n请先启动游戏，或在下方配置游戏路径后开启“自动拉起游戏”。",
+                                "星布谷地 - 截图器启动提示",
+                                System.Windows.MessageBoxButton.OK,
+                                System.Windows.MessageBoxImage.Warning);
+                            return;
+                        }
                     }
                 }
+
+                bool started = _taskManager.StartWithCachedTarget();
+                if (!started)
+                {
+                    started = _taskManager.Start();
+                }
+
+                busyIndicatorCts.Cancel();
+                OnCaptureStateChanged(_taskManager.IsRunning);
+
+                if (!started)
+                {
+                    Log.Warning("截图器启动失败");
+                    System.Windows.MessageBox.Show(
+                        "截图器启动失败。\n\n请确认星布谷地游戏窗口处于非最小化状态，且本软件具备相应系统权限。",
+                        "星布谷地 - 截图器启动提示",
+                        System.Windows.MessageBoxButton.OK,
+                        System.Windows.MessageBoxImage.Error);
+                }
             }
-
-            bool started = _taskManager.StartWithCachedTarget();
-            if (!started)
+            finally
             {
-                started = _taskManager.Start();
-            }
-
-            OnCaptureStateChanged(_taskManager.IsRunning);
-
-            if (!started)
-            {
-                Log.Warning("截图器启动失败");
-                System.Windows.MessageBox.Show(
-                    "截图器启动失败。\n\n请确认星布谷地游戏窗口处于非最小化状态，且本软件具备相应系统权限。",
-                    "星布谷地 - 截图器启动提示",
-                    System.Windows.MessageBoxButton.OK,
-                    System.Windows.MessageBoxImage.Error);
+                busyIndicatorCts.Cancel();
             }
         }
         finally
         {
             IsCaptureBusy = false;
+        }
+    }
+
+    private async Task ShowStartingIndicatorAfterDelayAsync(System.Threading.CancellationToken token)
+    {
+        try
+        {
+            await Task.Delay(250, token);
+            if (!token.IsCancellationRequested && IsCaptureBusy && !IsCapturing)
+            {
+                CaptureButtonText = "启动中...";
+            }
+        }
+        catch (OperationCanceledException)
+        {
         }
     }
 
