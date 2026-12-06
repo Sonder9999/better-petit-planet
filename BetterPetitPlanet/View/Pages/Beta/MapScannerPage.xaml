@@ -115,6 +115,19 @@
                                        Foreground="{DynamicResource TextFillColorTertiaryBrush}"
                                        Text="请先在自己星球按 M 打开大地图，再点击「开始全岛扫描」；程序将通过 OCR 确认大地图界面、开启「区域负荷显示」并放大至最大倍率，拖至左下角边界后逐行 S 型扫描" />
 
+                            <StackPanel Margin="0,2,0,8">
+                                <Grid Margin="0,0,0,4">
+                                    <TextBlock FontSize="13" FontWeight="Medium" Text="分辨率预设" />
+                                    <TextBlock HorizontalAlignment="Right" FontSize="11"
+                                               Foreground="{DynamicResource BppSkyBrush}"
+                                               Text="{Binding DetectedWindowResolutionText}" />
+                                </Grid>
+                                <ComboBox HorizontalAlignment="Stretch"
+                                          IsEnabled="{Binding CanStart}"
+                                          ItemsSource="{Binding ResolutionPresetOptions}"
+                                          SelectedItem="{Binding SelectedResolutionPreset, Mode=TwoWay}" />
+                            </StackPanel>
+
                             <Grid Margin="0,6">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*" />
@@ -245,15 +258,41 @@
                             <ProgressBar Height="6" Margin="0,0,0,10" Minimum="0" Maximum="100"
                                          Value="{Binding ProgressPercent, Mode=OneWay}" />
 
-                            <Border Height="320" CornerRadius="6"
+                            <Border x:Name="PreviewViewport"
+                                    Height="360" CornerRadius="6" ClipToBounds="True"
+                                    Cursor="Hand"
                                     Background="{DynamicResource ControlFillColorSecondaryBrush}"
                                     BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
-                                    BorderThickness="1">
+                                    BorderThickness="1"
+                                    PreviewMouseWheel="PreviewViewport_MouseWheel"
+                                    MouseLeftButtonDown="PreviewViewport_MouseLeftButtonDown"
+                                    MouseLeftButtonUp="PreviewViewport_MouseLeftButtonUp"
+                                    MouseMove="PreviewViewport_MouseMove">
                                 <Grid>
-                                    <Image Source="{Binding PreviewImage}" Stretch="Uniform" Margin="6" />
+                                    <Image x:Name="PreviewImageControl"
+                                           Source="{Binding PreviewImage}"
+                                           Stretch="Uniform" Margin="6"
+                                           RenderTransformOrigin="0.5,0.5">
+                                        <Image.RenderTransform>
+                                            <TransformGroup>
+                                                <ScaleTransform x:Name="PreviewScaleTransform" ScaleX="1" ScaleY="1" />
+                                                <TranslateTransform x:Name="PreviewTranslateTransform" X="0" Y="0" />
+                                            </TransformGroup>
+                                        </Image.RenderTransform>
+                                    </Image>
+                                    <Border HorizontalAlignment="Right" VerticalAlignment="Top" Margin="8"
+                                            Padding="7,3" CornerRadius="4"
+                                            Background="#AA1A1A1A">
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBlock x:Name="PreviewZoomText" FontSize="11" Foreground="#FFF0F0F0"
+                                                       VerticalAlignment="Center" Text="100% · 滚轮缩放 / 拖拽移动" />
+                                            <Button Margin="8,0,0,0" Padding="5,1" FontSize="10.5"
+                                                    Click="ResetPreviewZoom_Click" Content="重置" />
+                                        </StackPanel>
+                                    </Border>
                                     <TextBlock HorizontalAlignment="Center" VerticalAlignment="Center"
                                                Margin="20" TextAlignment="Center" TextWrapping="Wrap"
-                                               FontSize="12"
+                                               FontSize="12" IsHitTestVisible="False"
                                                Foreground="{DynamicResource TextFillColorTertiaryBrush}"
                                                Text="点击右上角「开始全岛扫描」或「离线重拼」选择已有瓦片目录后，此处显示实时采图与全岛拼接预览">
                                         <TextBlock.Style>

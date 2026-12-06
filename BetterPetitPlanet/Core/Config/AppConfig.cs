@@ -15,6 +15,7 @@ public sealed class AppConfig
 
 public sealed class MapScannerConfig
 {
+    public string ResolutionPreset { get; set; } = "Auto";
     public string OpenMapKey { get; set; } = "M";
     public string PanUpKey { get; set; } = "W";
     public string PanDownKey { get; set; } = "S";

@@ -15,8 +15,19 @@ namespace BetterPetitPlanet.ViewModel.Pages.Beta;
 
 public partial class MapScannerPageViewModel : ObservableObject
 {
-    private readonly IMapScannerService _service;
+    private const string PresetAutoLabel = "自动检测 (按游戏窗口)";
+    private const string Preset2KLabel = "2560×1440 (2K · 已验证)";
+    private const string Preset1080Label = "1920×1080 (1080p · 暂定)";
+    private const string PresetCustomLabel = "自定义";
 
+    private readonly IMapScannerService _service;
+    private bool _suppressPresetSync;
+
+    public IReadOnlyList<string> ResolutionPresetOptions { get; } =
+        [PresetAutoLabel, Preset2KLabel, Preset1080Label, PresetCustomLabel];
+
+    [ObservableProperty] private string _selectedResolutionPreset = PresetAutoLabel;
+    [ObservableProperty] private string _detectedWindowResolutionText = "未检测到游戏窗口";
     [ObservableProperty] private int _horizontalHoldMs;
     [ObservableProperty] private int _verticalHoldMs;
     [ObservableProperty] private int _postMoveSettleMs;
@@ -59,21 +70,108 @@ public partial class MapScannerPageViewModel : ObservableObject
     public MapScannerPageViewModel(IMapScannerService service)
     {
         _service = service;
+        _suppressPresetSync = true;
+        _selectedResolutionPreset = MapPresetKeyToLabel(service.ResolutionPreset);
         _horizontalHoldMs = service.HorizontalHoldMs;
         _verticalHoldMs = service.VerticalHoldMs;
         _postMoveSettleMs = service.PostMoveSettleMs;
         _targetZoomClicks = service.TargetZoomClicks;
         _enableChunkGridRectification = service.EnableChunkGridRectification;
+        _suppressPresetSync = false;
 
+        RefreshDetectedWindowResolution();
         _service.StateChanged += OnServiceStateChanged;
         ApplySnapshot(_service.CurrentSnapshot);
     }
 
-    partial void OnHorizontalHoldMsChanged(int value) => _service.HorizontalHoldMs = value;
-    partial void OnVerticalHoldMsChanged(int value) => _service.VerticalHoldMs = value;
-    partial void OnPostMoveSettleMsChanged(int value) => _service.PostMoveSettleMs = value;
+    public void RefreshDetectedWindowResolution()
+    {
+        var (w, h, suggested) = _service.DetectGameWindowResolution();
+        if (w > 0 && h > 0)
+        {
+            string tag = suggested == "2K" ? "2K 已验证" : "1080p 暂定";
+            DetectedWindowResolutionText = $"当前窗口：{w} × {h}（匹配 {tag}）";
+            if (!_isRunning && _service.ResolutionPreset == "Auto")
+            {
+                int targetH = suggested == "1080p" ? 160 : 55;
+                int targetV = suggested == "1080p" ? 140 : 50;
+                int targetSettle = suggested == "1080p" ? 420 : 400;
+                if (HorizontalHoldMs != targetH || VerticalHoldMs != targetV || PostMoveSettleMs != targetSettle)
+                {
+                    _suppressPresetSync = true;
+                    HorizontalHoldMs = targetH;
+                    VerticalHoldMs = targetV;
+                    PostMoveSettleMs = targetSettle;
+                    _service.HorizontalHoldMs = targetH;
+                    _service.VerticalHoldMs = targetV;
+                    _service.PostMoveSettleMs = targetSettle;
+                    _suppressPresetSync = false;
+                }
+            }
+        }
+        else
+        {
+            DetectedWindowResolutionText = "当前窗口：未检测到《星布谷地》";
+        }
+    }
+
+    partial void OnSelectedResolutionPresetChanged(string value)
+    {
+        if (_suppressPresetSync) return;
+        string key = MapPresetLabelToKey(value);
+        _service.ResolutionPreset = key;
+        _suppressPresetSync = true;
+        HorizontalHoldMs = _service.HorizontalHoldMs;
+        VerticalHoldMs = _service.VerticalHoldMs;
+        PostMoveSettleMs = _service.PostMoveSettleMs;
+        _suppressPresetSync = false;
+    }
+
+    partial void OnHorizontalHoldMsChanged(int value)
+    {
+        _service.HorizontalHoldMs = value;
+        MarkCustomPresetIfManual();
+    }
+
+    partial void OnVerticalHoldMsChanged(int value)
+    {
+        _service.VerticalHoldMs = value;
+        MarkCustomPresetIfManual();
+    }
+
+    partial void OnPostMoveSettleMsChanged(int value)
+    {
+        _service.PostMoveSettleMs = value;
+        MarkCustomPresetIfManual();
+    }
+
     partial void OnTargetZoomClicksChanged(int value) => _service.TargetZoomClicks = value;
     partial void OnEnableChunkGridRectificationChanged(bool value) => _service.EnableChunkGridRectification = value;
+
+    private void MarkCustomPresetIfManual()
+    {
+        if (_suppressPresetSync || SelectedResolutionPreset == PresetCustomLabel) return;
+        _suppressPresetSync = true;
+        SelectedResolutionPreset = PresetCustomLabel;
+        _service.ResolutionPreset = "Custom";
+        _suppressPresetSync = false;
+    }
+
+    private static string MapPresetKeyToLabel(string key) => key switch
+    {
+        "2K" => Preset2KLabel,
+        "1080p" => Preset1080Label,
+        "Custom" => PresetCustomLabel,
+        _ => PresetAutoLabel
+    };
+
+    private static string MapPresetLabelToKey(string label) => label switch
+    {
+        Preset2KLabel => "2K",
+        Preset1080Label => "1080p",
+        PresetCustomLabel => "Custom",
+        _ => "Auto"
+    };
 
     partial void OnIsRunningChanged(bool value)
     {

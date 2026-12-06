@@ -72,6 +72,59 @@ public sealed class MapScannerService : IMapScannerService
         _snapshot = CreateIdleSnapshot();
     }
 
+    public string ResolutionPreset
+    {
+        get => string.IsNullOrWhiteSpace(_configService.Config.MapScanner.ResolutionPreset)
+            ? "Auto"
+            : _configService.Config.MapScanner.ResolutionPreset;
+        set
+        {
+            string normalized = value is "Auto" or "2K" or "1080p" or "Custom" ? value : "Auto";
+            var cfg = _configService.Config.MapScanner;
+            cfg.ResolutionPreset = normalized;
+            if (normalized == "2K")
+            {
+                cfg.HorizontalHoldMs = 55;
+                cfg.VerticalHoldMs = 50;
+                cfg.PostMoveSettleMs = 400;
+            }
+            else if (normalized == "1080p")
+            {
+                cfg.HorizontalHoldMs = 160;
+                cfg.VerticalHoldMs = 140;
+                cfg.PostMoveSettleMs = 420;
+            }
+            else if (normalized == "Auto")
+            {
+                var (_, _, suggested) = DetectGameWindowResolution();
+                if (suggested == "1080p")
+                {
+                    cfg.HorizontalHoldMs = 160;
+                    cfg.VerticalHoldMs = 140;
+                    cfg.PostMoveSettleMs = 420;
+                }
+                else
+                {
+                    cfg.HorizontalHoldMs = 55;
+                    cfg.VerticalHoldMs = 50;
+                    cfg.PostMoveSettleMs = 400;
+                }
+            }
+            _configService.Save();
+            RecordLog("Info", $"分辨率预设已切换为 {normalized} (H={cfg.HorizontalHoldMs}ms, V={cfg.VerticalHoldMs}ms)");
+        }
+    }
+
+    public (int Width, int Height, string SuggestedPreset) DetectGameWindowResolution()
+    {
+        var hwnd = _processDetector.FindMainWindowHandleCached();
+        if (hwnd == IntPtr.Zero) return (0, 0, "2K");
+        var rect = _processDetector.GetClientSize(hwnd);
+        if (rect.Width <= 0 || rect.Height <= 0) return (0, 0, "2K");
+        string suggested = (rect.Width >= 2200 || rect.Height >= 1300) ? "2K" : "1080p";
+        return (rect.Width, rect.Height, suggested);
+    }
+
     public int HorizontalHoldMs
     {
         get => _configService.Config.MapScanner.HorizontalHoldMs;
@@ -152,6 +205,28 @@ public sealed class MapScannerService : IMapScannerService
         {
             if (_isRunning)
                 return "地图扫描或拼接任务正在运行中。";
+
+            if (!isOfflineStitch && ResolutionPreset == "Auto")
+            {
+                var (gw, gh, suggested) = DetectGameWindowResolution();
+                if (gw > 0 && gh > 0)
+                {
+                    var cfg = _configService.Config.MapScanner;
+                    if (suggested == "1080p")
+                    {
+                        cfg.HorizontalHoldMs = 160;
+                        cfg.VerticalHoldMs = 140;
+                        cfg.PostMoveSettleMs = 420;
+                    }
+                    else
+                    {
+                        cfg.HorizontalHoldMs = 55;
+                        cfg.VerticalHoldMs = 50;
+                        cfg.PostMoveSettleMs = 400;
+                    }
+                    RecordLog("Info", $"自动检测游戏窗口 {gw}×{gh}，已应用 {suggested} 步进参数 (H={cfg.HorizontalHoldMs}ms, V={cfg.VerticalHoldMs}ms)");
+                }
+            }
 
             var options = BuildOptions(_configService.Config.MapScanner);
             var cts = new CancellationTokenSource();

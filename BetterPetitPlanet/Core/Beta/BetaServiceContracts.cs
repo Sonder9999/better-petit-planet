@@ -19,9 +19,10 @@ public interface IRhythmGameService : IBetaModuleService
     void RequestStop(long deadlineMs);
 }
 
-// 2. 全岛地图扫描 (2K M-大地图 S 型采集、2D 全局平差拼接、16×16 区块网格与 PetitMaker v3 导出)
+// 2. 全岛地图扫描 (M-大地图 S 型采集、2D 全局平差拼接、16×16 区块网格与 PetitMaker v3 导出)
 public interface IMapScannerService : IBetaModuleService
 {
+    string ResolutionPreset { get; set; }
     int HorizontalHoldMs { get; set; }
     int VerticalHoldMs { get; set; }
     int PostMoveSettleMs { get; set; }
@@ -31,6 +32,7 @@ public interface IMapScannerService : IBetaModuleService
     string CapturesDirectoryPath { get; }
     MapScannerSnapshot CurrentSnapshot { get; }
     Task Completion { get; }
+    (int Width, int Height, string SuggestedPreset) DetectGameWindowResolution();
     Task<string> StitchDirectoryAsync(string capturesDirectory, CancellationToken cancellationToken = default);
     void RequestStop(long deadlineMs);
 }
