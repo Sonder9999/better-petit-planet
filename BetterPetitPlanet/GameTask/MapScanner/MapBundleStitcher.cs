@@ -658,9 +658,10 @@ public static class MapBundleStitcher
                 var tail = rowIds[^1];
                 double medPrevWidth = MapSeamCompositor.Median(widths.Take(widths.Count - 1).ToArray());
                 bool isNarrow = widths[^1] < medPrevWidth * 0.85;
+                bool isSingleTileTail = tail.Length <= 1;
                 bool isPureOcean = tail.All(idx => IsPureOceanTile(images[idx]));
                 bool isNarrowFringe = isNarrow && tail.All(idx => IsTopHalfOceanTile(images[idx]));
-                if (!(isPureOcean || isNarrowFringe)) break;
+                if (!(isPureOcean || isNarrowFringe || isSingleTileTail)) break;
                 excluded.InsertRange(0, tail);
                 rowIds.RemoveAt(rowIds.Count - 1);
                 widths.RemoveAt(widths.Count - 1);

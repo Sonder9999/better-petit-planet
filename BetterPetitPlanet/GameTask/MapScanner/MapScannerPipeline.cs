@@ -1,0 +1,491 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text.RegularExpressions;
+using System.Threading;
+using System.Threading.Tasks;
+using Microsoft.Extensions.Logging;
+using Newtonsoft.Json;
+using OpenCvSharp;
+
+namespace BetterPetitPlanet.GameTask.MapScanner;
+
+public sealed record MapScannerProgressUpdate(
+    MapScannerStage Stage,
+    double ProgressPercent,
+    string Message,
+    int CapturedTiles = 0,
+    int CurrentRow = 0,
+    int CurrentCol = 0,
+    Mat? PreviewMat = null);
+
+/// <summary>
+/// Orchestrates live serpentine M-map capture and offline tile-directory stitching/modeling.
+/// </summary>
+public sealed partial class MapScannerPipeline
+{
+    private readonly MapScannerOptions _options;
+    private readonly IMapWindowAdapter? _window;
+    private readonly IMapInputAdapter? _input;
+    private readonly ILogger? _logger;
+
+    [GeneratedRegex(@"^tile_(\d+)_r(\d+)_c(\d+)\.png$", RegexOptions.CultureInvariant)]
+    private static partial Regex TileNameRegex();
+
+    public MapScannerPipeline(
+        MapScannerOptions options,
+        IMapWindowAdapter? window = null,
+        IMapInputAdapter? input = null,
+        ILogger? logger = null)
+    {
+        _options = options;
+        _window = window;
+        _input = input;
+        _logger = logger;
+    }
+
+    public async Task<MapScanReport> RunLiveScanAsync(
+        string capturesRootDir,
+        string outputDir,
+        Action<MapScannerProgressUpdate>? onProgress = null,
+        CancellationToken cancellationToken = default)
+    {
+        if (_window is null || _input is null)
+            throw new InvalidOperationException("实时扫描需要窗口与输入适配器。");
+
+        if (!_window.TryFindWindow(out var rect))
+            throw new InvalidOperationException("未检测到《星布谷地》游戏窗口，请先启动游戏。");
+
+        onProgress?.Invoke(new MapScannerProgressUpdate(MapScannerStage.PreparingMap, 2, "正在激活游戏窗口并打开 M 大地图..."));
+        if (!_window.EnsureForeground(3000))
+            throw new InvalidOperationException("无法将游戏窗口切至前台，请确认程序以与游戏相同的管理员权限运行。");
+
+        rect = _window.GetClientRect();
+        string scanDir = Path.Combine(capturesRootDir, $"scan_{DateTime.Now:yyyyMMdd_HHmmss}");
+        Directory.CreateDirectory(scanDir);
+        _logger?.LogInformation("Saving raw map tiles to {Dir}", scanDir);
+
+        var rows = new Dictionary<int, List<Mat>>();
+        int tileIdx = 0;
+
+        try
+        {
+            using var preparedFrame = await EnsureMapAndGridOpenAsync(rect, onProgress, cancellationToken).ConfigureAwait(false);
+
+            onProgress?.Invoke(new MapScannerProgressUpdate(MapScannerStage.SeekingCorner, 8, "正在归位至大地图左下角锚点 (S → A)..."));
+            using var bottomFrame = await SeekAxisBoundaryAsync(preparedFrame, _options.PanDownKey, cancellationToken).ConfigureAwait(false);
+            using var cornerFrame = await SeekAxisBoundaryAsync(bottomFrame, _options.PanLeftKey, cancellationToken).ConfigureAwait(false);
+
+            var current = MapUiInspector.CropSafeMap(cornerFrame, _options.Ui);
+
+            void SaveTile(int row, Mat tile)
+            {
+                if (!rows.TryGetValue(row, out var list))
+                {
+                    list = [];
+                    rows[row] = list;
+                }
+                int col = list.Count;
+                string path = Path.Combine(scanDir, $"tile_{tileIdx:D3}_r{row:D2}_c{col:D2}.png");
+                if (!Cv2.ImWrite(path, tile))
+                    throw new IOException($"无法保存地图瓦片: {path}");
+                list.Add(tile);
+                tileIdx++;
+                double pct = Math.Min(65.0, 12.0 + (row / (double)Math.Max(1, _options.MaxRows)) * 53.0);
+                onProgress?.Invoke(new MapScannerProgressUpdate(
+                    MapScannerStage.CapturingTiles,
+                    pct,
+                    $"S 型采集中：第 {row + 1} 行 · 第 {col + 1} 列（共 {tileIdx} 张）",
+                    CapturedTiles: tileIdx,
+                    CurrentRow: row + 1,
+                    CurrentCol: col + 1,
+                    PreviewMat: tile));
+            }
+
+            async Task<Mat?> AdvanceAsync(string key, int holdMs, Mat previous)
+            {
+                for (int attempt = 0; attempt < _options.StallConfirmSteps; attempt++)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    using var nextFrame = await PanStepAsync(key, holdMs, cancellationToken).ConfigureAwait(false);
+                    if (!_window.IsForeground() || !MapUiInspector.InspectMapUi(nextFrame, _options.Ui).RegionLoadEnabled)
+                        throw new InvalidOperationException("扫描被中断（游戏失去焦点或区域加载网格已关闭）。");
+
+                    var tile = MapUiInspector.CropSafeMap(nextFrame, _options.Ui);
+                    if (!MapUiInspector.IsStalled(previous, tile, _options.StallMadThreshold))
+                        return tile;
+                    tile.Dispose();
+                }
+                return null;
+            }
+
+            bool reachedTop = false;
+            for (int row = 0; row < _options.MaxRows; row++)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                SaveTile(row, current);
+                string key = row % 2 == 0 ? _options.PanRightKey : _options.PanLeftKey;
+                bool hitSide = false;
+
+                for (int colStep = 0; colStep < _options.MaxCols - 1; colStep++)
+                {
+                    var next = await AdvanceAsync(key, _options.HorizontalHoldMs, current).ConfigureAwait(false);
+                    if (next is null)
+                    {
+                        _logger?.LogInformation("Row {Row} reached {Dir} boundary after {Count} tiles.",
+                            row, row % 2 == 0 ? "right" : "left", rows[row].Count);
+                        hitSide = true;
+                        break;
+                    }
+                    current = next;
+                    SaveTile(row, current);
+                }
+
+                if (!hitSide)
+                    throw new InvalidOperationException($"第 {row + 1} 行达到最大列数上限仍未确认地图边缘。");
+
+                var upTile = await AdvanceAsync(_options.PanUpKey, _options.VerticalHoldMs, current).ConfigureAwait(false);
+                if (upTile is null)
+                {
+                    _logger?.LogInformation("Reached top boundary after row {Row} ({Tiles} tiles total).", row, tileIdx);
+                    reachedTop = true;
+                    break;
+                }
+                current = upTile;
+            }
+
+            if (!reachedTop)
+                throw new InvalidOperationException("达到最大行数上限仍未确认地图顶部边缘。");
+
+            return await Task.Run(
+                () => ProcessRowsAndWriteOutputs(rows, "scan-live", scanDir, outputDir, onProgress, cancellationToken),
+                cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            _input.ReleaseAllKeys();
+            DisposeRows(rows);
+        }
+    }
+
+    public Task<MapScanReport> StitchCapturesAsync(
+        string capturesDir,
+        string outputDir,
+        Action<MapScannerProgressUpdate>? onProgress = null,
+        CancellationToken cancellationToken = default)
+    {
+        return Task.Run(() =>
+        {
+            if (!Directory.Exists(capturesDir))
+                throw new DirectoryNotFoundException($"瓦片目录不存在: {capturesDir}");
+
+            onProgress?.Invoke(new MapScannerProgressUpdate(MapScannerStage.Stitching, 10, "正在加载离线瓦片目录..."));
+            var files = Directory.GetFiles(capturesDir, "tile_*.png")
+                .OrderBy(Path.GetFileName, StringComparer.Ordinal)
+                .ToArray();
+            if (files.Length == 0)
+                throw new InvalidOperationException($"目录中未找到 tile_XXX_rYY_cZZ.png 瓦片文件: {capturesDir}");
+
+            var rows = new Dictionary<int, List<Mat>>();
+            try
+            {
+                for (int tileNumber = 0; tileNumber < files.Length; tileNumber++)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    string filePath = files[tileNumber];
+                    string name = Path.GetFileName(filePath);
+                    var m = TileNameRegex().Match(name);
+                    if (!m.Success)
+                        throw new InvalidOperationException($"瓦片命名格式不符: {name}");
+
+                    int index = int.Parse(m.Groups[1].Value);
+                    int row = int.Parse(m.Groups[2].Value);
+                    int col = int.Parse(m.Groups[3].Value);
+                    if (!rows.TryGetValue(row, out var tileList))
+                    {
+                        tileList = [];
+                        rows[row] = tileList;
+                    }
+                    if (index != tileNumber || col != tileList.Count || row != rows.Count - 1)
+                        throw new InvalidOperationException($"瓦片序列缺失或乱序: {name}");
+
+                    var image = Cv2.ImRead(filePath, ImreadModes.Color);
+                    if (image.Empty())
+                        throw new IOException($"无法读取瓦片图像: {filePath}");
+                    tileList.Add(image);
+                }
+
+                onProgress?.Invoke(new MapScannerProgressUpdate(
+                    MapScannerStage.Stitching, 25, $"已加载 {files.Length} 张瓦片（{rows.Count} 行），开始透视矫正与平差拼接...",
+                    CapturedTiles: files.Length));
+
+                return ProcessRowsAndWriteOutputs(rows, "stitch-captures", capturesDir, outputDir, onProgress, cancellationToken);
+            }
+            finally
+            {
+                DisposeRows(rows);
+            }
+        }, cancellationToken);
+    }
+
+    private MapScanReport ProcessRowsAndWriteOutputs(
+        IReadOnlyDictionary<int, List<Mat>> rows,
+        string mode,
+        string capturesDir,
+        string outputDir,
+        Action<MapScannerProgressUpdate>? onProgress,
+        CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        Directory.CreateDirectory(outputDir);
+        int tileCount = rows.Values.Sum(r => r.Count);
+
+        onProgress?.Invoke(new MapScannerProgressUpdate(
+            MapScannerStage.Stitching, 70, $"正在执行 2D 全局平差与动态规划接缝合成（{tileCount} 张瓦片）...",
+            CapturedTiles: tileCount));
+
+        var (stitched, validMask, regSummary) = MapBundleStitcher.StitchSerpentineRows(
+            rows, _options.PhaseResponseMin, _logger);
+
+        using (stitched)
+        using (validMask)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+
+            ChunkGrid? chunkGrid = null;
+            if (_options.EnableChunkGridRectification)
+            {
+                onProgress?.Invoke(new MapScannerProgressUpdate(
+                    MapScannerStage.RectifyingGrid, 82, "正在检测 16×16 区域加载区块网格并进行正方形矫正...",
+                    CapturedTiles: tileCount, PreviewMat: stitched));
+                chunkGrid = MapChunkGridDetector.DetectChunkGrid(stitched, logger: _logger);
+            }
+
+            TerrainModel model;
+            Mat preview;
+            string? squarePath = null;
+            string? comparisonPath = null;
+            string? petitmakerPath = null;
+            var notes = new List<string>
+            {
+                "anchor=bottom-left",
+                "mode=settled-overlap-s-curve",
+                $"calibrated_step_px=({regSummary.GlobalDx:F2}, {regSummary.GlobalDy:F2})",
+                $"median_residual_px={regSummary.MedianResidualPx:F3}",
+                $"excluded_ocean_fringe_tiles={regSummary.ExcludedOceanFringeTiles.Length}",
+            };
+
+            if (chunkGrid is not null)
+            {
+                const int rectCellPx = 32;
+                onProgress?.Invoke(new MapScannerProgressUpdate(
+                    MapScannerStage.ModelingTerrain, 88,
+                    $"已识别 {chunkGrid.ChunksX}×{chunkGrid.ChunksY} 区块网格，正在构建 2.5D 高程模型...",
+                    CapturedTiles: tileCount));
+
+                var (squareBgr, squareValid, gridLineMask) = MapChunkGridDetector.RectifyToSquareChunks(
+                    stitched, chunkGrid, cellPx: rectCellPx, validMask: validMask);
+                using (squareBgr)
+                using (squareValid)
+                using (gridLineMask)
+                {
+                    model = MapTerrainModeler.BuildTerrainModel(
+                        squareBgr, cellPx: rectCellPx, validMask: squareValid,
+                        excludeMask: gridLineMask, smoothIsolated: true);
+                    preview = MapTerrainModeler.RenderModelPreview(model, scale: 8, chunkSize: MapChunkGridDetector.ChunkSize);
+                    using var comparison = PetitMakerExporter.RenderGridComparison(
+                        squareBgr, model, chunkSize: MapChunkGridDetector.ChunkSize, previewScale: 6);
+                    var pmSave = PetitMakerExporter.ExportPetitMakerSave(model, chunkGrid: chunkGrid);
+
+                    onProgress?.Invoke(new MapScannerProgressUpdate(
+                        MapScannerStage.Exporting, 94, "正在写出拼接图、2.5D 地形图与 PetitMaker v3 JSON...",
+                        CapturedTiles: tileCount));
+
+                    squarePath = Path.Combine(outputDir, "live_stitched_square.png");
+                    comparisonPath = Path.Combine(outputDir, "live_grid_comparison.png");
+                    petitmakerPath = Path.Combine(outputDir, "live_petitmaker_save.json");
+
+                    if (!Cv2.ImWrite(squarePath, squareBgr))
+                        throw new IOException($"无法保存输出图像: {squarePath}");
+                    if (!Cv2.ImWrite(comparisonPath, comparison))
+                        throw new IOException($"无法保存输出图像: {comparisonPath}");
+                    File.WriteAllText(petitmakerPath, JsonConvert.SerializeObject(pmSave, Formatting.Indented));
+
+                    regSummary = regSummary with { ChunkGrid = chunkGrid };
+                    notes.Add($"chunk_grid={chunkGrid.ChunksX}x{chunkGrid.ChunksY}_chunks_{MapChunkGridDetector.ChunkSize}x{MapChunkGridDetector.ChunkSize}");
+                    notes.Add($"chunk_pitch_px=({chunkGrid.ChunkWidthPx:F1}, {chunkGrid.ChunkHeightPx:F1})");
+                }
+            }
+            else
+            {
+                onProgress?.Invoke(new MapScannerProgressUpdate(
+                    MapScannerStage.ModelingTerrain, 88, "未检测到完整区块网格，正在基于拼接画布构建 2.5D 地形模型...",
+                    CapturedTiles: tileCount));
+                model = MapTerrainModeler.BuildTerrainModel(stitched, cellPx: _options.GridCellPx, validMask: validMask);
+                preview = MapTerrainModeler.RenderModelPreview(model, scale: 12);
+            }
+
+            using (preview)
+            {
+                string stitchedPath = Path.Combine(outputDir, "live_stitched.png");
+                string previewPath = Path.Combine(outputDir, "live_terrain_preview.png");
+                string modelPath = Path.Combine(outputDir, "live_terrain_model.json");
+                string regPath = Path.Combine(outputDir, "live_registration.json");
+
+                if (!Cv2.ImWrite(stitchedPath, stitched))
+                    throw new IOException($"无法保存输出图像: {stitchedPath}");
+                if (!Cv2.ImWrite(previewPath, preview))
+                    throw new IOException($"无法保存输出图像: {previewPath}");
+                File.WriteAllText(modelPath, JsonConvert.SerializeObject(model.ToSerializableDict(), Formatting.Indented));
+                File.WriteAllText(regPath, JsonConvert.SerializeObject(regSummary, Formatting.Indented));
+
+                onProgress?.Invoke(new MapScannerProgressUpdate(
+                    MapScannerStage.Completed, 100,
+                    $"完成！拼接 {regSummary.Positions.Length}/{tileCount} 张瓦片，画布 {stitched.Cols}×{stitched.Rows}，中位残差 {regSummary.MedianResidualPx:F2} px",
+                    CapturedTiles: tileCount, PreviewMat: stitched));
+
+                return new MapScanReport(
+                    Mode: mode,
+                    FramesSampled: tileCount,
+                    FramesStitched: regSummary.Positions.Length,
+                    CanvasWidth: stitched.Cols,
+                    CanvasHeight: stitched.Rows,
+                    MedianResidualPx: regSummary.MedianResidualPx,
+                    CapturesDirectory: capturesDir,
+                    OutputDirectory: outputDir,
+                    StitchedImagePath: stitchedPath,
+                    TerrainPreviewPath: previewPath,
+                    TerrainJsonPath: modelPath,
+                    RegistrationJsonPath: regPath,
+                    SquareStitchedPath: squarePath,
+                    GridComparisonPath: comparisonPath,
+                    PetitMakerSavePath: petitmakerPath,
+                    ChunkGrid: chunkGrid,
+                    Notes: notes);
+            }
+        }
+    }
+
+    private async Task<Mat> PanStepAsync(string key, int holdMs, CancellationToken cancellationToken)
+    {
+        await _input!.PressAndHoldAsync(key, holdMs, cancellationToken).ConfigureAwait(false);
+        await Task.Delay(_options.PostMoveSettleMs, cancellationToken).ConfigureAwait(false);
+        return _window!.CaptureClientFrame();
+    }
+
+    private async Task<Mat> EnsureMapAndGridOpenAsync(
+        MapClientRect rect,
+        Action<MapScannerProgressUpdate>? onProgress,
+        CancellationToken cancellationToken)
+    {
+        var frame = _window!.CaptureClientFrame();
+        var state = MapUiInspector.InspectMapUi(frame, _options.Ui);
+
+        if (!state.IsMapScreen)
+        {
+            frame.Dispose();
+            _logger?.LogInformation("Map screen not active; pressing {Key} to open map.", _options.OpenMapKey);
+            await _input!.TapKeyAsync(_options.OpenMapKey, 60, cancellationToken).ConfigureAwait(false);
+            await Task.Delay(1200, cancellationToken).ConfigureAwait(false);
+            frame = _window.CaptureClientFrame();
+            state = MapUiInspector.InspectMapUi(frame, _options.Ui);
+        }
+
+        if (!state.IsMapScreen)
+        {
+            frame.Dispose();
+            throw new InvalidOperationException("按下 M 未能打开游戏大地图，请检查游戏画面与管理员权限。");
+        }
+
+        if (!state.RegionLoadEnabled)
+        {
+            frame.Dispose();
+            onProgress?.Invoke(new MapScannerProgressUpdate(MapScannerStage.PreparingMap, 4, "正在开启右上角「区域加载」网格开关..."));
+            await _input!.ClickNormalizedAsync(rect, _options.Ui.RegionLoadToggleClick, _options.ClickHoverMs, cancellationToken).ConfigureAwait(false);
+            await Task.Delay(500, cancellationToken).ConfigureAwait(false);
+            frame = _window.CaptureClientFrame();
+            state = MapUiInspector.InspectMapUi(frame, _options.Ui);
+        }
+
+        if (!state.RegionLoadEnabled)
+        {
+            frame.Dispose();
+            throw new InvalidOperationException("未能成功开启「区域加载」网格（当前 UI 坐标仅在 2K 分辨率下验证）。");
+        }
+
+        if (_options.TargetZoomClicks > 0)
+        {
+            onProgress?.Invoke(new MapScannerProgressUpdate(
+                MapScannerStage.PreparingMap, 6, $"正在将大地图放大至最大倍率（{_options.TargetZoomClicks}× 点击）..."));
+            for (int i = 0; i < _options.TargetZoomClicks; i++)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                await _input!.ClickNormalizedAsync(rect, _options.Ui.ZoomPlusClick, _options.ClickHoverMs, cancellationToken).ConfigureAwait(false);
+                await Task.Delay(180, cancellationToken).ConfigureAwait(false);
+            }
+            await Task.Delay(250, cancellationToken).ConfigureAwait(false);
+            frame.Dispose();
+            frame = _window.CaptureClientFrame();
+        }
+
+        return frame;
+    }
+
+    private async Task<Mat> SeekAxisBoundaryAsync(Mat startFrame, string key, CancellationToken cancellationToken)
+    {
+        Mat currFrame = startFrame.Clone();
+        Mat prevCrop = MapUiInspector.CropSafeMap(currFrame, _options.Ui);
+        int stalls = 0;
+
+        try
+        {
+            for (int step = 0; step < _options.CornerSeekMaxSteps; step++)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var nextFrame = await PanStepAsync(key, _options.CornerSeekHoldMs, cancellationToken).ConfigureAwait(false);
+                var nextCrop = MapUiInspector.CropSafeMap(nextFrame, _options.Ui);
+                bool stalled = MapUiInspector.IsStalled(prevCrop, nextCrop, _options.StallMadThreshold);
+
+                currFrame.Dispose();
+                prevCrop.Dispose();
+                currFrame = nextFrame;
+                prevCrop = nextCrop;
+
+                if (!_window!.IsForeground() || !MapUiInspector.InspectMapUi(nextFrame, _options.Ui).RegionLoadEnabled)
+                    throw new InvalidOperationException("在归位地图左下角边界时被中断。");
+
+                if (stalled)
+                {
+                    stalls++;
+                    if (stalls >= _options.StallConfirmSteps)
+                    {
+                        _logger?.LogInformation("Boundary reached for key={Key} after {Steps} steps.", key, step + 1);
+                        prevCrop.Dispose();
+                        return currFrame;
+                    }
+                }
+                else
+                {
+                    stalls = 0;
+                }
+            }
+
+            throw new InvalidOperationException($"无法确认方向键 {key} 的地图边界。");
+        }
+        catch
+        {
+            currFrame.Dispose();
+            prevCrop.Dispose();
+            throw;
+        }
+    }
+
+    private static void DisposeRows(Dictionary<int, List<Mat>> rows)
+    {
+        foreach (var list in rows.Values)
+            foreach (var mat in list)
+                mat.Dispose();
+        rows.Clear();
+    }
+}
