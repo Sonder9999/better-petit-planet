@@ -10,6 +10,30 @@ public sealed class AppConfig
     public MusicConfig Music { get; set; } = new();
     public HotkeyConfig Hotkey { get; set; } = new();
     public RhythmGameConfig RhythmGame { get; set; } = new();
+    public MapScannerConfig MapScanner { get; set; } = new();
+}
+
+public sealed class MapScannerConfig
+{
+    public string OpenMapKey { get; set; } = "M";
+    public string PanUpKey { get; set; } = "W";
+    public string PanDownKey { get; set; } = "S";
+    public string PanLeftKey { get; set; } = "A";
+    public string PanRightKey { get; set; } = "D";
+    public int HorizontalHoldMs { get; set; } = 160;
+    public int VerticalHoldMs { get; set; } = 140;
+    public int PostMoveSettleMs { get; set; } = 420;
+    public int CornerSeekHoldMs { get; set; } = 500;
+    public int CornerSeekMaxSteps { get; set; } = 14;
+    public int ClickHoverMs { get; set; } = 50;
+    public int TargetZoomClicks { get; set; } = 8;
+    public int MaxRows { get; set; } = 24;
+    public int MaxCols { get; set; } = 26;
+    public double StallMadThreshold { get; set; } = 1.4;
+    public int StallConfirmSteps { get; set; } = 2;
+    public double PhaseResponseMin { get; set; } = 0.55;
+    public int GridCellPx { get; set; } = 24;
+    public bool EnableChunkGridRectification { get; set; } = true;
 }
 
 public sealed class RhythmGameConfig
