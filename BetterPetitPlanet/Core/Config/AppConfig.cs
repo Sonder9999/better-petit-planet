@@ -11,6 +11,17 @@ public sealed class AppConfig
     public HotkeyConfig Hotkey { get; set; } = new();
     public RhythmGameConfig RhythmGame { get; set; } = new();
     public MapScannerConfig MapScanner { get; set; } = new();
+    public AutoFishingConfig AutoFishing { get; set; } = new();
+}
+
+public sealed class AutoFishingConfig
+{
+    /// <summary>收杆模式："Normal" (常规收杆) 或 "FastBeta" (快速收杆 Beta)。</summary>
+    public string ReelMode { get; set; } = "Normal";
+    public bool AutoEquipRodEnabled { get; set; } = true;
+    public bool AutoHookOnBiteEnabled { get; set; } = true;
+    public bool EnableLineRegionLock { get; set; } = true;
+    public string ShadowFilter { get; set; } = "金色优先 + 全钓";
 }
 
 public sealed class MapScannerConfig

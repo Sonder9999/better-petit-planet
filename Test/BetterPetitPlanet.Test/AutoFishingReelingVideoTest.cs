@@ -1,0 +1,292 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using BetterPetitPlanet.GameTask.AutoFishing;
+using OpenCvSharp;
+using Xunit;
+using Xunit.Abstractions;
+
+namespace BetterPetitPlanet.Test;
+
+public sealed class AutoFishingReelingVideoTest(ITestOutputHelper output)
+{
+    private const string FishingAssetsRoot = @"D:\Coding\Game\petit_planet\petit_fishing\assets";
+    private const string LabVideosRoot = @"D:\Coding\Game\petit_planet\petit_fishing\assets\lab_videos";
+
+    private static string ResolveLabVideo(string prefix)
+    {
+        var match = Directory.GetFiles(LabVideosRoot, $"{prefix}_*.mp4")
+            .OrderBy(p => p, StringComparer.OrdinalIgnoreCase)
+            .FirstOrDefault();
+        Assert.False(string.IsNullOrEmpty(match), $"Lab video #{prefix} not found in {LabVideosRoot}");
+        return match!;
+    }
+
+    private static List<FishingFrameObservation> ScanWindow(
+        FishingPerceptionPipeline pipeline,
+        string videoPath,
+        double startSec,
+        double? endSec,
+        double sampleFps)
+    {
+        Assert.True(File.Exists(videoPath), $"Video not found: {videoPath}");
+        pipeline.ResetRound();
+
+        var results = new List<FishingFrameObservation>();
+        using var cap = new VideoCapture(videoPath);
+        Assert.True(cap.IsOpened(), $"Failed to open video: {videoPath}");
+
+        double fps = cap.Fps > 1.0 ? cap.Fps : 30.0;
+        int totalFrames = (int)cap.FrameCount;
+        int startFrame = Math.Max(0, (int)Math.Floor(startSec * fps));
+        int endFrame = endSec.HasValue
+            ? Math.Min(totalFrames, (int)Math.Ceiling(endSec.Value * fps))
+            : totalFrames;
+        double frameStep = Math.Max(1.0, fps / Math.Max(1.0, sampleFps));
+
+        if (startFrame > 0)
+            cap.Set(VideoCaptureProperties.PosFrames, startFrame);
+
+        using var frame = new Mat();
+        int curFrame = startFrame;
+        double nextTarget = startFrame;
+        while (curFrame < endFrame)
+        {
+            if (curFrame + 0.5 >= nextTarget)
+            {
+                if (!cap.Read(frame) || frame.Empty())
+                    break;
+                long tsMs = (long)Math.Round((curFrame / fps) * 1000.0);
+                results.Add(pipeline.Analyze(frame, tsMs));
+                nextTarget += frameStep;
+            }
+            else
+            {
+                if (!cap.Grab())
+                    break;
+            }
+            curFrame++;
+        }
+        return results;
+    }
+
+    [Fact]
+    public void TensionController_NormalVsFastBeta_BehavesDeterministically()
+    {
+        var normal = new FishingTensionController(new FishingControlOptions { ReelMode = FishingReelMode.Normal });
+        var fast = new FishingTensionController(new FishingControlOptions { ReelMode = FishingReelMode.FastBeta });
+
+        // Startup hold protection (0..1199ms): even RedDanger stays holding
+        var n0 = normal.Step(TensionLevel.RedDanger, 0);
+        var f0 = fast.Step(TensionLevel.RedDanger, 0);
+        Assert.Single(n0);
+        Assert.Single(f0);
+        Assert.True(((FishingMouseButtonCommand)n0[0]).Pressed);
+        Assert.True(normal.IsHolding && fast.IsHolding);
+
+        // After startup (1300ms), YellowCaution stays holding in BOTH modes
+        Assert.Empty(normal.Step(TensionLevel.YellowCaution, 1300));
+        Assert.Empty(fast.Step(TensionLevel.YellowCaution, 1300));
+        Assert.True(normal.IsHolding && fast.IsHolding);
+
+        // RedDanger at 1400ms: Normal releases immediately; FastBeta holds through 150ms grace!
+        var nRed = normal.Step(TensionLevel.RedDanger, 1400);
+        var fRed0 = fast.Step(TensionLevel.RedDanger, 1400);
+        Assert.Single(nRed);
+        Assert.False(((FishingMouseButtonCommand)nRed[0]).Pressed);
+        Assert.False(normal.IsHolding);
+        Assert.Empty(fRed0);
+        Assert.True(fast.IsHolding);
+
+        // At 1560ms (160ms into RedDanger), FastBeta enters pulse release
+        var fRed1 = fast.Step(TensionLevel.RedDanger, 1560);
+        Assert.Single(fRed1);
+        Assert.False(((FishingMouseButtonCommand)fRed1[0]).Pressed);
+        Assert.False(fast.IsHolding);
+
+        // First WhiteSafe frame at 1600ms: FastBeta resumes full hold immediately (confirm=1),
+        // Normal stays in recovery until 2nd consecutive WhiteSafe frame (confirm=2)!
+        var fSafe1 = fast.Step(TensionLevel.WhiteSafe, 1600);
+        Assert.Single(fSafe1);
+        Assert.True(((FishingMouseButtonCommand)fSafe1[0]).Pressed);
+        Assert.False(fast.InRedRecovery);
+
+        normal.Step(TensionLevel.WhiteSafe, 1600);
+        Assert.True(normal.InRedRecovery);
+        normal.Step(TensionLevel.WhiteSafe, 1610);
+        Assert.False(normal.InRedRecovery);
+        Assert.True(normal.IsHolding);
+
+        // Reset releases cleanly
+        var nReset = normal.Reset();
+        var fReset = fast.Reset();
+        Assert.Single(nReset);
+        Assert.False(((FishingMouseButtonCommand)nReset[0]).Pressed);
+        Assert.Single(fReset);
+        Assert.False(((FishingMouseButtonCommand)fReset[0]).Pressed);
+    }
+
+    [Fact]
+    [Trait("Category", "VideoReplay")]
+    public void Video_RodAndToolWheelDetection_MatchesFishingRodAcrossVideos()
+    {
+        using var pipeline = new FishingPerceptionPipeline();
+
+        foreach (var (prefix, t0, t1) in new[] { ("15", 3.0, 12.0), ("73", 0.8, 1.6) })
+        {
+            var obsList = ScanWindow(pipeline, ResolveLabVideo(prefix), t0, t1, 8.0);
+            int rodHits = obsList.Count(o =>
+                o.ToolWheel.IsOpen &&
+                o.ToolWheel.SafeSlots.Any(s => s.Tool == FishingToolType.FishingRod));
+            output.WriteLine($"Wheel #{prefix}: frames={obsList.Count}, rodSlotHits={rodHits}");
+            Assert.True(rodHits > 0, $"Failed to detect FishingRod in Tab wheel for video #{prefix}");
+        }
+
+        // Golden fish video [0..4s]: verify engine emits Move + Click to equip FishingRod from Tab wheel
+        string goldenPath = Path.Combine(FishingAssetsRoot, "fishing_金色鱼影.mp4");
+        var goldenObs = ScanWindow(pipeline, goldenPath, 0.0, 4.0, 8.0);
+        var engine = new FishingReelAssistEngine(new FishingControlOptions { AutoEquipRodEnabled = true });
+        var allCmds = new List<FishingActionCommand>();
+        bool sawEquipStage = false;
+        foreach (var obs in goldenObs)
+        {
+            var cmds = engine.Step(obs);
+            allCmds.AddRange(cmds);
+            if (engine.Stage == FishingAssistStage.EquippingRod)
+                sawEquipStage = true;
+        }
+        output.WriteLine($"GoldenFish [0..4s]: sawEquipStage={sawEquipStage}, moveCmds={allCmds.OfType<FishingMouseMoveNormalizedCommand>().Count()}, clickCmds={allCmds.OfType<FishingMouseClickCommand>().Count()}");
+        Assert.True(sawEquipStage || allCmds.OfType<FishingMouseMoveNormalizedCommand>().Any());
+        Assert.Contains(allCmds, c => c is FishingMouseMoveNormalizedCommand);
+        Assert.Contains(allCmds, c => c is FishingMouseClickCommand);
+    }
+
+    [Fact]
+    [Trait("Category", "VideoReplay")]
+    public void Video_DualChannelBiteDetection_DetectsSmallAndBigFishIncludingNoGlow()
+    {
+        using var pipeline = new FishingPerceptionPipeline();
+
+        var cases = new (string Path, double T0, double T1, double Fps)[]
+        {
+            (ResolveLabVideo("06"), 8.8, 9.7, 15.0),
+            (ResolveLabVideo("11"), 2.1, 2.9, 15.0),
+            (ResolveLabVideo("16"), 12.8, 13.8, 12.0),
+            (ResolveLabVideo("60"), 7.3, 8.2, 12.0),
+            (ResolveLabVideo("77"), 9.2, 9.9, 12.0),
+            (ResolveLabVideo("78"), 8.9, 9.6, 12.0),
+            (Path.Combine(FishingAssetsRoot, "fishing_正常大胖鱼.mp4"), 6.0, 6.8, 15.0),
+            (Path.Combine(FishingAssetsRoot, "fishing_三分钟实录.mp4"), 6.0, 7.2, 12.0),
+        };
+
+        foreach (var (vpath, t0, t1, fps) in cases)
+        {
+            var obsList = ScanWindow(pipeline, vpath, t0, t1, fps);
+            int biteFrames = obsList.Count(o => o.Bite.IsBiting);
+            output.WriteLine($"Bite {Path.GetFileName(vpath)} [{t0}..{t1}s]: biteFrames={biteFrames}/{obsList.Count}");
+            Assert.True(biteFrames > 0, $"Missed bite in {Path.GetFileName(vpath)} [{t0}..{t1}s]");
+        }
+
+        // Explicitly verify #16 big-fish bite triggers via water hook pin WITHOUT button glow
+        var obs16 = ScanWindow(pipeline, ResolveLabVideo("16"), 12.9, 13.6, 15.0);
+        Assert.Contains(obs16, o => o.Bite.IsBiting && o.Bite.HasWaterHookPin && !o.Bite.HasButtonYellowGlow);
+    }
+
+    [Fact]
+    [Trait("Category", "VideoReplay")]
+    public void Video_ReelingTension_RoiLock_AndHardNegatives()
+    {
+        using var pipeline = new FishingPerceptionPipeline(enableLineRegionLock: true);
+
+        var redCases = new (string Prefix, double T0, double T1, double Fps)[]
+        {
+            ("08", 9.0, 10.2, 10.0),
+            ("09", 8.5, 16.5, 8.0),
+            ("27", 11.5, 15.0, 8.0),
+            ("28", 28.5, 29.8, 12.0),
+            ("32", 13.5, 20.5, 8.0),
+            ("65", 16.0, 20.5, 8.0),
+            ("77", 10.2, 13.2, 10.0),
+            ("78", 10.0, 21.0, 8.0),
+        };
+
+        foreach (var (prefix, t0, t1, fps) in redCases)
+        {
+            var obsList = ScanWindow(pipeline, ResolveLabVideo(prefix), t0, t1, fps);
+            int redFrames = obsList.Count(o => o.Tension.Level == TensionLevel.RedDanger);
+            int lockFrames = obsList.Count(o => o.Tension.LockedRoi.HasValue);
+            output.WriteLine($"Tension #{prefix}: redFrames={redFrames}, lockFrames={lockFrames}/{obsList.Count}");
+            Assert.True(redFrames > 0, $"Expected RedDanger in #{prefix}");
+        }
+
+        // Single-round blue-box ROI lock must engage on sustained reeling (#09, #65, #78)
+        foreach (var (prefix, t0, t1) in new[] { ("09", 8.5, 16.0), ("65", 15.5, 20.5), ("78", 10.0, 20.0) })
+        {
+            var obsLock = ScanWindow(pipeline, ResolveLabVideo(prefix), t0, t1, 10.0);
+            Assert.Contains(obsLock, o => o.Tension.LockedRoi.HasValue);
+        }
+
+        // Hard negative #82: dusk sunset red shore across ENTIRE video -> 0 RedDanger FP
+        var obs82 = ScanWindow(pipeline, ResolveLabVideo("82"), 0.0, null, 8.0);
+        int redFp82 = obs82.Count(o => o.Tension.Level == TensionLevel.RedDanger);
+        output.WriteLine($"HardNegative #82 sunset red shore: redFP={redFp82}/{obs82.Count}");
+        Assert.Equal(0, redFp82);
+
+        // Hard negative #85: night golden star rank-up [20.0..end] -> 0 Yellow/Red FP
+        var obs85 = ScanWindow(pipeline, ResolveLabVideo("85"), 20.0, null, 10.0);
+        int starFp85 = obs85.Count(o => o.Tension.Level is TensionLevel.YellowCaution or TensionLevel.RedDanger);
+        output.WriteLine($"HardNegative #85 golden stars: tensionFP={starFp85}/{obs85.Count}");
+        Assert.Equal(0, starFp85);
+    }
+
+    [Theory]
+    [Trait("Category", "VideoReplay")]
+    [InlineData(FishingReelMode.Normal)]
+    [InlineData(FishingReelMode.FastBeta)]
+    public void Video_FullRoundReelAssistReplay_Video32AndFatFish(FishingReelMode mode)
+    {
+        using var pipeline = new FishingPerceptionPipeline(enableLineRegionLock: true);
+
+        // 1. Video #32: big fish full reeling round
+        var obs32 = ScanWindow(pipeline, ResolveLabVideo("32"), 0.0, null, 10.0);
+        var engine32 = new FishingReelAssistEngine(new FishingControlOptions { ReelMode = mode });
+        var cmds32 = new List<FishingActionCommand>();
+        var stages32 = new HashSet<FishingAssistStage>();
+
+        foreach (var obs in obs32)
+        {
+            cmds32.AddRange(engine32.Step(obs));
+            stages32.Add(engine32.Stage);
+        }
+
+        int reelDowns = cmds32.OfType<FishingMouseButtonCommand>().Count(c => c.ReelOnly && c.Pressed);
+        int reelUps = cmds32.OfType<FishingMouseButtonCommand>().Count(c => c.ReelOnly && !c.Pressed);
+        output.WriteLine($"Replay #32 [{mode}]: stages={string.Join(",", stages32)}, rounds={engine32.CompletedRounds}, reelDown={reelDowns}, reelUp={reelUps}, stillHolding={engine32.IsHoldingReel}");
+
+        Assert.Contains(FishingAssistStage.WaitingBite, stages32);
+        Assert.Contains(FishingAssistStage.Hooking, stages32);
+        Assert.Contains(FishingAssistStage.Reeling, stages32);
+        Assert.True(engine32.CompletedRounds >= 1);
+        Assert.True(reelDowns >= 1);
+        Assert.True(reelUps >= 1);
+        Assert.False(engine32.IsHoldingReel, "Left mouse button must be released cleanly after reeling ends");
+
+        // 2. fishing_正常大胖鱼.mp4: single bite hook verification
+        var obsFat = ScanWindow(pipeline, Path.Combine(FishingAssetsRoot, "fishing_正常大胖鱼.mp4"), 0.0, null, 10.0);
+        var engineFat = new FishingReelAssistEngine(new FishingControlOptions { ReelMode = mode });
+        var cmdsFat = new List<FishingActionCommand>();
+        var stagesFat = new HashSet<FishingAssistStage>();
+        foreach (var obs in obsFat)
+        {
+            cmdsFat.AddRange(engineFat.Step(obs));
+            stagesFat.Add(engineFat.Stage);
+        }
+        int hookClicks = cmdsFat.OfType<FishingMouseClickCommand>().Count();
+        output.WriteLine($"Replay 正常大胖鱼 [{mode}]: stages={string.Join(",", stagesFat)}, hookClicks={hookClicks}, stillHolding={engineFat.IsHoldingReel}");
+        Assert.Contains(FishingAssistStage.WaitingBite, stagesFat);
+        Assert.Contains(FishingAssistStage.Hooking, stagesFat);
+        Assert.Equal(1, hookClicks);
+        Assert.False(engineFat.IsHoldingReel);
+    }
+}

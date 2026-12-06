@@ -70,13 +70,19 @@ public interface IAutoFishingService : IBetaModuleService, IVisionPreviewProvide
     string FishingMode { get; set; }
     string TargetShadowFilter { get; set; }
     bool RedLineTapControlEnabled { get; set; }
+    bool AutoEquipRodEnabled { get; set; }
+    bool AutoHookOnBiteEnabled { get; set; }
+    bool EnableLineRegionLock { get; set; }
     bool LandMaskStuckGuardEnabled { get; set; }
     bool StaminaGuardEnabled { get; set; }
     string StateMachineStage { get; }
     string TensionStatusText { get; }
+    string DetectedToolText { get; }
     int CaughtCount { get; }
     int GoldenShadowCount { get; }
     double AvgFrameLatencyMs { get; }
+    Task Completion { get; }
+    void RequestStop(long deadlineMs);
 }
 
 // 6. 自动赶海 (T09)

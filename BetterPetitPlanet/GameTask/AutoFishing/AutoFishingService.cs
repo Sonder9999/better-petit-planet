@@ -1,0 +1,733 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Drawing;
+using System.Drawing.Imaging;
+using System.IO;
+using System.Linq;
+using System.Runtime.InteropServices;
+using System.Threading;
+using System.Threading.Tasks;
+using BetterPetitPlanet.Core.Beta;
+using BetterPetitPlanet.Core.Config;
+using BetterPetitPlanet.Core.Process;
+using Microsoft.Extensions.Logging;
+using OpenCvSharp;
+using OpenCvSharp.Extensions;
+using Vanara.PInvoke;
+
+namespace BetterPetitPlanet.GameTask.AutoFishing;
+
+/// <summary>
+/// Live auto-fishing assistant service (Part 1: Rod detection + Auto-Equip + Bite Hook + Normal/Fast Reeling).
+/// Runs a guarded background capture/perception loop with dynamic 33ms/8ms polling and guaranteed input release.
+/// </summary>
+public sealed class AutoFishingService : IAutoFishingService, IDisposable
+{
+    public const string ReelModeNormalLabel = "常规收杆 (稳健)";
+    public const string ReelModeFastBetaLabel = "快速收杆 (Beta · 红线强冲)";
+
+    private const int VkF12 = 0x7B;
+
+    private readonly IConfigService _configService;
+    private readonly GameProcessDetector _processDetector;
+    private readonly ILogger<AutoFishingService> _logger;
+    private readonly InputOwner _inputOwner = new("AutoFishing");
+    private readonly SemaphoreSlim _lifecycleLock = new(1, 1);
+    private readonly object _stateLock = new();
+
+    private CancellationTokenSource? _cts;
+    private Task? _loopTask;
+    private Task _completion = Task.CompletedTask;
+    private int _closing;
+
+    private volatile bool _isRunning;
+    private volatile bool _showRoiOverlay = true;
+    private volatile bool _mouseLeftHeld;
+    private string _statusText = "就绪 · 装备鱼竿抛竿后自动检测咬钩并控线收杆（F12 急停）";
+    private string _stateMachineStage = "待机";
+    private string _tensionStatusText = "未进入收杆";
+    private string _detectedToolText = "未检测";
+    private int _caughtCount;
+    private int _goldenShadowCount;
+    private double _avgFrameLatencyMs;
+    private VisionPreviewSnapshot _previewSnapshot;
+    private Mat? _lastFrameClone;
+
+    private string _fishingMode;
+    private string _targetShadowFilter;
+    private bool _redLineTapControlEnabled;
+    private bool _landMaskStuckGuardEnabled;
+    private bool _staminaGuardEnabled;
+    private bool _autoEquipRodEnabled;
+    private bool _autoHookOnBiteEnabled;
+    private bool _enableLineRegionLock;
+
+    public BetaModuleDescriptor Descriptor { get; } = new(
+        "auto-fishing",
+        "自动钓鱼",
+        "Beta · 日常自动化",
+        "已接入 · 鱼竿与收杆",
+        "BetterPetitPlanet.GameTask.AutoFishing",
+        true);
+
+    public bool IsRunning => _isRunning;
+    public string StatusText => Volatile.Read(ref _statusText);
+    public Task Completion => Volatile.Read(ref _completion);
+
+    public event EventHandler? StateChanged;
+
+    public AutoFishingService(
+        IConfigService configService,
+        GameProcessDetector processDetector,
+        ILogger<AutoFishingService> logger)
+    {
+        _configService = configService;
+        _processDetector = processDetector;
+        _logger = logger;
+
+        var cfg = _configService.Config.AutoFishing;
+        _fishingMode = cfg.ReelMode == "FastBeta" ? ReelModeFastBetaLabel : ReelModeNormalLabel;
+        _targetShadowFilter = cfg.ShadowFilter;
+        _redLineTapControlEnabled = cfg.ReelMode == "FastBeta";
+        _autoEquipRodEnabled = cfg.AutoEquipRodEnabled;
+        _autoHookOnBiteEnabled = cfg.AutoHookOnBiteEnabled;
+        _enableLineRegionLock = cfg.EnableLineRegionLock;
+        _landMaskStuckGuardEnabled = false;
+        _staminaGuardEnabled = false;
+
+        _previewSnapshot = BuildIdlePreview();
+    }
+
+    public string FishingMode
+    {
+        get => _fishingMode;
+        set
+        {
+            if (_fishingMode == value) return;
+            _fishingMode = value;
+            bool isFast = value == ReelModeFastBetaLabel;
+            _redLineTapControlEnabled = isFast;
+            _configService.Config.AutoFishing.ReelMode = isFast ? "FastBeta" : "Normal";
+            _configService.Save();
+            NotifyStateChanged();
+        }
+    }
+
+    public string TargetShadowFilter
+    {
+        get => _targetShadowFilter;
+        set
+        {
+            if (_targetShadowFilter == value) return;
+            _targetShadowFilter = value;
+            _configService.Config.AutoFishing.ShadowFilter = value;
+            _configService.Save();
+            NotifyStateChanged();
+        }
+    }
+
+    public bool RedLineTapControlEnabled
+    {
+        get => _redLineTapControlEnabled;
+        set
+        {
+            if (_redLineTapControlEnabled == value) return;
+            _redLineTapControlEnabled = value;
+            _fishingMode = value ? ReelModeFastBetaLabel : ReelModeNormalLabel;
+            _configService.Config.AutoFishing.ReelMode = value ? "FastBeta" : "Normal";
+            _configService.Save();
+            NotifyStateChanged();
+        }
+    }
+
+    public bool AutoEquipRodEnabled
+    {
+        get => _autoEquipRodEnabled;
+        set
+        {
+            if (_autoEquipRodEnabled == value) return;
+            _autoEquipRodEnabled = value;
+            _configService.Config.AutoFishing.AutoEquipRodEnabled = value;
+            _configService.Save();
+            NotifyStateChanged();
+        }
+    }
+
+    public bool AutoHookOnBiteEnabled
+    {
+        get => _autoHookOnBiteEnabled;
+        set
+        {
+            if (_autoHookOnBiteEnabled == value) return;
+            _autoHookOnBiteEnabled = value;
+            _configService.Config.AutoFishing.AutoHookOnBiteEnabled = value;
+            _configService.Save();
+            NotifyStateChanged();
+        }
+    }
+
+    public bool EnableLineRegionLock
+    {
+        get => _enableLineRegionLock;
+        set
+        {
+            if (_enableLineRegionLock == value) return;
+            _enableLineRegionLock = value;
+            _configService.Config.AutoFishing.EnableLineRegionLock = value;
+            _configService.Save();
+            NotifyStateChanged();
+        }
+    }
+
+    public bool LandMaskStuckGuardEnabled
+    {
+        get => _landMaskStuckGuardEnabled;
+        set { _landMaskStuckGuardEnabled = value; NotifyStateChanged(); }
+    }
+
+    public bool StaminaGuardEnabled
+    {
+        get => _staminaGuardEnabled;
+        set { _staminaGuardEnabled = value; NotifyStateChanged(); }
+    }
+
+    public bool ShowRoiOverlay
+    {
+        get => _showRoiOverlay;
+        set { _showRoiOverlay = value; NotifyStateChanged(); }
+    }
+
+    public string StateMachineStage => Volatile.Read(ref _stateMachineStage);
+    public string TensionStatusText => Volatile.Read(ref _tensionStatusText);
+    public string DetectedToolText => Volatile.Read(ref _detectedToolText);
+    public int CaughtCount => Volatile.Read(ref _caughtCount);
+    public int GoldenShadowCount => Volatile.Read(ref _goldenShadowCount);
+    public double AvgFrameLatencyMs => Volatile.Read(ref _avgFrameLatencyMs);
+
+    public VisionPreviewSnapshot GetPreviewSnapshot()
+    {
+        lock (_stateLock)
+            return _previewSnapshot;
+    }
+
+    public async Task<string> StartAsync(CancellationToken cancellationToken = default)
+    {
+        if (Volatile.Read(ref _closing) != 0)
+            return "程序正在退出，无法启动自动钓鱼。";
+
+        await _lifecycleLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            if (_isRunning)
+                return StatusText;
+
+            _cts = new CancellationTokenSource();
+            _isRunning = true;
+            _caughtCount = 0;
+            _goldenShadowCount = 0;
+            _statusText = $"运行中 · {(_fishingMode == ReelModeFastBetaLabel ? "快速收杆 (Beta)" : "常规收杆")} · 按 F12 急停";
+            _stateMachineStage = "监测鱼竿与咬钩";
+            NotifyStateChanged();
+
+            var token = _cts.Token;
+            _loopTask = Task.Run(() => RunLoop(token), CancellationToken.None);
+            _completion = _loopTask;
+            return _statusText;
+        }
+        finally
+        {
+            _lifecycleLock.Release();
+        }
+    }
+
+    public async Task<string> StopAsync(CancellationToken cancellationToken = default)
+    {
+        await _lifecycleLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            if (!_isRunning && _loopTask is null)
+            {
+                _statusText = "已停止 · 自动钓鱼待机中";
+                NotifyStateChanged();
+                return _statusText;
+            }
+
+            _cts?.Cancel();
+            if (_loopTask is { } task)
+            {
+                try { await task.WaitAsync(TimeSpan.FromSeconds(2), cancellationToken).ConfigureAwait(false); }
+                catch { /* best effort */ }
+            }
+
+            ReleaseLeftMouseSafe();
+            HardwareInputSimulator.ReleaseOwnedKeys(_inputOwner);
+            _cts?.Dispose();
+            _cts = null;
+            _loopTask = null;
+            _isRunning = false;
+            _stateMachineStage = "已停止";
+            _tensionStatusText = "未进入收杆";
+            _statusText = "已停止 · 已安全释放所有键鼠输入";
+            NotifyStateChanged();
+            return _statusText;
+        }
+        finally
+        {
+            _lifecycleLock.Release();
+        }
+    }
+
+    public void RequestStop(long deadlineMs)
+    {
+        Interlocked.Exchange(ref _closing, 1);
+        _cts?.Cancel();
+        ReleaseLeftMouseSafe();
+        HardwareInputSimulator.ReleaseOwnedKeys(_inputOwner);
+    }
+
+    public Task<string> CaptureSnapshotAsync(CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            string dir = Path.Combine(AppContext.BaseDirectory, "data", "snapshots");
+            Directory.CreateDirectory(dir);
+            string file = Path.Combine(dir, $"fishing_{DateTime.Now:yyyyMMdd_HHmmss}.png");
+
+            Mat? frameToSave = null;
+            lock (_stateLock)
+            {
+                if (_lastFrameClone is not null && !_lastFrameClone.Empty())
+                    frameToSave = _lastFrameClone.Clone();
+            }
+
+            if (frameToSave is null)
+            {
+                IntPtr hwnd = _processDetector.FindMainWindowHandle();
+                if (hwnd == IntPtr.Zero)
+                    return Task.FromResult("未检测到《星布谷地》游戏窗口，无法截图留档。");
+                frameToSave = CaptureClientFrame(hwnd, out _);
+            }
+
+            if (frameToSave is null || frameToSave.Empty())
+                return Task.FromResult("游戏画面捕获失败（窗口可能已最小化）。");
+
+            using (frameToSave)
+            {
+                Cv2.ImEncode(".png", frameToSave, out byte[] bytes);
+                File.WriteAllBytes(file, bytes);
+            }
+
+            return Task.FromResult($"已保存钓鱼画面快照：{file}");
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "保存钓鱼快照失败");
+            return Task.FromResult($"截图失败：{ex.Message}");
+        }
+    }
+
+    private void RunLoop(CancellationToken ct)
+    {
+        try
+        {
+            using var pipeline = new FishingPerceptionPipeline(enableLineRegionLock: _enableLineRegionLock);
+            var engine = new FishingReelAssistEngine(BuildCurrentOptions());
+
+            var clock = Stopwatch.StartNew();
+            int pollIntervalMs = 33;
+            double emaLatency = 0.0;
+            long lastUiNotifyMs = 0;
+
+            while (!ct.IsCancellationRequested)
+            {
+                // Global F12 emergency stop check
+                if ((GetAsyncKeyState(VkF12) & 0x8000) != 0)
+                {
+                    _logger.LogInformation("自动钓鱼检测到 F12 急停热键");
+                    _statusText = "已急停 (F12) · 已安全释放键鼠";
+                    break;
+                }
+
+                IntPtr hwnd = _processDetector.FindMainWindowHandle();
+                bool isFg = hwnd != IntPtr.Zero && _processDetector.IsGameForeground();
+
+                if (!isFg)
+                {
+                    if (_mouseLeftHeld)
+                        ReleaseLeftMouseSafe();
+                    var resetCmds = engine.Reset();
+                    foreach (var c in resetCmds)
+                    {
+                        if (c is FishingSetIntervalCommand si) pollIntervalMs = si.IntervalMs;
+                    }
+                    pipeline.ResetRound();
+
+                    if (clock.ElapsedMilliseconds - lastUiNotifyMs >= 250)
+                    {
+                        _stateMachineStage = hwnd == IntPtr.Zero ? "等待游戏启动" : "游戏未在前台 (已暂停输入)";
+                        _tensionStatusText = "前台守护暂停";
+                        lastUiNotifyMs = clock.ElapsedMilliseconds;
+                        NotifyStateChanged();
+                    }
+
+                    Thread.Sleep(120);
+                    continue;
+                }
+
+                // Sync live config changes (e.g. user toggles Normal <-> FastBeta while running)
+                engine.Options = BuildCurrentOptions();
+
+                long frameStartMs = clock.ElapsedMilliseconds;
+                using Mat? frame = CaptureClientFrame(hwnd, out var clientRect);
+                if (frame is null || frame.Empty())
+                {
+                    Thread.Sleep(50);
+                    continue;
+                }
+
+                var obs = pipeline.Analyze(frame, frameStartMs);
+                var cmds = engine.Step(obs);
+
+                foreach (var cmd in cmds)
+                {
+                    if (cmd is FishingSetIntervalCommand si)
+                    {
+                        pollIntervalMs = Math.Clamp(si.IntervalMs, 8, 100);
+                    }
+                    else
+                    {
+                        ExecuteActionCommand(cmd, clientRect);
+                    }
+                }
+
+                double frameMs = clock.ElapsedMilliseconds - frameStartMs;
+                emaLatency = emaLatency <= 0.01 ? frameMs : (emaLatency * 0.85 + frameMs * 0.15);
+
+                if (clock.ElapsedMilliseconds - lastUiNotifyMs >= 100)
+                {
+                    UpdateLiveTelemetry(frame, obs, engine, emaLatency, pollIntervalMs);
+                    lastUiNotifyMs = clock.ElapsedMilliseconds;
+                    NotifyStateChanged();
+                }
+
+                int sleepMs = Math.Max(1, pollIntervalMs - (int)(clock.ElapsedMilliseconds - frameStartMs));
+                Thread.Sleep(sleepMs);
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "自动钓鱼运行循环异常");
+            _statusText = $"运行异常：{ex.Message}";
+        }
+        finally
+        {
+            ReleaseLeftMouseSafe();
+            HardwareInputSimulator.ReleaseOwnedKeys(_inputOwner);
+            _isRunning = false;
+            NotifyStateChanged();
+        }
+    }
+
+    private FishingControlOptions BuildCurrentOptions() => new()
+    {
+        ReelMode = _fishingMode == ReelModeFastBetaLabel ? FishingReelMode.FastBeta : FishingReelMode.Normal,
+        AutoEquipRodEnabled = _autoEquipRodEnabled,
+        AutoHookOnBiteEnabled = _autoHookOnBiteEnabled,
+        EnableLineRegionLock = _enableLineRegionLock
+    };
+
+    private void UpdateLiveTelemetry(
+        Mat frame,
+        FishingFrameObservation obs,
+        FishingReelAssistEngine engine,
+        double latencyMs,
+        int intervalMs)
+    {
+        _avgFrameLatencyMs = latencyMs;
+        _caughtCount = engine.CompletedRounds;
+        _detectedToolText = FormatToolName(obs.CurrentTool);
+        _stateMachineStage = FormatStage(engine.Stage);
+        _tensionStatusText = FormatTensionStatus(obs.Tension, engine);
+
+        var boxes = new List<VisionOverlayBox>();
+        double w = Math.Max(1, obs.FrameWidth);
+        double h = Math.Max(1, obs.FrameHeight);
+
+        if (obs.Bite.HookBbox is { } hb)
+        {
+            boxes.Add(new VisionOverlayBox(
+                "bite-hook",
+                "咬钩 · 黄色鱼钩",
+                hb.X / w, hb.Y / h, hb.Width / w, hb.Height / h,
+                "#F59E0B"));
+        }
+        else if (obs.Bite.HasButtonYellowGlow)
+        {
+            var r = FishingBiteDetector.BiteButtonRoi;
+            boxes.Add(new VisionOverlayBox(
+                "bite-btn",
+                "咬钩 · 右下角黄光",
+                r.X1, r.Y1, r.X2 - r.X1, r.Y2 - r.Y1,
+                "#F59E0B"));
+        }
+
+        if (obs.Tension.LockedRoi is { } lockRoi)
+        {
+            boxes.Add(new VisionOverlayBox(
+                "tension-lock",
+                "蓝框锁定 ROI",
+                lockRoi.X / w, lockRoi.Y / h, lockRoi.Width / w, lockRoi.Height / h,
+                "#38BDF8",
+                IsDashed: true));
+        }
+
+        if (obs.Tension.PrimaryLine is { } line)
+        {
+            int lx = Math.Min(line.X1, line.X2);
+            int ly = Math.Min(line.Y1, line.Y2);
+            int lw = Math.Max(12, Math.Abs(line.X2 - line.X1));
+            int lh = Math.Max(12, Math.Abs(line.Y2 - line.Y1));
+            string color = obs.Tension.Level switch
+            {
+                TensionLevel.RedDanger => "#F43F5E",
+                TensionLevel.YellowCaution => "#F59E0B",
+                _ => "#34D399"
+            };
+            boxes.Add(new VisionOverlayBox(
+                "tension-line",
+                $"张力线 · {obs.Tension.Level}",
+                lx / w, ly / h, lw / w, lh / h,
+                color));
+        }
+
+        if (obs.ToolWheel.IsOpen)
+        {
+            var rodSlot = obs.ToolWheel.SafeSlots.FirstOrDefault(s => s.Tool == FishingToolType.FishingRod);
+            if (rodSlot?.NormCenter is { } nc)
+            {
+                boxes.Add(new VisionOverlayBox(
+                    "wheel-rod",
+                    $"轮盘鱼竿 #{rodSlot.SlotIndex}",
+                    Math.Clamp(nc.X - 0.03, 0, 0.94),
+                    Math.Clamp(nc.Y - 0.05, 0, 0.90),
+                    0.06, 0.10,
+                    "#34D399"));
+            }
+        }
+
+        string modeTag = _fishingMode == ReelModeFastBetaLabel ? "快速收杆(Beta)" : "常规收杆";
+        var snap = new VisionPreviewSnapshot(
+            "实时视觉识别画框预览 (鱼竿与收杆)",
+            $"LIVE · {obs.FrameWidth}×{obs.FrameHeight} · {latencyMs:0.0} ms · {intervalMs}ms 轮询 · {modeTag}",
+            $"工具: {_detectedToolText} | 阶段: {_stateMachineStage} | 张力: {_tensionStatusText}",
+            boxes);
+
+        lock (_stateLock)
+        {
+            _previewSnapshot = snap;
+            _lastFrameClone?.Dispose();
+            _lastFrameClone = frame.Clone();
+        }
+    }
+
+    private void ExecuteActionCommand(FishingActionCommand cmd, NativeClientRect clientRect)
+    {
+        if (!_processDetector.IsGameForeground())
+        {
+            ReleaseLeftMouseSafe();
+            return;
+        }
+
+        switch (cmd)
+        {
+            case FishingMouseButtonCommand mb:
+                SetLeftMouse(mb.Pressed);
+                break;
+
+            case FishingMouseClickCommand click:
+                SetLeftMouse(true);
+                Thread.Sleep(Math.Clamp(click.HoldMs, 20, 120));
+                SetLeftMouse(false);
+                break;
+
+            case FishingMouseMoveNormalizedCommand move:
+                int sx = clientRect.Left + (int)Math.Round(move.NormX * clientRect.Width);
+                int sy = clientRect.Top + (int)Math.Round(move.NormY * clientRect.Height);
+                SetCursorPos(sx, sy);
+                break;
+
+            case FishingKeyTapCommand key:
+                ushort sc = HardwareInputSimulator.GetScancode(key.KeyName);
+                ushort vk = HardwareInputSimulator.GetVirtualKey(key.KeyName);
+                if (sc != 0 || vk != 0)
+                {
+                    if (HardwareInputSimulator.SendKey(_inputOwner, sc, vk, isKeyUp: false))
+                    {
+                        Thread.Sleep(Math.Clamp(key.HoldMs, 25, 150));
+                        HardwareInputSimulator.SendKey(_inputOwner, sc, vk, isKeyUp: true);
+                    }
+                }
+                break;
+        }
+    }
+
+    private void SetLeftMouse(bool pressed)
+    {
+        if (pressed == _mouseLeftHeld) return;
+        if (pressed && !_processDetector.IsGameForeground()) return;
+
+        var input = new User32.INPUT
+        {
+            type = User32.INPUTTYPE.INPUT_MOUSE,
+            mi = new User32.MOUSEINPUT
+            {
+                dwFlags = pressed
+                    ? User32.MOUSEEVENTF.MOUSEEVENTF_LEFTDOWN
+                    : User32.MOUSEEVENTF.MOUSEEVENTF_LEFTUP
+            }
+        };
+        User32.SendInput(1, new[] { input }, Marshal.SizeOf<User32.INPUT>());
+        _mouseLeftHeld = pressed;
+    }
+
+    private void ReleaseLeftMouseSafe()
+    {
+        if (!_mouseLeftHeld) return;
+        try
+        {
+            var input = new User32.INPUT
+            {
+                type = User32.INPUTTYPE.INPUT_MOUSE,
+                mi = new User32.MOUSEINPUT
+                {
+                    dwFlags = User32.MOUSEEVENTF.MOUSEEVENTF_LEFTUP
+                }
+            };
+            User32.SendInput(1, new[] { input }, Marshal.SizeOf<User32.INPUT>());
+        }
+        catch { /* ignore */ }
+        finally
+        {
+            _mouseLeftHeld = false;
+        }
+    }
+
+    private static string FormatToolName(CurrentToolResult tool)
+    {
+        if (!tool.TabVisible) return "抛竿/收杆中 (Tab 隐藏)";
+        return tool.Tool switch
+        {
+            FishingToolType.FishingRod => $"鱼竿 ({tool.Confidence:P0})",
+            FishingToolType.BugNet => "捕虫网",
+            FishingToolType.BeachClamp => "赶海夹",
+            FishingToolType.Axe => "斧头",
+            FishingToolType.Hands => "空手",
+            FishingToolType.Empty => "空槽位",
+            _ => "未装备鱼竿"
+        };
+    }
+
+    private static string FormatStage(FishingAssistStage stage) => stage switch
+    {
+        FishingAssistStage.Idle => "待机 · 监测鱼竿",
+        FishingAssistStage.EquippingRod => "Tab 轮盘自动切鱼竿",
+        FishingAssistStage.WaitingBite => "浮漂入水 · 8ms 监测咬钩",
+        FishingAssistStage.Hooking => "咬钩提竿",
+        FishingAssistStage.Reeling => "大鱼拉扯 · 自动控线收杆",
+        FishingAssistStage.Settling => "收杆结算",
+        _ => "待机"
+    };
+
+    private static string FormatTensionStatus(TensionResult tension, FishingReelAssistEngine engine)
+    {
+        if (engine.Stage != FishingAssistStage.Reeling && !tension.IsReelIconPresent)
+            return "未进入收杆";
+
+        string levelLabel = tension.Level switch
+        {
+            TensionLevel.RedDanger => "红线危险",
+            TensionLevel.YellowCaution => "黄线警戒",
+            _ => "白线安全"
+        };
+        string phaseLabel = engine.TensionPhase switch
+        {
+            TensionPhase.StartupHold => "起手保护长按",
+            TensionPhase.Holding => "持续长按",
+            TensionPhase.PulseRelease => "点放泄压(松开)",
+            TensionPhase.PulseTap => "点放收线(轻点)",
+            _ => "待机"
+        };
+        return $"{levelLabel} · {phaseLabel}";
+    }
+
+    private VisionPreviewSnapshot BuildIdlePreview() => new(
+        "实时视觉识别画框预览 (鱼竿与收杆)",
+        $"就绪 · {(_fishingMode == ReelModeFastBetaLabel ? "快速收杆 (Beta)" : "常规收杆")} · 等待启动",
+        "双通道咬钩检测：水面黄色鱼钩(主) + 右下角大黄光(副)；支持常规/快速两种张力收杆模式",
+        Array.Empty<VisionOverlayBox>());
+
+    private void NotifyStateChanged() => StateChanged?.Invoke(this, EventArgs.Empty);
+
+    public void Dispose()
+    {
+        RequestStop(Environment.TickCount64 + 500);
+        lock (_stateLock)
+        {
+            _lastFrameClone?.Dispose();
+            _lastFrameClone = null;
+        }
+        _lifecycleLock.Dispose();
+    }
+
+    private static Mat? CaptureClientFrame(IntPtr hwnd, out NativeClientRect clientRect)
+    {
+        clientRect = ReadClientRect(hwnd);
+        if (clientRect.Width <= 0 || clientRect.Height <= 0)
+            return null;
+
+        using var bmp = new Bitmap(clientRect.Width, clientRect.Height, PixelFormat.Format24bppRgb);
+        using (var g = Graphics.FromImage(bmp))
+        {
+            g.CopyFromScreen(
+                clientRect.Left,
+                clientRect.Top,
+                0,
+                0,
+                new System.Drawing.Size(clientRect.Width, clientRect.Height),
+                CopyPixelOperation.SourceCopy);
+        }
+        return BitmapConverter.ToMat(bmp);
+    }
+
+    private static NativeClientRect ReadClientRect(IntPtr hwnd)
+    {
+        if (!GetClientRect(hwnd, out var rc)) return default;
+        var pt = new NativePoint { X = 0, Y = 0 };
+        if (!ClientToScreen(hwnd, ref pt)) return default;
+        return new NativeClientRect(pt.X, pt.Y, rc.Right - rc.Left, rc.Bottom - rc.Top);
+    }
+
+    private readonly record struct NativeClientRect(int Left, int Top, int Width, int Height);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetClientRect(IntPtr hWnd, out NativeRect lpRect);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool ClientToScreen(IntPtr hWnd, ref NativePoint lpPoint);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool SetCursorPos(int x, int y);
+
+    [DllImport("user32.dll")]
+    private static extern short GetAsyncKeyState(int vKey);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct NativeRect { public int Left, Top, Right, Bottom; }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct NativePoint { public int X, Y; }
+}

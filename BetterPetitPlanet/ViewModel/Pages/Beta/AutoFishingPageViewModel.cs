@@ -1,6 +1,9 @@
+using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
+using System.Windows;
 using BetterPetitPlanet.Core.Beta;
+using BetterPetitPlanet.GameTask.AutoFishing;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 
@@ -10,22 +13,24 @@ public partial class AutoFishingPageViewModel : ObservableObject
 {
     private readonly IAutoFishingService _service;
 
-    public IReadOnlyList<string> FishingModes { get; } = ["沿岸寻鱼巡航", "定点挂机钓鱼"];
-    public IReadOnlyList<string> ShadowFilters { get; } = ["金色优先 + 全钓", "仅金色鱼影", "五条小鱼群优先"];
+    public IReadOnlyList<string> FishingModes { get; } =
+    [
+        AutoFishingService.ReelModeNormalLabel,
+        AutoFishingService.ReelModeFastBetaLabel
+    ];
 
     [ObservableProperty] private string _fishingMode;
-    [ObservableProperty] private string _targetShadowFilter;
-    [ObservableProperty] private bool _redLineTapControlEnabled;
-    [ObservableProperty] private bool _landMaskStuckGuardEnabled;
-    [ObservableProperty] private bool _staminaGuardEnabled;
+    [ObservableProperty] private bool _autoEquipRodEnabled;
+    [ObservableProperty] private bool _autoHookOnBiteEnabled;
+    [ObservableProperty] private bool _enableLineRegionLock;
     [ObservableProperty] private bool _showRoiOverlay;
     [ObservableProperty] private string _statusMessage;
     [ObservableProperty] private bool _isRunning;
 
     public string StateMachineStage => _service.StateMachineStage;
     public string TensionStatusText => _service.TensionStatusText;
+    public string DetectedToolText => _service.DetectedToolText;
     public int CaughtCount => _service.CaughtCount;
-    public int GoldenShadowCount => _service.GoldenShadowCount;
     public string AvgLatencyText => $"{_service.AvgFrameLatencyMs:0.0}ms";
     public VisionPreviewSnapshot Preview => _service.GetPreviewSnapshot();
 
@@ -33,34 +38,57 @@ public partial class AutoFishingPageViewModel : ObservableObject
     {
         _service = service;
         _fishingMode = service.FishingMode;
-        _targetShadowFilter = service.TargetShadowFilter;
-        _redLineTapControlEnabled = service.RedLineTapControlEnabled;
-        _landMaskStuckGuardEnabled = service.LandMaskStuckGuardEnabled;
-        _staminaGuardEnabled = service.StaminaGuardEnabled;
+        _autoEquipRodEnabled = service.AutoEquipRodEnabled;
+        _autoHookOnBiteEnabled = service.AutoHookOnBiteEnabled;
+        _enableLineRegionLock = service.EnableLineRegionLock;
         _showRoiOverlay = service.ShowRoiOverlay;
         _statusMessage = service.StatusText;
         _isRunning = service.IsRunning;
+
+        _service.StateChanged += OnServiceStateChanged;
+    }
+
+    private void OnServiceStateChanged(object? sender, EventArgs e)
+    {
+        var dispatcher = Application.Current?.Dispatcher;
+        if (dispatcher is not null && !dispatcher.CheckAccess())
+        {
+            dispatcher.BeginInvoke(RefreshFromService);
+            return;
+        }
+        RefreshFromService();
+    }
+
+    private void RefreshFromService()
+    {
+        IsRunning = _service.IsRunning;
+        StatusMessage = _service.StatusText;
+        OnPropertyChanged(nameof(StateMachineStage));
+        OnPropertyChanged(nameof(TensionStatusText));
+        OnPropertyChanged(nameof(DetectedToolText));
+        OnPropertyChanged(nameof(CaughtCount));
+        OnPropertyChanged(nameof(AvgLatencyText));
+        OnPropertyChanged(nameof(Preview));
     }
 
     partial void OnFishingModeChanged(string value) => _service.FishingMode = value;
-    partial void OnTargetShadowFilterChanged(string value) => _service.TargetShadowFilter = value;
-    partial void OnRedLineTapControlEnabledChanged(bool value) => _service.RedLineTapControlEnabled = value;
-    partial void OnLandMaskStuckGuardEnabledChanged(bool value) => _service.LandMaskStuckGuardEnabled = value;
-    partial void OnStaminaGuardEnabledChanged(bool value) => _service.StaminaGuardEnabled = value;
+    partial void OnAutoEquipRodEnabledChanged(bool value) => _service.AutoEquipRodEnabled = value;
+    partial void OnAutoHookOnBiteEnabledChanged(bool value) => _service.AutoHookOnBiteEnabled = value;
+    partial void OnEnableLineRegionLockChanged(bool value) => _service.EnableLineRegionLock = value;
     partial void OnShowRoiOverlayChanged(bool value) => _service.ShowRoiOverlay = value;
 
     [RelayCommand]
     private async Task StartFishingAsync()
     {
         StatusMessage = await _service.StartAsync();
-        IsRunning = _service.IsRunning;
+        RefreshFromService();
     }
 
     [RelayCommand]
     private async Task EmergencyStopAsync()
     {
         StatusMessage = await _service.StopAsync();
-        IsRunning = _service.IsRunning;
+        RefreshFromService();
     }
 
     [RelayCommand]

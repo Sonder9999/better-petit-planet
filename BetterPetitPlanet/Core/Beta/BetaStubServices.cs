@@ -83,17 +83,23 @@ public sealed class StubAutoFishingService : BetaModuleStubBase, IAutoFishingSer
         "auto-fishing", "自动钓鱼", "Beta · 日常自动化", "Beta · M1 14/14", "petit_fishing", false))
     { }
 
-    public string FishingMode { get; set; } = "沿岸寻鱼巡航";
+    public string FishingMode { get; set; } = "常规收杆 (稳健)";
     public string TargetShadowFilter { get; set; } = "金色优先 + 全钓";
-    public bool RedLineTapControlEnabled { get; set; } = true;
+    public bool RedLineTapControlEnabled { get; set; } = false;
+    public bool AutoEquipRodEnabled { get; set; } = true;
+    public bool AutoHookOnBiteEnabled { get; set; } = true;
+    public bool EnableLineRegionLock { get; set; } = true;
     public bool LandMaskStuckGuardEnabled { get; set; } = true;
     public bool StaminaGuardEnabled { get; set; } = true;
     public string StateMachineStage => "状态: 张力拉扯（预览）";
     public string TensionStatusText => "安全白线 · 长按左键";
+    public string DetectedToolText => "鱼竿 (预览)";
     public int CaughtCount => 24;
     public int GoldenShadowCount => 3;
     public double AvgFrameLatencyMs => 14.3;
     public bool ShowRoiOverlay { get; set; } = true;
+    public Task Completion => Task.CompletedTask;
+    public void RequestStop(long deadlineMs) { }
 
     public VisionPreviewSnapshot GetPreviewSnapshot() => new(
         "实时视觉识别画框预览 (自动钓鱼)",

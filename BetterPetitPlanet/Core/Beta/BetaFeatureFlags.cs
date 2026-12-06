@@ -13,7 +13,7 @@ public static class BetaFeatureFlags
     public static bool MinimapNavigation => false;
 
     // Beta · 日常自动化
-    public static bool AutoFishing => false;
+    public static bool AutoFishing => true;
     public static bool Beachcombing => false;
     public static bool BugCatching => false;
     public static bool TreeFlowerFarm => false;

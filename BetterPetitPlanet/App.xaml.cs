@@ -10,6 +10,7 @@ using BetterPetitPlanet.Core.Config;
 using BetterPetitPlanet.Core.Process;
 using BetterPetitPlanet.Core.Services;
 using BetterPetitPlanet.GameTask;
+using BetterPetitPlanet.GameTask.AutoFishing;
 using BetterPetitPlanet.GameTask.AutoPick;
 using BetterPetitPlanet.GameTask.AutoPick.Ocr;
 using BetterPetitPlanet.GameTask.Music.Instrument;
@@ -48,6 +49,7 @@ public partial class App : Application
     private MusicOverlayPresenter? _overlay;
     private IRhythmGameService? _rhythmGame;
     private IMapScannerService? _mapScanner;
+    private IAutoFishingService? _autoFishing;
     private IConfigService? _configuration;
     private int _shutdownBudgetMs = 2000;
     private int _closing;
@@ -69,6 +71,7 @@ public partial class App : Application
             new("Music session", deadline => _musicSession?.RequestStop(deadline), () => _musicSession?.Completion ?? Task.CompletedTask),
             new("Rhythm game", deadline => _rhythmGame?.RequestStop(deadline), () => _rhythmGame?.Completion ?? Task.CompletedTask),
             new("Map scanner", deadline => _mapScanner?.RequestStop(deadline), () => _mapScanner?.Completion ?? Task.CompletedTask),
+            new("Auto fishing", deadline => _autoFishing?.RequestStop(deadline), () => _autoFishing?.Completion ?? Task.CompletedTask),
             new("Pickup", deadline => _pickup?.RequestStop(deadline), () => _pickup?.Completion ?? Task.CompletedTask),
             new("Capture", deadline => _capture?.RequestStop(deadline), () => _capture?.Completion ?? Task.CompletedTask),
             new("Playback", deadline => _playback?.RequestShutdown(deadline), () => _playback?.Completion ?? Task.CompletedTask)
@@ -199,7 +202,7 @@ public partial class App : Application
             services.AddSingleton<IMapScannerService, MapScannerService>();
             services.AddSingleton<IModelingPreviewService, StubModelingPreviewService>();
             services.AddSingleton<IMinimapNavigationService, StubMinimapNavigationService>();
-            services.AddSingleton<IAutoFishingService, StubAutoFishingService>();
+            services.AddSingleton<IAutoFishingService, AutoFishingService>();
             services.AddSingleton<IBeachcombingService, StubBeachcombingService>();
             services.AddSingleton<IBugCatchingService, StubBugCatchingService>();
             services.AddSingleton<ITreeFlowerFarmService, StubTreeFlowerFarmService>();
@@ -299,6 +302,7 @@ public partial class App : Application
 
             _rhythmGame = _host.Services.GetRequiredService<IRhythmGameService>();
             _mapScanner = _host.Services.GetRequiredService<IMapScannerService>();
+            _autoFishing = _host.Services.GetRequiredService<IAutoFishingService>();
 
             // Pre-resolve ViewModels that listen to background trigger/hotkey events
             _host.Services.GetRequiredService<TriggerSettingsPageViewModel>();

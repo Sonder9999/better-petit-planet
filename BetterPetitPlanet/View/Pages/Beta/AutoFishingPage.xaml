@@ -11,20 +11,20 @@
                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                     <TextBlock FontSize="20" FontWeight="SemiBold"
                                Foreground="{DynamicResource TextFillColorPrimaryBrush}"
-                               Text="自动钓鱼 (petit_fishing)" />
+                               Text="自动钓鱼 (鱼竿检测与张力收杆)" />
                     <Border Margin="10,0,0,0" Padding="7,2" VerticalAlignment="Center"
                             Background="{DynamicResource BppGreenTintBrush}" CornerRadius="4">
                         <TextBlock FontSize="11" FontWeight="SemiBold"
-                                   Foreground="{DynamicResource BppGreenBrush}" Text="M1 14/14 离线通过" />
+                                   Foreground="{DynamicResource BppGreenBrush}" Text="已接入 · 常规 / 快速收杆" />
                     </Border>
                 </StackPanel>
                 <TextBlock Margin="0,4,0,0" FontSize="12"
                            Foreground="{DynamicResource TextFillColorSecondaryBrush}"
-                           Text="定点钓鱼与沿岸寻鱼巡航，右侧实时框选识别出的鱼影、落点环、咬钩与张力线" />
+                           Text="实时识别鱼竿装备、双通道咬钩与四层几何张力线，支持常规收杆与快速收杆 (Beta) 两种控线策略" />
             </StackPanel>
 
             <controls:BetaBannerBar Message="{Binding StatusMessage}"
-                                    ContractHint="预留接口：IAutoFishingService（后续直接接入 petit_fishing 五层解耦感知与控线状态机）"
+                                    ContractHint="前台焦点硬守护 · F12 全局急停自动释放键鼠"
                                     StatusBadge="{Binding StateMachineStage}" />
 
             <Grid Margin="0,0,0,14">
@@ -37,27 +37,18 @@
                 <StackPanel Grid.Column="0">
                     <Border Style="{StaticResource BppCardStyle}" Margin="0,0,0,12">
                         <StackPanel>
-                            <TextBlock FontSize="14" FontWeight="SemiBold" Text="自动钓鱼策略 (petit_fishing)" />
+                            <TextBlock FontSize="14" FontWeight="SemiBold" Text="鱼竿与收杆控制" />
                             <TextBlock Margin="0,2,0,10" FontSize="11.5"
                                        Foreground="{DynamicResource TextFillColorTertiaryBrush}"
-                                       Text="统一整合原 lab 钓鱼与五层解耦架构" />
+                                       Text="已验证核心模块：鱼竿识别 + 咬钩提竿 + 常规/快速张力控线" />
 
-                            <StackPanel Margin="0,4,0,8">
-                                <TextBlock FontSize="13" FontWeight="Medium" Text="运行模式" />
+                            <StackPanel Margin="0,4,0,10">
+                                <TextBlock FontSize="13" FontWeight="Medium" Text="收杆模式" />
                                 <TextBlock Margin="0,2,0,5" FontSize="11" Foreground="{DynamicResource TextFillColorTertiaryBrush}"
-                                           Text="定点挂机钓鱼 或 沿岸自动寻鱼巡航" />
+                                           Text="常规：红线立即点放 + 2帧回白；快速(Beta)：红线前 150ms 强冲 + 首帧回白恢复" TextWrapping="Wrap" />
                                 <ComboBox HorizontalAlignment="Stretch"
                                           ItemsSource="{Binding FishingModes}"
                                           SelectedItem="{Binding FishingMode, Mode=TwoWay}" />
-                            </StackPanel>
-
-                            <StackPanel Margin="0,4,0,8">
-                                <TextBlock FontSize="13" FontWeight="Medium" Text="鱼影目标过滤" />
-                                <TextBlock Margin="0,2,0,5" FontSize="11" Foreground="{DynamicResource TextFillColorTertiaryBrush}"
-                                           Text="优先金色鱼影 / 五条小鱼群 / 单条普通鱼" />
-                                <ComboBox HorizontalAlignment="Stretch"
-                                          ItemsSource="{Binding ShadowFilters}"
-                                          SelectedItem="{Binding TargetShadowFilter, Mode=TwoWay}" />
                             </StackPanel>
 
                             <Grid Margin="0,6">
@@ -66,12 +57,12 @@
                                     <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
                                 <StackPanel Margin="0,0,8,0">
-                                    <TextBlock FontSize="13" FontWeight="Medium" Text="红线高频点放控线" />
+                                    <TextBlock FontSize="13" FontWeight="Medium" Text="自动 Tab 轮盘切鱼竿" />
                                     <TextBlock FontSize="11" Foreground="{DynamicResource TextFillColorTertiaryBrush}"
-                                               Text="白线长按 / 黄线警戒 / 红线点放 + 3帧回白确认" TextWrapping="Wrap" />
+                                               Text="空手或手持其他工具时动态匹配 9 槽位轮盘装备鱼竿" TextWrapping="Wrap" />
                                 </StackPanel>
                                 <ui:ToggleSwitch Grid.Column="1" VerticalAlignment="Center"
-                                                 IsChecked="{Binding RedLineTapControlEnabled, Mode=TwoWay}" />
+                                                 IsChecked="{Binding AutoEquipRodEnabled, Mode=TwoWay}" />
                             </Grid>
 
                             <Grid Margin="0,6">
@@ -80,12 +71,12 @@
                                     <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
                                 <StackPanel Margin="0,0,8,0">
-                                    <TextBlock FontSize="13" FontWeight="Medium" Text="陆地掩码 LK 光流防卡死" />
+                                    <TextBlock FontSize="13" FontWeight="Medium" Text="双通道咬钩自动提竿" />
                                     <TextBlock FontSize="11" Foreground="{DynamicResource TextFillColorTertiaryBrush}"
-                                               Text="自动避让木码头空气墙与巨岩，丢海先抬头寻岸" TextWrapping="Wrap" />
+                                               Text="水面黄色鱼钩(主) + 右下角大黄光(副)，8ms 高频监测" TextWrapping="Wrap" />
                                 </StackPanel>
                                 <ui:ToggleSwitch Grid.Column="1" VerticalAlignment="Center"
-                                                 IsChecked="{Binding LandMaskStuckGuardEnabled, Mode=TwoWay}" />
+                                                 IsChecked="{Binding AutoHookOnBiteEnabled, Mode=TwoWay}" />
                             </Grid>
 
                             <Grid Margin="0,6,0,12">
@@ -94,17 +85,17 @@
                                     <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
                                 <StackPanel Margin="0,0,8,0">
-                                    <TextBlock FontSize="13" FontWeight="Medium" Text="饱食度 Z 键补粮熔断" />
+                                    <TextBlock FontSize="13" FontWeight="Medium" Text="单轮蓝框 ROI 锁定" />
                                     <TextBlock FontSize="11" Foreground="{DynamicResource TextFillColorTertiaryBrush}"
-                                               Text="2 体力/次；无食物连续 3 次自动停机保护" TextWrapping="Wrap" />
+                                               Text="稳定追踪 4 帧后锁定鱼线区域，隔绝晚霞红岸与金色星标干扰" TextWrapping="Wrap" />
                                 </StackPanel>
                                 <ui:ToggleSwitch Grid.Column="1" VerticalAlignment="Center"
-                                                 IsChecked="{Binding StaminaGuardEnabled, Mode=TwoWay}" />
+                                                 IsChecked="{Binding EnableLineRegionLock, Mode=TwoWay}" />
                             </Grid>
 
                             <UniformGrid Columns="2">
                                 <ui:Button Margin="0,0,6,0" HorizontalAlignment="Stretch" Appearance="Primary"
-                                           Command="{Binding StartFishingCommand}" Content="启动自动钓鱼" />
+                                           Command="{Binding StartFishingCommand}" Content="启动钓鱼助手" />
                                 <ui:Button Margin="6,0,0,0" HorizontalAlignment="Stretch" Appearance="Danger"
                                            Command="{Binding EmergencyStopCommand}" Content="急停 (F12)" />
                             </UniformGrid>
@@ -114,25 +105,25 @@
                     <Border Style="{StaticResource BppCardStyle}">
                         <StackPanel>
                             <Grid Margin="0,0,0,10">
-                                <TextBlock FontSize="14" FontWeight="SemiBold" Text="本轮渔获与状态机" />
+                                <TextBlock FontSize="14" FontWeight="SemiBold" Text="实时状态" />
                                 <TextBlock HorizontalAlignment="Right" FontSize="11.5"
                                            Foreground="{DynamicResource BppSkyBrush}" Text="{Binding StateMachineStage}" />
                             </Grid>
                             <UniformGrid Columns="3">
                                 <StackPanel>
-                                    <TextBlock FontSize="11" Foreground="{DynamicResource TextFillColorTertiaryBrush}" Text="已钓起" />
+                                    <TextBlock FontSize="11" Foreground="{DynamicResource TextFillColorTertiaryBrush}" Text="当前工具" />
+                                    <TextBlock Margin="0,3,0,0" FontSize="14" FontWeight="SemiBold"
+                                               Foreground="{DynamicResource TextFillColorPrimaryBrush}"
+                                               Text="{Binding DetectedToolText}" TextTrimming="CharacterEllipsis" />
+                                </StackPanel>
+                                <StackPanel>
+                                    <TextBlock FontSize="11" Foreground="{DynamicResource TextFillColorTertiaryBrush}" Text="完成轮数" />
                                     <TextBlock Margin="0,3,0,0" FontSize="20" FontWeight="Bold"
                                                Foreground="{DynamicResource BppGreenBrush}"
-                                               Text="{Binding CaughtCount, StringFormat={}{0} 条}" />
+                                               Text="{Binding CaughtCount, StringFormat={}{0} 轮}" />
                                 </StackPanel>
                                 <StackPanel>
-                                    <TextBlock FontSize="11" Foreground="{DynamicResource TextFillColorTertiaryBrush}" Text="金色鱼影" />
-                                    <TextBlock Margin="0,3,0,0" FontSize="20" FontWeight="Bold"
-                                               Foreground="{DynamicResource BppGoldBrush}"
-                                               Text="{Binding GoldenShadowCount, StringFormat={}{0} 条}" />
-                                </StackPanel>
-                                <StackPanel>
-                                    <TextBlock FontSize="11" Foreground="{DynamicResource TextFillColorTertiaryBrush}" Text="平均耗时" />
+                                    <TextBlock FontSize="11" Foreground="{DynamicResource TextFillColorTertiaryBrush}" Text="帧耗时" />
                                     <TextBlock Margin="0,3,0,0" FontSize="20" FontWeight="Bold"
                                                Foreground="{DynamicResource BppSkyBrush}"
                                                Text="{Binding AvgLatencyText}" />
@@ -159,10 +150,10 @@
                         <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
                     <StackPanel>
-                        <TextBlock FontSize="13.5" FontWeight="SemiBold" Text="实时张力状态与状态机管线" />
+                        <TextBlock FontSize="13.5" FontWeight="SemiBold" Text="实时张力状态与收杆管线" />
                         <TextBlock Margin="0,4,0,0" FontSize="12.5"
                                    Foreground="{DynamicResource TextFillColorSecondaryBrush}"
-                                   Text="寻鱼巡航 ✓  →  蓄力瞄准 ✓  →  实线锁定 ✓  →  咬钩提竿 ✓  →  [张力控线中]  →  收集统计" />
+                                   Text="鱼竿识别 ✓  →  双通道咬钩 (8ms) ✓  →  四层几何张力线 + 蓝框锁定 ✓  →  常规/快速控线收杆" />
                     </StackPanel>
                     <Border Grid.Column="1" Padding="10,4" VerticalAlignment="Center"
                             Background="{DynamicResource BppGreenTintBrush}" CornerRadius="4">
