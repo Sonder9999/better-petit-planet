@@ -55,11 +55,18 @@ public sealed class DirectMlOcrEngine : IOcrEngine, IDisposable
 
         try
         {
-            var options = new SessionOptions();
+            var options = new SessionOptions
+            {
+                EnableMemoryPattern = false,
+                ExecutionMode = ExecutionMode.ORT_SEQUENTIAL,
+                GraphOptimizationLevel = GraphOptimizationLevel.ORT_ENABLE_ALL
+            };
+            bool dmlAttached = false;
             try
             {
                 // Try DirectML GPU acceleration (Device 0)
                 options.AppendExecutionProvider_DML(0);
+                dmlAttached = true;
                 _logger?.LogInformation("DirectML Execution Provider initialized successfully.");
             }
             catch (Exception ex)
@@ -67,8 +74,22 @@ public sealed class DirectMlOcrEngine : IOcrEngine, IDisposable
                 _logger?.LogWarning(ex, "DirectML execution provider failed, falling back to CPU.");
             }
 
-            options.GraphOptimizationLevel = GraphOptimizationLevel.ORT_ENABLE_ALL;
-            _session = new InferenceSession(modelPath, options);
+            var candidate = new InferenceSession(modelPath, options);
+            if (dmlAttached && !TryWarmupSession(candidate, TimeSpan.FromSeconds(4)))
+            {
+                _logger?.LogWarning("DirectML OCR warmup timed out or failed on adapter 0; falling back to CPU Execution Provider.");
+                // Do not dispose a hung DML session synchronously on startup; switch cleanly to CPU.
+                var cpuOptions = new SessionOptions
+                {
+                    GraphOptimizationLevel = GraphOptimizationLevel.ORT_ENABLE_ALL,
+                    IntraOpNumThreads = Math.Clamp(Environment.ProcessorCount / 2, 1, 4)
+                };
+                _session = new InferenceSession(modelPath, cpuOptions);
+            }
+            else
+            {
+                _session = candidate;
+            }
 
             // Extract embedded character dict metadata if present
             LoadCharacterDict();
@@ -78,6 +99,26 @@ public sealed class DirectMlOcrEngine : IOcrEngine, IDisposable
         {
             _logger?.LogError(ex, "Failed to initialize ONNX InferenceSession for OCR");
             _session = null;
+        }
+    }
+
+    private bool TryWarmupSession(InferenceSession session, TimeSpan timeout)
+    {
+        try
+        {
+            var task = System.Threading.Tasks.Task.Run(() =>
+            {
+                var dummy = new DenseTensor<float>(new[] { 1, 3, 48, 128 });
+                var inputs = new List<NamedOnnxValue> { NamedOnnxValue.CreateFromTensor("x", dummy) };
+                using var res = session.Run(inputs);
+                return res.Count > 0;
+            });
+            return task.Wait(timeout) && task.Result;
+        }
+        catch (Exception ex)
+        {
+            _logger?.LogWarning(ex, "DirectML OCR warmup threw an exception.");
+            return false;
         }
     }
 

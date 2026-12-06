@@ -82,7 +82,7 @@ public class GraphicsCapture(bool captureHdr = false) : IGameCapture
                 // 创建D3D设备
                 _d3dDevice = Direct3D11Helper.CreateDevice();
 
-                // 创建帧池
+                // 创建帧池 (使用 Create 兼容 Win10/Win11 WGC 帧回调；跨线程 Stop 通过 SafeWinRtCleanup / SyncContext 安全清理)
                 try
                 {
                     if (!_isHdrEnabled)
@@ -499,6 +499,22 @@ public class GraphicsCapture(bool captureHdr = false) : IGameCapture
         _hdrOutputTexture = null;
     }
 
+    private static void SafeWinRtCleanup(Action action)
+    {
+        try
+        {
+            action();
+        }
+        catch (System.Runtime.InteropServices.COMException ex)
+            when (ex.HResult == unchecked((int)0x8001010E) || ex.HResult == unchecked((int)0x800706BA))
+        {
+            // Ignore RPC_E_WRONG_THREAD / RPC_S_SERVER_UNAVAILABLE during apartment teardown.
+        }
+        catch (ObjectDisposedException)
+        {
+        }
+    }
+
     public void Stop()
     {
         lock (_d3dSyncLock)
@@ -507,20 +523,29 @@ public class GraphicsCapture(bool captureHdr = false) : IGameCapture
             _hWnd = 0;
             _frameTimer.Reset();
 
-            if (_captureItem != null)
-            {
-                _captureItem.Closed -= CaptureItemOnClosed;
-            }
-            if (_captureFramePool != null)
-            {
-                _captureFramePool.FrameArrived -= OnFrameArrived;
-            }
-
-            _captureSession?.Dispose();
-            _captureSession = null;
-            _captureFramePool?.Dispose();
-            _captureFramePool = null;
+            var item = _captureItem;
+            var pool = _captureFramePool;
+            var session = _captureSession;
             _captureItem = null;
+            _captureFramePool = null;
+            _captureSession = null;
+
+            if (item != null)
+            {
+                SafeWinRtCleanup(() => item.Closed -= CaptureItemOnClosed);
+            }
+            if (pool != null)
+            {
+                SafeWinRtCleanup(() => pool.FrameArrived -= OnFrameArrived);
+            }
+            if (session != null)
+            {
+                SafeWinRtCleanup(session.Dispose);
+            }
+            if (pool != null)
+            {
+                SafeWinRtCleanup(pool.Dispose);
+            }
 
             DisposeGpuResources();
 

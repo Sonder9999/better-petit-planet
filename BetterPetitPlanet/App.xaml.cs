@@ -256,8 +256,9 @@ public partial class App : Application
             _hotkeys = hotkeyService;
             hotkeyService.Initialize();
 
-            // If AutoPick is enabled, start GameTaskManager
-            if (autoPickTrigger.IsEnabled)
+            // Start GameTaskManager whenever AutoPick or MusicOverlay/instrument detection is enabled
+            bool musicOverlayEnabled = _configuration?.Config.MusicOverlay.Enabled == true;
+            if (autoPickTrigger.IsEnabled || (musicOverlayEnabled && instrumentTrigger.IsEnabled))
             {
                 var taskManager = _host.Services.GetRequiredService<GameTaskManager>();
                 taskManager.Start();
