@@ -150,6 +150,11 @@ public sealed class ThemeService : IThemeService
 
         bool isDark = theme == ApplicationTheme.Dark;
 
+        // Boost Light/Dark secondary & tertiary text contrast across the entire app
+        SetBrush(resources, "TextFillColorPrimaryBrush", isDark ? "#F8FAFC" : "#0F172A");
+        SetBrush(resources, "TextFillColorSecondaryBrush", isDark ? "#CBD5E1" : "#334155");
+        SetBrush(resources, "TextFillColorTertiaryBrush", isDark ? "#94A3B8" : "#475569");
+
         SetBrush(resources, "BppSurfaceCardBrush", isDark ? "#161B22" : "#FFFFFF");
         SetBrush(resources, "BppSurfaceElevatedBrush", isDark ? "#1F242C" : "#F5F7FA");
         SetBrush(resources, "BppBorderSubtleBrush", isDark ? "#2D333B" : "#E2E8F0");

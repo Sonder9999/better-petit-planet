@@ -17,39 +17,31 @@
                 <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
 
-            <!-- Top Header -->
+            <!-- Top Header (responsive, zero overlap on narrow screens) -->
             <Grid Grid.Row="0" Margin="0,0,0,10">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
-                <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
-                    <TextBlock FontSize="14"
-                               FontWeight="SemiBold"
-                               Foreground="{DynamicResource TextFillColorPrimaryBrush}"
-                               Text="{Binding PanelTitle, ElementName=RootControl}"
-                               VerticalAlignment="Center" />
-                    <Border Margin="8,0,0,0"
-                            Padding="6,2"
-                            Background="{DynamicResource BppSkyTintBrush}"
-                            CornerRadius="4"
-                            VerticalAlignment="Center">
-                        <TextBlock FontSize="11"
-                                   FontWeight="SemiBold"
-                                   Foreground="{DynamicResource BppSkyBrush}"
-                                   Text="实时识别画框" />
-                    </Border>
-                </StackPanel>
+                <TextBlock Grid.Column="0"
+                           Margin="0,0,12,0"
+                           FontSize="14"
+                           FontWeight="SemiBold"
+                           Foreground="{DynamicResource TextFillColorPrimaryBrush}"
+                           Text="{Binding PanelTitle, ElementName=RootControl}"
+                           TextTrimming="CharacterEllipsis"
+                           ToolTip="{Binding PanelTitle, ElementName=RootControl}"
+                           VerticalAlignment="Center" />
                 <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-                    <ui:Button Margin="0,0,10,0"
-                               Padding="10,5"
+                    <ui:Button Margin="0,0,8,0"
+                               Padding="9,5"
                                FontSize="12"
                                Command="{Binding CaptureSnapshotCommand, ElementName=RootControl}"
                                Content="截图留档"
                                Icon="{ui:SymbolIcon Camera24}" />
                     <ui:ToggleSwitch VerticalAlignment="Center"
-                                     OffContent="叠加 ROI"
-                                     OnContent="叠加 ROI"
+                                     OffContent="ROI"
+                                     OnContent="ROI"
                                      IsChecked="{Binding ShowRoiOverlay, ElementName=RootControl, Mode=TwoWay}" />
                 </StackPanel>
             </Grid>
@@ -62,18 +54,37 @@
                     BorderBrush="{DynamicResource BppBorderSubtleBrush}"
                     BorderThickness="1"
                     CornerRadius="6">
-                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                    <Ellipse Width="7"
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <Ellipse Grid.Column="0"
+                             Width="7"
                              Height="7"
                              Margin="0,0,8,0"
                              Fill="{DynamicResource BppGreenBrush}"
                              VerticalAlignment="Center" />
-                    <TextBlock FontFamily="Consolas, Segoe UI"
+                    <TextBlock Grid.Column="1"
+                               FontFamily="Consolas, Segoe UI"
                                FontSize="11.5"
                                Foreground="{DynamicResource TextFillColorSecondaryBrush}"
                                Text="{Binding StatusStripText, ElementName=RootControl}"
-                               TextTrimming="CharacterEllipsis" />
-                </StackPanel>
+                               TextTrimming="CharacterEllipsis"
+                               VerticalAlignment="Center" />
+                    <Border Grid.Column="2"
+                            Margin="8,0,0,0"
+                            Padding="6,1"
+                            Background="{DynamicResource BppSkyTintBrush}"
+                            CornerRadius="4"
+                            VerticalAlignment="Center">
+                        <TextBlock FontSize="10.5"
+                                   FontWeight="SemiBold"
+                                   Foreground="{DynamicResource BppSkyBrush}"
+                                   Text="实时画框" />
+                    </Border>
+                </Grid>
             </Border>
 
             <!-- Preview Viewport with Dynamic Overlay Canvas -->

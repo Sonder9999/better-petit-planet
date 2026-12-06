@@ -34,9 +34,9 @@
 
             <Grid>
                 <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="380" />
+                    <ColumnDefinition Width="1*" MinWidth="310" MaxWidth="410" />
                     <ColumnDefinition Width="14" />
-                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="1.35*" MinWidth="340" />
                 </Grid.ColumnDefinitions>
 
                 <StackPanel Grid.Column="0">

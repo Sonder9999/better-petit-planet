@@ -42,9 +42,9 @@
 
             <Grid>
                 <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="380" />
+                    <ColumnDefinition Width="1*" MinWidth="310" MaxWidth="410" />
                     <ColumnDefinition Width="14" />
-                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="1.35*" MinWidth="340" />
                 </Grid.ColumnDefinitions>
 
                 <StackPanel Grid.Column="0">
@@ -63,20 +63,14 @@
                                 </Border>
                             </Grid>
 
-                            <Grid Margin="0,6">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-                                <StackPanel Margin="0,0,8,0">
-                                    <TextBlock FontSize="13" FontWeight="Medium" Text="目标行为" />
-                                    <TextBlock FontSize="11" Foreground="{DynamicResource TextFillColorTertiaryBrush}"
-                                               Text="摇果树(先摇果) / 砍树取木 / 镐子挖矿" />
-                                </StackPanel>
-                                <ComboBox Grid.Column="1" Width="130"
+                            <StackPanel Margin="0,4,0,8">
+                                <TextBlock FontSize="13" FontWeight="Medium" Text="目标行为" />
+                                <TextBlock Margin="0,2,0,5" FontSize="11" Foreground="{DynamicResource TextFillColorTertiaryBrush}"
+                                           Text="摇果树(先摇果) / 砍树取木 / 镐子挖矿" />
+                                <ComboBox HorizontalAlignment="Stretch"
                                           ItemsSource="{Binding TreeBehaviors}"
                                           SelectedItem="{Binding TreeBehavior, Mode=TwoWay}" />
-                            </Grid>
+                            </StackPanel>
 
                             <Grid Margin="0,6">
                                 <Grid.ColumnDefinitions>

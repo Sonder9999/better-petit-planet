@@ -12,20 +12,21 @@
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
-                <StackPanel Grid.Column="0">
-                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                        <TextBlock FontSize="20" FontWeight="SemiBold"
+                <StackPanel Grid.Column="0" Margin="0,0,12,0">
+                    <WrapPanel VerticalAlignment="Center">
+                        <TextBlock Margin="0,0,10,0" FontSize="20" FontWeight="SemiBold"
                                    Foreground="{DynamicResource TextFillColorPrimaryBrush}"
                                    Text="食谱图鉴与烹饪规划" />
-                        <Border Margin="10,0,0,0" Padding="7,2" VerticalAlignment="Center"
+                        <Border Padding="7,2" VerticalAlignment="Center"
                                 Background="{DynamicResource BppGoldTintBrush}" CornerRadius="4">
                             <TextBlock FontSize="11" FontWeight="SemiBold"
                                        Foreground="{DynamicResource BppGoldBrush}" Text="简易 44 + 招牌 43" />
                         </Border>
-                    </StackPanel>
+                    </WrapPanel>
                     <TextBlock Margin="0,4,0,0" FontSize="12"
                                Foreground="{DynamicResource TextFillColorSecondaryBrush}"
-                               Text="覆盖 44 道简易食谱 + 43 道招牌食谱，支持深色/浅色主题自动切换" />
+                               Text="覆盖 44 道简易食谱 + 43 道招牌食谱，支持深色/浅色主题自动切换"
+                               TextWrapping="Wrap" />
                 </StackPanel>
                 <Border Grid.Column="1" Padding="10,5" VerticalAlignment="Center"
                         Background="{DynamicResource BppSkyTintBrush}" CornerRadius="6">
@@ -43,33 +44,35 @@
             <Grid Margin="0,0,0,14">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="260" />
+                    <ColumnDefinition Width="220" />
                 </Grid.ColumnDefinitions>
-                <WrapPanel Grid.Column="0" VerticalAlignment="Center">
-                    <ui:Button Margin="0,0,8,4" Command="{Binding SelectCategoryCommand}"
+                <WrapPanel Grid.Column="0" Margin="0,0,12,0" VerticalAlignment="Center">
+                    <ui:Button Margin="0,0,6,6" Command="{Binding SelectCategoryCommand}"
                                CommandParameter="全部食谱 (87)" Content="全部食谱 (87)" />
-                    <ui:Button Margin="0,0,8,4" Command="{Binding SelectCategoryCommand}"
+                    <ui:Button Margin="0,0,6,6" Command="{Binding SelectCategoryCommand}"
                                CommandParameter="简易食谱 (44)" Content="简易食谱 (44)" />
-                    <ui:Button Margin="0,0,8,4" Command="{Binding SelectCategoryCommand}"
+                    <ui:Button Margin="0,0,6,6" Command="{Binding SelectCategoryCommand}"
                                CommandParameter="招牌食谱 Lv.5 (43)" Content="招牌食谱 Lv.5 (43)" />
-                    <ui:Button Margin="0,0,0,4" Command="{Binding SelectCategoryCommand}"
+                    <ui:Button Margin="0,0,0,6" Command="{Binding SelectCategoryCommand}"
                                CommandParameter="星跃订单推荐" Content="星跃订单推荐" />
                 </WrapPanel>
                 <ui:TextBox Grid.Column="1"
+                            VerticalAlignment="Top"
                             PlaceholderText="搜索食谱 / 食材..."
                             Text="{Binding SearchQuery, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
             </Grid>
 
-            <!-- Master / Detail Layout -->
+            <!-- Master / Detail Layout (proportional columns + fixed stable height) -->
             <Grid>
                 <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="420" />
+                    <ColumnDefinition Width="1*" MinWidth="260" />
                     <ColumnDefinition Width="14" />
-                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="1.25*" MinWidth="320" />
                 </Grid.ColumnDefinitions>
 
                 <!-- Left Recipe List -->
-                <Border Grid.Column="0" Style="{StaticResource BppCardStyle}" Padding="10">
+                <Border Grid.Column="0" Style="{StaticResource BppCardStyle}" Padding="10"
+                        VerticalAlignment="Stretch">
                     <ListView ItemsSource="{Binding FilteredRecipes}"
                               SelectedItem="{Binding SelectedRecipe, Mode=TwoWay}"
                               BorderThickness="0" Background="Transparent"
@@ -89,10 +92,16 @@
                                         BorderThickness="1" CornerRadius="6">
                                     <StackPanel>
                                         <Grid>
-                                            <TextBlock FontSize="14" FontWeight="SemiBold"
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Grid.Column="0" Margin="0,0,8,0"
+                                                       FontSize="14" FontWeight="SemiBold"
                                                        Foreground="{DynamicResource TextFillColorPrimaryBrush}"
-                                                       Text="{Binding Name}" />
-                                            <StackPanel HorizontalAlignment="Right" Orientation="Horizontal">
+                                                       Text="{Binding Name}"
+                                                       TextTrimming="CharacterEllipsis" />
+                                            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
                                                 <Border Margin="0,0,4,0" Padding="6,2"
                                                         Background="{DynamicResource BppGoldTintBrush}" CornerRadius="4">
                                                     <TextBlock FontSize="10.5" Foreground="{DynamicResource BppGoldBrush}"
@@ -102,7 +111,7 @@
                                                         Background="{DynamicResource BppPurpleTintBrush}" CornerRadius="4"
                                                         Visibility="{Binding HasPurpleSlot, Converter={StaticResource BooleanToVisibilityConverter}}">
                                                     <TextBlock FontSize="10.5" Foreground="{DynamicResource BppPurpleBrush}"
-                                                               Text="紫色品质槽" />
+                                                               Text="紫色槽" />
                                                 </Border>
                                             </StackPanel>
                                         </Grid>
@@ -116,21 +125,41 @@
                     </ListView>
                 </Border>
 
-                <!-- Right Recipe Detail & Economy Tips -->
-                <StackPanel Grid.Column="2">
-                    <Border Style="{StaticResource BppCardStyle}" Margin="0,0,0,12"
+                <!-- Right Recipe Detail & Economy Tips (fixed-height detail card so switching never jumps) -->
+                <Grid Grid.Column="2">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="12" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+
+                    <Border Grid.Row="0" Style="{StaticResource BppCardStyle}"
+                            MinHeight="340"
                             DataContext="{Binding SelectedRecipe}">
-                        <StackPanel>
-                            <Grid Margin="0,0,0,10">
-                                <StackPanel>
-                                    <TextBlock FontSize="17" FontWeight="SemiBold"
+                        <Grid>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="*" />
+                                <RowDefinition Height="Auto" />
+                            </Grid.RowDefinitions>
+
+                            <!-- Detail Header (2 columns, zero overlap) -->
+                            <Grid Grid.Row="0" Margin="0,0,0,12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" Margin="0,0,10,0">
+                                    <TextBlock FontSize="16" FontWeight="SemiBold"
                                                Foreground="{DynamicResource TextFillColorPrimaryBrush}"
-                                               Text="{Binding Name, StringFormat={}{0} · 食谱详情}" />
+                                               Text="{Binding Name, StringFormat={}{0} · 食谱详情}"
+                                               TextWrapping="Wrap" />
                                     <TextBlock Margin="0,3,0,0" FontSize="12"
                                                Foreground="{DynamicResource TextFillColorSecondaryBrush}"
-                                               Text="{Binding ProficiencyText}" />
+                                               Text="{Binding ProficiencyText}"
+                                               TextWrapping="Wrap" />
                                 </StackPanel>
-                                <Border HorizontalAlignment="Right" VerticalAlignment="Top"
+                                <Border Grid.Column="1" VerticalAlignment="Top"
                                         Padding="8,3" Background="{DynamicResource BppGoldTintBrush}" CornerRadius="4"
                                         Visibility="{Binding IsStarDashRecommended, Converter={StaticResource BooleanToVisibilityConverter}}">
                                     <TextBlock FontSize="11" FontWeight="SemiBold"
@@ -138,7 +167,8 @@
                                 </Border>
                             </Grid>
 
-                            <ItemsControl ItemsSource="{Binding Slots}">
+                            <!-- Ingredient Slots (flex area so card height stays constant) -->
+                            <ItemsControl Grid.Row="1" ItemsSource="{Binding Slots}" VerticalAlignment="Top">
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate>
                                         <Border Margin="0,0,0,8" Padding="10,8"
@@ -150,8 +180,9 @@
                                                     <ColumnDefinition Width="*" />
                                                     <ColumnDefinition Width="Auto" />
                                                 </Grid.ColumnDefinitions>
-                                                <StackPanel Margin="0,0,8,0">
-                                                    <TextBlock FontSize="13" FontWeight="Medium" Text="{Binding SlotTitle}" />
+                                                <StackPanel Grid.Column="0" Margin="0,0,10,0">
+                                                    <TextBlock FontSize="13" FontWeight="Medium"
+                                                               Text="{Binding SlotTitle}" TextWrapping="Wrap" />
                                                     <TextBlock Margin="0,2,0,0" FontSize="11.5"
                                                                Foreground="{DynamicResource TextFillColorTertiaryBrush}"
                                                                Text="{Binding Description}" TextWrapping="Wrap" />
@@ -168,17 +199,19 @@
                                 </ItemsControl.ItemTemplate>
                             </ItemsControl>
 
-                            <StackPanel Margin="0,8,0,0" Orientation="Horizontal">
-                                <ui:Button Margin="0,0,8,0" Appearance="Primary"
+                            <!-- Action Buttons pinned at bottom (WrapPanel prevents clipping on small screens) -->
+                            <WrapPanel Grid.Row="2" Margin="0,10,0,0">
+                                <ui:Button Margin="0,0,8,4" Appearance="Primary"
                                            Command="{Binding DataContext.ToggleCookingPlanCommand, RelativeSource={RelativeSource AncestorType=Page}}"
                                            Content="{Binding DataContext.CookingPlanButtonText, RelativeSource={RelativeSource AncestorType=Page}}" />
-                                <ui:Button Command="{Binding DataContext.ToggleUnlockedCommand, RelativeSource={RelativeSource AncestorType=Page}}"
+                                <ui:Button Margin="0,0,0,4"
+                                           Command="{Binding DataContext.ToggleUnlockedCommand, RelativeSource={RelativeSource AncestorType=Page}}"
                                            Content="{Binding DataContext.UnlockButtonText, RelativeSource={RelativeSource AncestorType=Page}}" />
-                            </StackPanel>
-                        </StackPanel>
+                            </WrapPanel>
+                        </Grid>
                     </Border>
 
-                    <Border Style="{StaticResource BppCardStyle}">
+                    <Border Grid.Row="2" Style="{StaticResource BppCardStyle}">
                         <StackPanel>
                             <TextBlock FontSize="14" FontWeight="SemiBold" Text="烹饪经济小贴士" />
                             <TextBlock Margin="0,2,0,8" FontSize="11.5"
@@ -192,7 +225,7 @@
                                        Text="• 稀有鱼与大体型鱼直接售卖利润更高；低价鱼用来烹饪刷熟练度交星跃订单。" TextWrapping="Wrap" />
                         </StackPanel>
                     </Border>
-                </StackPanel>
+                </Grid>
             </Grid>
         </StackPanel>
     </ScrollViewer>

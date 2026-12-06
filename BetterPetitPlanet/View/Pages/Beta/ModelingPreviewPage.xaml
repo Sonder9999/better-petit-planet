@@ -8,19 +8,20 @@
     <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
         <StackPanel Margin="{StaticResource PagePadding}">
             <StackPanel Margin="0,0,0,12">
-                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                    <TextBlock FontSize="20" FontWeight="SemiBold"
+                <WrapPanel VerticalAlignment="Center">
+                    <TextBlock Margin="0,0,10,0" FontSize="20" FontWeight="SemiBold"
                                Foreground="{DynamicResource TextFillColorPrimaryBrush}"
                                Text="地图建模与 2.5D/3D 预览" />
-                    <Border Margin="10,0,0,0" Padding="7,2" VerticalAlignment="Center"
+                    <Border Padding="7,2" VerticalAlignment="Center"
                             Background="{DynamicResource BppGreenTintBrush}" CornerRadius="4">
                         <TextBlock FontSize="11" FontWeight="SemiBold"
                                    Foreground="{DynamicResource BppGreenBrush}" Text="已同步最新扫描" />
                     </Border>
-                </StackPanel>
+                </WrapPanel>
                 <TextBlock Margin="0,4,0,0" FontSize="12"
                            Foreground="{DynamicResource TextFillColorSecondaryBrush}"
-                           Text="扫描后自动执行悬崖高程重建、海岸对齐与 PetitMaker 3D 岛屿预览" />
+                           Text="扫描后自动执行悬崖高程重建、海岸对齐与 PetitMaker 3D 岛屿预览"
+                           TextWrapping="Wrap" />
             </StackPanel>
 
             <controls:BetaBannerBar Message="{Binding StatusMessage}"
@@ -29,9 +30,9 @@
 
             <Grid>
                 <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="1.25*" MinWidth="320" />
                     <ColumnDefinition Width="14" />
-                    <ColumnDefinition Width="360" />
+                    <ColumnDefinition Width="1*" MinWidth="300" />
                 </Grid.ColumnDefinitions>
 
                 <!-- Left 2.5D / 3D Canvas Preview -->
@@ -39,41 +40,55 @@
                     <Grid>
                         <Grid.RowDefinitions>
                             <RowDefinition Height="Auto" />
-                            <RowDefinition Height="*" MinHeight="340" />
+                            <RowDefinition Height="*" MinHeight="320" />
                             <RowDefinition Height="Auto" />
                         </Grid.RowDefinitions>
 
-                        <StackPanel Grid.Row="0" Margin="0,0,0,12" Orientation="Horizontal">
-                            <ui:Button Margin="0,0,8,0" Command="{Binding SelectViewModeCommand}"
+                        <WrapPanel Grid.Row="0" Margin="0,0,0,10">
+                            <ui:Button Margin="0,0,6,6" Command="{Binding SelectViewModeCommand}"
                                        CommandParameter="2.5D 高程预览" Content="2.5D 高程预览" />
-                            <ui:Button Margin="0,0,8,0" Command="{Binding SelectViewModeCommand}"
+                            <ui:Button Margin="0,0,6,6" Command="{Binding SelectViewModeCommand}"
                                        CommandParameter="2D 俯视" Content="2D 俯视" />
-                            <ui:Button Command="{Binding SelectViewModeCommand}"
+                            <ui:Button Margin="0,0,0,6" Command="{Binding SelectViewModeCommand}"
                                        CommandParameter="3D 网格 (WebView2)" Content="3D 网格 (WebView2)" />
-                        </StackPanel>
+                        </WrapPanel>
 
+                        <!-- Non-overlapping proportional grid for elevation blocks -->
                         <Border Grid.Row="1" Background="{DynamicResource BppPreviewBgBrush}"
                                 BorderBrush="{DynamicResource BppBorderSubtleBrush}" BorderThickness="1" CornerRadius="8">
-                            <Grid Margin="18">
-                                <Border Width="180" Height="95" HorizontalAlignment="Left" VerticalAlignment="Top"
+                            <Grid Margin="16">
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="*" />
+                                    <RowDefinition Height="10" />
+                                    <RowDefinition Height="*" />
+                                    <RowDefinition Height="10" />
+                                    <RowDefinition Height="0.85*" />
+                                </Grid.RowDefinitions>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="10" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+
+                                <Border Grid.Row="0" Grid.Column="0" Grid.ColumnSpan="2"
                                         Background="#2638BDF8" BorderBrush="#38BDF8" BorderThickness="1.5" CornerRadius="8">
                                     <TextBlock HorizontalAlignment="Center" VerticalAlignment="Center"
-                                               Foreground="#38BDF8" FontWeight="SemiBold" Text="Layer 3 (+2m)" />
+                                               Foreground="#60C5F7" FontWeight="SemiBold" Text="Layer 3 (+2m)" />
                                 </Border>
-                                <Border Width="220" Height="110" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                <Border Grid.Row="2" Grid.Column="0" Grid.ColumnSpan="3" Margin="20,0"
                                         Background="#2634D399" BorderBrush="#34D399" BorderThickness="1.5" CornerRadius="8">
                                     <TextBlock HorizontalAlignment="Center" VerticalAlignment="Center"
-                                               Foreground="#34D399" FontWeight="SemiBold" Text="Layer 2 (+1m)" />
+                                               Foreground="#4ADE80" FontWeight="SemiBold" Text="Layer 2 (+1m)" />
                                 </Border>
-                                <Border Width="150" Height="80" HorizontalAlignment="Left" VerticalAlignment="Bottom"
+                                <Border Grid.Row="4" Grid.Column="0"
                                         Background="#26C084FC" BorderBrush="#C084FC" BorderThickness="1.5" CornerRadius="8">
                                     <TextBlock HorizontalAlignment="Center" VerticalAlignment="Center"
                                                Foreground="#C084FC" FontWeight="SemiBold" Text="42格农田" />
                                 </Border>
-                                <Border Width="150" Height="70" HorizontalAlignment="Right" VerticalAlignment="Bottom"
+                                <Border Grid.Row="4" Grid.Column="2"
                                         Background="#26F43F5E" BorderBrush="#F43F5E" BorderThickness="1.5" CornerRadius="8">
                                     <TextBlock HorizontalAlignment="Center" VerticalAlignment="Center"
-                                               Foreground="#F43F5E" FontWeight="SemiBold" Text="木码头 (避障)" />
+                                               Foreground="#FB7185" FontWeight="SemiBold" Text="木码头 (避障)" />
                                 </Border>
                             </Grid>
                         </Border>
@@ -106,9 +121,9 @@
                                     <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
                                 <StackPanel Margin="0,0,8,0">
-                                    <TextBlock FontSize="13" FontWeight="Medium" Text="悬崖高程层 (Layer 1/2/3)" />
+                                    <TextBlock FontSize="13" FontWeight="Medium" Text="悬崖高程层 (Layer 1/2/3)" TextWrapping="Wrap" />
                                     <TextBlock FontSize="11" Foreground="{DynamicResource TextFillColorTertiaryBrush}"
-                                               Text="Poisson 定向高程重建着色" />
+                                               Text="Poisson 定向高程重建着色" TextWrapping="Wrap" />
                                 </StackPanel>
                                 <ui:ToggleSwitch Grid.Column="1" VerticalAlignment="Center"
                                                  IsChecked="{Binding ShowElevationLayers, Mode=TwoWay}" />
@@ -120,9 +135,9 @@
                                     <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
                                 <StackPanel Margin="0,0,8,0">
-                                    <TextBlock FontSize="13" FontWeight="Medium" Text="海岸线与沙滩边界" />
+                                    <TextBlock FontSize="13" FontWeight="Medium" Text="海岸线与沙滩边界" TextWrapping="Wrap" />
                                     <TextBlock FontSize="11" Foreground="{DynamicResource TextFillColorTertiaryBrush}"
-                                               Text="对齐 BTID+NVDB 解包边界" />
+                                               Text="对齐 BTID+NVDB 解包边界" TextWrapping="Wrap" />
                                 </StackPanel>
                                 <ui:ToggleSwitch Grid.Column="1" VerticalAlignment="Center"
                                                  IsChecked="{Binding ShowCoastlineBoundary, Mode=TwoWay}" />
@@ -134,9 +149,9 @@
                                     <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
                                 <StackPanel Margin="0,0,8,0">
-                                    <TextBlock FontSize="13" FontWeight="Medium" Text="障碍物与空气墙标注" />
+                                    <TextBlock FontSize="13" FontWeight="Medium" Text="障碍物与空气墙标注" TextWrapping="Wrap" />
                                     <TextBlock FontSize="11" Foreground="{DynamicResource TextFillColorTertiaryBrush}"
-                                               Text="高亮木码头边缘与巨岩不可通行区" />
+                                               Text="高亮木码头边缘与巨岩不可通行区" TextWrapping="Wrap" />
                                 </StackPanel>
                                 <ui:ToggleSwitch Grid.Column="1" VerticalAlignment="Center"
                                                  IsChecked="{Binding ShowObstaclesAndPier, Mode=TwoWay}" />
@@ -148,9 +163,9 @@
                                     <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
                                 <StackPanel Margin="0,0,8,0">
-                                    <TextBlock FontSize="13" FontWeight="Medium" Text="全岛 POI / 航点叠加" />
+                                    <TextBlock FontSize="13" FontWeight="Medium" Text="全岛 POI / 航点叠加" TextWrapping="Wrap" />
                                     <TextBlock FontSize="11" Foreground="{DynamicResource TextFillColorTertiaryBrush}"
-                                               Text="鱼点、果树、花田、42格农田" />
+                                               Text="鱼点、果树、花田、42格农田" TextWrapping="Wrap" />
                                 </StackPanel>
                                 <ui:ToggleSwitch Grid.Column="1" VerticalAlignment="Center"
                                                  IsChecked="{Binding ShowIslandPois, Mode=TwoWay}" />
@@ -163,21 +178,13 @@
                             <TextBlock FontSize="14" FontWeight="SemiBold" Text="建模重建与 PetitMaker 导出" />
                             <TextBlock Margin="0,2,0,10" FontSize="11.5"
                                        Foreground="{DynamicResource TextFillColorTertiaryBrush}"
-                                       Text="输出 PetitMaker v3 存档并桥接本地预览" />
-                            <Grid Margin="0,4,0,12">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-                                <StackPanel Margin="0,0,8,0">
-                                    <TextBlock FontSize="12.5" FontWeight="Medium" Text="目标岛屿模板" />
-                                    <TextBlock FontSize="11" Foreground="{DynamicResource TextFillColorTertiaryBrush}"
-                                               Text="Hexia (early game)" />
-                                </StackPanel>
-                                <ComboBox Grid.Column="1" Width="140"
+                                       Text="输出 PetitMaker v3 存档并桥接本地预览" TextWrapping="Wrap" />
+                            <StackPanel Margin="0,4,0,12">
+                                <TextBlock FontSize="12.5" FontWeight="Medium" Text="目标岛屿模板" />
+                                <ComboBox Margin="0,6,0,0" HorizontalAlignment="Stretch"
                                           ItemsSource="{Binding IslandTemplates}"
                                           SelectedItem="{Binding TargetIslandTemplate, Mode=TwoWay}" />
-                            </Grid>
+                            </StackPanel>
                             <ui:Button Margin="0,0,0,8" HorizontalAlignment="Stretch" Appearance="Primary"
                                        Command="{Binding RebuildModelCommand}" Content="重新生成 2.5D/3D 地形模型" />
                             <ui:Button Margin="0,0,0,8" HorizontalAlignment="Stretch"

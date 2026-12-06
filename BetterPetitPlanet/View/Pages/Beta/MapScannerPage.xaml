@@ -29,9 +29,9 @@
 
             <Grid>
                 <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="380" />
+                    <ColumnDefinition Width="1*" MinWidth="310" MaxWidth="410" />
                     <ColumnDefinition Width="14" />
-                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="1.35*" MinWidth="340" />
                 </Grid.ColumnDefinitions>
 
                 <StackPanel Grid.Column="0">
@@ -42,20 +42,14 @@
                                        Foreground="{DynamicResource TextFillColorTertiaryBrush}"
                                        Text="M 大地图 8× 放大 + 左下角锚定" />
 
-                            <Grid Margin="0,6">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-                                <StackPanel Margin="0,0,8,0">
-                                    <TextBlock FontSize="13" FontWeight="Medium" Text="扫描分辨率基准" />
-                                    <TextBlock FontSize="11" Foreground="{DynamicResource TextFillColorTertiaryBrush}"
-                                               Text="自动排查 2K/1080p 坐标硬编码并归一化" TextWrapping="Wrap" />
-                                </StackPanel>
-                                <ComboBox Grid.Column="1" Width="150"
+                            <StackPanel Margin="0,4,0,8">
+                                <TextBlock FontSize="13" FontWeight="Medium" Text="扫描分辨率基准" />
+                                <TextBlock Margin="0,2,0,6" FontSize="11" Foreground="{DynamicResource TextFillColorTertiaryBrush}"
+                                           Text="自动排查 2K/1080p 坐标硬编码并归一化" TextWrapping="Wrap" />
+                                <ComboBox HorizontalAlignment="Stretch"
                                           ItemsSource="{Binding ResolutionOptions}"
                                           SelectedItem="{Binding ResolutionBaseline, Mode=TwoWay}" />
-                            </Grid>
+                            </StackPanel>
 
                             <Grid Margin="0,8">
                                 <Grid.ColumnDefinitions>

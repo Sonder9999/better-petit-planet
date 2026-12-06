@@ -44,9 +44,9 @@
             <!-- Main Two-Column Workbench -->
             <Grid Margin="0,0,0,14">
                 <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="380" />
+                    <ColumnDefinition Width="1*" MinWidth="310" MaxWidth="410" />
                     <ColumnDefinition Width="14" />
-                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="1.35*" MinWidth="340" />
                 </Grid.ColumnDefinitions>
 
                 <!-- Left Controls -->

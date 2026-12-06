@@ -213,7 +213,7 @@
                         <ComboBox Grid.Row="0"
                                   Grid.RowSpan="2"
                                   Grid.Column="1"
-                                  Width="140"
+                                  Width="165"
                                   Margin="0,0,8,0"
                                   ItemsSource="{Binding AvailableInferenceDevices}"
                                   SelectedItem="{Binding InferenceDevice, Mode=TwoWay}" />

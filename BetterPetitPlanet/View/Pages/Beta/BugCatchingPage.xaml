@@ -29,9 +29,9 @@
 
             <Grid>
                 <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="380" />
+                    <ColumnDefinition Width="1*" MinWidth="310" MaxWidth="410" />
                     <ColumnDefinition Width="14" />
-                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="1.35*" MinWidth="340" />
                 </Grid.ColumnDefinitions>
 
                 <StackPanel Grid.Column="0">
@@ -70,20 +70,14 @@
                                                  IsChecked="{Binding ForceWalkEnabled, Mode=TwoWay}" />
                             </Grid>
 
-                            <Grid Margin="0,6">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-                                <StackPanel Margin="0,0,8,0">
-                                    <TextBlock FontSize="13" FontWeight="Medium" Text="昆虫类型与挥网时机建模" />
-                                    <TextBlock FontSize="11" Foreground="{DynamicResource TextFillColorTertiaryBrush}"
-                                               Text="适配树干静止虫 / 地面虫 / 空中飞虫提前量" />
-                                </StackPanel>
-                                <ComboBox Grid.Column="1" Width="145"
+                            <StackPanel Margin="0,4,0,8">
+                                <TextBlock FontSize="13" FontWeight="Medium" Text="昆虫类型与挥网时机建模" />
+                                <TextBlock Margin="0,2,0,5" FontSize="11" Foreground="{DynamicResource TextFillColorTertiaryBrush}"
+                                           Text="适配树干静止虫 / 地面虫 / 空中飞虫提前量" />
+                                <ComboBox HorizontalAlignment="Stretch"
                                           ItemsSource="{Binding TimingProfiles}"
                                           SelectedItem="{Binding BugTimingProfile, Mode=TwoWay}" />
-                            </Grid>
+                            </StackPanel>
 
                             <Grid Margin="0,6,0,12">
                                 <Grid.ColumnDefinitions>

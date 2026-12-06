@@ -29,9 +29,9 @@
 
             <Grid Margin="0,0,0,14">
                 <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="380" />
+                    <ColumnDefinition Width="1*" MinWidth="310" MaxWidth="410" />
                     <ColumnDefinition Width="14" />
-                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="1.35*" MinWidth="340" />
                 </Grid.ColumnDefinitions>
 
                 <StackPanel Grid.Column="0">
@@ -42,35 +42,23 @@
                                        Foreground="{DynamicResource TextFillColorTertiaryBrush}"
                                        Text="统一整合原 lab 钓鱼与五层解耦架构" />
 
-                            <Grid Margin="0,6">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-                                <StackPanel Margin="0,0,8,0">
-                                    <TextBlock FontSize="13" FontWeight="Medium" Text="运行模式" />
-                                    <TextBlock FontSize="11" Foreground="{DynamicResource TextFillColorTertiaryBrush}"
-                                               Text="定点挂机钓鱼 或 沿岸自动寻鱼巡航" />
-                                </StackPanel>
-                                <ComboBox Grid.Column="1" Width="145"
+                            <StackPanel Margin="0,4,0,8">
+                                <TextBlock FontSize="13" FontWeight="Medium" Text="运行模式" />
+                                <TextBlock Margin="0,2,0,5" FontSize="11" Foreground="{DynamicResource TextFillColorTertiaryBrush}"
+                                           Text="定点挂机钓鱼 或 沿岸自动寻鱼巡航" />
+                                <ComboBox HorizontalAlignment="Stretch"
                                           ItemsSource="{Binding FishingModes}"
                                           SelectedItem="{Binding FishingMode, Mode=TwoWay}" />
-                            </Grid>
+                            </StackPanel>
 
-                            <Grid Margin="0,6">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-                                <StackPanel Margin="0,0,8,0">
-                                    <TextBlock FontSize="13" FontWeight="Medium" Text="鱼影目标过滤" />
-                                    <TextBlock FontSize="11" Foreground="{DynamicResource TextFillColorTertiaryBrush}"
-                                               Text="优先金色鱼影 / 五条小鱼群 / 单条普通鱼" />
-                                </StackPanel>
-                                <ComboBox Grid.Column="1" Width="145"
+                            <StackPanel Margin="0,4,0,8">
+                                <TextBlock FontSize="13" FontWeight="Medium" Text="鱼影目标过滤" />
+                                <TextBlock Margin="0,2,0,5" FontSize="11" Foreground="{DynamicResource TextFillColorTertiaryBrush}"
+                                           Text="优先金色鱼影 / 五条小鱼群 / 单条普通鱼" />
+                                <ComboBox HorizontalAlignment="Stretch"
                                           ItemsSource="{Binding ShadowFilters}"
                                           SelectedItem="{Binding TargetShadowFilter, Mode=TwoWay}" />
-                            </Grid>
+                            </StackPanel>
 
                             <Grid Margin="0,6">
                                 <Grid.ColumnDefinitions>

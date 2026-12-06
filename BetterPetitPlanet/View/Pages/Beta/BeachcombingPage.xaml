@@ -29,9 +29,9 @@
 
             <Grid>
                 <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="380" />
+                    <ColumnDefinition Width="1*" MinWidth="310" MaxWidth="410" />
                     <ColumnDefinition Width="14" />
-                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="1.35*" MinWidth="340" />
                 </Grid.ColumnDefinitions>
 
                 <StackPanel Grid.Column="0">
@@ -70,35 +70,23 @@
                                                  IsChecked="{Binding AlertExclamationStopEnabled, Mode=TwoWay}" />
                             </Grid>
 
-                            <Grid Margin="0,6">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-                                <StackPanel Margin="0,0,8,0">
-                                    <TextBlock FontSize="13" FontWeight="Medium" Text="海滩巡逻航线" />
-                                    <TextBlock FontSize="11" Foreground="{DynamicResource TextFillColorTertiaryBrush}"
-                                               Text="绑定地图扫描生成的 4 段海岸沙滩航点" />
-                                </StackPanel>
-                                <ComboBox Grid.Column="1" Width="145"
+                            <StackPanel Margin="0,4,0,8">
+                                <TextBlock FontSize="13" FontWeight="Medium" Text="海滩巡逻航线" />
+                                <TextBlock Margin="0,2,0,5" FontSize="11" Foreground="{DynamicResource TextFillColorTertiaryBrush}"
+                                           Text="绑定地图扫描生成的 4 段海岸沙滩航点" />
+                                <ComboBox HorizontalAlignment="Stretch"
                                           ItemsSource="{Binding PatrolRoutes}"
                                           SelectedItem="{Binding PatrolRoute, Mode=TwoWay}" />
-                            </Grid>
+                            </StackPanel>
 
-                            <Grid Margin="0,6,0,12">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-                                <StackPanel Margin="0,0,8,0">
-                                    <TextBlock FontSize="13" FontWeight="Medium" Text="目标过滤" />
-                                    <TextBlock FontSize="11" Foreground="{DynamicResource TextFillColorTertiaryBrush}"
-                                               Text="区分贝壳 / 寄居蟹 / 鳌龙虾高亮标剪影" />
-                                </StackPanel>
-                                <ComboBox Grid.Column="1" Width="145"
+                            <StackPanel Margin="0,4,0,12">
+                                <TextBlock FontSize="13" FontWeight="Medium" Text="目标过滤" />
+                                <TextBlock Margin="0,2,0,5" FontSize="11" Foreground="{DynamicResource TextFillColorTertiaryBrush}"
+                                           Text="区分贝壳 / 寄居蟹 / 鳌龙虾高亮标剪影" />
+                                <ComboBox HorizontalAlignment="Stretch"
                                           ItemsSource="{Binding TargetFilters}"
                                           SelectedItem="{Binding TargetFilter, Mode=TwoWay}" />
-                            </Grid>
+                            </StackPanel>
 
                             <UniformGrid Columns="2">
                                 <ui:Button Margin="0,0,6,0" HorizontalAlignment="Stretch" Appearance="Primary"
