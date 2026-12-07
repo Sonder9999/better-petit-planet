@@ -178,5 +178,7 @@ public interface IVisionLabService : IBetaModuleService, IVisionPreviewProvider
     bool AutoSaveAnomalySnapshots { get; set; }
     string RegressionSummaryText { get; }
     string AvgFrameLatencyText { get; }
+    Task Completion { get; }
+    void RequestStop(long deadlineMs);
     Task<string> LoadTestVideoAsync(CancellationToken cancellationToken = default);
 }

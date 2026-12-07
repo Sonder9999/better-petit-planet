@@ -1,0 +1,386 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using BetterPetitPlanet.Core.Beta;
+using BetterPetitPlanet.Core.Process;
+using BetterPetitPlanet.GameTask.AutoFishing;
+using Microsoft.Extensions.Logging;
+using OpenCvSharp;
+
+namespace BetterPetitPlanet.GameTask.Common;
+
+/// <summary>
+/// Live Vision Detection Lab service: runs base L1 detectors read-only on live game frames,
+/// renders real-time ROI overlay boxes in VisionPreviewPanel, saves annotated review snapshots,
+/// and logs every state transition to Serilog.
+/// </summary>
+public sealed class LiveVisionLabService : IVisionLabService, IDisposable
+{
+    private readonly GameProcessDetector _processDetector;
+    private readonly ILogger<LiveVisionLabService> _logger;
+    private readonly SemaphoreSlim _lifecycleLock = new(1, 1);
+    private readonly object _stateLock = new();
+
+    private readonly Dictionary<string, bool> _moduleEnabled = new(StringComparer.Ordinal)
+    {
+        ["tool"] = true,
+        ["wheel"] = true,
+        ["pin"] = true,
+        ["stamina"] = true,
+        ["sprint"] = true,
+        ["jump"] = true,
+        ["scene"] = true,
+        ["multiplayer"] = false
+    };
+
+    private CancellationTokenSource? _cts;
+    private Task? _loopTask;
+    private Task _completion = Task.CompletedTask;
+    private int _closing;
+
+    private volatile bool _isRunning;
+    private volatile bool _showRoiOverlay = true;
+    private volatile bool _autoSaveAnomalySnapshots;
+    private string _statusText = "就绪 · 点击「启动实时预览」开始监测基础检测模块（纯只读，无键鼠输入）";
+    private string _avgFrameLatencyText = "待机";
+    private VisionPreviewSnapshot _previewSnapshot;
+    private Mat? _lastFrameClone;
+    private IReadOnlyList<VisionOverlayBox> _lastBoxes = Array.Empty<VisionOverlayBox>();
+    private string _lastStatusLine = "";
+
+    public BetaModuleDescriptor Descriptor { get; } = new(
+        "vision-lab",
+        "视觉检测实验室",
+        "Beta · 百科与实验室",
+        "已接入 · 基础检测",
+        "BetterPetitPlanet.GameTask.Common",
+        true);
+
+    public bool IsRunning => _isRunning;
+    public string StatusText => Volatile.Read(ref _statusText);
+    public Task Completion => Volatile.Read(ref _completion);
+    public string RegressionSummaryText => "基础底座 8 模块已接入";
+    public string AvgFrameLatencyText => Volatile.Read(ref _avgFrameLatencyText);
+
+    public bool ShowRoiOverlay
+    {
+        get => _showRoiOverlay;
+        set { _showRoiOverlay = value; NotifyStateChanged(); }
+    }
+
+    public bool AutoSaveAnomalySnapshots
+    {
+        get => _autoSaveAnomalySnapshots;
+        set { _autoSaveAnomalySnapshots = value; NotifyStateChanged(); }
+    }
+
+    public event EventHandler? StateChanged;
+
+    public LiveVisionLabService(
+        GameProcessDetector processDetector,
+        ILogger<LiveVisionLabService> logger)
+    {
+        _processDetector = processDetector;
+        _logger = logger;
+        _previewSnapshot = BuildIdlePreview();
+    }
+
+    public IReadOnlyList<LabModuleToggleItem> GetModules()
+    {
+        lock (_stateLock)
+        {
+            return
+            [
+                new("tool", "L1 底座", "01 · 当前工具检测", "右下角 Tab 圆标 + 工具/动作图标模板识别", _moduleEnabled["tool"], "tool"),
+                new("wheel", "L1 底座", "02 · 工具轮盘 9 槽识别", "按住 Tab 时动态匹配 9 槽位图标（抗雪地反光）", _moduleEnabled["wheel"], "wheel"),
+                new("pin", "L1 感知", "08 · 世界黄色高亮标", "实时识别昆虫 / 赶海生物 / 鱼钩水滴高亮标", _moduleEnabled["pin"], "highlight_pin"),
+                new("stamina", "L1 守护", "04 · 力气归零与无食物提示", "监测 Z 键红 0 及顶部无食物黑条提示", _moduleEnabled["stamina"], "stamina_zero"),
+                new("sprint", "L1 底座", "03 · 疾跑 / 步行光晕检测", "识别右下角右键暖黄光晕（仅检测显示，不自动切换）", _moduleEnabled["sprint"], "sprint"),
+                new("jump", "L2 导航", "11 · 黄色 Space 跳跃提示", "监测 Tab 上方跨河/翻越跳跃提示图标", _moduleEnabled["jump"], "jump"),
+                new("scene", "L1 守护", "05 · 场景与新品种弹窗检测", "区分世界态 / 轮盘 / 对话或新品种弹窗 / 菜单", _moduleEnabled["scene"], "scene_hud"),
+                new("multiplayer", "L1 底座", "06 · 联机状态横幅检测", "识别左上角联机横幅供防误判门控", _moduleEnabled["multiplayer"], "multiplayer")
+            ];
+        }
+    }
+
+    public void SetModuleEnabled(string moduleId, bool isEnabled)
+    {
+        lock (_stateLock)
+        {
+            if (_moduleEnabled.ContainsKey(moduleId))
+                _moduleEnabled[moduleId] = isEnabled;
+        }
+        _logger.LogInformation("[VisionLab] 模块开关变更: {ModuleId} -> {Enabled}", moduleId, isEnabled);
+        NotifyStateChanged();
+    }
+
+    public VisionPreviewSnapshot GetPreviewSnapshot()
+    {
+        lock (_stateLock)
+            return _previewSnapshot;
+    }
+
+    public async Task<string> StartAsync(CancellationToken cancellationToken = default)
+    {
+        if (Volatile.Read(ref _closing) != 0)
+            return "程序正在退出，无法启动视觉检测实验室。";
+
+        await _lifecycleLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            if (_isRunning)
+                return StatusText;
+
+            _cts = new CancellationTokenSource();
+            _isRunning = true;
+            _statusText = "实时检测运行中（纯只读画框，无任何键鼠操作）";
+            _logger.LogInformation("[VisionLab] 启动基础检测实时预览，启用掩码: {Mask}", BuildActiveMask());
+            NotifyStateChanged();
+
+            var token = _cts.Token;
+            _loopTask = Task.Run(() => RunLoop(token), CancellationToken.None);
+            _completion = _loopTask;
+            return _statusText;
+        }
+        finally
+        {
+            _lifecycleLock.Release();
+        }
+    }
+
+    public async Task<string> StopAsync(CancellationToken cancellationToken = default)
+    {
+        await _lifecycleLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            if (!_isRunning && _loopTask is null)
+            {
+                _statusText = "已停止 · 视觉检测实验室待机中";
+                NotifyStateChanged();
+                return _statusText;
+            }
+
+            _cts?.Cancel();
+            if (_loopTask is { } task)
+            {
+                try { await task.WaitAsync(TimeSpan.FromSeconds(2), cancellationToken).ConfigureAwait(false); }
+                catch { /* best effort */ }
+            }
+
+            _cts?.Dispose();
+            _cts = null;
+            _loopTask = null;
+            _isRunning = false;
+            _avgFrameLatencyText = "待机";
+            _statusText = "已停止 · 实时检测预览已关闭";
+            _logger.LogInformation("[VisionLab] 停止基础检测实时预览");
+            NotifyStateChanged();
+            return _statusText;
+        }
+        finally
+        {
+            _lifecycleLock.Release();
+        }
+    }
+
+    public void RequestStop(long deadlineMs)
+    {
+        Interlocked.Exchange(ref _closing, 1);
+        _cts?.Cancel();
+    }
+
+    public Task<string> CaptureSnapshotAsync(CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            Mat? frameToSave = null;
+            IReadOnlyList<VisionOverlayBox> boxes;
+            string statusLine;
+
+            lock (_stateLock)
+            {
+                if (_lastFrameClone is not null && !_lastFrameClone.Empty())
+                    frameToSave = _lastFrameClone.Clone();
+                boxes = _lastBoxes;
+                statusLine = _lastStatusLine;
+            }
+
+            if (frameToSave is null)
+            {
+                IntPtr hwnd = _processDetector.FindMainWindowHandle();
+                if (hwnd == IntPtr.Zero)
+                    return Task.FromResult("未检测到《星布谷地》游戏窗口，无法截图留档。");
+                frameToSave = AutomationFrameHelper.CaptureClientFrame(hwnd, out _);
+            }
+
+            if (frameToSave is null || frameToSave.Empty())
+                return Task.FromResult("游戏画面捕获失败（窗口可能已最小化）。");
+
+            using (frameToSave)
+            {
+                var (rawPath, annotatedPath) = AutomationFrameHelper.SaveReviewSnapshot(
+                    frameToSave, "vision_lab", boxes, statusLine);
+                _logger.LogInformation("[VisionLab] 已保存人工 Review 快照: raw={RawPath}, overlay={OverlayPath}", rawPath, annotatedPath);
+                return Task.FromResult($"已保存原图与画框快照至 data/snapshots：{System.IO.Path.GetFileName(annotatedPath)}");
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "[VisionLab] 保存快照失败");
+            return Task.FromResult($"截图失败：{ex.Message}");
+        }
+    }
+
+    public Task<string> LoadTestVideoAsync(CancellationToken cancellationToken = default)
+        => Task.FromResult("离线视频批量回归请在 lab/src/VisionDetectionLab 运行（当前页面已接通真机实时检测预览）。");
+
+    private void RunLoop(CancellationToken ct)
+    {
+        try
+        {
+            using var pipeline = new CommonPerceptionPipeline();
+            var sw = Stopwatch.StartNew();
+            double emaMs = 0.0;
+            string lastLogSignature = "";
+            long lastAnomalySaveMs = -10000;
+
+            while (!ct.IsCancellationRequested)
+            {
+                IntPtr hwnd = _processDetector.FindMainWindowHandle();
+                if (hwnd == IntPtr.Zero)
+                {
+                    _statusText = "等待《星布谷地》游戏启动...";
+                    _avgFrameLatencyText = "等待游戏";
+                    NotifyStateChanged();
+                    Thread.Sleep(250);
+                    continue;
+                }
+
+                long t0 = sw.ElapsedMilliseconds;
+                using Mat? frame = AutomationFrameHelper.CaptureClientFrame(hwnd, out _);
+                if (frame is null || frame.Empty())
+                {
+                    Thread.Sleep(150);
+                    continue;
+                }
+
+                var mask = BuildActiveMask();
+                var result = pipeline.Detect(frame, mask);
+                double elapsedMs = Math.Max(0.1, sw.ElapsedMilliseconds - t0);
+                emaMs = emaMs <= 0 ? elapsedMs : emaMs * 0.8 + elapsedMs * 0.2;
+
+                var boxes = CommonPerceptionPipeline.BuildOverlayBoxes(result, mask, showIdleRois: true);
+                var previewBmp = AutomationFrameHelper.ToPreviewBitmapSource(frame, maxWidth: 960);
+
+                string strip = $"工具:{CommonPerceptionPipeline.FormatToolShort(result.Tool.Tool)} | " +
+                               $"高亮标:{CommonPerceptionPipeline.FormatPinShort(result.HighlightPin.PinType)}" +
+                               (result.HighlightPin.PinType != HighlightPinType.None ? $"({result.HighlightPin.Confidence:P0})" : "") +
+                               $" | 场景:{CommonPerceptionPipeline.FormatSceneShort(result.Scene.State)} | " +
+                               $"力气:{(result.Stamina.IsNoFoodToast ? "无食物!" : result.Stamina.IsPouchEmptyIcon ? "归零(0)!" : "正常")} | " +
+                               $"疾跑:{(result.Sprint.IsSprintHighlighted ? "开" : "关")} | " +
+                               $"跳跃:{(result.Jump.CanJump ? "可跳" : "无")}";
+
+                string asciiStatus = $"Tool={result.Tool.Tool} Pin={result.HighlightPin.PinType}({result.HighlightPin.Confidence:F2}) " +
+                                     $"Scene={result.Scene.State} StaminaZero={result.Stamina.IsPouchEmptyIcon} NoFood={result.Stamina.IsNoFoodToast} " +
+                                     $"Sprint={result.Sprint.IsSprintHighlighted} Jump={result.Jump.CanJump} {emaMs:F1}ms";
+
+                // Log only on meaningful state transitions so review logs stay crisp and readable
+                string sig = $"{result.Tool.Tool}|{result.ToolWheel.IsOpen}|{result.HighlightPin.PinType}|" +
+                             $"{result.Stamina.IsPouchEmptyIcon}|{result.Stamina.IsNoFoodToast}|" +
+                             $"{result.Sprint.IsSprintHighlighted}|{result.Jump.CanJump}|{result.Scene.State}|{result.Multiplayer.IsMultiplayerActive}";
+                if (sig != lastLogSignature)
+                {
+                    lastLogSignature = sig;
+                    _logger.LogInformation(
+                        "[VisionLab] 状态变化 | Tool={Tool}({ToolConf:P0},Tab={Tab}) Wheel={Wheel} Pin={Pin}({PinConf:P0}) " +
+                        "StaminaZero={Zero}({RedPx}px) NoFood={NoFood}({NoFoodScore:P0}) Sprint={Sprint}({SprintPx}px) Jump={Jump}({JumpPx}px) Scene={Scene} MP={Mp}",
+                        result.Tool.Tool, result.Tool.Confidence, result.Tool.TabVisible,
+                        result.ToolWheel.IsOpen,
+                        result.HighlightPin.PinType, result.HighlightPin.Confidence,
+                        result.Stamina.IsPouchEmptyIcon, result.Stamina.RedZeroPixels1080p,
+                        result.Stamina.IsNoFoodToast, result.Stamina.NoFoodMatchScore,
+                        result.Sprint.IsSprintHighlighted, result.Sprint.YellowHaloPixels1080p,
+                        result.Jump.CanJump, result.Jump.YellowPixels1080p,
+                        result.Scene.State, result.Multiplayer.IsMultiplayerActive);
+
+                    if (_autoSaveAnomalySnapshots &&
+                        (result.Stamina.IsPouchEmptyIcon || result.Stamina.IsNoFoodToast || result.HighlightPin.PinType != HighlightPinType.None) &&
+                        sw.ElapsedMilliseconds - lastAnomalySaveMs >= 3000)
+                    {
+                        lastAnomalySaveMs = sw.ElapsedMilliseconds;
+                        AutomationFrameHelper.SaveReviewSnapshot(frame, "vision_event", boxes, asciiStatus);
+                    }
+                }
+
+                lock (_stateLock)
+                {
+                    _lastFrameClone?.Dispose();
+                    _lastFrameClone = frame.Clone();
+                    _lastBoxes = boxes;
+                    _lastStatusLine = asciiStatus;
+                    _previewSnapshot = new VisionPreviewSnapshot(
+                        $"实时基础检测预览 ({frame.Width}×{frame.Height})",
+                        strip,
+                        $"平均耗时 {emaMs:F1}ms · 状态变化自动写入 data/logs/better_petit_planet.log，点击「截图留档」可保存原图+画框图供 Review",
+                        boxes,
+                        previewBmp);
+                }
+
+                _avgFrameLatencyText = $"{emaMs:F1}ms";
+                _statusText = strip;
+                NotifyStateChanged();
+
+                Thread.Sleep(50);
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "[VisionLab] 实时检测循环异常中止");
+            _statusText = $"检测异常：{ex.Message}";
+        }
+        finally
+        {
+            _isRunning = false;
+            NotifyStateChanged();
+        }
+    }
+
+    private CommonPerceptionMask BuildActiveMask()
+    {
+        lock (_stateLock)
+        {
+            var m = CommonPerceptionMask.None;
+            if (_moduleEnabled["tool"]) m |= CommonPerceptionMask.CurrentTool;
+            if (_moduleEnabled["wheel"]) m |= CommonPerceptionMask.ToolWheel;
+            if (_moduleEnabled["pin"]) m |= CommonPerceptionMask.HighlightPin;
+            if (_moduleEnabled["stamina"]) m |= CommonPerceptionMask.Stamina;
+            if (_moduleEnabled["sprint"]) m |= CommonPerceptionMask.Sprint;
+            if (_moduleEnabled["jump"]) m |= CommonPerceptionMask.Jump;
+            if (_moduleEnabled["scene"]) m |= CommonPerceptionMask.Scene;
+            if (_moduleEnabled["multiplayer"]) m |= CommonPerceptionMask.Multiplayer;
+            return m;
+        }
+    }
+
+    private static VisionPreviewSnapshot BuildIdlePreview() => new(
+        "实时基础检测画框预览 (Vision Lab)",
+        "待机 · 点击左侧「启动实时预览」查看当前工具 / 高亮标 / 力气食物 / 疾跑 / 跳跃 / 场景实时画框",
+        "纯只读画面监测 · 所有状态变化写入 data/logs/better_petit_planet.log，截图同时保存原图与标注图",
+        Array.Empty<VisionOverlayBox>());
+
+    private void NotifyStateChanged() => StateChanged?.Invoke(this, EventArgs.Empty);
+
+    public void Dispose()
+    {
+        RequestStop(Environment.TickCount64 + 500);
+        lock (_stateLock)
+        {
+            _lastFrameClone?.Dispose();
+            _lastFrameClone = null;
+        }
+        _lifecycleLock.Dispose();
+    }
+}
