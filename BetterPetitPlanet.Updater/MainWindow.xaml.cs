@@ -23,7 +23,7 @@ public partial class MainWindow : FluentWindow
     public MainWindow(UpdaterArguments args)
     {
         _args = args;
-        _manifestSource = args.ManifestSource;
+        _manifestSource = ResolveInitialManifestSource(args.ManifestSource);
         InitializeComponent();
 
         TargetDirTextBox.Text = args.TargetDirectory;
@@ -41,6 +41,27 @@ public partial class MainWindow : FluentWindow
         }
 
         Loaded += MainWindow_Loaded;
+    }
+
+    private static string? ResolveInitialManifestSource(string? explicitSource)
+    {
+        if (!string.IsNullOrWhiteSpace(explicitSource))
+        {
+            return explicitSource;
+        }
+
+        // If a sibling manifest.json exists next to BetterPetitPlanet-Installer.exe, use it automatically.
+        var exeDir = AppContext.BaseDirectory;
+        if (!string.IsNullOrWhiteSpace(exeDir))
+        {
+            var siblingManifest = Path.Combine(exeDir, "manifest.json");
+            if (File.Exists(siblingManifest))
+            {
+                return siblingManifest;
+            }
+        }
+
+        return null;
     }
 
     private async void MainWindow_Loaded(object sender, RoutedEventArgs e)

@@ -126,9 +126,8 @@ public sealed class ManifestClient
                 return (null, localPath, true);
             }
 
-            await using var stream = File.OpenRead(localPath);
-            var localManifest = await JsonSerializer.DeserializeAsync<ReleaseManifest>(
-                stream, JsonOptions, cancellationToken).ConfigureAwait(false);
+            var jsonText = await File.ReadAllTextAsync(localPath, cancellationToken).ConfigureAwait(false);
+            var localManifest = JsonSerializer.Deserialize<ReleaseManifest>(jsonText, JsonOptions);
             return (localManifest, localPath, false);
         }
 

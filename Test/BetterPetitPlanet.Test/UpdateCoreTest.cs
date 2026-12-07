@@ -166,6 +166,67 @@ public sealed class UpdateCoreTest : IDisposable
     }
 
     [Fact]
+    public async Task RuntimeBase_InstalledOnceAndSkippedOnIncrementalPatch()
+    {
+        var distDir = Path.Combine(_tempRoot, "dist_rt");
+        var targetDir = Path.Combine(_tempRoot, "install_rt");
+        Directory.CreateDirectory(distDir);
+        Directory.CreateDirectory(targetDir);
+
+        var rtZip = Path.Combine(distDir, "runtime-base.zip");
+        CreateZip(rtZip, new Dictionary<string, string>
+        {
+            ["coreclr.dll"] = "fake-coreclr-bytes",
+            ["onnxruntime.dll"] = "fake-onnx-bytes"
+        });
+
+        var patchZip = Path.Combine(distDir, "app-patch.zip");
+        CreateZip(patchZip, new Dictionary<string, string>
+        {
+            ["BetterPetitPlanet.exe"] = "fake-app-v0.3.0"
+        });
+
+        var manifest = new ReleaseManifest
+        {
+            Version = "0.3.0",
+            Tag = "v0.3.0",
+            Packages = new ReleasePackages
+            {
+                RuntimeBase = new PackageAsset
+                {
+                    FileName = "runtime-base.zip",
+                    Url = "runtime-base.zip",
+                    Sha256 = await PackageDownloader.ComputeSha256Async(rtZip),
+                    SizeBytes = new FileInfo(rtZip).Length,
+                    Version = "net8-rt-1"
+                },
+                App = new PackageAsset
+                {
+                    FileName = "app-patch.zip",
+                    Url = "app-patch.zip",
+                    Sha256 = await PackageDownloader.ComputeSha256Async(patchZip),
+                    SizeBytes = new FileInfo(patchZip).Length,
+                    Version = "0.3.0"
+                }
+            }
+        };
+
+        var applier = new InstallApplier();
+        await applier.ApplyManifestAsync(
+            manifest,
+            new InstallOptions(targetDir, InstallOcrModels: false, InstallSongs: false, InstallMusicSkins: false),
+            manifestBaseDirectory: distDir);
+
+        Assert.True(File.Exists(Path.Combine(targetDir, "coreclr.dll")));
+        Assert.Equal("fake-app-v0.3.0", await File.ReadAllTextAsync(Path.Combine(targetDir, "BetterPetitPlanet.exe")));
+
+        var state = InstallApplier.LoadInstalledState(targetDir);
+        Assert.Equal(manifest.Packages.RuntimeBase!.Sha256, state.RuntimeBaseSha256);
+        Assert.False(InstallApplier.ShouldDownloadComponent(
+            PackageKind.RuntimeBase, manifest.Packages.RuntimeBase, state, targetDir));
+    }
+
+    [Fact]
     public async Task VerifySha256Async_ThrowsOnTamperedFile()
     {
         var file = Path.Combine(_tempRoot, "tampered.bin");

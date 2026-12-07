@@ -243,9 +243,49 @@ if ($PackageRelease) {
     $InstallerDistExe = Join-Path $DistDir "BetterPetitPlanet-Installer.exe"
     Copy-Item -Path $PublishedUpdaterExe -Destination $InstallerDistExe -Force
 
-    # Package app.zip (excluding user config/logs and separately managed OCR/songs/skins)
-    $AppZipPath = Join-Path $DistDir "app.zip"
-    New-ZipFromDirectory -SourceDir $ReleaseDir -ZipPath $AppZipPath -ExcludePrefixes @(
+    # Split core app patch (~5 MB) vs heavy runtime base (cached across minor updates)
+    function Test-IsCoreAppPatchFile([string]$rel) {
+        if ($rel -match '^BetterPetitPlanet(\..+)?\.(exe|dll|deps\.json|runtimeconfig\.json)$' -and
+            $rel -notmatch '^BetterPetitPlanet\.Updater\.exe$') {
+            return $true
+        }
+        if ($rel.StartsWith("Assets/", [System.StringComparison]::OrdinalIgnoreCase) -and
+            -not $rel.StartsWith("Assets/Models/Ocr/", [System.StringComparison]::OrdinalIgnoreCase) -and
+            -not $rel.StartsWith("Assets/MusicOverlay/Reference/", [System.StringComparison]::OrdinalIgnoreCase)) {
+            return $true
+        }
+        return $false
+    }
+
+    function New-FilteredZipFromDirectory {
+        param(
+            [string]$SourceDir,
+            [string]$ZipPath,
+            [string[]]$ExcludePrefixes,
+            [scriptblock]$Predicate
+        )
+        if (Test-Path $ZipPath) { Remove-Item $ZipPath -Force }
+        $zip = [System.IO.Compression.ZipFile]::Open($ZipPath, [System.IO.Compression.ZipArchiveMode]::Create)
+        try {
+            $baseLen = $SourceDir.TrimEnd('\', '/').Length + 1
+            Get-ChildItem -Path $SourceDir -Recurse -File | ForEach-Object {
+                $rel = $_.FullName.Substring($baseLen).Replace('\', '/')
+                foreach ($prefix in $ExcludePrefixes) {
+                    if ($rel.StartsWith($prefix, [System.StringComparison]::OrdinalIgnoreCase)) {
+                        return
+                    }
+                }
+                if (& $Predicate $rel) {
+                    [System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile(
+                        $zip, $_.FullName, $rel, [System.IO.Compression.CompressionLevel]::Optimal) | Out-Null
+                }
+            }
+        } finally {
+            $zip.Dispose()
+        }
+    }
+
+    $GlobalExcludes = @(
         "config/",
         "data/logs/",
         "data/diagnostics/",
@@ -253,11 +293,19 @@ if ($PackageRelease) {
         "data/map_scanner/",
         "data/songs/",
         "data/music-skins/",
-        "Assets/Models/Ocr/"
+        "Assets/Models/Ocr/",
+        "Assets/MusicOverlay/Reference/"
     )
 
+    $RuntimeBaseZipPath = Join-Path $DistDir "runtime-base.zip"
+    New-FilteredZipFromDirectory -SourceDir $ReleaseDir -ZipPath $RuntimeBaseZipPath -ExcludePrefixes $GlobalExcludes -Predicate { param($r) -not (Test-IsCoreAppPatchFile $r) }
+
+    $AppPatchZipPath = Join-Path $DistDir "app-patch.zip"
+    New-FilteredZipFromDirectory -SourceDir $ReleaseDir -ZipPath $AppPatchZipPath -ExcludePrefixes $GlobalExcludes -Predicate { param($r) Test-IsCoreAppPatchFile $r }
+
     $packages = [ordered]@{
-        app = Build-AssetEntry -FilePath $AppZipPath -TargetSubPath "" -AssetVersion $AppVersion
+        runtimeBase = Build-AssetEntry -FilePath $RuntimeBaseZipPath -TargetSubPath "" -AssetVersion "net8-rt-1"
+        app         = Build-AssetEntry -FilePath $AppPatchZipPath -TargetSubPath "" -AssetVersion $AppVersion
     }
 
     # Package ocr-models.zip
@@ -292,7 +340,8 @@ if ($PackageRelease) {
     }
 
     $ManifestPath = Join-Path $DistDir "manifest.json"
-    $manifest | ConvertTo-Json -Depth 6 | Set-Content -Path $ManifestPath -Encoding UTF8
+    $manifestJson = $manifest | ConvertTo-Json -Depth 6
+    [System.IO.File]::WriteAllText($ManifestPath, $manifestJson, [System.Text.UTF8Encoding]::new($false))
 
     Write-Host "Release distribution assets generated in: $DistDir" -ForegroundColor Green
     Get-ChildItem -Path $DistDir | ForEach-Object {

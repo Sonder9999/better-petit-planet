@@ -30,6 +30,9 @@ public sealed class ReleaseManifest
 
 public sealed class ReleasePackages
 {
+    [JsonPropertyName("runtimeBase")]
+    public PackageAsset? RuntimeBase { get; set; }
+
     [JsonPropertyName("app")]
     public PackageAsset? App { get; set; }
 
@@ -68,6 +71,9 @@ public sealed class InstalledState
 {
     [JsonPropertyName("appVersion")]
     public string AppVersion { get; set; } = string.Empty;
+
+    [JsonPropertyName("runtimeBaseSha256")]
+    public string RuntimeBaseSha256 { get; set; } = string.Empty;
 
     [JsonPropertyName("ocrModelsSha256")]
     public string OcrModelsSha256 { get; set; } = string.Empty;

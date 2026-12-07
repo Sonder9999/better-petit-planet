@@ -6,6 +6,7 @@ namespace BetterPetitPlanet.UpdateCore;
 
 public enum PackageKind
 {
+    RuntimeBase,
     App,
     OcrModels,
     Songs,
@@ -113,6 +114,10 @@ public sealed class InstallApplier
 
         return kind switch
         {
+            PackageKind.RuntimeBase =>
+                !string.Equals(state.RuntimeBaseSha256, asset.Sha256, StringComparison.OrdinalIgnoreCase)
+                || !File.Exists(Path.Combine(targetDirectory, "coreclr.dll")),
+
             PackageKind.OcrModels =>
                 !string.Equals(state.OcrModelsSha256, asset.Sha256, StringComparison.OrdinalIgnoreCase)
                 || !File.Exists(Path.Combine(targetDirectory, "Assets", "Models", "Ocr", "ch_PP-OCRv3_rec_infer.onnx"))
@@ -144,9 +149,14 @@ public sealed class InstallApplier
         var state = LoadInstalledState(targetDir);
         var plan = new List<(PackageKind Kind, string Label, PackageAsset Asset)>();
 
+        if (ShouldDownloadComponent(PackageKind.RuntimeBase, manifest.Packages.RuntimeBase, state, targetDir))
+        {
+            plan.Add((PackageKind.RuntimeBase, "运行时底座", manifest.Packages.RuntimeBase!));
+        }
+
         if (manifest.Packages.App is not null)
         {
-            plan.Add((PackageKind.App, "主程序", manifest.Packages.App));
+            plan.Add((PackageKind.App, "核心程序增量包", manifest.Packages.App));
         }
 
         if (options.InstallOcrModels &&
@@ -224,6 +234,9 @@ public sealed class InstallApplier
 
                 switch (kind)
                 {
+                    case PackageKind.RuntimeBase:
+                        state.RuntimeBaseSha256 = asset.Sha256;
+                        break;
                     case PackageKind.App:
                         state.AppVersion = manifest.Version;
                         break;
@@ -317,8 +330,8 @@ public sealed class InstallApplier
             }
         }
 
-        // App package must never overwrite separately managed assets or user songs/skins.
-        if (kind == PackageKind.App)
+        // App and RuntimeBase packages must never overwrite separately managed assets or user songs/skins.
+        if (kind is PackageKind.App or PackageKind.RuntimeBase)
         {
             if (relativePathSlash.StartsWith("data/songs/", StringComparison.OrdinalIgnoreCase) ||
                 relativePathSlash.StartsWith("data/music-skins/", StringComparison.OrdinalIgnoreCase) ||
