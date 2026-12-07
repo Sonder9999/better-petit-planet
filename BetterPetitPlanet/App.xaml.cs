@@ -55,6 +55,8 @@ public partial class App : Application
     private IAutoFishingService? _autoFishing;
     private IBeachcombingService? _beachcombing;
     private IBugCatchingService? _bugCatching;
+    private IAutoTreeService? _autoTree;
+    private IAutoFlowerService? _autoFlower;
     private ITreeFlowerFarmService? _treeFlowerFarm;
     private IVisionLabService? _visionLab;
     private IConfigService? _configuration;
@@ -81,6 +83,8 @@ public partial class App : Application
             new("Auto fishing", deadline => _autoFishing?.RequestStop(deadline), () => _autoFishing?.Completion ?? Task.CompletedTask),
             new("Beachcombing", deadline => _beachcombing?.RequestStop(deadline), () => _beachcombing?.Completion ?? Task.CompletedTask),
             new("Bug catching", deadline => _bugCatching?.RequestStop(deadline), () => _bugCatching?.Completion ?? Task.CompletedTask),
+            new("Auto tree", deadline => _autoTree?.RequestStop(deadline), () => _autoTree?.Completion ?? Task.CompletedTask),
+            new("Auto flower", deadline => _autoFlower?.RequestStop(deadline), () => _autoFlower?.Completion ?? Task.CompletedTask),
             new("Tree flower farm", deadline => _treeFlowerFarm?.RequestStop(deadline), () => _treeFlowerFarm?.Completion ?? Task.CompletedTask),
             new("Vision lab", deadline => _visionLab?.RequestStop(deadline), () => _visionLab?.Completion ?? Task.CompletedTask),
             new("Pickup", deadline => _pickup?.RequestStop(deadline), () => _pickup?.Completion ?? Task.CompletedTask),
@@ -223,7 +227,9 @@ public partial class App : Application
             services.AddSingleton<IAutoFishingService, AutoFishingService>();
             services.AddSingleton<IBeachcombingService, BeachcombingService>();
             services.AddSingleton<IBugCatchingService, BugCatchingService>();
-            services.AddSingleton<ITreeFlowerFarmService, LiveTreeFlowerFarmService>();
+            services.AddSingleton<IAutoTreeService, LiveAutoTreeService>();
+            services.AddSingleton<IAutoFlowerService, LiveAutoFlowerService>();
+            services.AddSingleton<ITreeFlowerFarmService, StubTreeFlowerFarmService>();
             services.AddSingleton<IDailyRoutineService, StubDailyRoutineService>();
             services.AddSingleton<IRecipeCatalogService, StubRecipeCatalogService>();
             services.AddSingleton<IVisionLabService, LiveVisionLabService>();
@@ -243,6 +249,10 @@ public partial class App : Application
             services.AddSingleton<BeachcombingPageViewModel>();
             services.AddSingleton<BugCatchingPage>();
             services.AddSingleton<BugCatchingPageViewModel>();
+            services.AddSingleton<AutoTreePage>();
+            services.AddSingleton<AutoTreePageViewModel>();
+            services.AddSingleton<AutoFlowerPage>();
+            services.AddSingleton<AutoFlowerPageViewModel>();
             services.AddSingleton<TreeFlowerFarmPage>();
             services.AddSingleton<TreeFlowerFarmPageViewModel>();
             services.AddSingleton<DailyRoutinePage>();
@@ -323,6 +333,8 @@ public partial class App : Application
             _autoFishing = _host.Services.GetRequiredService<IAutoFishingService>();
             _beachcombing = _host.Services.GetRequiredService<IBeachcombingService>();
             _bugCatching = _host.Services.GetRequiredService<IBugCatchingService>();
+            _autoTree = _host.Services.GetRequiredService<IAutoTreeService>();
+            _autoFlower = _host.Services.GetRequiredService<IAutoFlowerService>();
             _treeFlowerFarm = _host.Services.GetRequiredService<ITreeFlowerFarmService>();
             _visionLab = _host.Services.GetRequiredService<IVisionLabService>();
 

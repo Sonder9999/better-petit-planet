@@ -116,7 +116,29 @@ public interface IBugCatchingService : IBetaModuleService, IVisionPreviewProvide
     Task<string> TriggerSemiAutoSwingAsync(CancellationToken cancellationToken = default);
 }
 
-// 8. 树木、花田与农田 (T11/T12/T13 + petit_tree_flower + YOLO tree_v1 / flower_v1)
+// 8. 自动砍树 (tree_v1 YOLO 树木感知)
+public interface IAutoTreeService : IBetaModuleService, IVisionPreviewProvider
+{
+    string ModelBadge { get; }
+    int DetectedTreeCount { get; }
+    double AvgFrameLatencyMs { get; }
+    Task Completion { get; }
+    void RequestStop(long deadlineMs);
+}
+
+// 8b. 自动花田 (flower_v1 YOLO 三阶段花卉感知)
+public interface IAutoFlowerService : IBetaModuleService, IVisionPreviewProvider
+{
+    string ModelBadge { get; }
+    int BloomCount { get; }
+    int BudCount { get; }
+    int SeedlingCount { get; }
+    double AvgFrameLatencyMs { get; }
+    Task Completion { get; }
+    void RequestStop(long deadlineMs);
+}
+
+// 8c. 树木、花田与农田 (旧合并页接口保留)
 public interface ITreeFlowerFarmService : IBetaModuleService, IVisionPreviewProvider
 {
     string ActiveSubMode { get; set; } // 砍树/摇果, 挖矿, 收花与浇水, 农田收菜

@@ -16,7 +16,9 @@ public static class BetaFeatureFlags
     public static bool AutoFishing => true;
     public static bool Beachcombing => true;
     public static bool BugCatching => true;
-    public static bool TreeFlowerFarm => true;
+    public static bool AutoTree => true;
+    public static bool AutoFlower => true;
+    public static bool TreeFlowerFarm => false;
     public static bool DailyRoutine => false;
 
     // Beta · 百科与实验室
@@ -27,7 +29,7 @@ public static class BetaFeatureFlags
         RhythmGame || MapScanner || ModelingPreview || MinimapNavigation;
 
     public static bool AnyDailyAutomationEnabled =>
-        AutoFishing || Beachcombing || BugCatching || TreeFlowerFarm || DailyRoutine;
+        AutoFishing || Beachcombing || BugCatching || AutoTree || AutoFlower || TreeFlowerFarm || DailyRoutine;
 
     public static bool AnyEncyclopediaAndLabEnabled =>
         Recipes || VisionLab;
