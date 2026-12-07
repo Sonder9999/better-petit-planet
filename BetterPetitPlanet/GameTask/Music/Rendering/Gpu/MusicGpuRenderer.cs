@@ -46,6 +46,18 @@ public sealed class MusicGpuRenderer : IGpuOverlayContent
     private ID2D1SolidColorBrush? _cardBackdropBrush;
     private float _labelScale;
 
+    public bool NeedsContinuousRender
+    {
+        get
+        {
+            var state = Volatile.Read(ref _state);
+            return state.Snapshot.IsPlaying
+                || state.Snapshot.IsPreparing
+                || !_hitQueue.IsEmpty
+                || _timeline.Hits.Count > 0;
+        }
+    }
+
     internal enum Ink {
         Guide, CenterGuide, White, Judge, Ring, Tap, Tail, HoldEdge, Sync,
         Label, Keycap, KeycapActive, KeyManualGlow, KeyAutoGlow

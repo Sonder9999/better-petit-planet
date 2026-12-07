@@ -30,9 +30,20 @@ internal sealed class MusicOverlayGpuBackend : IMusicOverlayGpuBackend
     public Exception? Failure => _host.Failure;
     public GpuOverlayStatistics Statistics => _host.Statistics;
     public void Publish(MusicRenderSnapshot snapshot, MusicChartIndex chart, MusicOverlayConfig config, MusicSkin? skin = null)
-        => _renderer.Publish(snapshot, chart, config, skin);
-    public void PostHitEvent(in MusicGpuHitEvent hit) => _renderer.EnqueueHit(hit);
-    public void ClearHits() => _renderer.ClearHits();
+    {
+        _renderer.Publish(snapshot, chart, config, skin);
+        _host.Wake();
+    }
+    public void PostHitEvent(in MusicGpuHitEvent hit)
+    {
+        _renderer.EnqueueHit(hit);
+        _host.Wake();
+    }
+    public void ClearHits()
+    {
+        _renderer.ClearHits();
+        _host.Wake();
+    }
     public void SetBounds(int x, int y, int width, int height) => _host.SetBounds(x, y, width, height);
     public void Show() => _host.Show();
     public void Hide() => _host.Hide();
