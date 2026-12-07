@@ -145,6 +145,10 @@ public sealed class StubBeachcombingService : BetaModuleStubBase, IBeachcombingS
 
     public Task<string> CaptureSnapshotAsync(CancellationToken cancellationToken = default) =>
         Task.FromResult("已触发赶海画面快照留档接口（IBeachcombingService.CaptureSnapshotAsync 预留）");
+
+    public bool AutoSwitchClampEnabled { get; set; }
+    public Task Completion => Task.CompletedTask;
+    public void RequestStop(long deadlineMs) { }
 }
 
 public sealed class StubBugCatchingService : BetaModuleStubBase, IBugCatchingService
@@ -160,6 +164,8 @@ public sealed class StubBugCatchingService : BetaModuleStubBase, IBugCatchingSer
     public int CaughtCount => 11;
     public int NewSpeciesCount => 2;
     public bool ShowRoiOverlay { get; set; } = true;
+    public Task Completion => Task.CompletedTask;
+    public void RequestStop(long deadlineMs) { }
 
     public VisionPreviewSnapshot GetPreviewSnapshot() => new(
         "实时视觉识别画框预览 (捉虫 · 昆虫高亮标)",
