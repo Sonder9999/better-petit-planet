@@ -19,6 +19,7 @@ public partial class HomePage : Page
     private bool _isWindowMinimized;
     private bool _isMediaOpened;
     private string? _loadedVideoPath;
+    private double _videoAspectRatio = 5000.0 / 2160.0;
 
     public HomePage(HomePageViewModel viewModel)
     {
@@ -191,7 +192,7 @@ public partial class HomePage : Page
     {
         var fade = new DoubleAnimation
         {
-            To = 0.95,
+            To = 1.0,
             Duration = TimeSpan.FromMilliseconds(450),
             EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
         };
@@ -201,6 +202,12 @@ public partial class HomePage : Page
     private void OfficialCoverVideo_MediaOpened(object sender, RoutedEventArgs e)
     {
         _isMediaOpened = true;
+        if (OfficialCoverVideo.NaturalVideoWidth > 0 && OfficialCoverVideo.NaturalVideoHeight > 0)
+        {
+            _videoAspectRatio = (double)OfficialCoverVideo.NaturalVideoWidth / OfficialCoverVideo.NaturalVideoHeight;
+            UpdateBannerHeightForAspectRatio(BannerCard.ActualWidth);
+        }
+
         if (_isPageLoaded && !_isWindowMinimized && ViewModel.IsDynamicBackgroundEnabled && !ViewModel.IsCapturing)
         {
             FadeInVideo();
@@ -237,10 +244,30 @@ public partial class HomePage : Page
 
     private void BannerCard_SizeChanged(object sender, SizeChangedEventArgs e)
     {
+        if (e.WidthChanged && e.NewSize.Width > 0)
+        {
+            UpdateBannerHeightForAspectRatio(e.NewSize.Width);
+        }
+
         if (sender is UIElement element && e.NewSize.Width > 0 && e.NewSize.Height > 0)
         {
             element.Clip = new RectangleGeometry(
-                new Rect(0, 0, e.NewSize.Width, e.NewSize.Height), 8, 8);
+                new Rect(0, 0, e.NewSize.Width, e.NewSize.Height), 10, 10);
+        }
+    }
+
+    private void UpdateBannerHeightForAspectRatio(double width)
+    {
+        if (width <= 0 || _videoAspectRatio <= 0) return;
+
+        double maxHeight = _hostWindow is { ActualHeight: > 0 }
+            ? Math.Max(460, _hostWindow.ActualHeight * 0.72)
+            : 680;
+        double targetHeight = Math.Clamp(Math.Round(width / _videoAspectRatio), 340, maxHeight);
+
+        if (Math.Abs(BannerCard.Height - targetHeight) >= 2)
+        {
+            BannerCard.Height = targetHeight;
         }
     }
 }

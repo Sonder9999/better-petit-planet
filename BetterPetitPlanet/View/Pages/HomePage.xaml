@@ -11,11 +11,12 @@
       Foreground="{DynamicResource TextFillColorPrimaryBrush}">
     <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
         <StackPanel Margin="{StaticResource PagePadding}">
-            <!-- 顶部官方视觉 Banner 卡片 (纯远程链接流式加载，支持官网更新自适应与四角圆角裁切) -->
+            <!-- 顶部官方视觉 Banner 卡片 (按官网视频原始比例自适应高度，支持官网更新与圆角裁切) -->
         <Border x:Name="BannerCard"
-                Height="200"
+                Height="400"
+                MinHeight="340"
                 Margin="0,0,0,16"
-                CornerRadius="8"
+                CornerRadius="10"
                 ClipToBounds="True"
                 Background="#0D1117"
                 SizeChanged="BannerCard_SizeChanged">
@@ -36,7 +37,7 @@
 
                 <!-- 3. 官网实时右侧人物与弯月前景 (底部与卡片平齐，消除突出尖刺) -->
                 <Image Source="{Binding OfficialForegroundUrl}"
-                       Height="196"
+                       MaxHeight="420"
                        HorizontalAlignment="Right"
                        VerticalAlignment="Bottom"
                        Margin="0,0,20,0"
@@ -59,13 +60,12 @@
                               MediaEnded="OfficialCoverVideo_MediaEnded"
                               MediaFailed="OfficialCoverVideo_MediaFailed" />
 
-                <!-- 4. 左侧优雅渐变蒙版，确保文字高对比度和清爽阅读 -->
-                <Border>
+                <!-- 4. 左下角轻柔渐变蒙版，保证文字可读同时保留右侧与主体完整亮度 -->
+                <Border IsHitTestVisible="False">
                     <Border.Background>
-                        <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
-                            <GradientStop Offset="0.0" Color="#F20B0F19" />
-                            <GradientStop Offset="0.45" Color="#B80B0F19" />
-                            <GradientStop Offset="0.75" Color="#400B0F19" />
+                        <LinearGradientBrush StartPoint="0,0.85" EndPoint="0.58,0.25">
+                            <GradientStop Offset="0.0" Color="#D80B0F19" />
+                            <GradientStop Offset="0.45" Color="#660B0F19" />
                             <GradientStop Offset="1.0" Color="Transparent" />
                         </LinearGradientBrush>
                     </Border.Background>
