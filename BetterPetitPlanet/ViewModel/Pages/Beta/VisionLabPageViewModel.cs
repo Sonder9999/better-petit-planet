@@ -43,6 +43,8 @@ public partial class VisionLabPageViewModel : ObservableObject
     private readonly IVisionLabService _service;
 
     public ObservableCollection<LabModuleToggleRowViewModel> Modules { get; } = [];
+    public ObservableCollection<LabModuleToggleRowViewModel> YoloModules { get; } = [];
+    public ObservableCollection<LabModuleToggleRowViewModel> BaseModules { get; } = [];
 
     [ObservableProperty] private bool _showRoiOverlay;
     [ObservableProperty] private bool _autoSaveAnomalySnapshots;
@@ -64,7 +66,12 @@ public partial class VisionLabPageViewModel : ObservableObject
 
         foreach (var module in service.GetModules())
         {
-            Modules.Add(new LabModuleToggleRowViewModel(module, service, RefreshFromService));
+            var row = new LabModuleToggleRowViewModel(module, service, RefreshFromService);
+            Modules.Add(row);
+            if (module.GroupTag == "YOLO 模型")
+                YoloModules.Add(row);
+            else
+                BaseModules.Add(row);
         }
 
         _service.StateChanged += OnServiceStateChanged;

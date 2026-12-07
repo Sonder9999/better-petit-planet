@@ -197,6 +197,10 @@ public sealed class StubTreeFlowerFarmService : BetaModuleStubBase, ITreeFlowerF
     public bool FlowerBatchWateringEnabled { get; set; } = true;
     public bool CropHarvestWhitelistEnabled { get; set; } = true;
     public bool ShowRoiOverlay { get; set; } = true;
+    public string ActiveModelBadge => "Stub";
+    public string DetectionSummaryText => "待机";
+    public Task Completion => Task.CompletedTask;
+    public void RequestStop(long deadlineMs) { }
 
     public VisionPreviewSnapshot GetPreviewSnapshot() => new(
         $"实时视觉识别画框预览 ({ActiveSubMode})",

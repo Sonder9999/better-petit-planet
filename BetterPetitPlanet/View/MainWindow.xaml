@@ -148,6 +148,24 @@
                     </ui:NavigationViewItem.Icon>
                 </ui:NavigationViewItem>
 
+                <ui:NavigationViewItem Content="自动砍树"
+                                       NavigationCacheMode="Enabled"
+                                       TargetPageType="{x:Type betaPages:AutoTreePage}"
+                                       Visibility="{Binding ShowAutoTree, Converter={StaticResource BooleanToVisibilityConverter}}">
+                    <ui:NavigationViewItem.Icon>
+                        <ui:SymbolIcon Symbol="LeafTwo24" />
+                    </ui:NavigationViewItem.Icon>
+                </ui:NavigationViewItem>
+
+                <ui:NavigationViewItem Content="自动花田"
+                                       NavigationCacheMode="Enabled"
+                                       TargetPageType="{x:Type betaPages:AutoFlowerPage}"
+                                       Visibility="{Binding ShowAutoFlower, Converter={StaticResource BooleanToVisibilityConverter}}">
+                    <ui:NavigationViewItem.Icon>
+                        <ui:SymbolIcon Symbol="Sparkle24" />
+                    </ui:NavigationViewItem.Icon>
+                </ui:NavigationViewItem>
+
                 <ui:NavigationViewItem Content="砍树 / 花田"
                                        NavigationCacheMode="Enabled"
                                        TargetPageType="{x:Type betaPages:TreeFlowerFarmPage}"

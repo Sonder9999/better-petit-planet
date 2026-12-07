@@ -13,6 +13,7 @@ using System.Windows.Media.Imaging;
 using BetterPetitPlanet.Core.Beta;
 using BetterPetitPlanet.Core.Config;
 using BetterPetitPlanet.Core.Process;
+using BetterPetitPlanet.GameTask.Common.Yolo;
 using Microsoft.Extensions.Logging;
 using OpenCvSharp;
 using OpenCvSharp.Extensions;
@@ -33,6 +34,7 @@ public sealed class AutoFishingService : IAutoFishingService, IDisposable
 
     private readonly IConfigService _configService;
     private readonly GameProcessDetector _processDetector;
+    private readonly YoloModelManager _yoloModels;
     private readonly ILogger<AutoFishingService> _logger;
     private readonly InputOwner _inputOwner = new("AutoFishing");
     private readonly SemaphoreSlim _lifecycleLock = new(1, 1);
@@ -85,10 +87,12 @@ public sealed class AutoFishingService : IAutoFishingService, IDisposable
     public AutoFishingService(
         IConfigService configService,
         GameProcessDetector processDetector,
+        YoloModelManager yoloModels,
         ILogger<AutoFishingService> logger)
     {
         _configService = configService;
         _processDetector = processDetector;
+        _yoloModels = yoloModels;
         _logger = logger;
 
         var cfg = _configService.Config.AutoFishing;
@@ -351,7 +355,9 @@ public sealed class AutoFishingService : IAutoFishingService, IDisposable
     {
         try
         {
-            using var pipeline = new FishingPerceptionPipeline(enableLineRegionLock: _enableLineRegionLock);
+            using var pipeline = new FishingPerceptionPipeline(
+                enableLineRegionLock: _enableLineRegionLock,
+                yoloModels: _yoloModels);
             var engine = new FishingReelAssistEngine(BuildCurrentOptions());
 
             var clock = Stopwatch.StartNew();
@@ -398,6 +404,7 @@ public sealed class AutoFishingService : IAutoFishingService, IDisposable
                 // Sync live config changes (e.g. user toggles Normal <-> FastBeta or shadow filter while running)
                 engine.Options = BuildCurrentOptions();
                 pipeline.ShadowDetector.PreferGolden = _targetShadowFilter != "五条小鱼群优先";
+                pipeline.PreferFiveSchool = _targetShadowFilter == "五条小鱼群优先";
 
                 long frameStartMs = clock.ElapsedMilliseconds;
                 using Mat? frame = CaptureClientFrame(hwnd, out var clientRect);
@@ -476,21 +483,37 @@ public sealed class AutoFishingService : IAutoFishingService, IDisposable
         if (hasGoldenNow && !_lastFrameHadGolden)
             _goldenShadowCount++;
         _lastFrameHadGolden = hasGoldenNow;
+        string backendTag = shadow.DetectorBackend.StartsWith("YOLO", StringComparison.Ordinal) ? "YOLO" : "CV";
+        int extraFishingObjs = shadow.SafeYoloDetections.Count(d => d.ClassId >= 3);
         _shadowStatusText = !_enableShadowDetection
             ? "已关闭"
             : shadow.ShadowType switch
             {
-                ShadowType.GoldenShadow => $"金色鱼影 ({shadow.SafeCandidates.Count} 候选)",
-                ShadowType.FiveFishSchool => $"五条鱼群 ({shadow.SafeCandidates.Count} 候选)",
-                ShadowType.SingleShadow => $"普通鱼影 ({shadow.SafeCandidates.Count} 候选)",
-                _ => "未检测到鱼影"
+                ShadowType.GoldenShadow => $"金色鱼影 ({backendTag} · {shadow.SafeCandidates.Count})",
+                ShadowType.FiveFishSchool => $"五条鱼群 ({backendTag} · {shadow.SafeCandidates.Count})",
+                ShadowType.SingleShadow => $"单鱼影 ({backendTag} · {shadow.SafeCandidates.Count})",
+                _ => extraFishingObjs > 0
+                    ? $"浮漂/落点 ({backendTag} · {extraFishingObjs})"
+                    : $"未检测到鱼影 ({backendTag})"
             };
 
         var boxes = new List<VisionOverlayBox>();
         double w = Math.Max(1, obs.FrameWidth);
         double h = Math.Max(1, obs.FrameHeight);
 
-        if (_enableShadowDetection && shadow.SafeCandidates.Count > 0)
+        if (_enableShadowDetection && shadow.SafeYoloDetections.Count > 0)
+        {
+            int idx = 0;
+            foreach (var det in shadow.SafeYoloDetections)
+            {
+                bool isFishClass = det.ClassId is 0 or 1 or 2;
+                if (isFishClass && _targetShadowFilter == "仅金色鱼影" && det.ClassId != 2)
+                    continue;
+                idx++;
+                boxes.Add(det.ToOverlayBox("yolo-fish", idx));
+            }
+        }
+        else if (_enableShadowDetection && shadow.SafeCandidates.Count > 0)
         {
             int idx = 0;
             foreach (var cand in shadow.SafeCandidates.Take(3))

@@ -16,7 +16,7 @@ param(
 $ErrorActionPreference = "Stop"
 
 $ProjectRoot = $PSScriptRoot
-$ReleaseDir = Join-Path $ProjectRoot "release"
+$ReleaseDir = Join-Path (Split-Path $ProjectRoot -Parent) "release"
 $DistDir = Join-Path $ProjectRoot "release-dist"
 $ProjectPath = Join-Path $ProjectRoot "BetterPetitPlanet\BetterPetitPlanet.csproj"
 $UpdaterProjectPath = Join-Path $ProjectRoot "BetterPetitPlanet.Updater\BetterPetitPlanet.Updater.csproj"

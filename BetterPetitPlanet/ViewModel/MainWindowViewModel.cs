@@ -37,6 +37,8 @@ public partial class MainWindowViewModel : ObservableObject
     public bool ShowAutoFishing => ShowBetaFeatures && BetaFeatureFlags.AutoFishing;
     public bool ShowBeachcombing => ShowBetaFeatures && BetaFeatureFlags.Beachcombing;
     public bool ShowBugCatching => ShowBetaFeatures && BetaFeatureFlags.BugCatching;
+    public bool ShowAutoTree => ShowBetaFeatures && BetaFeatureFlags.AutoTree;
+    public bool ShowAutoFlower => ShowBetaFeatures && BetaFeatureFlags.AutoFlower;
     public bool ShowTreeFlowerFarm => ShowBetaFeatures && BetaFeatureFlags.TreeFlowerFarm;
     public bool ShowDailyRoutine => ShowBetaFeatures && BetaFeatureFlags.DailyRoutine;
 
@@ -63,6 +65,8 @@ public partial class MainWindowViewModel : ObservableObject
         OnPropertyChanged(nameof(ShowAutoFishing));
         OnPropertyChanged(nameof(ShowBeachcombing));
         OnPropertyChanged(nameof(ShowBugCatching));
+        OnPropertyChanged(nameof(ShowAutoTree));
+        OnPropertyChanged(nameof(ShowAutoFlower));
         OnPropertyChanged(nameof(ShowTreeFlowerFarm));
         OnPropertyChanged(nameof(ShowDailyRoutine));
         OnPropertyChanged(nameof(ShowBetaLabHeader));
