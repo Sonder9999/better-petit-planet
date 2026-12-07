@@ -19,7 +19,8 @@ public enum CommonPerceptionMask
     Scene = 1 << 6,
     Multiplayer = 1 << 7,
     CollectiblePopup = 1 << 8,
-    All = CurrentTool | ToolWheel | HighlightPin | Stamina | Sprint | Jump | Scene | Multiplayer | CollectiblePopup
+    FishingAimRing = 1 << 9,
+    All = CurrentTool | ToolWheel | HighlightPin | Stamina | Sprint | Jump | Scene | Multiplayer | CollectiblePopup | FishingAimRing
 }
 
 public sealed record CommonPerceptionFrame(
@@ -33,7 +34,8 @@ public sealed record CommonPerceptionFrame(
     JumpPromptResult Jump,
     SceneStateResult Scene,
     MultiplayerResult Multiplayer,
-    CollectiblePopupResult CollectiblePopup = default);
+    CollectiblePopupResult CollectiblePopup = default,
+    AimRingResult AimRing = default);
 
 /// <summary>
 /// Unified perception pipeline combining all base L1 detectors (Tool, ToolWheel, HighlightPin,
@@ -97,7 +99,11 @@ public sealed class CommonPerceptionPipeline : IDisposable
             ? CollectiblePopupDetector.Detect(bgr)
             : default;
 
-        return new CommonPerceptionFrame(bgr.Width, bgr.Height, tool, wheel, pin, stamina, sprint, jump, scene, mp, collectible);
+        var aimRing = mask.HasFlag(CommonPerceptionMask.FishingAimRing)
+            ? FishingAimRingDetector.Detect(bgr)
+            : default;
+
+        return new CommonPerceptionFrame(bgr.Width, bgr.Height, tool, wheel, pin, stamina, sprint, jump, scene, mp, collectible, aimRing);
     }
 
     public static List<VisionOverlayBox> BuildOverlayBoxes(
@@ -259,6 +265,31 @@ public sealed class CommonPerceptionPipeline : IDisposable
                     ? "Collectible OCR ROI"
                     : $"Last OCR: {lastCollectibleName}";
                 boxes.Add(ToBox("collectible_roi", idleLabel, CollectiblePopupDetector.PopupRoi, "#64748B", isDashed: true));
+            }
+        }
+
+        if (mask.HasFlag(CommonPerceptionMask.FishingAimRing))
+        {
+            if (f.AimRing.State != AimRingState.None && f.AimRing.RingBox.Width > 0)
+            {
+                var rb = f.AimRing.RingBox;
+                bool solid = f.AimRing.State == AimRingState.SolidLocked;
+                string label = solid
+                    ? $"AimRing: 实线锁定 ({f.AimRing.NormalizedCenter.X:F2},{f.AimRing.NormalizedCenter.Y:F2})"
+                    : $"AimRing: 虚线超距 ({f.AimRing.NormalizedCenter.X:F2},{f.AimRing.NormalizedCenter.Y:F2})";
+                boxes.Add(new VisionOverlayBox(
+                    "fishing_aim_ring",
+                    label,
+                    rb.X / (double)f.Width,
+                    rb.Y / (double)f.Height,
+                    rb.Width / (double)f.Width,
+                    rb.Height / (double)f.Height,
+                    solid ? "#10B981" : "#F59E0B",
+                    IsDashed: !solid));
+            }
+            else if (showIdleRois)
+            {
+                boxes.Add(ToBox("fishing_aim_roi", "Fishing AimRing ROI", FishingAimRingDetector.WaterAimRoi, "#64748B", isDashed: true));
             }
         }
 
