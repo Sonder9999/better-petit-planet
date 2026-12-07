@@ -361,7 +361,7 @@ if ($PackageRelease) {
         version       = $AppVersion
         tag           = $Tag
         publishedAt   = (Get-Date).ToString("o")
-        releaseNotes  = if ([string]::IsNullOrWhiteSpace($ReleaseNotes)) { "BetterPetitPlanet $Tag 发布包" } else { $ReleaseNotes }
+        releaseNotes  = if ([string]::IsNullOrWhiteSpace($ReleaseNotes)) { "BetterPetitPlanet $Tag Release" } else { $ReleaseNotes }
         mirrors       = @("https://ghfast.top/", "https://gh-proxy.com/")
         packages      = $packages
     }
