@@ -28,6 +28,8 @@ data/validation/
 data/*.db
 config/config.json
 config/install-state.json
+config/test.local.json
+*_cookies.json
 
 # Test Artifacts & Local Fixtures
 Test/**/Validation/

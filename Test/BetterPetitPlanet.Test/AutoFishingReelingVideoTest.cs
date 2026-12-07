@@ -11,8 +11,8 @@ namespace BetterPetitPlanet.Test;
 
 public sealed class AutoFishingReelingVideoTest(ITestOutputHelper output)
 {
-    private const string FishingAssetsRoot = @"D:\Coding\Game\petit_planet\petit_fishing\assets";
-    private const string LabVideosRoot = @"D:\Coding\Game\petit_planet\petit_fishing\assets\lab_videos";
+    private static string FishingAssetsRoot => TestAssetPaths.FishingAssetsRoot!;
+    private static string LabVideosRoot => TestAssetPaths.FishingLabVideosRoot!;
 
     private static string ResolveLabVideo(string prefix)
     {
@@ -127,7 +127,7 @@ public sealed class AutoFishingReelingVideoTest(ITestOutputHelper output)
         Assert.False(((FishingMouseButtonCommand)fReset[0]).Pressed);
     }
 
-    [Fact]
+    [LocalAssetFact(TestAssetKeys.FishingAssetsRoot, TestAssetKeys.FishingLabVideosRoot)]
     [Trait("Category", "VideoReplay")]
     public void Video_RodAndToolWheelDetection_MatchesFishingRodAcrossVideos()
     {
@@ -162,7 +162,7 @@ public sealed class AutoFishingReelingVideoTest(ITestOutputHelper output)
         Assert.Contains(allCmds, c => c is FishingMouseClickCommand);
     }
 
-    [Fact]
+    [LocalAssetFact(TestAssetKeys.FishingAssetsRoot, TestAssetKeys.FishingLabVideosRoot)]
     [Trait("Category", "VideoReplay")]
     public void Video_DualChannelBiteDetection_DetectsSmallAndBigFishIncludingNoGlow()
     {
@@ -193,7 +193,7 @@ public sealed class AutoFishingReelingVideoTest(ITestOutputHelper output)
         Assert.Contains(obs16, o => o.Bite.IsBiting && o.Bite.HasWaterHookPin && !o.Bite.HasButtonYellowGlow);
     }
 
-    [Fact]
+    [LocalAssetFact(TestAssetKeys.FishingAssetsRoot, TestAssetKeys.FishingLabVideosRoot)]
     [Trait("Category", "VideoReplay")]
     public void Video_ReelingTension_RoiLock_AndHardNegatives()
     {
@@ -240,7 +240,7 @@ public sealed class AutoFishingReelingVideoTest(ITestOutputHelper output)
         Assert.Equal(0, starFp85);
     }
 
-    [Theory]
+    [LocalAssetTheory(TestAssetKeys.FishingAssetsRoot, TestAssetKeys.FishingLabVideosRoot)]
     [Trait("Category", "VideoReplay")]
     [InlineData(FishingReelMode.Normal)]
     [InlineData(FishingReelMode.FastBeta)]

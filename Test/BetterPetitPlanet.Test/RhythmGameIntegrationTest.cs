@@ -106,27 +106,18 @@ public sealed class RhythmGameIntegrationTest(ITestOutputHelper output)
         Assert.True(capture.Clock.Seconds > 0.05);
     }
 
-    [Theory]
+    [LocalAssetTheory(TestAssetKeys.RhythmVideosDir, TestAssetKeys.RhythmAudioDir)]
     [Trait("Category", "VideoReplay")]
-    [InlineData(
-        @"D:\Coding\Game\petit_planet\better-petit-planet\assets\rhythm_game\videos\01_20261206_192306_sample.mp4",
-        @"D:\Coding\Game\petit_planet\better-petit-planet\better_petit_planet\.temp_assets\rhythm_test\video1.wav")]
-    [InlineData(
-        @"D:\Coding\Game\petit_planet\better-petit-planet\assets\rhythm_game\videos\02_20261206_192759_sample.mp4",
-        @"D:\Coding\Game\petit_planet\better-petit-planet\better_petit_planet\.temp_assets\rhythm_test\video2.wav")]
-    [InlineData(
-        @"D:\Coding\Game\petit_planet\better-petit-planet\assets\rhythm_game\videos\03_20261206_203603_hard.mp4",
-        @"D:\Coding\Game\petit_planet\better-petit-planet\better_petit_planet\.temp_assets\rhythm_test\video3_hard.wav")]
-    [InlineData(
-        @"D:\Coding\Game\petit_planet\better-petit-planet\assets\rhythm_game\videos\04_20261206_205054_hard.mp4",
-        @"D:\Coding\Game\petit_planet\better-petit-planet\better_petit_planet\.temp_assets\rhythm_test\video4_hard.wav")]
-    public async Task OfflineVideoReplay_DualChannelFusion(string videoPath, string wavPath)
+    [InlineData("01_20261206_192306_sample.mp4", "video1.wav")]
+    [InlineData("02_20261206_192759_sample.mp4", "video2.wav")]
+    [InlineData("03_20261206_203603_hard.mp4", "video3_hard.wav")]
+    [InlineData("04_20261206_205054_hard.mp4", "video4_hard.wav")]
+    public async Task OfflineVideoReplay_DualChannelFusion(string videoFileName, string wavFileName)
     {
-        if (!File.Exists(videoPath) || !File.Exists(wavPath))
-        {
-            output.WriteLine($"Skipping missing fixture: {videoPath}");
-            return;
-        }
+        string videoPath = Path.Combine(TestAssetPaths.RhythmVideosDir!, videoFileName);
+        string wavPath = Path.Combine(TestAssetPaths.RhythmAudioDir!, wavFileName);
+        Assert.True(File.Exists(videoPath), $"Video fixture not found: {videoPath}");
+        Assert.True(File.Exists(wavPath), $"Audio fixture not found: {wavPath}");
 
         string assetsDir = ResolveAssetsDir();
         var detector = await RhythmTemplateDetector.LoadAsync(Path.Combine(assetsDir, "audio", "profile.json"));

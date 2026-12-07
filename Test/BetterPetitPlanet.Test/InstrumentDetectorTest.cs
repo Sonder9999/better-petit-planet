@@ -26,40 +26,14 @@ public class InstrumentDetectorTest
         public void Reload() { }
     }
 
-    private static string? FindScreenshot(string fileName)
-    {
-        var candidates = new[]
-        {
-            Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "petit_music", fileName)),
-            Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "petit_music", fileName)),
-            Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "..", "petit_music", fileName)),
-            Path.Combine(@"D:\Coding\Game\petit_planet\petit_music", fileName)
-        };
-        return candidates.FirstOrDefault(File.Exists);
-    }
+    private static string? FindScreenshot(string fileName) =>
+        TestAssetPaths.ResolveInstrumentScreenshot(fileName);
 
-    private static string? FindNegativeScreenshot()
-    {
-        var candidates = new[]
-        {
-            Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "test_key_screen", "test7_before.png")),
-            Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "test_key_screen", "test7_before.png")),
-            Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "..", "better-petit-planet", "test_key_screen", "test7_before.png")),
-            @"D:\Coding\Game\petit_planet\better-petit-planet\test_key_screen\test7_before.png",
-            @"D:\Coding\Game\petit_planet\test_key_screen\test7_before.png"
-        };
-        return candidates.FirstOrDefault(File.Exists);
-    }
+    private static string? FindNegativeScreenshot() =>
+        TestAssetPaths.InstrumentNegativeScreenshot;
 
-    private static string? FindNightGrassScreenshot()
-    {
-        var candidates = new[]
-        {
-            @"D:\Coding\Game\petit_planet\better-petit-planet-ocr-artifacts\exp_stage1_diagnose\night_grass_sample.png",
-            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".gemini", "antigravity", "brain", "858aa77d-848f-48df-a9b3-d1fde02af6d7", ".user_uploaded", "media_1792263135353_cbb124e2.png")
-        };
-        return candidates.FirstOrDefault(File.Exists);
-    }
+    private static string? FindNightGrassScreenshot() =>
+        TestAssetPaths.InstrumentNightGrassScreenshot;
 
     private static Mat LoadNightGrassMat(string path)
     {
@@ -114,7 +88,7 @@ public class InstrumentDetectorTest
         Assert.False(service.TryGetNoteCoordinate("UNKNOWN", 1920, 1080, out _, out _));
     }
 
-    [Fact]
+    [LocalAssetFact(TestAssetKeys.InstrumentScreenshotsDir, TestAssetKeys.InstrumentNegativeScreenshot)]
     public void TestInstrumentDetector_WithRealScreenshots()
     {
         using var detector = new InstrumentDetector();
@@ -138,7 +112,7 @@ public class InstrumentDetectorTest
         }
     }
 
-    [Fact]
+    [LocalAssetFact(TestAssetKeys.InstrumentScreenshotsDir)]
     public void TestInstrumentDetector_DetectFull_Recorder()
     {
         using var detector = new InstrumentDetector();
@@ -161,7 +135,7 @@ public class InstrumentDetectorTest
         }
     }
 
-    [Fact]
+    [LocalAssetFact(TestAssetKeys.InstrumentScreenshotsDir)]
     public void TestInstrumentDetector_DetectFull_Guitar()
     {
         using var detector = new InstrumentDetector();
@@ -184,7 +158,7 @@ public class InstrumentDetectorTest
         }
     }
 
-    [Fact]
+    [LocalAssetFact(TestAssetKeys.InstrumentNegativeScreenshot)]
     public void TestInstrumentDetector_DetectFull_NegativeScreen()
     {
         using var detector = new InstrumentDetector();
@@ -217,7 +191,7 @@ public class InstrumentDetectorTest
         Assert.Equal("未检测到乐器", result.StatusSummary);
     }
 
-    [Fact]
+    [LocalAssetFact(TestAssetKeys.InstrumentScreenshotsDir)]
     public void TestInstrumentDetector_RoiCroppedSubImage()
     {
         using var detector = new InstrumentDetector();
@@ -238,7 +212,7 @@ public class InstrumentDetectorTest
         }
     }
 
-    [Fact]
+    [LocalAssetFact(TestAssetKeys.InstrumentNightGrassScreenshot)]
     public void TestInstrumentDetector_DetectFull_NightGrassSample()
     {
         using var detector = new InstrumentDetector();
@@ -260,7 +234,7 @@ public class InstrumentDetectorTest
         }
     }
 
-    [Fact]
+    [LocalAssetFact(TestAssetKeys.InstrumentNightGrassScreenshot)]
     public void TestInstrumentDetector_DetectFull_NightGrass_RoiCropped()
     {
         using var detector = new InstrumentDetector();
@@ -281,7 +255,7 @@ public class InstrumentDetectorTest
         }
     }
 
-    [Fact]
+    [LocalAssetFact(TestAssetKeys.InstrumentScreenshotsDir)]
     public void TestInstrumentDetector_OcrFallback_TriggeredOnAmbiguousScene()
     {
         using var detector = new InstrumentDetector();
@@ -435,7 +409,7 @@ public class InstrumentDetectorTest
         Assert.Equal(Wpf.Ui.Controls.SymbolRegular.Play24, vm.CaptureButtonSymbol);
     }
 
-    [Fact]
+    [LocalAssetFact(TestAssetKeys.InstrumentScreenshotsDir)]
     public void TestInstrumentDetectorTrigger_PropertiesAndExecution()
     {
         using var detector = new InstrumentDetector();
@@ -470,7 +444,7 @@ public class InstrumentDetectorTest
         });
     }
 
-    [Fact]
+    [LocalAssetFact(TestAssetKeys.InstrumentScreenshotsDir)]
     public void TestInstrumentDetector_PerformanceBenchmark()
     {
         using var detector = new InstrumentDetector();

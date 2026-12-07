@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Concurrent;
+using BetterPetitPlanet.Core.Config;
 using Microsoft.Extensions.Logging;
 
 namespace BetterPetitPlanet.GameTask.Common.Yolo;
@@ -11,19 +12,22 @@ namespace BetterPetitPlanet.GameTask.Common.Yolo;
 public sealed class YoloModelManager : IDisposable
 {
     private readonly ILogger<YoloModelManager>? _logger;
+    private readonly IConfigService? _configService;
     private readonly ConcurrentDictionary<YoloModelKind, Lazy<DirectMlYoloDetector>> _detectors = new();
     private volatile bool _isDisposed;
 
-    public YoloModelManager(ILogger<YoloModelManager>? logger = null)
+    public YoloModelManager(ILogger<YoloModelManager>? logger = null, IConfigService? configService = null)
     {
         _logger = logger;
+        _configService = configService;
     }
 
     public DirectMlYoloDetector GetOrLoad(YoloModelKind kind)
     {
         ObjectDisposedException.ThrowIf(_isDisposed, this);
+        int deviceId = Math.Max(0, _configService?.Config.General.DirectMlDeviceId ?? 0);
         var lazy = _detectors.GetOrAdd(kind, k =>
-            new Lazy<DirectMlYoloDetector>(() => new DirectMlYoloDetector(YoloModelCatalog.Get(k), _logger)));
+            new Lazy<DirectMlYoloDetector>(() => new DirectMlYoloDetector(YoloModelCatalog.Get(k), _logger, deviceId: deviceId)));
         return lazy.Value;
     }
 
