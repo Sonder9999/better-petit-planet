@@ -24,6 +24,7 @@ public sealed class SongItemViewModel : ObservableObject
     public string Title { get; set; } = string.Empty;
     public string Artist { get; set; } = string.Empty;
     public string Instrument { get; set; } = string.Empty;
+    public string Format { get; set; } = ScoreSourceFormats.PetitJson;
     public string Duration { get; set; } = "00:00";
     public double Bpm { get; set; } = 120.0;
     public string FilePath { get; set; } = string.Empty;
@@ -66,7 +67,7 @@ public partial class MusicPageViewModel : ObservableObject
     private string _currentSongArtist = "未选择乐曲";
 
     [ObservableProperty]
-    private string _currentSongSubtitle = "PetitMusic JSON · --";
+    private string _currentSongSubtitle = "等待选择曲谱 · --";
 
     [ObservableProperty]
     private double _currentPosition;
@@ -122,7 +123,7 @@ public partial class MusicPageViewModel : ObservableObject
     public string MusicFolderDisplayText => string.IsNullOrWhiteSpace(SongsDirectory) ? "尚未选择目录" : SongsDirectory;
     public string EmptyLibraryHintText => string.IsNullOrWhiteSpace(SongsDirectory) || !Directory.Exists(SongsDirectory)
         ? "尚未选择有效的曲谱目录，点击右上角“选择目录”导入乐谱"
-        : "当前目录下未找到可识别的 Petit JSON 曲谱（暂仅支持专用 JSON 格式），或已被当前筛选条件隐藏";
+        : "当前目录下未找到可识别的曲谱（支持 Petit JSON / MIDI .mid），或已被当前筛选条件隐藏";
     public string InputModeDisplayText => IsMouseInput ? "鼠标" : "键盘";
 
     public ObservableCollection<SongSectionMarker> SectionMarkers { get; } = [];
@@ -141,7 +142,7 @@ public partial class MusicPageViewModel : ObservableObject
             BetterPetitPlanet.GameTask.Music.Instrument.InstrumentRegistry.Default
                 .GetAllProfiles()
                 .Select(p => p.DisplayName)));
-    public ObservableCollection<string> AvailableFormats { get; } = ["全部格式", "Petit JSON"];
+    public ObservableCollection<string> AvailableFormats { get; } = ["全部格式", ScoreSourceFormats.PetitJson, ScoreSourceFormats.Midi];
 
     [ObservableProperty]
     private string _instrumentStatusText = "检测中...";
@@ -708,6 +709,7 @@ public partial class MusicPageViewModel : ObservableObject
                     Title = timeline.Metadata.Title,
                     Artist = string.IsNullOrWhiteSpace(timeline.Metadata.Artist) ? "未知艺术家" : timeline.Metadata.Artist,
                     Instrument = timeline.Metadata.Instrument,
+                    Format = string.IsNullOrWhiteSpace(timeline.SourceFormat) ? ScoreSourceFormats.PetitJson : timeline.SourceFormat,
                     Duration = durationSpan.ToString(@"mm\:ss"),
                     Bpm = timeline.Metadata.Bpm,
                     FilePath = timeline.FilePath,
@@ -732,6 +734,11 @@ public partial class MusicPageViewModel : ObservableObject
         Songs.Clear();
         var query = _allSongs.AsEnumerable();
 
+        if (!string.IsNullOrWhiteSpace(SelectedFormat) && SelectedFormat != "全部格式")
+        {
+            query = query.Where(s => string.Equals(s.Format, SelectedFormat, StringComparison.OrdinalIgnoreCase));
+        }
+
         if (!string.IsNullOrWhiteSpace(SearchText))
         {
             query = query.Where(s =>
@@ -751,7 +758,8 @@ public partial class MusicPageViewModel : ObservableObject
     {
         CurrentSongTitle = timeline.Metadata.Title;
         CurrentSongArtist = string.IsNullOrWhiteSpace(timeline.Metadata.Artist) ? "未知艺术家" : timeline.Metadata.Artist;
-        CurrentSongSubtitle = $"PetitMusic JSON · {timeline.Metadata.Instrument}";
+        var formatLabel = string.IsNullOrWhiteSpace(timeline.SourceFormat) ? ScoreSourceFormats.PetitJson : timeline.SourceFormat;
+        CurrentSongSubtitle = $"{formatLabel} · {timeline.Metadata.Instrument}";
         TotalNotes = Math.Max(1, timeline.Events.Count);
         CurrentNoteIndex = 0;
         CurrentPosition = 0;

@@ -229,12 +229,14 @@ public sealed class MusicReadinessGate
         return false;
     }
 
-    private static bool IsAllInstruments(string? name)
+    public static bool IsAllInstruments(string? name)
     {
         if (string.IsNullOrWhiteSpace(name)) return true;
         var trimmed = name.Trim();
         return string.Equals(trimmed, "全部乐器", StringComparison.OrdinalIgnoreCase)
             || string.Equals(trimmed, "全部", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(trimmed, "通用", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(trimmed, "universal", StringComparison.OrdinalIgnoreCase)
             || string.Equals(trimmed, "all", StringComparison.OrdinalIgnoreCase)
             || string.Equals(trimmed, "any", StringComparison.OrdinalIgnoreCase);
     }

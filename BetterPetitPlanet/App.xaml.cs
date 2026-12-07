@@ -175,6 +175,7 @@ public partial class App : Application
             services.AddSingleton<InstrumentDetectorTrigger>();
             services.AddSingleton<KeyInputTransports>();
             services.AddSingleton<PetitScoreParser>();
+            services.AddSingleton<MidiScoreParser>();
             services.AddSingleton(sp =>
             {
                 var timing = sp.GetRequiredService<IConfigService>().Config.Music.PlaybackTiming;
