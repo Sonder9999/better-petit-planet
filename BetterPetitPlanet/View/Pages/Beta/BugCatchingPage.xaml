@@ -37,12 +37,14 @@
                 <StackPanel Grid.Column="0">
                     <Border Style="{StaticResource BppCardStyle}" Margin="0,0,0,12">
                         <StackPanel>
-                            <TextBlock FontSize="14" FontWeight="SemiBold" Text="捉虫自动化配置 (文案待后续调整)" />
+                            <TextBlock FontSize="14" FontWeight="SemiBold" Text="半自动捉虫配置" />
                             <TextBlock Margin="0,2,0,10" FontSize="11.5"
                                        Foreground="{DynamicResource TextFillColorTertiaryBrush}"
-                                       Text="T10 规划：自动切捕虫网 + 强制步行 + 毫秒级挥网" />
+                                       Text="手持捕虫网跑图，检出昆虫黄色高亮标自动挥网（力气归零按 Z 补食，10 秒冷却防连吃）"
+                                       TextWrapping="Wrap" />
 
-                            <Grid Margin="0,6">
+                            <!-- 未实装/待测试选项已隐藏，后续按阶段逐步开放 -->
+                            <Grid Margin="0,6" Visibility="Collapsed">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*" />
                                     <ColumnDefinition Width="Auto" />
@@ -56,7 +58,7 @@
                                                  IsChecked="{Binding AutoSwitchNetEnabled, Mode=TwoWay}" />
                             </Grid>
 
-                            <Grid Margin="0,6">
+                            <Grid Margin="0,6" Visibility="Collapsed">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*" />
                                     <ColumnDefinition Width="Auto" />
@@ -71,7 +73,7 @@
                                                  IsChecked="{Binding ForceWalkEnabled, Mode=TwoWay}" />
                             </Grid>
 
-                            <StackPanel Margin="0,4,0,8">
+                            <StackPanel Margin="0,4,0,8" Visibility="Collapsed">
                                 <TextBlock FontSize="13" FontWeight="Medium" Text="昆虫类型与挥网时机建模" />
                                 <TextBlock Margin="0,2,0,5" FontSize="11" Foreground="{DynamicResource TextFillColorTertiaryBrush}"
                                            Text="适配树干静止虫 / 地面虫 / 空中飞虫提前量" />
@@ -88,7 +90,7 @@
                                 <StackPanel Margin="0,0,8,0">
                                     <TextBlock FontSize="13" FontWeight="Medium" Text="新品种首捕结算弹窗跳过" />
                                     <TextBlock FontSize="11" Foreground="{DynamicResource TextFillColorTertiaryBrush}"
-                                               Text="非世界态自动 200~600ms 点按直至 Tab HUD 恢复" TextWrapping="Wrap" />
+                                               Text="非世界态自动点击跳过直至 Tab HUD 恢复" TextWrapping="Wrap" />
                                 </StackPanel>
                                 <ui:ToggleSwitch Grid.Column="1" VerticalAlignment="Center"
                                                  IsChecked="{Binding AutoSkipNewSpeciesPopup, Mode=TwoWay}" />
@@ -105,24 +107,18 @@
 
                     <Border Style="{StaticResource BppCardStyle}">
                         <StackPanel>
-                            <TextBlock Margin="0,0,0,10" FontSize="14" FontWeight="SemiBold" Text="捉虫统计与体力监控" />
-                            <UniformGrid Columns="3">
+                            <TextBlock Margin="0,0,0,10" FontSize="14" FontWeight="SemiBold" Text="捉虫触发统计" />
+                            <UniformGrid Columns="2">
                                 <StackPanel>
-                                    <TextBlock FontSize="11" Foreground="{DynamicResource TextFillColorTertiaryBrush}" Text="捕获数量" />
+                                    <TextBlock FontSize="11" Foreground="{DynamicResource TextFillColorTertiaryBrush}" Text="本次触发挥网" />
                                     <TextBlock Margin="0,3,0,0" FontSize="20" FontWeight="Bold"
                                                Foreground="{DynamicResource BppGreenBrush}"
-                                               Text="{Binding CaughtCount, StringFormat={}{0} 只}" />
+                                               Text="{Binding CaughtCount, StringFormat={}{0} 次}" />
                                 </StackPanel>
                                 <StackPanel>
                                     <TextBlock FontSize="11" Foreground="{DynamicResource TextFillColorTertiaryBrush}" Text="单次体力" />
                                     <TextBlock Margin="0,3,0,0" FontSize="20" FontWeight="Bold"
                                                Foreground="{DynamicResource BppSkyBrush}" Text="~2 点" />
-                                </StackPanel>
-                                <StackPanel>
-                                    <TextBlock FontSize="11" Foreground="{DynamicResource TextFillColorTertiaryBrush}" Text="新品种" />
-                                    <TextBlock Margin="0,3,0,0" FontSize="20" FontWeight="Bold"
-                                               Foreground="{DynamicResource BppGoldBrush}"
-                                               Text="{Binding NewSpeciesCount, StringFormat={}{0} 种}" />
                                 </StackPanel>
                             </UniformGrid>
                         </StackPanel>

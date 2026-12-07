@@ -237,6 +237,7 @@ public abstract class HighlightQuickCatchServiceBase : IBetaModuleService, IVisi
         try
         {
             using var pipeline = new CommonPerceptionPipeline();
+            _staminaGuard.ResetCooldown();
             var engine = new HighlightQuickTriggerEngine(
                 _expectedPin,
                 _expectedTool,
@@ -287,19 +288,22 @@ public abstract class HighlightQuickCatchServiceBase : IBetaModuleService, IVisi
                 emaMs = emaMs <= 0 ? elapsedMs : emaMs * 0.8 + elapsedMs * 0.2;
 
                 // 1. Handle new-species / dialogue popup if enabled
+                bool skipTriggerThisFrame = false;
                 if (_autoSkipPopup && perception.Scene.State == GameSceneState.DialogueOrNewSpecies)
                 {
                     lastDecisionNote = "跳过新品种/对话弹窗";
                     _dialogSkip.SkipUntilWorldPlayable(hwnd, pipeline, ct);
+                    skipTriggerThisFrame = true;
                 }
-                // 2. Handle stamina zero (Z-key food guard)
+                // 2. Handle stamina zero (Z-key food guard with strict 10-second cooldown)
                 else if (_autoEatFood && (perception.Stamina.IsPouchEmptyIcon || perception.Stamina.IsNoFoodToast))
                 {
                     var guard = _staminaGuard.EnsureStamina(hwnd, perception.Stamina, ct);
                     if (guard == StaminaGuardResult.OutOfFoodAbort)
                     {
                         lastDecisionNote = "无食物，已暂停捕获";
-                        if (sw.ElapsedMilliseconds - lastOutOfFoodLogMs >= 5000)
+                        skipTriggerThisFrame = true;
+                        if (sw.ElapsedMilliseconds - lastOutOfFoodLogMs >= 10000)
                         {
                             lastOutOfFoodLogMs = sw.ElapsedMilliseconds;
                             _logger.LogWarning("[{Tag}] 力气归零且无食物，暂停自动触发", _logTag);
@@ -307,11 +311,17 @@ public abstract class HighlightQuickCatchServiceBase : IBetaModuleService, IVisi
                     }
                     else if (guard == StaminaGuardResult.Replenished)
                     {
-                        lastDecisionNote = "已自动按 Z 补食";
+                        lastDecisionNote = "已按 Z 补食并恢复";
                     }
+                    else if (guard == StaminaGuardResult.StillDepleted)
+                    {
+                        lastDecisionNote = "已按 Z 补食 (10秒冷却等待恢复)";
+                    }
+                    // CooldownActive: do NOT press Z again and do NOT block normal detection
                 }
+
                 // 3. Evaluate highlight pin quick trigger
-                else
+                if (!skipTriggerThisFrame)
                 {
                     var decision = engine.Evaluate(
                         perception.Scene.State,
