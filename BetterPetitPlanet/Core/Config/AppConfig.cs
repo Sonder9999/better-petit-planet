@@ -143,6 +143,12 @@ public sealed class MidiImportConfig
     public bool AutoTransposeToC { get; set; } = true;
     /// <summary>移调后仍落在黑键上的音符：true 就近吸附到白键，false 忽略。</summary>
     public bool SnapBlackKeysToWhite { get; set; } = true;
+    /// <summary>主旋律单音模式（Skyline）：优先保留高音主旋律，过滤伴奏和弦与密集分解音。</summary>
+    public bool MelodyOnlyMode { get; set; } = true;
+    /// <summary>主旋律模式下，判定为同时和弦的时间窗口（毫秒），窗口内仅保留最高音。</summary>
+    public int MelodyChordWindowMs { get; set; } = 80;
+    /// <summary>主旋律模式下，相邻两个输出音符的最小时间间隔（毫秒）。</summary>
+    public int MinNoteIntervalMs { get; set; } = 110;
     /// <summary>是否将持续时长达到阈值的 MIDI 音符转换为 Hold 长按。</summary>
     public bool EnableHoldNotes { get; set; } = false;
     /// <summary>启用 Hold 时，判定为长按的最小持续毫秒数。</summary>

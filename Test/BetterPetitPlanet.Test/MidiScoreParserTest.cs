@@ -128,6 +128,7 @@ public class MidiScoreParserTest
         var timeline = parser.ParseBytes(bytes, "overlap.mid", new MidiImportConfig
         {
             AutoTransposeToC = false,
+            MelodyOnlyMode = false,
             EnableHoldNotes = true,
             MinHoldDurationMs = 250
         });
@@ -171,6 +172,38 @@ public class MidiScoreParserTest
         Assert.NotNull(skipped);
         Assert.Single(skipped.Events);
         Assert.Equal("A", skipped.Events[0].Key);
+    }
+
+    [Fact]
+    public void ParseBytes_MelodyOnlyMode_ToggleBetweenSimplifiedAndOriginal()
+    {
+        // Chord at t=0 (C4 + E4 + G4), plus low accompaniment D3 at t=250ms while G4 sustains to 500ms, then A4 at t=500ms
+        var bytes = BuildMidiBytes(
+            (60, 0, 240, 0),   // C4
+            (64, 0, 240, 0),   // E4
+            (67, 0, 480, 0),   // G4 (sustains 500ms)
+            (50, 240, 120, 0), // D3 accompaniment underneath sustaining G4
+            (69, 480, 240, 0)  // A4 melody
+        );
+
+        var parser = new MidiScoreParser();
+
+        var simplified = parser.ParseBytes(bytes, "chord_demo.mid", new MidiImportConfig
+        {
+            AutoTransposeToC = false,
+            MelodyOnlyMode = true
+        });
+        Assert.NotNull(simplified);
+        Assert.Equal(2, simplified.Events.Count);
+        Assert.Equal(["J", "K"], simplified.Events.Select(e => e.Key).ToArray()); // G4 -> J, A4 -> K
+
+        var original = parser.ParseBytes(bytes, "chord_demo.mid", new MidiImportConfig
+        {
+            AutoTransposeToC = false,
+            MelodyOnlyMode = false
+        });
+        Assert.NotNull(original);
+        Assert.Equal(5, original.Events.Count);
     }
 
     [Fact]

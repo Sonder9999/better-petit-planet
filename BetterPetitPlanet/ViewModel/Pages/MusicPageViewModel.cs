@@ -105,6 +105,21 @@ public partial class MusicPageViewModel : ObservableObject
         }
     }
 
+    public bool MidiMelodyOnlyMode
+    {
+        get => _configService.Config.Music.MidiImport.MelodyOnlyMode;
+        set
+        {
+            if (_configService.Config.Music.MidiImport.MelodyOnlyMode != value)
+            {
+                _configService.Config.Music.MidiImport.MelodyOnlyMode = value;
+                _configService.Save();
+                OnPropertyChanged();
+                _ = RefreshSongsAsync();
+            }
+        }
+    }
+
     [ObservableProperty]
     private SongItemViewModel? _selectedSong;
 
@@ -683,6 +698,7 @@ public partial class MusicPageViewModel : ObservableObject
     private async Task RefreshSongsAsync()
     {
         int version = System.Threading.Interlocked.Increment(ref _refreshVersion);
+        var previousFilePath = SelectedSong?.FilePath;
         IsRefreshing = true;
         try
         {
@@ -719,6 +735,15 @@ public partial class MusicPageViewModel : ObservableObject
             }
 
             ApplyFilter();
+
+            if (!string.IsNullOrWhiteSpace(previousFilePath))
+            {
+                var matched = Songs.FirstOrDefault(s => string.Equals(s.FilePath, previousFilePath, StringComparison.OrdinalIgnoreCase));
+                if (matched != null)
+                {
+                    SelectedSong = matched;
+                }
+            }
         }
         finally
         {

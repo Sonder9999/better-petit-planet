@@ -127,19 +127,9 @@ public sealed class MidiScoreParser
         int defaultTapMs = Math.Clamp(options.DefaultTapDurationMs, MinTapDurationMs, MaxTapDurationMs);
         int minHoldMs = Math.Max(MinTapDurationMs, options.MinHoldDurationMs);
 
-        var mapped = new List<PerformanceEvent>(rawNotes.Count);
+        var timedNotes = new List<TimedMidiNote>(rawNotes.Count);
         foreach (var note in rawNotes)
         {
-            int pitchClass = Mod12((int)note.NoteNumber + transposeShift);
-            if (!WhiteKeyMap.TryGetValue(pitchClass, out var target))
-            {
-                if (!options.SnapBlackKeysToWhite || !BlackKeySnapMap.TryGetValue(pitchClass, out var snapped))
-                {
-                    continue;
-                }
-                target = WhiteKeyMap[snapped];
-            }
-
             var metricStart = TimeConverter.ConvertTo<MetricTimeSpan>(note.Time, tempoMap);
             var metricLength = LengthConverter.ConvertTo<MetricTimeSpan>(note.Length, note.Time, tempoMap);
 
@@ -152,14 +142,39 @@ public sealed class MidiScoreParser
 
             int startMs = (int)startMsLong;
             int rawDurationMs = (int)Math.Clamp(lengthMsLong, 1, int.MaxValue - startMs);
-            bool isHold = options.EnableHoldNotes && rawDurationMs >= minHoldMs;
+            timedNotes.Add(new TimedMidiNote((int)note.NoteNumber, startMs, rawDurationMs));
+        }
+
+        if (timedNotes.Count == 0)
+        {
+            return null;
+        }
+
+        var selectedNotes = options.MelodyOnlyMode
+            ? ExtractSkylineMelody(timedNotes, options.MelodyChordWindowMs, options.MinNoteIntervalMs)
+            : timedNotes;
+
+        var mapped = new List<PerformanceEvent>(selectedNotes.Count);
+        foreach (var note in selectedNotes)
+        {
+            int pitchClass = Mod12(note.NoteNumber + transposeShift);
+            if (!WhiteKeyMap.TryGetValue(pitchClass, out var target))
+            {
+                if (!options.SnapBlackKeysToWhite || !BlackKeySnapMap.TryGetValue(pitchClass, out var snapped))
+                {
+                    continue;
+                }
+                target = WhiteKeyMap[snapped];
+            }
+
+            bool isHold = options.EnableHoldNotes && note.DurationMs >= minHoldMs;
 
             mapped.Add(new PerformanceEvent
             {
                 Key = target.Lane.ToString(),
                 Chord = target.Degree,
-                TimeMs = startMs,
-                DurationMs = isHold ? rawDurationMs : defaultTapMs,
+                TimeMs = note.StartMs,
+                DurationMs = isHold ? note.DurationMs : defaultTapMs,
                 Kind = isHold ? MusicNoteKind.Hold : MusicNoteKind.Tap
             });
         }
@@ -220,6 +235,92 @@ public sealed class MidiScoreParser
         };
 
         return ScoreNormalizer.CopyTimeline(rawTimeline);
+    }
+
+    internal readonly record struct TimedMidiNote(int NoteNumber, int StartMs, int DurationMs)
+    {
+        public int EndMs => StartMs + DurationMs;
+    }
+
+    internal static List<TimedMidiNote> ExtractSkylineMelody(
+        List<TimedMidiNote> notes,
+        int chordWindowMs,
+        int minNoteIntervalMs)
+    {
+        if (notes.Count <= 1) return notes;
+
+        int window = Math.Clamp(chordWindowMs, 0, 300);
+        int minInterval = Math.Clamp(minNoteIntervalMs, 0, 500);
+        const int maxMaskDurationMs = 600;
+
+        // Sort by StartMs ascending, then highest pitch first, then longer duration first.
+        notes.Sort((a, b) =>
+        {
+            int cmp = a.StartMs.CompareTo(b.StartMs);
+            if (cmp != 0) return cmp;
+            cmp = b.NoteNumber.CompareTo(a.NoteNumber);
+            if (cmp != 0) return cmp;
+            return b.DurationMs.CompareTo(a.DurationMs);
+        });
+
+        // Pass 1: Collapse simultaneous / arpeggiated chord clusters within chordWindowMs to highest pitch.
+        var skyline = new List<TimedMidiNote>(notes.Count / 2 + 1);
+        int i = 0;
+        while (i < notes.Count)
+        {
+            int clusterStart = notes[i].StartMs;
+            var best = notes[i];
+            int j = i + 1;
+            while (j < notes.Count && notes[j].StartMs - clusterStart <= window)
+            {
+                if (notes[j].NoteNumber > best.NoteNumber ||
+                    (notes[j].NoteNumber == best.NoteNumber && notes[j].DurationMs > best.DurationMs))
+                {
+                    best = notes[j];
+                }
+                j++;
+            }
+
+            // Use the cluster onset timestamp so rhythm stays locked to the beat.
+            skyline.Add(best with { StartMs = clusterStart });
+            i = j;
+        }
+
+        // Pass 2: Filter lower accompaniment notes that trigger while a higher melody note is still sustaining,
+        // and enforce minNoteIntervalMs so rapid ornamentation doesn't overwhelm 7-key playback.
+        var result = new List<TimedMidiNote>(skyline.Count);
+        foreach (var note in skyline)
+        {
+            if (result.Count == 0)
+            {
+                result.Add(note);
+                continue;
+            }
+
+            var prev = result[^1];
+            int gap = note.StartMs - prev.StartMs;
+
+            if (gap < minInterval)
+            {
+                // If a strictly higher note arrives right after within the interval, prefer the higher melody note.
+                if (note.NoteNumber > prev.NoteNumber && gap <= window)
+                {
+                    result[^1] = note with { StartMs = prev.StartMs };
+                }
+                continue;
+            }
+
+            // Mask lower accompaniment hits underneath a still-sustaining higher melody note (capped at maxMaskDurationMs).
+            int maskUntil = Math.Min(prev.EndMs - 20, prev.StartMs + maxMaskDurationMs);
+            if (note.StartMs < maskUntil && note.NoteNumber < prev.NoteNumber)
+            {
+                continue;
+            }
+
+            result.Add(note);
+        }
+
+        return result;
     }
 
     internal static int FindBestTransposeShiftToC(IReadOnlyList<Note> notes)
