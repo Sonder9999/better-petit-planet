@@ -13,31 +13,42 @@
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
                 <StackPanel Grid.Column="0">
-                    <TextBlock FontSize="20" FontWeight="SemiBold"
-                               Foreground="{DynamicResource TextFillColorPrimaryBrush}"
-                               Text="树木、花田与农田" />
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <TextBlock FontSize="20" FontWeight="SemiBold"
+                                   Foreground="{DynamicResource TextFillColorPrimaryBrush}"
+                                   Text="树木、花田与农田" />
+                        <Border Margin="10,0,0,0" Padding="7,2" VerticalAlignment="Center"
+                                Background="{DynamicResource BppGreenTintBrush}" CornerRadius="4">
+                            <TextBlock FontSize="11" FontWeight="SemiBold"
+                                       Foreground="{DynamicResource BppGreenBrush}" Text="{Binding ActiveModelBadge}" />
+                        </Border>
+                    </StackPanel>
                     <TextBlock Margin="0,4,0,0" FontSize="12"
                                Foreground="{DynamicResource TextFillColorSecondaryBrush}"
-                               Text="整合砍树摇果、挖矿、petit_tree_flower 收花浇水与 3×3 农田采摘" />
+                               Text="已接入 tree_v1 / flower_v1 / general_v1 DirectML 模型，实时画框定位树木、矿石、三阶段花卉与农作物" />
                 </StackPanel>
-                <ui:Button Grid.Column="1" VerticalAlignment="Center" Appearance="Primary"
-                           Command="{Binding StartExecutionCommand}" Content="开始执行" Icon="{ui:SymbolIcon Play24}" />
+                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                    <ui:Button Margin="0,0,8,0" Appearance="Primary"
+                               Command="{Binding StartExecutionCommand}" Content="启动实时预览" Icon="{ui:SymbolIcon Play24}" />
+                    <ui:Button Appearance="Danger"
+                               Command="{Binding StopExecutionCommand}" Content="停止预览" Icon="{ui:SymbolIcon Stop24}" />
+                </StackPanel>
             </Grid>
 
             <!-- Mode Selector Chips -->
             <WrapPanel Margin="0,0,0,12">
                 <ui:Button Margin="0,0,8,6" Command="{Binding SelectSubModeCommand}"
-                           CommandParameter="砍树 / 摇果" Content="砍树 / 摇果" />
+                           CommandParameter="砍树 / 摇果" Content="砍树 / 摇果 (tree_v1)" />
                 <ui:Button Margin="0,0,8,6" Command="{Binding SelectSubModeCommand}"
-                           CommandParameter="挖矿 (T11)" Content="挖矿 (T11)" />
+                           CommandParameter="挖矿 (T11)" Content="挖矿 (general_v1)" />
                 <ui:Button Margin="0,0,8,6" Command="{Binding SelectSubModeCommand}"
-                           CommandParameter="收花与浇水 (petit_tree_flower)" Content="收花与浇水 (petit_tree_flower)" />
+                           CommandParameter="收花与浇水 (petit_tree_flower)" Content="收花与浇水 (flower_v1)" />
                 <ui:Button Margin="0,0,0,6" Command="{Binding SelectSubModeCommand}"
-                           CommandParameter="农田收菜 (3×3 丰硕/奇异)" Content="农田收菜 (3×3 丰硕/奇异)" />
+                           CommandParameter="农田收菜 (3×3 丰硕/奇异)" Content="农田收菜 (flower_v1)" />
             </WrapPanel>
 
             <controls:BetaBannerBar Message="{Binding StatusMessage}"
-                                    ContractHint="预留接口：ITreeFlowerFarmService（后续接入 petit_tree_flower + T11/T12/T13 自动化控制器）"
+                                    ContractHint="当前为纯只读 YOLO 实时画框预览（砍树→tree_v1 / 花田与农田→flower_v1 / 挖矿→general_v1），自动化键鼠执行待实机复核后接入"
                                     StatusBadge="{Binding ActiveSubMode}" />
 
             <Grid>
@@ -144,6 +155,7 @@
                                              PanelTitle="{Binding Preview.PanelTitle}"
                                              StatusStripText="{Binding Preview.StatusStripText}"
                                              FooterNote="{Binding Preview.FooterNote}"
+                                             PreviewImage="{Binding Preview.PreviewImage}"
                                              OverlayBoxes="{Binding Preview.Boxes}"
                                              ShowRoiOverlay="{Binding ShowRoiOverlay, Mode=TwoWay}"
                                              CaptureSnapshotCommand="{Binding CaptureSnapshotCommand}" />

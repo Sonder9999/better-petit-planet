@@ -116,7 +116,7 @@ public interface IBugCatchingService : IBetaModuleService, IVisionPreviewProvide
     Task<string> TriggerSemiAutoSwingAsync(CancellationToken cancellationToken = default);
 }
 
-// 8. 树木、花田与农田 (T11/T12/T13 + petit_tree_flower)
+// 8. 树木、花田与农田 (T11/T12/T13 + petit_tree_flower + YOLO tree_v1 / flower_v1)
 public interface ITreeFlowerFarmService : IBetaModuleService, IVisionPreviewProvider
 {
     string ActiveSubMode { get; set; } // 砍树/摇果, 挖矿, 收花与浇水, 农田收菜
@@ -125,6 +125,10 @@ public interface ITreeFlowerFarmService : IBetaModuleService, IVisionPreviewProv
     bool DedupAndEscUnstuckEnabled { get; set; }
     bool FlowerBatchWateringEnabled { get; set; }
     bool CropHarvestWhitelistEnabled { get; set; }
+    string ActiveModelBadge { get; }
+    string DetectionSummaryText { get; }
+    Task Completion { get; }
+    void RequestStop(long deadlineMs);
 }
 
 // 9. 全日常智能编排 (T14)

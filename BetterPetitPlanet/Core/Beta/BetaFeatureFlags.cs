@@ -16,7 +16,7 @@ public static class BetaFeatureFlags
     public static bool AutoFishing => true;
     public static bool Beachcombing => true;
     public static bool BugCatching => true;
-    public static bool TreeFlowerFarm => false;
+    public static bool TreeFlowerFarm => true;
     public static bool DailyRoutine => false;
 
     // Beta · 百科与实验室

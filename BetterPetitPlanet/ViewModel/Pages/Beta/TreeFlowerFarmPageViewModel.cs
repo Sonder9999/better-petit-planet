@@ -1,6 +1,9 @@
+using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
+using System.Windows;
 using BetterPetitPlanet.Core.Beta;
+using BetterPetitPlanet.GameTask.Common;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 
@@ -10,7 +13,13 @@ public partial class TreeFlowerFarmPageViewModel : ObservableObject
 {
     private readonly ITreeFlowerFarmService _service;
 
-    public IReadOnlyList<string> SubModes { get; } = ["砍树 / 摇果", "挖矿 (T11)", "收花与浇水 (petit_tree_flower)", "农田收菜 (3×3 丰硕/奇异)"];
+    public IReadOnlyList<string> SubModes { get; } =
+    [
+        LiveTreeFlowerFarmService.SubModeTree,
+        LiveTreeFlowerFarmService.SubModeMining,
+        LiveTreeFlowerFarmService.SubModeFlower,
+        LiveTreeFlowerFarmService.SubModeCrop
+    ];
     public IReadOnlyList<string> TreeBehaviors { get; } = ["摇果 + 砍树", "仅摇果树", "仅砍树取木", "镐子挖矿"];
 
     [ObservableProperty] private string _activeSubMode;
@@ -22,8 +31,10 @@ public partial class TreeFlowerFarmPageViewModel : ObservableObject
     [ObservableProperty] private bool _showRoiOverlay;
     [ObservableProperty] private string _statusMessage;
     [ObservableProperty] private bool _isRunning;
+    [ObservableProperty] private VisionPreviewSnapshot _preview;
 
-    public VisionPreviewSnapshot Preview => _service.GetPreviewSnapshot();
+    public string ActiveModelBadge => _service.ActiveModelBadge;
+    public string DetectionSummaryText => _service.DetectionSummaryText;
 
     public TreeFlowerFarmPageViewModel(ITreeFlowerFarmService service)
     {
@@ -37,12 +48,35 @@ public partial class TreeFlowerFarmPageViewModel : ObservableObject
         _showRoiOverlay = service.ShowRoiOverlay;
         _statusMessage = service.StatusText;
         _isRunning = service.IsRunning;
+        _preview = service.GetPreviewSnapshot();
+
+        _service.StateChanged += OnServiceStateChanged;
+    }
+
+    private void OnServiceStateChanged(object? sender, EventArgs e)
+    {
+        var dispatcher = Application.Current?.Dispatcher;
+        if (dispatcher is not null && !dispatcher.CheckAccess())
+        {
+            dispatcher.BeginInvoke(RefreshFromService);
+            return;
+        }
+        RefreshFromService();
+    }
+
+    private void RefreshFromService()
+    {
+        IsRunning = _service.IsRunning;
+        StatusMessage = _service.StatusText;
+        Preview = _service.GetPreviewSnapshot();
+        OnPropertyChanged(nameof(ActiveModelBadge));
+        OnPropertyChanged(nameof(DetectionSummaryText));
     }
 
     partial void OnActiveSubModeChanged(string value)
     {
         _service.ActiveSubMode = value;
-        OnPropertyChanged(nameof(Preview));
+        RefreshFromService();
     }
 
     partial void OnTreeBehaviorChanged(string value) => _service.TreeBehavior = value;
@@ -59,7 +93,14 @@ public partial class TreeFlowerFarmPageViewModel : ObservableObject
     private async Task StartExecutionAsync()
     {
         StatusMessage = await _service.StartAsync();
-        IsRunning = _service.IsRunning;
+        RefreshFromService();
+    }
+
+    [RelayCommand]
+    private async Task StopExecutionAsync()
+    {
+        StatusMessage = await _service.StopAsync();
+        RefreshFromService();
     }
 
     [RelayCommand]
