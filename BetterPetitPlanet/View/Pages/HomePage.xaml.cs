@@ -17,9 +17,11 @@ public partial class HomePage : Page
     private Window? _hostWindow;
     private bool _isPageLoaded;
     private bool _isWindowMinimized;
-    private bool _isMediaOpened;
+    private bool _isFirstFrameRendered;
     private string? _loadedVideoPath;
-    private double _videoAspectRatio = 5000.0 / 2160.0;
+    private double _videoAspectRatio = 16.0 / 9.0;
+    private double _lastClipWidth;
+    private double _lastClipHeight;
 
     public HomePage(HomePageViewModel viewModel)
     {
@@ -56,6 +58,7 @@ public partial class HomePage : Page
         _hostWindow = window;
         _isWindowMinimized = window.WindowState == WindowState.Minimized;
         _hostWindow.StateChanged += HostWindow_StateChanged;
+        _hostWindow.Closed += HostWindow_Closed;
     }
 
     private void DetachWindowStateTracking()
@@ -63,6 +66,7 @@ public partial class HomePage : Page
         if (_hostWindow != null)
         {
             _hostWindow.StateChanged -= HostWindow_StateChanged;
+            _hostWindow.Closed -= HostWindow_Closed;
             _hostWindow = null;
         }
     }
@@ -72,6 +76,12 @@ public partial class HomePage : Page
         if (_hostWindow == null) return;
         _isWindowMinimized = _hostWindow.WindowState == WindowState.Minimized;
         UpdateVideoPlaybackState();
+    }
+
+    private void HostWindow_Closed(object? sender, EventArgs e)
+    {
+        DetachWindowStateTracking();
+        OfficialCoverVideo.Dispose();
     }
 
     private void ViewModel_PropertyChanged(object? sender, PropertyChangedEventArgs e)
@@ -113,20 +123,16 @@ public partial class HomePage : Page
         if (!string.Equals(_loadedVideoPath, path, StringComparison.OrdinalIgnoreCase))
         {
             _loadedVideoPath = path;
-            _isMediaOpened = false;
+            _isFirstFrameRendered = false;
+            StaticFallbackLayer.Visibility = Visibility.Visible;
             SetVideoOpacityImmediate(0);
             try
             {
-                OfficialCoverVideo.Stop();
-                OfficialCoverVideo.Source = new Uri(path, UriKind.Absolute);
-                if (shouldPlay)
-                {
-                    OfficialCoverVideo.Play();
-                }
+                OfficialCoverVideo.Open(path, autoPlay: shouldPlay);
             }
             catch (Exception ex)
             {
-                Log.Warning(ex, "加载官网动态背景视频失败，已回退静态图: {Path}", path);
+                Log.Warning(ex, "加载 HoYoPlay 动态背景视频失败，已回退静态图: {Path}", path);
                 UnloadVideo();
             }
             return;
@@ -134,17 +140,10 @@ public partial class HomePage : Page
 
         if (shouldPlay)
         {
-            try
+            OfficialCoverVideo.Play();
+            if (_isFirstFrameRendered && OfficialCoverVideo.Opacity < 0.9)
             {
-                OfficialCoverVideo.Play();
-                if (_isMediaOpened && OfficialCoverVideo.Opacity < 0.9)
-                {
-                    FadeInVideo();
-                }
-            }
-            catch (Exception ex)
-            {
-                Log.Warning(ex, "恢复播放官网动态背景视频失败");
+                FadeInVideo();
             }
         }
         else
@@ -155,33 +154,16 @@ public partial class HomePage : Page
 
     private void PauseVideo()
     {
-        try
-        {
-            if (OfficialCoverVideo.Source != null)
-            {
-                OfficialCoverVideo.Pause();
-            }
-        }
-        catch
-        {
-            // Ignored
-        }
+        OfficialCoverVideo.Pause();
     }
 
     private void UnloadVideo()
     {
         _loadedVideoPath = null;
-        _isMediaOpened = false;
+        _isFirstFrameRendered = false;
+        StaticFallbackLayer.Visibility = Visibility.Visible;
         SetVideoOpacityImmediate(0);
-        try
-        {
-            OfficialCoverVideo.Stop();
-            OfficialCoverVideo.Source = null;
-        }
-        catch
-        {
-            // Ignored
-        }
+        OfficialCoverVideo.StopAndUnload();
     }
 
     private void SetVideoOpacityImmediate(double opacity)
@@ -195,21 +177,32 @@ public partial class HomePage : Page
         var fade = new DoubleAnimation
         {
             To = 1.0,
-            Duration = TimeSpan.FromMilliseconds(450),
+            Duration = TimeSpan.FromMilliseconds(350),
             EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
+        };
+        fade.Completed += (_, _) =>
+        {
+            // 视频完全覆盖后折叠底层静态图，避免每帧重复合成
+            if (_isFirstFrameRendered && OfficialCoverVideo.Opacity >= 0.99 && ViewModel.IsDynamicBackgroundEnabled)
+            {
+                StaticFallbackLayer.Visibility = Visibility.Collapsed;
+            }
         };
         OfficialCoverVideo.BeginAnimation(OpacityProperty, fade);
     }
 
-    private void OfficialCoverVideo_MediaOpened(object sender, RoutedEventArgs e)
+    private void OfficialCoverVideo_MediaOpened(object? sender, EventArgs e)
     {
-        _isMediaOpened = true;
         if (OfficialCoverVideo.NaturalVideoWidth > 0 && OfficialCoverVideo.NaturalVideoHeight > 0)
         {
             _videoAspectRatio = (double)OfficialCoverVideo.NaturalVideoWidth / OfficialCoverVideo.NaturalVideoHeight;
             UpdateBannerHeightForAspectRatio(BannerCard.ActualWidth);
         }
+    }
 
+    private void OfficialCoverVideo_FirstFrameRendered(object? sender, EventArgs e)
+    {
+        _isFirstFrameRendered = true;
         if (_isPageLoaded && !_isWindowMinimized && ViewModel.IsDynamicBackgroundEnabled && !ViewModel.IsCapturing)
         {
             FadeInVideo();
@@ -220,27 +213,9 @@ public partial class HomePage : Page
         }
     }
 
-    private void OfficialCoverVideo_MediaEnded(object sender, RoutedEventArgs e)
+    private void OfficialCoverVideo_MediaFailed(object? sender, string message)
     {
-        if (!_isPageLoaded || _isWindowMinimized || !ViewModel.IsDynamicBackgroundEnabled || ViewModel.IsCapturing)
-        {
-            return;
-        }
-
-        try
-        {
-            OfficialCoverVideo.Position = TimeSpan.Zero;
-            OfficialCoverVideo.Play();
-        }
-        catch (Exception ex)
-        {
-            Log.Debug(ex, "循环播放官网动态背景视频时出现异常");
-        }
-    }
-
-    private void OfficialCoverVideo_MediaFailed(object? sender, ExceptionRoutedEventArgs e)
-    {
-        Log.Warning(e.ErrorException, "官网动态背景视频解码失败，已自动回退到静态主视觉图");
+        Log.Warning("HoYoPlay 动态背景视频解码失败，已自动回退到静态主视觉图: {Message}", message);
         UnloadVideo();
     }
 
@@ -253,8 +228,14 @@ public partial class HomePage : Page
 
         if (sender is UIElement element && e.NewSize.Width > 0 && e.NewSize.Height > 0)
         {
-            element.Clip = new RectangleGeometry(
-                new Rect(0, 0, e.NewSize.Width, e.NewSize.Height), 10, 10);
+            if (Math.Abs(e.NewSize.Width - _lastClipWidth) >= 1 || Math.Abs(e.NewSize.Height - _lastClipHeight) >= 1)
+            {
+                _lastClipWidth = e.NewSize.Width;
+                _lastClipHeight = e.NewSize.Height;
+                var clip = new RectangleGeometry(new Rect(0, 0, e.NewSize.Width, e.NewSize.Height), 10, 10);
+                clip.Freeze();
+                element.Clip = clip;
+            }
         }
     }
 
@@ -272,9 +253,9 @@ public partial class HomePage : Page
         if (width <= 0 || _videoAspectRatio <= 0) return;
 
         double maxHeight = _hostWindow is { ActualHeight: > 0 }
-            ? Math.Max(460, _hostWindow.ActualHeight * 0.72)
-            : 680;
-        double targetHeight = Math.Clamp(Math.Round(width / _videoAspectRatio), 340, maxHeight);
+            ? Math.Max(420, _hostWindow.ActualHeight * 0.62)
+            : 560;
+        double targetHeight = Math.Clamp(Math.Round(width / _videoAspectRatio), 320, maxHeight);
 
         if (Math.Abs(BannerCard.Height - targetHeight) >= 2)
         {

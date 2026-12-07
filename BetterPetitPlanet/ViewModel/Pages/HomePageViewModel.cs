@@ -34,6 +34,9 @@ public partial class HomePageViewModel : ObservableObject
     private string? _officialVideoLocalPath;
 
     [ObservableProperty]
+    private bool _isHoYoPlayBackground;
+
+    [ObservableProperty]
     private bool _isDynamicBackgroundEnabled = false;
 
     [ObservableProperty]
@@ -156,6 +159,7 @@ public partial class HomePageViewModel : ObservableObject
             {
                 OfficialStarrySkyUrl = visuals.StarrySkyUrl;
             }
+            IsHoYoPlayBackground = visuals.IsHoYoPlayBackground;
             OfficialVideoLocalPath = visuals.LocalVideoPath;
         }
 
