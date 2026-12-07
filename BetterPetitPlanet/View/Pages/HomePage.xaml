@@ -11,10 +11,10 @@
       Foreground="{DynamicResource TextFillColorPrimaryBrush}">
     <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
         <StackPanel Margin="{StaticResource PagePadding}">
-            <!-- 顶部官方视觉 Banner 卡片 (按官网视频原始比例自适应高度，支持官网更新与圆角裁切) -->
+            <!-- 顶部官方视觉 Banner 卡片 (静态默认 200px，开启动态视频时按官网视频原比例自适应高度) -->
         <Border x:Name="BannerCard"
-                Height="400"
-                MinHeight="340"
+                Height="200"
+                MinHeight="200"
                 Margin="0,0,0,16"
                 CornerRadius="10"
                 ClipToBounds="True"

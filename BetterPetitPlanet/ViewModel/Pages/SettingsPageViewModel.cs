@@ -36,7 +36,7 @@ public partial class SettingsPageViewModel : ObservableObject
     private bool _showBetaFeatures = true;
 
     [ObservableProperty]
-    private bool _enableHomeDynamicBackground = true;
+    private bool _enableHomeDynamicBackground = false;
 
     public string CurrentThemePreviewLabel => $"当前生效：{_themeService.EffectiveThemeDisplayLabel}";
 

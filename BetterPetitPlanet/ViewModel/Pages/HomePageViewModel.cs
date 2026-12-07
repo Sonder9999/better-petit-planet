@@ -34,7 +34,7 @@ public partial class HomePageViewModel : ObservableObject
     private string? _officialVideoLocalPath;
 
     [ObservableProperty]
-    private bool _isDynamicBackgroundEnabled = true;
+    private bool _isDynamicBackgroundEnabled = false;
 
     [ObservableProperty]
     private bool _isCapturing;

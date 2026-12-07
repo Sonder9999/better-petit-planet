@@ -130,11 +130,12 @@
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
                         <StackPanel>
-                            <TextBlock FontWeight="Medium" Text="首页动态背景视频" />
+                            <TextBlock FontWeight="Medium" Text="首页动态背景视频（实验性）" />
                             <TextBlock Margin="0,3,0,0"
                                        FontSize="12"
                                        Foreground="{DynamicResource TextFillColorTertiaryBrush}"
-                                       Text="自动追随官网最新动态主视觉并缓存在程序相对目录（data/cache/official-cover），截图运行时自动暂停" />
+                                       Text="自动追随官网最新动态主视觉并缓存到程序相对目录（data/cache/official-cover）。注意：官网视频为 5000×2160 超宽 H.264，WPF 原生播放可能会导致界面卡顿，默认关闭。"
+                                       TextWrapping="Wrap" />
                         </StackPanel>
                         <ui:ToggleSwitch Grid.Column="1"
                                          Margin="0,0,8,0"

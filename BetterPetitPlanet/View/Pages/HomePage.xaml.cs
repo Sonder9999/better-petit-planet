@@ -93,6 +93,8 @@ public partial class HomePage : Page
 
     private void UpdateVideoPlaybackState()
     {
+        UpdateBannerHeightForAspectRatio(BannerCard.ActualWidth);
+
         if (!ViewModel.IsDynamicBackgroundEnabled)
         {
             UnloadVideo();
@@ -258,6 +260,15 @@ public partial class HomePage : Page
 
     private void UpdateBannerHeightForAspectRatio(double width)
     {
+        if (!ViewModel.IsDynamicBackgroundEnabled)
+        {
+            if (Math.Abs(BannerCard.Height - 200) >= 1)
+            {
+                BannerCard.Height = 200;
+            }
+            return;
+        }
+
         if (width <= 0 || _videoAspectRatio <= 0) return;
 
         double maxHeight = _hostWindow is { ActualHeight: > 0 }
