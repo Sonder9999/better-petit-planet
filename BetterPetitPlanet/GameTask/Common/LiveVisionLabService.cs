@@ -26,6 +26,13 @@ public sealed class LiveVisionLabService : IVisionLabService, IDisposable
     private readonly SemaphoreSlim _lifecycleLock = new(1, 1);
     private readonly object _stateLock = new();
 
+    private static readonly YoloModelSpec[] LabYoloSpecs =
+    [
+        YoloModelCatalog.Fishing,
+        YoloModelCatalog.Tree,
+        YoloModelCatalog.Flower
+    ];
+
     private readonly Dictionary<string, bool> _moduleEnabled = new(StringComparer.Ordinal)
     {
         ["tool"] = true,
@@ -40,9 +47,7 @@ public sealed class LiveVisionLabService : IVisionLabService, IDisposable
         ["multiplayer"] = false,
         ["yolo_fishing"] = false,
         ["yolo_tree"] = false,
-        ["yolo_ui_state"] = false,
-        ["yolo_flower"] = false,
-        ["yolo_general"] = false
+        ["yolo_flower"] = false
     };
 
     private readonly CollectibleTracker _collectibleTracker = new();
@@ -73,7 +78,7 @@ public sealed class LiveVisionLabService : IVisionLabService, IDisposable
     public bool IsRunning => _isRunning;
     public string StatusText => Volatile.Read(ref _statusText);
     public Task Completion => Volatile.Read(ref _completion);
-    public string RegressionSummaryText => "基础 10 模块 + 5 YOLO 模型";
+    public string RegressionSummaryText => "基础 10 模块 + 3 YOLO 模型";
     public string AvgFrameLatencyText => Volatile.Read(ref _avgFrameLatencyText);
 
     public bool ShowRoiOverlay
@@ -119,7 +124,7 @@ public sealed class LiveVisionLabService : IVisionLabService, IDisposable
                 new("multiplayer", "L1 底座", "联机状态横幅检测", "识别左上角联机横幅供防误判门控", _moduleEnabled["multiplayer"], "multiplayer")
             };
 
-            foreach (var spec in YoloModelCatalog.All)
+            foreach (var spec in LabYoloSpecs)
             {
                 bool filePresent = _yoloModels.IsModelFilePresent(spec.Kind);
                 string desc = filePresent
@@ -473,8 +478,8 @@ public sealed class LiveVisionLabService : IVisionLabService, IDisposable
     {
         lock (_stateLock)
         {
-            var kinds = new List<YoloModelKind>(5);
-            foreach (var spec in YoloModelCatalog.All)
+            var kinds = new List<YoloModelKind>(LabYoloSpecs.Length);
+            foreach (var spec in LabYoloSpecs)
             {
                 if (_moduleEnabled.TryGetValue(spec.LabModuleId, out bool enabled) && enabled)
                     kinds.Add(spec.Kind);

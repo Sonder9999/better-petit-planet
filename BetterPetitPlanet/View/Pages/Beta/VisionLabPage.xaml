@@ -52,7 +52,7 @@
                                 <Border HorizontalAlignment="Right" VerticalAlignment="Top"
                                         Padding="7,2" Background="{DynamicResource BppGreenTintBrush}" CornerRadius="4">
                                     <TextBlock FontSize="11" FontWeight="SemiBold"
-                                               Foreground="{DynamicResource BppGreenBrush}" Text="5 模型 · DirectML" />
+                                               Foreground="{DynamicResource BppGreenBrush}" Text="3 模型 · DirectML" />
                                 </Border>
                             </Grid>
 
