@@ -18,7 +18,8 @@ public enum CommonPerceptionMask
     Jump = 1 << 5,
     Scene = 1 << 6,
     Multiplayer = 1 << 7,
-    All = CurrentTool | ToolWheel | HighlightPin | Stamina | Sprint | Jump | Scene | Multiplayer
+    CollectiblePopup = 1 << 8,
+    All = CurrentTool | ToolWheel | HighlightPin | Stamina | Sprint | Jump | Scene | Multiplayer | CollectiblePopup
 }
 
 public sealed record CommonPerceptionFrame(
@@ -31,7 +32,8 @@ public sealed record CommonPerceptionFrame(
     SprintResult Sprint,
     JumpPromptResult Jump,
     SceneStateResult Scene,
-    MultiplayerResult Multiplayer);
+    MultiplayerResult Multiplayer,
+    CollectiblePopupResult CollectiblePopup = default);
 
 /// <summary>
 /// Unified perception pipeline combining all base L1 detectors (Tool, ToolWheel, HighlightPin,
@@ -91,13 +93,18 @@ public sealed class CommonPerceptionPipeline : IDisposable
             ? MultiplayerDetector.Detect(bgr)
             : default;
 
-        return new CommonPerceptionFrame(bgr.Width, bgr.Height, tool, wheel, pin, stamina, sprint, jump, scene, mp);
+        var collectible = mask.HasFlag(CommonPerceptionMask.CollectiblePopup)
+            ? CollectiblePopupDetector.Detect(bgr)
+            : default;
+
+        return new CommonPerceptionFrame(bgr.Width, bgr.Height, tool, wheel, pin, stamina, sprint, jump, scene, mp, collectible);
     }
 
     public static List<VisionOverlayBox> BuildOverlayBoxes(
         CommonPerceptionFrame f,
         CommonPerceptionMask mask,
-        bool showIdleRois = true)
+        bool showIdleRois = true,
+        string? lastCollectibleName = null)
     {
         var boxes = new List<VisionOverlayBox>();
         if (f.Width <= 0 || f.Height <= 0)
@@ -226,6 +233,33 @@ public sealed class CommonPerceptionPipeline : IDisposable
         if (mask.HasFlag(CommonPerceptionMask.Multiplayer) && f.Multiplayer.IsMultiplayerActive)
         {
             boxes.Add(ToBox("multiplayer", $"Multiplayer ({f.Multiplayer.DarkBannerRatio:P0})", MultiplayerDetector.MultiplayerBannerRoi, "#EC4899", isDashed: false));
+        }
+
+        if (mask.HasFlag(CommonPerceptionMask.CollectiblePopup))
+        {
+            if (f.CollectiblePopup.HasPopup && f.CollectiblePopup.TextRect.Width > 0)
+            {
+                var tr = f.CollectiblePopup.TextRect;
+                string label = string.IsNullOrWhiteSpace(lastCollectibleName)
+                    ? $"Collectible Popup ({f.CollectiblePopup.BrightTextPixels1080p}px)"
+                    : $"Collectible: {lastCollectibleName}";
+                boxes.Add(new VisionOverlayBox(
+                    "collectible_text",
+                    label,
+                    tr.X / (double)f.Width,
+                    tr.Y / (double)f.Height,
+                    tr.Width / (double)f.Width,
+                    tr.Height / (double)f.Height,
+                    "#C084FC",
+                    IsDashed: false));
+            }
+            else if (showIdleRois)
+            {
+                string idleLabel = string.IsNullOrWhiteSpace(lastCollectibleName)
+                    ? "Collectible OCR ROI"
+                    : $"Last OCR: {lastCollectibleName}";
+                boxes.Add(ToBox("collectible_roi", idleLabel, CollectiblePopupDetector.PopupRoi, "#64748B", isDashed: true));
+            }
         }
 
         return boxes;

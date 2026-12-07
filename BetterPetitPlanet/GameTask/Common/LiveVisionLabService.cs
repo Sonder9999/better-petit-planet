@@ -33,8 +33,11 @@ public sealed class LiveVisionLabService : IVisionLabService, IDisposable
         ["sprint"] = true,
         ["jump"] = true,
         ["scene"] = true,
+        ["collectible"] = true,
         ["multiplayer"] = false
     };
+
+    private readonly CollectibleTracker _collectibleTracker = new();
 
     private CancellationTokenSource? _cts;
     private Task? _loopTask;
@@ -101,6 +104,7 @@ public sealed class LiveVisionLabService : IVisionLabService, IDisposable
                 new("sprint", "L1 底座", "疾跑 / 步行光晕检测", "识别右下角右键暖黄光晕（仅检测显示，不自动切换）", _moduleEnabled["sprint"], "sprint"),
                 new("jump", "L2 导航", "黄色 Space 跳跃提示", "监测 Tab 上方跨河/翻越跳跃提示图标", _moduleEnabled["jump"], "jump"),
                 new("scene", "L1 守护", "场景与新品种弹窗检测", "区分世界态 / 轮盘 / 对话或新品种弹窗 / 菜单", _moduleEnabled["scene"], "scene_hud"),
+                new("collectible", "L1 底座", "收集物入账弹窗与 OCR", "检测左侧入账弹窗并异步识别收集物中文名与计数", _moduleEnabled["collectible"], "collectible_roi"),
                 new("multiplayer", "L1 底座", "联机状态横幅检测", "识别左上角联机横幅供防误判门控", _moduleEnabled["multiplayer"], "multiplayer")
             ];
         }
@@ -269,19 +273,32 @@ public sealed class LiveVisionLabService : IVisionLabService, IDisposable
 
                 var mask = BuildActiveMask();
                 var result = pipeline.Detect(frame, mask);
+                if (mask.HasFlag(CommonPerceptionMask.CollectiblePopup))
+                {
+                    _collectibleTracker.ObserveNonBlocking(frame, result.CollectiblePopup, sw.ElapsedMilliseconds, ct, entry =>
+                    {
+                        _logger.LogInformation("[VisionLab] 收集物入账 OCR: {Name} (累计 {Total} 件, 去重 {Unique} 种)",
+                            entry.Name, _collectibleTracker.TotalCount, _collectibleTracker.UniqueCount);
+                    });
+                }
+
                 double elapsedMs = Math.Max(0.1, sw.ElapsedMilliseconds - t0);
                 emaMs = emaMs <= 0 ? elapsedMs : emaMs * 0.8 + elapsedMs * 0.2;
 
-                var boxes = CommonPerceptionPipeline.BuildOverlayBoxes(result, mask, showIdleRois: true);
+                string lastItem = _collectibleTracker.LastRecognizedName;
+                var boxes = CommonPerceptionPipeline.BuildOverlayBoxes(result, mask, showIdleRois: true, lastCollectibleName: lastItem);
                 var previewBmp = AutomationFrameHelper.ToPreviewBitmapSource(frame, maxWidth: 960);
 
+                string itemTag = string.IsNullOrEmpty(lastItem)
+                    ? ""
+                    : $" | 入账:{lastItem}(共{_collectibleTracker.TotalCount})";
                 string strip = $"工具:{CommonPerceptionPipeline.FormatToolShort(result.Tool.Tool)} | " +
                                $"高亮标:{CommonPerceptionPipeline.FormatPinShort(result.HighlightPin.PinType)}" +
                                (result.HighlightPin.PinType != HighlightPinType.None ? $"({result.HighlightPin.Confidence:P0})" : "") +
                                $" | 场景:{CommonPerceptionPipeline.FormatSceneShort(result.Scene.State)} | " +
                                $"力气:{(result.Stamina.IsNoFoodToast ? "无食物!" : result.Stamina.IsPouchEmptyIcon ? "归零(0)!" : "正常")} | " +
                                $"疾跑:{(result.Sprint.IsSprintHighlighted ? "开" : "关")} | " +
-                               $"跳跃:{(result.Jump.CanJump ? "可跳" : "无")}";
+                               $"跳跃:{(result.Jump.CanJump ? "可跳" : "无")}{itemTag}";
 
                 string asciiStatus = $"Tool={result.Tool.Tool} Pin={result.HighlightPin.PinType}({result.HighlightPin.Confidence:F2}) " +
                                      $"Scene={result.Scene.State} StaminaZero={result.Stamina.IsPouchEmptyIcon} NoFood={result.Stamina.IsNoFoodToast} " +
@@ -360,6 +377,7 @@ public sealed class LiveVisionLabService : IVisionLabService, IDisposable
             if (_moduleEnabled["sprint"]) m |= CommonPerceptionMask.Sprint;
             if (_moduleEnabled["jump"]) m |= CommonPerceptionMask.Jump;
             if (_moduleEnabled["scene"]) m |= CommonPerceptionMask.Scene;
+            if (_moduleEnabled["collectible"]) m |= CommonPerceptionMask.CollectiblePopup;
             if (_moduleEnabled["multiplayer"]) m |= CommonPerceptionMask.Multiplayer;
             return m;
         }
