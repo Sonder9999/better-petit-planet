@@ -30,6 +30,7 @@ public static class ScoreNormalizer
                 TimeSignature = source.Metadata.TimeSignature, Instrument = source.Metadata.Instrument,
                 Key = source.Metadata.Key, Version = source.Metadata.Version
             }, Events = notes, FilePath = source.FilePath,
+            SourceFormat = string.IsNullOrWhiteSpace(source.SourceFormat) ? ScoreSourceFormats.PetitJson : source.SourceFormat,
             TotalDurationMs = leadIn > 0 ? duration : Math.Max(duration, source.TotalDurationMs),
             Sections = source.Sections.Select(section => new SongSectionMarker
             {

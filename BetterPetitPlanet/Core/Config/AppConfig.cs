@@ -135,9 +135,26 @@ public enum MusicPlaybackMode
     Shuffle = 3      // 随机播放
 }
 
+public sealed class MidiImportConfig
+{
+    /// <summary>跳过 MIDI Channel 10 (索引 9) 打击乐轨。</summary>
+    public bool IgnorePercussionChannel { get; set; } = true;
+    /// <summary>自动寻找落入自然大调白键比例最高的移调偏移量，映射至 C 大调。</summary>
+    public bool AutoTransposeToC { get; set; } = true;
+    /// <summary>移调后仍落在黑键上的音符：true 就近吸附到白键，false 忽略。</summary>
+    public bool SnapBlackKeysToWhite { get; set; } = true;
+    /// <summary>是否将持续时长达到阈值的 MIDI 音符转换为 Hold 长按。</summary>
+    public bool EnableHoldNotes { get; set; } = false;
+    /// <summary>启用 Hold 时，判定为长按的最小持续毫秒数。</summary>
+    public int MinHoldDurationMs { get; set; } = 250;
+    /// <summary>Tap 音符默认按键持续毫秒数。</summary>
+    public int DefaultTapDurationMs { get; set; } = 45;
+}
+
 public sealed class MusicConfig
 {
     public MusicPlaybackTimingConfig PlaybackTiming { get; set; } = new();
+    public MidiImportConfig MidiImport { get; set; } = new();
     public bool AutomaticPlaybackEnabled { get; set; } = true;
     public int PreparationMs { get; set; } = 3000;
     public string SongsDirectory { get; set; } = string.Empty;
