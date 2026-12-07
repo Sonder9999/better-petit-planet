@@ -214,7 +214,7 @@ public sealed class MidiScoreParser
         }
 
         string title = ResolveTitle(midiFile, filePath);
-        string instrument = "通用";
+        string instrument = InferInstrumentFromPath(filePath);
         string detectedKey = KeyNamesBySemitoneShift[Mod12(transposeShift)];
 
         var rawTimeline = new PerformanceTimeline
@@ -483,6 +483,32 @@ public sealed class MidiScoreParser
             .FirstOrDefault(t => !string.IsNullOrWhiteSpace(t));
 
         return string.IsNullOrWhiteSpace(trackName) ? "Untitled MIDI" : trackName;
+    }
+
+    private static string InferInstrumentFromPath(string filePath)
+    {
+        if (!string.IsNullOrWhiteSpace(filePath))
+        {
+            var dir = Path.GetDirectoryName(filePath);
+            if (!string.IsNullOrWhiteSpace(dir))
+            {
+                var folderName = Path.GetFileName(dir);
+                if (!string.IsNullOrWhiteSpace(folderName))
+                {
+                    if (MusicReadinessGate.IsAllInstruments(folderName))
+                    {
+                        return MusicLibraryService.UniversalInstrumentLabel;
+                    }
+
+                    if (InstrumentRegistry.Default.TryGetProfile(folderName, out var profile) && profile != null)
+                    {
+                        return profile.Id.ToLowerInvariant();
+                    }
+                }
+            }
+        }
+
+        return MusicLibraryService.UniversalInstrumentLabel;
     }
 
     private static int Mod12(int value)

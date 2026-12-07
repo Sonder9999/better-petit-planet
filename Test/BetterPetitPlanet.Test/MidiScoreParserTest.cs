@@ -207,36 +207,49 @@ public class MidiScoreParserTest
     }
 
     [Fact]
-    public async Task MusicLibraryService_ScansMixedJsonAndMidiFiles()
+    public async Task MusicLibraryService_ScansInstrumentAndCommonFolders()
     {
         var tempDir = Path.Combine(Path.GetTempPath(), "BetterPetitPlanet_MidiLib_" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(tempDir);
         try
         {
             var recorderDir = Path.Combine(tempDir, "recorder");
+            var guitarDir = Path.Combine(tempDir, "guitar");
+            var commonDir = Path.Combine(tempDir, "common");
             Directory.CreateDirectory(recorderDir);
+            Directory.CreateDirectory(guitarDir);
+            Directory.CreateDirectory(commonDir);
 
             var midiBytes = BuildMidiBytes((60, 0, 240, 0), (67, 480, 240, 0));
-            var midiPath = Path.Combine(recorderDir, "twinkle_demo.mid");
-            await File.WriteAllBytesAsync(midiPath, midiBytes);
+            await File.WriteAllBytesAsync(Path.Combine(recorderDir, "rec_only.mid"), midiBytes);
+            await File.WriteAllBytesAsync(Path.Combine(guitarDir, "gtr_only.mid"), midiBytes);
+            await File.WriteAllBytesAsync(Path.Combine(commonDir, "common_song.mid"), midiBytes);
+            await File.WriteAllBytesAsync(Path.Combine(tempDir, "root_song.mid"), midiBytes);
 
             // MIDI-only directory should be discovered by FindSongsDirectory
             Assert.Equal(tempDir, MusicLibraryService.FindSongsDirectory(tempDir));
 
             var configService = new ConfigService();
             var library = new MusicLibraryService(new PetitScoreParser(), configService, midiParser: new MidiScoreParser());
+
+            var allScores = await library.ScanAndLoadScoresAsync(targetDir: tempDir, instrumentFilter: "全部乐器");
+            Assert.Equal(4, allScores.Count);
+
+            // Recorder filter: recorder/ + common/ + root (excludes guitar/)
             var recorderScores = await library.ScanAndLoadScoresAsync(targetDir: tempDir, instrumentFilter: "竖笛");
+            Assert.Equal(3, recorderScores.Count);
+            Assert.Contains(recorderScores, s => s.Metadata.Title == "rec_only" && s.Metadata.Instrument == "recorder");
+            Assert.Contains(recorderScores, s => s.Metadata.Title == "common_song" && s.Metadata.Instrument == "通用");
+            Assert.Contains(recorderScores, s => s.Metadata.Title == "root_song" && s.Metadata.Instrument == "通用");
+            Assert.DoesNotContain(recorderScores, s => s.Metadata.Title == "gtr_only");
 
-            Assert.Single(recorderScores);
-            Assert.Equal("twinkle_demo", recorderScores[0].Metadata.Title);
-            Assert.Equal(ScoreSourceFormats.Midi, recorderScores[0].SourceFormat);
-            Assert.Equal("通用", recorderScores[0].Metadata.Instrument);
-            Assert.Equal(["A", "J"], recorderScores[0].Events.Select(e => e.Key).ToArray());
-
-            // MIDI should also remain playable under Guitar filter
+            // Guitar filter: guitar/ + common/ + root (excludes recorder/)
             var guitarScores = await library.ScanAndLoadScoresAsync(targetDir: tempDir, instrumentFilter: "吉他");
-            Assert.Single(guitarScores);
-            Assert.Equal("twinkle_demo", guitarScores[0].Metadata.Title);
+            Assert.Equal(3, guitarScores.Count);
+            Assert.Contains(guitarScores, s => s.Metadata.Title == "gtr_only" && s.Metadata.Instrument == "guitar");
+            Assert.Contains(guitarScores, s => s.Metadata.Title == "common_song" && s.Metadata.Instrument == "通用");
+            Assert.Contains(guitarScores, s => s.Metadata.Title == "root_song" && s.Metadata.Instrument == "通用");
+            Assert.DoesNotContain(guitarScores, s => s.Metadata.Title == "rec_only");
         }
         finally
         {

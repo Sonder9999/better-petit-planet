@@ -11,7 +11,14 @@ namespace BetterPetitPlanet.GameTask.Music.Service;
 
 public sealed class MusicLibraryService
 {
+    public const string CommonSongsFolderName = "common";
+    public const string UniversalInstrumentLabel = "通用";
+
     private static readonly string[] SupportedExtensions = [".json", ".mid", ".midi"];
+    private static readonly HashSet<string> UniversalFolderNames = new(StringComparer.OrdinalIgnoreCase)
+    {
+        CommonSongsFolderName, "general", "universal", UniversalInstrumentLabel
+    };
 
     private readonly ILogger<MusicLibraryService>? _logger;
     private readonly PetitScoreParser _parser;
@@ -68,9 +75,14 @@ public sealed class MusicLibraryService
                     : await _parser.ParseFileAsync(file);
                 if (timeline == null) continue;
 
-                // Instrument filter (universal / MIDI scores are playable on every 7-key instrument)
+                // Files placed in the universal common/ folder (or root with no specific instrument) are tagged as 通用.
+                if (IsInUniversalFolder(file, directory))
+                {
+                    timeline.Metadata.Instrument = UniversalInstrumentLabel;
+                }
+
+                // Instrument filter (only scores marked as universal/common are visible under every instrument filter)
                 if (!string.IsNullOrWhiteSpace(instrumentFilter) && instrumentFilter != "全部乐器" &&
-                    !string.Equals(timeline.SourceFormat, ScoreSourceFormats.Midi, StringComparison.OrdinalIgnoreCase) &&
                     !MusicReadinessGate.IsAllInstruments(timeline.Metadata?.Instrument))
                 {
                     bool matched = false;
@@ -153,6 +165,24 @@ public sealed class MusicLibraryService
 
         _currentIndex = nextIndex;
         return _cachedScores[_currentIndex];
+    }
+
+    public static bool IsInUniversalFolder(string filePath, string rootDirectory)
+    {
+        if (string.IsNullOrWhiteSpace(filePath) || string.IsNullOrWhiteSpace(rootDirectory))
+        {
+            return false;
+        }
+
+        var relativePath = Path.GetRelativePath(rootDirectory, filePath);
+        var relativeDir = Path.GetDirectoryName(relativePath);
+        if (string.IsNullOrWhiteSpace(relativeDir))
+        {
+            return false;
+        }
+
+        var segments = relativeDir.Split([Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar], StringSplitOptions.RemoveEmptyEntries);
+        return segments.Any(UniversalFolderNames.Contains);
     }
 
     public static string? FindSongsDirectory(string? targetDir = null)
