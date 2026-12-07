@@ -69,6 +69,14 @@
                     </ui:NavigationViewItem.Icon>
                 </ui:NavigationViewItem>
 
+                <ui:NavigationViewItem Content="好星友市集"
+                                       NavigationCacheMode="Enabled"
+                                       TargetPageType="{x:Type pages:StarfriendMarketPage}">
+                    <ui:NavigationViewItem.Icon>
+                        <ui:SymbolIcon Symbol="StoreMicrosoft24" />
+                    </ui:NavigationViewItem.Icon>
+                </ui:NavigationViewItem>
+
                 <!-- Beta · 玩法与地图 (接口预留，由 BetaFeatureFlags 控制开放) -->
                 <ui:NavigationViewItemHeader Text="Beta · 玩法与地图"
                                              Visibility="{Binding ShowBetaPlayAndMapHeader, Converter={StaticResource BooleanToVisibilityConverter}}" />
