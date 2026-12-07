@@ -327,7 +327,7 @@ public class MusicPlayfieldControl : FrameworkElement
                 for (int i = 0; i < _holdingNotesBuffer.Count; i++)
                 {
                     var note = _holdingNotesBuffer[i];
-                    CustomHoldEffectRenderer.DrawHoldingEffect(
+                    HoldEffectRenderer.DrawHoldingEffectDirect(
                         dc,
                         MusicPlayfieldGeometry.GetLaneX(note.Key, width, LayoutConfig),
                         judgeY,
@@ -384,7 +384,7 @@ public class MusicPlayfieldControl : FrameworkElement
                     }
                 }
 
-                if (hasChart) PlayfieldTrackRenderer.DrawLabels(dc, width, height, LayoutConfig, EffectsConfig, pixelsPerDip, Skin);
+                if (hasChart) PlayfieldTrackRenderer.DrawLabels(dc, width, height, LayoutConfig, EffectsConfig, pixelsPerDip, Skin, _activeKeysBuffer, snapshot.ActiveManualKeys);
                 else
                 {
                     foreach (var hit in _effectTimeline.Hits)
@@ -403,7 +403,7 @@ public class MusicPlayfieldControl : FrameworkElement
                         HitBurstEffectRenderer.DrawHitBurst(dc, MusicPlayfieldGeometry.GetLaneX(hit.Key, width, LayoutConfig),
                             judgeY, effectTime - hit.StartMs,
                             width, LayoutConfig, Skin, EffectsConfig.Intensity);
-                PlayfieldTrackRenderer.DrawLabels(dc, width, height, LayoutConfig, EffectsConfig, pixelsPerDip, Skin);
+                PlayfieldTrackRenderer.DrawLabels(dc, width, height, LayoutConfig, EffectsConfig, pixelsPerDip, Skin, _activeKeysBuffer, snapshot.ActiveManualKeys);
             }
             else
             {

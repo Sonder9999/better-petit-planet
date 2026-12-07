@@ -14,6 +14,8 @@ namespace BetterPetitPlanet.GameTask.Music.Rendering;
 public sealed class HoldEffectRenderer
 {
     private static readonly IReadOnlyDictionary<string, MusicSpritePixels> Textures = LoadTextures();
+    private static readonly object TintedCacheGate = new();
+    private static readonly Dictionary<(string Texture, uint Color), BitmapSource> TintedBitmaps = new();
     private readonly DrawingVisual _capture = new();
     private RenderTargetBitmap? _backdrop;
     private WriteableBitmap? _output;
@@ -94,6 +96,131 @@ public sealed class HoldEffectRenderer
     {
         double size = 288 * width / 1920 * layout.Scale * effectScale;
         return new Rect(x - size / 2, y - size / 2, size, size);
+    }
+
+    private static BitmapSource? GetTintedBitmap(string texture, uint rgbColor)
+    {
+        if (!Textures.TryGetValue(texture, out var sprite)) return null;
+        var key = (texture, rgbColor);
+        lock (TintedCacheGate)
+        {
+            if (TintedBitmaps.TryGetValue(key, out var cached)) return cached;
+            var created = sprite.CreateTintedBitmap(rgbColor);
+            TintedBitmaps[key] = created;
+            return created;
+        }
+    }
+
+    /// <summary>
+    /// Fast direct WPF DrawingContext hold-effect renderer matching MusicGpuRenderer.DrawHoldGlow
+    /// using cached pre-tinted NahidaHoldParticles / Reference hold sprites with zero RenderTargetBitmap or CopyPixels readback.
+    /// </summary>
+    public static void DrawHoldingEffectDirect(
+        DrawingContext dc,
+        double laneX,
+        double judgeY,
+        double ageMs,
+        double playfieldWidth,
+        MusicOverlayLayoutConfig layout,
+        MusicSkin? skin = null,
+        double intensity = 1.0,
+        int laneIndex = 0)
+    {
+        using var diagnostic = MusicOverlayDiagnostics.Measure(MusicOverlayDiagnostics.Metric.HoldMs);
+        if (!double.IsFinite(ageMs) || ageMs < 0 || playfieldWidth <= 0 || intensity <= 0.001) return;
+
+        if (skin?.IsCustom == true || !HasSource)
+        {
+            CustomHoldEffectRenderer.DrawHoldingEffect(dc, laneX, judgeY, ageMs, playfieldWidth, layout, skin, intensity, laneIndex);
+            return;
+        }
+
+        double scale = (playfieldWidth / 1920.0) * layout.Scale * (skin?.HitEffectScale ?? 1.0);
+        double clampedIntensity = Math.Clamp(intensity, 0.0, 1.0);
+
+        // Builtin reference skin with compiled frame hold profile (e.g. Raiden Shogun)
+        if (skin?.Reference?.Definition.HoldProfile is { } profile)
+        {
+            foreach (var layer in profile.Layers)
+            {
+                if (layer.FrameCount <= 0 || layer.LifeMs <= 0 || layer.DisplaySize <= 0) continue;
+                double size = layer.DisplaySize * scale;
+                var rect = new Rect(laneX - size / 2.0, judgeY - size / 2.0, size, size);
+                int localFrame = layer.Ambient
+                    ? 0
+                    : (int)Math.Floor((ageMs % layer.LifeMs) / layer.LifeMs * layer.FrameCount);
+                int frame = layer.FrameStart + Math.Clamp(localFrame, 0, layer.FrameCount - 1);
+                if (!string.IsNullOrWhiteSpace(profile.NormalUrl))
+                {
+                    var normalBmp = ReferenceFrameStore.GetBitmap(profile.NormalUrl, frame);
+                    if (normalBmp != null)
+                    {
+                        dc.PushOpacity(clampedIntensity);
+                        dc.DrawImage(normalBmp, rect);
+                        dc.Pop();
+                    }
+                }
+                if (!string.IsNullOrWhiteSpace(profile.AdditiveUrl))
+                {
+                    var addBmp = ReferenceFrameStore.GetBitmap(profile.AdditiveUrl, frame);
+                    if (addBmp != null)
+                    {
+                        dc.PushOpacity(clampedIntensity * 0.85);
+                        dc.DrawImage(addBmp, rect);
+                        dc.Pop();
+                    }
+                }
+            }
+            return;
+        }
+
+        // Native default skin (Nahida) or reference skin particle styles: exact parity with MusicGpuRenderer.DrawHoldGlow
+        IReadOnlyList<HoldParticleStyle> styles = NahidaHoldParticles.Styles;
+        if (skin?.Reference?.Definition.HoldStyles is { Length: > 0 } refStyles)
+        {
+            var list = new HoldParticleStyle[refStyles.Length];
+            for (int i = 0; i < refStyles.Length; i++)
+            {
+                var s = refStyles[i];
+                list[i] = new HoldParticleStyle(s.Texture, s.Size, s.LifeMs, s.IntervalMs, s.Opacity, s.Color, s.Motion, s.Blend == "add");
+            }
+            styles = list;
+        }
+
+        for (int layer = 0; layer < styles.Count; layer++)
+        {
+            var style = styles[layer];
+            var bitmap = GetTintedBitmap(style.Texture, style.Color);
+            if (bitmap == null) continue;
+
+            for (int slot = 0; slot < style.Slots; slot++)
+            {
+                var particle = NahidaHoldParticles.Evaluate(style, laneIndex, layer, slot, ageMs);
+                if (particle == null) continue;
+
+                double alpha = Math.Clamp(particle.Value.Alpha * clampedIntensity, 0.0, 1.0);
+                if (alpha <= 0.001) continue;
+
+                double posX = laneX + particle.Value.X * scale;
+                double posY = judgeY + particle.Value.Y * scale;
+                double pSize = particle.Value.Size * scale;
+                if (pSize <= 0) continue;
+
+                var destRect = new Rect(posX - pSize / 2.0, posY - pSize / 2.0, pSize, pSize);
+                dc.PushOpacity(alpha);
+                if (Math.Abs(particle.Value.Rotation) > 1e-4)
+                {
+                    dc.PushTransform(new RotateTransform(particle.Value.Rotation * (180.0 / Math.PI), posX, posY));
+                    dc.DrawImage(bitmap, destRect);
+                    dc.Pop();
+                }
+                else
+                {
+                    dc.DrawImage(bitmap, destRect);
+                }
+                dc.Pop();
+            }
+        }
     }
 
     // Compatibility for offscreen tools. Live rendering supplies the real backdrop

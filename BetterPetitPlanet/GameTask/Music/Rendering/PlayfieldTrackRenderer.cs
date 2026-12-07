@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
@@ -13,6 +14,19 @@ namespace BetterPetitPlanet.GameTask.Music.Rendering;
 /// </summary>
 public static class PlayfieldTrackRenderer
 {
+    private static readonly Brush ActiveKeycapBrush = CreateFrozenBrush(Color.FromArgb(245, 255, 255, 255));
+    private static readonly Brush InactiveKeycapBrush = CreateFrozenBrush(Color.FromArgb(209, 255, 255, 255));
+    private static readonly Brush AutoGlowHaloBrush = CreateFrozenBrush(Color.FromArgb(99, 126, 227, 196));
+    private static readonly Brush ManualGlowHaloBrush = CreateFrozenBrush(Color.FromArgb(88, 120, 210, 255));
+    private static readonly Brush AutoGlowStrokeBrush = CreateFrozenBrush(Color.FromArgb(180, 126, 227, 196));
+    private static readonly Brush ManualGlowStrokeBrush = CreateFrozenBrush(Color.FromArgb(160, 120, 210, 255));
+
+    private static Brush CreateFrozenBrush(Color color)
+    {
+        var b = new SolidColorBrush(color);
+        b.Freeze();
+        return b;
+    }
     /// <summary>
     /// Renders static track background, lane guides, judgement line, and key labels.
     /// </summary>
@@ -80,23 +94,57 @@ public static class PlayfieldTrackRenderer
     }
 
     public static void DrawLabels(DrawingContext dc, double width, double height,
-        MusicOverlayLayoutConfig layout, MusicOverlayEffectsConfig effects, double pixelsPerDip = 1, MusicSkin? skin = null)
+        MusicOverlayLayoutConfig layout, MusicOverlayEffectsConfig effects, double pixelsPerDip = 1, MusicSkin? skin = null,
+        IReadOnlySet<string>? activeKeys = null, IReadOnlyList<string>? activeManualKeys = null)
     {
         skin ??= MusicSkin.Default;
         double judgeY = MusicPlayfieldGeometry.GetJudgementY(height, layout);
         double scaleFactor = width / 1920 * layout.Scale;
         if (!effects.ShowKeyLabels) return;
+        double cornerRadius = 8 * scaleFactor;
         for (int i = 0; i < MusicPlayfieldGeometry.LaneKeys.Length; i++)
         {
+            string laneKey = MusicPlayfieldGeometry.LaneKeys[i];
             double x = MusicPlayfieldGeometry.GetLaneX(i, width, layout);
-            var text = skin.CreateKeyLabelText(MusicPlayfieldGeometry.LaneKeys[i], 30 * scaleFactor, pixelsPerDip);
+            var text = skin.CreateKeyLabelText(laneKey, 30 * scaleFactor, pixelsPerDip);
             double centerY = judgeY + 56 * scaleFactor;
             double pad = 14 * scaleFactor;
             var rect = new Rect(x - text.Width / 2 - pad, centerY - text.Height / 2 - pad * .3,
                 text.Width + pad * 2, text.Height + pad * .6);
-            dc.PushOpacity(.82);
-            dc.DrawRoundedRectangle(Brushes.White, null, rect, 8 * scaleFactor, 8 * scaleFactor);
-            dc.Pop();
+
+            bool isActive = activeKeys != null && activeKeys.Contains(laneKey);
+            if (isActive)
+            {
+                bool isManual = false;
+                if (activeManualKeys != null)
+                {
+                    for (int m = 0; m < activeManualKeys.Count; m++)
+                    {
+                        if (string.Equals(activeManualKeys[m], laneKey, StringComparison.OrdinalIgnoreCase))
+                        {
+                            isManual = true;
+                            break;
+                        }
+                    }
+                }
+
+                double haloInflate = 3 * scaleFactor;
+                var haloRect = new Rect(
+                    rect.X - haloInflate,
+                    rect.Y - haloInflate,
+                    rect.Width + 2 * haloInflate,
+                    rect.Height + 2 * haloInflate);
+                dc.DrawRoundedRectangle(isManual ? ManualGlowHaloBrush : AutoGlowHaloBrush, null,
+                    haloRect, cornerRadius + 2 * scaleFactor, cornerRadius + 2 * scaleFactor);
+
+                var strokePen = new Pen(isManual ? ManualGlowStrokeBrush : AutoGlowStrokeBrush, 1.5 * scaleFactor);
+                strokePen.Freeze();
+                dc.DrawRoundedRectangle(ActiveKeycapBrush, strokePen, rect, cornerRadius, cornerRadius);
+            }
+            else
+            {
+                dc.DrawRoundedRectangle(InactiveKeycapBrush, null, rect, cornerRadius, cornerRadius);
+            }
             dc.DrawText(text, new Point(x - text.Width / 2, centerY - text.Height / 2));
         }
     }
