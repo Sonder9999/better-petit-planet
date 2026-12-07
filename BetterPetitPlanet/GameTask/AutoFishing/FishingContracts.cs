@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using BetterPetitPlanet.GameTask.Common.Yolo;
 
 namespace BetterPetitPlanet.GameTask.AutoFishing;
 
@@ -46,15 +47,20 @@ public sealed record ShadowCandidate(
     ShadowType ShadowType,
     FishingPoint2f Center,
     double Score,
-    int Area540p);
+    int Area540p,
+    FishingPixelRect? Bbox = null,
+    float Confidence = 0f);
 
 public sealed record ShadowResult(
     ShadowType ShadowType = ShadowType.None,
     FishingPoint2f? Center = null,
     int GoldSparklePx1080p = 0,
-    IReadOnlyList<ShadowCandidate>? Candidates = null)
+    IReadOnlyList<ShadowCandidate>? Candidates = null,
+    IReadOnlyList<YoloDetection>? YoloDetections = null,
+    string DetectorBackend = "OpenCV")
 {
     public IReadOnlyList<ShadowCandidate> SafeCandidates => Candidates ?? Array.Empty<ShadowCandidate>();
+    public IReadOnlyList<YoloDetection> SafeYoloDetections => YoloDetections ?? Array.Empty<YoloDetection>();
 }
 
 public enum TensionPhase

@@ -99,18 +99,19 @@
                                     <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
                                 <StackPanel Margin="0,0,8,0">
-                                    <TextBlock FontSize="13" FontWeight="Medium" Text="鱼影检测 (实验)" />
+                                    <TextBlock FontSize="13" FontWeight="Medium" Text="YOLO 钓鱼感知 (fishing_v1)" />
                                     <TextBlock FontSize="11" Foreground="{DynamicResource TextFillColorTertiaryBrush}"
-                                               Text="识别单鱼影 / 五条鱼群 / 金色鱼影，可随时开关" TextWrapping="Wrap" />
+                                               Text="DirectML 识别 6 类：单鱼影 / 五条鱼群 / 金色鱼影 / 浮漂 / 实虚落点圈" TextWrapping="Wrap" />
                                 </StackPanel>
                                 <ui:ToggleSwitch Grid.Column="1" VerticalAlignment="Center"
                                                  IsChecked="{Binding EnableShadowDetection, Mode=TwoWay}" />
                             </Grid>
 
                             <Border Margin="0,2,0,8" Padding="8,6" CornerRadius="6"
-                                    Background="#24F59E0B" BorderBrush="#88F59E0B" BorderThickness="1">
-                                <TextBlock FontSize="11" Foreground="#F59E0B" TextWrapping="Wrap"
-                                           Text="提示：鱼影检测目前效果并不好，易受海浪、水面反光与角色阴影干扰（仅供实验预览，不影响鱼竿识别与收杆功能）。" />
+                                    Background="{DynamicResource BppGreenTintBrush}"
+                                    BorderBrush="{DynamicResource BppGreenBrush}" BorderThickness="1">
+                                <TextBlock FontSize="11" Foreground="{DynamicResource BppGreenBrush}" TextWrapping="Wrap"
+                                           Text="已接入 fishing_v1.onnx（960px · mAP50 95.1% · DirectML 加速），实时画框标注鱼影、鱼群、浮漂与抛竿落点圈；缺模型时自动回退 OpenCV。" />
                             </Border>
 
                             <StackPanel Margin="0,4,0,12">

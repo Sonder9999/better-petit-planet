@@ -22,7 +22,7 @@ public sealed class AutoFishingConfig
     public bool AutoEquipRodEnabled { get; set; } = true;
     public bool AutoHookOnBiteEnabled { get; set; } = true;
     public bool EnableLineRegionLock { get; set; } = true;
-    public bool EnableShadowDetection { get; set; } = false;
+    public bool EnableShadowDetection { get; set; } = true;
     public string ShadowFilter { get; set; } = "金色优先 + 全钓";
 }
 
