@@ -78,8 +78,8 @@ public sealed class GeneralConfig
     /// <summary>Whether to display Beta experimental feature pages in navigation.</summary>
     public bool ShowBetaFeatures { get; set; } = true;
     /// <summary>
-    /// Whether to play the official website animated background video on HomePage.
-    /// Default false: official video is 5000x2160 H.264 (>4096px DXVA2 cap), which may cause UI stutter in WPF MediaElement.
+    /// Whether to play the HoYoPlay launcher 1080p animated background video on HomePage
+    /// via WinRT MediaPlayer + D3D11/D3D9Ex GPU pipeline.
     /// </summary>
     public bool EnableHomeDynamicBackground { get; set; } = false;
     /// <summary>Check for updates automatically when opening settings or starting the app.</summary>

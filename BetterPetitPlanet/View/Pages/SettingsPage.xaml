@@ -130,11 +130,11 @@
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
                         <StackPanel>
-                            <TextBlock FontWeight="Medium" Text="首页动态背景视频（实验性）" />
+                            <TextBlock FontWeight="Medium" Text="首页动态背景视频" />
                             <TextBlock Margin="0,3,0,0"
                                        FontSize="12"
                                        Foreground="{DynamicResource TextFillColorTertiaryBrush}"
-                                       Text="自动追随官网最新动态主视觉并缓存到程序相对目录（data/cache/official-cover）。注意：官网视频为 5000×2160 超宽 H.264，WPF 原生播放可能会导致界面卡顿，默认关闭。"
+                                       Text="自动追随 HoYoPlay 启动器官方 1080p 动态背景（与 Starward 同源）并缓存在 data/cache/official-cover，采用 WinRT MediaPlayer + D3D11 GPU 零拷贝硬解渲染。"
                                        TextWrapping="Wrap" />
                         </StackPanel>
                         <ui:ToggleSwitch Grid.Column="1"

@@ -1,6 +1,7 @@
 <Page x:Class="BetterPetitPlanet.View.Pages.HomePage"
       xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
       xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+      xmlns:controls="clr-namespace:BetterPetitPlanet.View.Controls"
       xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
       xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
       xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
@@ -11,7 +12,7 @@
       Foreground="{DynamicResource TextFillColorPrimaryBrush}">
     <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
         <StackPanel Margin="{StaticResource PagePadding}">
-            <!-- 顶部官方视觉 Banner 卡片 (静态默认 200px，开启动态视频时按官网视频原比例自适应高度) -->
+            <!-- 顶部官方视觉 Banner 卡片 (静态默认 200px，开启动态视频时按 HoYoPlay 1080p 原比例自适应高度) -->
         <Border x:Name="BannerCard"
                 Height="200"
                 MinHeight="200"
@@ -21,44 +22,36 @@
                 Background="#0D1117"
                 SizeChanged="BannerCard_SizeChanged">
             <Grid>
-                <!-- 1. 官网实时远景小镇插画 (纯远程 URL 流式加载) -->
-                <Image Source="{Binding OfficialBackgroundUrl}"
-                       Stretch="UniformToFill"
-                       HorizontalAlignment="Center"
-                       VerticalAlignment="Center"
-                       Opacity="0.85" />
+                <!-- 1. 静态海报 / 回退图层（动态视频淡入完成后自动 Collapsed，避免每帧冗余重绘） -->
+                <Grid x:Name="StaticFallbackLayer">
+                    <Image Source="{Binding OfficialBackgroundUrl}"
+                           Stretch="UniformToFill"
+                           HorizontalAlignment="Center"
+                           VerticalAlignment="Center" />
 
-                <!-- 2. 官网实时星空背景层 -->
-                <Image Source="{Binding OfficialStarrySkyUrl}"
-                       Stretch="UniformToFill"
-                       HorizontalAlignment="Center"
-                       VerticalAlignment="Center"
-                       Opacity="0.65" />
+                    <Image Source="{Binding OfficialStarrySkyUrl}"
+                           Stretch="UniformToFill"
+                           HorizontalAlignment="Center"
+                           VerticalAlignment="Center"
+                           Opacity="0.65"
+                           Visibility="{Binding IsHoYoPlayBackground, Converter={StaticResource BooleanToVisibilityRevertConverter}}" />
 
-                <!-- 3. 官网实时右侧人物与弯月前景 (底部与卡片平齐，消除突出尖刺) -->
-                <Image Source="{Binding OfficialForegroundUrl}"
-                       MaxHeight="420"
-                       HorizontalAlignment="Right"
-                       VerticalAlignment="Bottom"
-                       Margin="0,0,20,0"
-                       Stretch="Uniform"
-                       RenderOptions.BitmapScalingMode="HighQuality" />
+                    <Image Source="{Binding OfficialForegroundUrl}"
+                           MaxHeight="420"
+                           HorizontalAlignment="Right"
+                           VerticalAlignment="Bottom"
+                           Margin="0,0,20,0"
+                           Stretch="Uniform"
+                           Visibility="{Binding IsHoYoPlayBackground, Converter={StaticResource BooleanToVisibilityRevertConverter}}" />
+                </Grid>
 
-                <!-- 3.5 官网实时动态背景视频层（缓存在程序相对目录 data/cache/official-cover，就绪后无缝淡入） -->
-                <MediaElement x:Name="OfficialCoverVideo"
-                              LoadedBehavior="Manual"
-                              UnloadedBehavior="Manual"
-                              Stretch="UniformToFill"
-                              HorizontalAlignment="Center"
-                              VerticalAlignment="Center"
-                              IsMuted="True"
-                              Volume="0"
-                              ScrubbingEnabled="False"
-                              Opacity="0"
-                              IsHitTestVisible="False"
-                              MediaOpened="OfficialCoverVideo_MediaOpened"
-                              MediaEnded="OfficialCoverVideo_MediaEnded"
-                              MediaFailed="OfficialCoverVideo_MediaFailed" />
+                <!-- 2. HoYoPlay 1080p 动态背景视频层（WinRT MediaPlayer + D3D11->D3D9Ex D3DImage 零拷贝硬件解码） -->
+                <controls:GpuVideoPlayerControl x:Name="OfficialCoverVideo"
+                                                Opacity="0"
+                                                IsHitTestVisible="False"
+                                                MediaOpened="OfficialCoverVideo_MediaOpened"
+                                                FirstFrameRendered="OfficialCoverVideo_FirstFrameRendered"
+                                                MediaFailed="OfficialCoverVideo_MediaFailed" />
 
                 <!-- 4. 左下角轻柔渐变蒙版，保证文字可读同时保留右侧与主体完整亮度 -->
                 <Border IsHitTestVisible="False">

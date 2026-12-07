@@ -1,13 +1,10 @@
 using System;
-using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
-using System.Net.Http.Headers;
 using System.Security.Cryptography;
 using System.Text;
-using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
@@ -23,27 +20,33 @@ public sealed class OfficialCoverVisuals
     public string StarrySkyUrl { get; set; } = "https://planet.mihoyo.com/_nuxt/img/starry-sky@2x.c86a4f8.png";
     public string VideoUrl { get; set; } = string.Empty;
     public string? LocalVideoPath { get; set; }
-    public string Mi18nJsonUrl { get; set; } = string.Empty;
+    /// <summary>
+    /// True when BackgroundUrl comes from HoYoPlay launcher API (a complete standalone key-art image
+    /// that does not need the legacy 3-layer website overlay).
+    /// </summary>
+    public bool IsHoYoPlayBackground { get; set; }
 }
 
 internal sealed class OfficialCoverManifest
 {
-    public string? HtmlETag { get; set; }
-    public string? Mi18nJsonUrl { get; set; }
-    public string? VideoKey { get; set; }
+    public string? Source { get; set; }
+    public string? BackgroundId { get; set; }
     public string? VideoUrl { get; set; }
     public string? LocalVideoFileName { get; set; }
     public string? BackgroundUrl { get; set; }
-    public string? ForegroundUrl { get; set; }
-    public string? StarrySkyUrl { get; set; }
     public DateTimeOffset LastCheckedUtc { get; set; }
 }
 
 public class OfficialCoverService
 {
-    private const string OfficialBaseUrl = "https://planet.mihoyo.com";
-    private const string DefaultVideoKey = "kv-background-video";
-    private const string UserAgentString = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36";
+    private const string SourceTag = "hoyoplay";
+    private const string HoYoPlayBasicInfoUrl =
+        "https://hyp-api.mihoyo.com/hyp/hyp-connect/api/getAllGameBasicInfo?launcher_id=jGHBHlcOq1&language=zh-cn";
+    private const string TargetGameBiz = "hyg_cn";
+    private const string TargetGameId = "ERYDdvf0w8";
+    private const string BackgroundTypeVideo = "BACKGROUND_TYPE_VIDEO";
+    private const string UserAgentString =
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36";
     private const long MinValidVideoBytes = 100 * 1024; // 100 KB sanity threshold
 
     private static readonly HttpClient _metadataClient = CreateHttpClient(TimeSpan.FromSeconds(10));
@@ -81,32 +84,32 @@ public class OfficialCoverService
     }
 
     /// <summary>
-    /// 同步读取程序相对目录下的本地缓存清单，用于启动瞬间零等待展示上次同步的动态视频与静态图。
+    /// 同步读取程序相对目录下的 HoYoPlay 本地缓存清单，启动瞬间零等待展示上次同步的 1080p 动态视频与静态主视觉。
     /// </summary>
     public OfficialCoverVisuals GetCachedVisuals()
     {
         var result = new OfficialCoverVisuals();
         var manifest = LoadManifest();
-        if (manifest == null)
+        if (manifest == null || !string.Equals(manifest.Source, SourceTag, StringComparison.OrdinalIgnoreCase))
         {
             return result;
         }
 
         if (!string.IsNullOrWhiteSpace(manifest.BackgroundUrl))
+        {
             result.BackgroundUrl = manifest.BackgroundUrl;
-        if (!string.IsNullOrWhiteSpace(manifest.ForegroundUrl))
-            result.ForegroundUrl = manifest.ForegroundUrl;
-        if (!string.IsNullOrWhiteSpace(manifest.StarrySkyUrl))
-            result.StarrySkyUrl = manifest.StarrySkyUrl;
+            result.IsHoYoPlayBackground = true;
+        }
+
         if (!string.IsNullOrWhiteSpace(manifest.VideoUrl))
+        {
             result.VideoUrl = manifest.VideoUrl;
-        if (!string.IsNullOrWhiteSpace(manifest.Mi18nJsonUrl))
-            result.Mi18nJsonUrl = manifest.Mi18nJsonUrl;
+        }
 
         if (!string.IsNullOrWhiteSpace(manifest.LocalVideoFileName))
         {
             var candidate = Path.Combine(_cacheDir, Path.GetFileName(manifest.LocalVideoFileName));
-            if (IsValidCachedMp4(candidate))
+            if (IsValidCachedVideo(candidate))
             {
                 result.LocalVideoPath = candidate;
             }
@@ -116,8 +119,8 @@ public class OfficialCoverService
     }
 
     /// <summary>
-    /// 动态追随官网首页最新主视觉（静态图 + mi18n 动态背景视频）。
-    /// 不硬编码任何 Nuxt 哈希或 mi18n 项目 ID；视频按 URL 哈希缓存在程序相对目录 data/cache/official-cover 下。
+    /// 从米哈游 HoYoPlay 启动器官方 API（与 Starward 同源）获取星布谷地最新 1080p 动态背景与主视觉图，
+    /// 按 URL 哈希增量缓存在程序相对目录 data/cache/official-cover 下。
     /// </summary>
     public async Task<OfficialCoverVisuals> FetchLatestCoverVisualsAsync(
         bool downloadVideo = true,
@@ -129,62 +132,26 @@ public class OfficialCoverService
             var manifest = LoadManifest() ?? new OfficialCoverManifest();
             var result = GetCachedVisuals();
 
-            string? mi18nJsonUrl = manifest.Mi18nJsonUrl;
-            string videoKey = string.IsNullOrWhiteSpace(manifest.VideoKey) ? DefaultVideoKey : manifest.VideoKey;
-
-            // Step 1: 请求官网 /home（带 ETag 条件请求，HTML 未更新时跳过下载大体积 Nuxt JS）
-            using var htmlReq = new HttpRequestMessage(HttpMethod.Get, $"{OfficialBaseUrl}/home");
-            if (!string.IsNullOrWhiteSpace(manifest.HtmlETag) && !string.IsNullOrWhiteSpace(mi18nJsonUrl))
+            var live = await FetchHoYoPlayBackgroundAsync(cancellationToken).ConfigureAwait(false);
+            if (live != null)
             {
-                if (EntityTagHeaderValue.TryParse(manifest.HtmlETag, out var etag))
+                if (!string.IsNullOrWhiteSpace(live.BackgroundUrl))
                 {
-                    htmlReq.Headers.IfNoneMatch.Add(etag);
+                    result.BackgroundUrl = live.BackgroundUrl;
+                    result.IsHoYoPlayBackground = true;
+                }
+
+                result.VideoUrl = live.VideoUrl ?? string.Empty;
+                manifest.BackgroundId = live.BackgroundId;
+
+                if (string.IsNullOrWhiteSpace(result.VideoUrl))
+                {
+                    // 当前版本仅提供静态背景，无动态视频
+                    result.LocalVideoPath = null;
+                    manifest.LocalVideoFileName = null;
                 }
             }
 
-            using var htmlResp = await _metadataClient.SendAsync(htmlReq, cancellationToken).ConfigureAwait(false);
-
-            if (htmlResp.StatusCode == HttpStatusCode.NotModified)
-            {
-                _logger?.LogDebug("Official homepage HTML unchanged (304 Not Modified), reusing cached mi18n endpoint.");
-            }
-            else if (htmlResp.IsSuccessStatusCode)
-            {
-                if (htmlResp.Headers.ETag != null)
-                {
-                    manifest.HtmlETag = htmlResp.Headers.ETag.ToString();
-                }
-
-                var html = await htmlResp.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
-                var parsed = await ParseNuxtScriptsAsync(html, result, cancellationToken).ConfigureAwait(false);
-                if (!string.IsNullOrWhiteSpace(parsed.Mi18nJsonUrl))
-                {
-                    mi18nJsonUrl = parsed.Mi18nJsonUrl;
-                }
-                if (!string.IsNullOrWhiteSpace(parsed.VideoKey))
-                {
-                    videoKey = parsed.VideoKey;
-                }
-            }
-
-            // Step 2: 拉取轻量级 mi18n 配置 JSON，获取最新 kv-background-video 链接
-            if (!string.IsNullOrWhiteSpace(mi18nJsonUrl))
-            {
-                result.Mi18nJsonUrl = mi18nJsonUrl;
-                var liveVideoUrl = await FetchVideoUrlFromMi18nAsync(mi18nJsonUrl, videoKey, cancellationToken).ConfigureAwait(false);
-                if (liveVideoUrl != null)
-                {
-                    result.VideoUrl = liveVideoUrl;
-                    if (string.IsNullOrWhiteSpace(liveVideoUrl))
-                    {
-                        // 官网主动下线了动态背景视频，回退到静态图
-                        result.LocalVideoPath = null;
-                        manifest.LocalVideoFileName = null;
-                    }
-                }
-            }
-
-            // Step 3: 若存在动态视频地址且启用了下载，则按 URL 哈希增量缓存到程序相对目录
             if (downloadVideo && !string.IsNullOrWhiteSpace(result.VideoUrl))
             {
                 var cachedPath = await EnsureVideoCachedAsync(result.VideoUrl, cancellationToken).ConfigureAwait(false);
@@ -195,18 +162,14 @@ public class OfficialCoverService
                 }
             }
 
-            // Step 4: 持久化最新清单（仅存相对文件名，移动整个程序目录后缓存依然有效）
-            manifest.Mi18nJsonUrl = mi18nJsonUrl;
-            manifest.VideoKey = videoKey;
+            manifest.Source = SourceTag;
             manifest.VideoUrl = result.VideoUrl;
-            manifest.BackgroundUrl = result.BackgroundUrl;
-            manifest.ForegroundUrl = result.ForegroundUrl;
-            manifest.StarrySkyUrl = result.StarrySkyUrl;
+            manifest.BackgroundUrl = result.IsHoYoPlayBackground ? result.BackgroundUrl : null;
             manifest.LastCheckedUtc = DateTimeOffset.UtcNow;
             SaveManifest(manifest);
 
             _logger?.LogInformation(
-                "OfficialCoverService synced live visuals: VideoUrl={VideoUrl}, LocalVideo={LocalVideo}, Bg={Bg}",
+                "OfficialCoverService synced HoYoPlay visuals: VideoUrl={VideoUrl}, LocalVideo={LocalVideo}, Bg={Bg}",
                 result.VideoUrl, result.LocalVideoPath ?? "(none)", result.BackgroundUrl);
 
             return result;
@@ -217,7 +180,7 @@ public class OfficialCoverService
         }
         catch (Exception ex)
         {
-            _logger?.LogDebug(ex, "Failed to resolve live visuals from official website, using cached/fallback visuals.");
+            _logger?.LogDebug(ex, "Failed to fetch HoYoPlay visuals, using cached/fallback visuals.");
             return GetCachedVisuals();
         }
         finally
@@ -226,200 +189,72 @@ public class OfficialCoverService
         }
     }
 
-    private async Task<(string? Mi18nJsonUrl, string? VideoKey)> ParseNuxtScriptsAsync(
-        string html,
-        OfficialCoverVisuals result,
-        CancellationToken cancellationToken)
+    private sealed record HoYoPlayBackgroundEntry(string? BackgroundId, string? BackgroundUrl, string? VideoUrl);
+
+    private async Task<HoYoPlayBackgroundEntry?> FetchHoYoPlayBackgroundAsync(CancellationToken cancellationToken)
     {
-        var scriptMatches = Regex.Matches(html, @"<script src=""(/_nuxt/[^""]+\.js)""");
-        if (scriptMatches.Count == 0)
+        var jsonText = await _metadataClient.GetStringAsync(HoYoPlayBasicInfoUrl, cancellationToken).ConfigureAwait(false);
+        var root = JObject.Parse(jsonText);
+        if (root["retcode"]?.Value<int>() != 0)
         {
-            return (null, null);
-        }
-
-        var chunkMap = new Dictionary<int, string>();
-        var homeChunkIds = new List<int>();
-        string? mi18nProjectId = null;
-        string? mi18nBizKey = null;
-        string? mi18nBaseUrl = null;
-
-        foreach (Match sm in scriptMatches)
-        {
-            var scriptPath = sm.Groups[1].Value;
-            var scriptUrl = $"{OfficialBaseUrl}{scriptPath}";
-            string scriptContent;
-            try
-            {
-                scriptContent = await _metadataClient.GetStringAsync(scriptUrl, cancellationToken).ConfigureAwait(false);
-            }
-            catch
-            {
-                continue;
-            }
-
-            // 1. 解析 Nuxt chunk 映射字典 {0:"hash0", 1:"hash1", ...}
-            var mapMatch = Regex.Match(scriptContent, @"\{(\d+:""[a-f0-9]+""(?:,\d+:""[a-f0-9]+"")*)\}");
-            if (mapMatch.Success)
-            {
-                foreach (Match pair in Regex.Matches(mapMatch.Groups[1].Value, @"(\d+):""([a-f0-9]+)"""))
-                {
-                    if (int.TryParse(pair.Groups[1].Value, out var cid))
-                    {
-                        chunkMap[cid] = pair.Groups[2].Value;
-                    }
-                }
-            }
-
-            // 2. 解析 /home 路由分块 ID 清单
-            var homeMatch = Regex.Match(scriptContent, @"path:""/home""[^}]*Promise\.all\(\[([^\]]+)\]\)");
-            if (!homeMatch.Success)
-            {
-                homeMatch = Regex.Match(scriptContent, @"Promise\.all\(\[([^\]]+)\]\)[^}]*name:""home""");
-            }
-            if (homeMatch.Success)
-            {
-                foreach (Match em in Regex.Matches(homeMatch.Groups[1].Value, @"\.e\((\d+)\)"))
-                {
-                    if (int.TryParse(em.Groups[1].Value, out var id) && !homeChunkIds.Contains(id))
-                    {
-                        homeChunkIds.Add(id);
-                    }
-                }
-            }
-
-            // 3. 动态提取 mi18n 根域名（如 https://webstatic.mihoyo.com/admin/mi18n）
-            if (mi18nBaseUrl == null)
-            {
-                var baseMatch = Regex.Match(scriptContent, @"prd:""(https://[^""]+/admin/mi18n)""");
-                if (baseMatch.Success)
-                {
-                    mi18nBaseUrl = baseMatch.Groups[1].Value.TrimEnd('/');
-                }
-            }
-
-            // 4. 动态提取当前版本的 mi18n projectId 与 bizKey（如 r="m20260717hy2gujnke8",o="hyg_cn"）
-            if (mi18nProjectId == null)
-            {
-                var idPairMatch = Regex.Match(
-                    scriptContent,
-                    @"""(m20\d{6}[a-z0-9]{6,})""\s*,\s*[a-zA-Z_$][\w$]*\s*=\s*""([a-z0-9_]{3,24})""");
-                if (idPairMatch.Success)
-                {
-                    mi18nProjectId = idPairMatch.Groups[1].Value;
-                    mi18nBizKey = idPairMatch.Groups[2].Value;
-                }
-                else
-                {
-                    var idOnlyMatch = Regex.Match(scriptContent, @"""(m20\d{6}[a-z0-9]{6,})""");
-                    if (idOnlyMatch.Success)
-                    {
-                        mi18nProjectId = idOnlyMatch.Groups[1].Value;
-                        mi18nBizKey ??= "hyg_cn";
-                    }
-                }
-            }
-        }
-
-        // 5. 解析 /home chunk 中的静态兜底图和动态视频字段名
-        string? videoKey = null;
-        foreach (var cid in homeChunkIds)
-        {
-            if (!chunkMap.TryGetValue(cid, out var hash)) continue;
-
-            string chunkContent;
-            try
-            {
-                var chunkUrl = $"{OfficialBaseUrl}/_nuxt/{hash}.js";
-                chunkContent = await _metadataClient.GetStringAsync(chunkUrl, cancellationToken).ConfigureAwait(false);
-            }
-            catch
-            {
-                continue;
-            }
-
-            var mBg = Regex.Match(chunkContent, @"img/(bg-[^""'\s]+\.(?:jpg|png|webp))");
-            if (mBg.Success)
-                result.BackgroundUrl = $"{OfficialBaseUrl}/_nuxt/img/{mBg.Groups[1].Value}";
-
-            var mFg = Regex.Match(chunkContent, @"img/(character-foreground[^""'\s]+\.(?:jpg|png|webp))");
-            if (mFg.Success)
-                result.ForegroundUrl = $"{OfficialBaseUrl}/_nuxt/img/{mFg.Groups[1].Value}";
-
-            var mSky = Regex.Match(chunkContent, @"img/(starry-sky[^""'\s]+\.(?:jpg|png|webp))");
-            if (mSky.Success)
-                result.StarrySkyUrl = $"{OfficialBaseUrl}/_nuxt/img/{mSky.Groups[1].Value}";
-
-            if (videoKey == null)
-            {
-                var mVideoKey = Regex.Match(chunkContent, @"""(kv-[a-z0-9_-]*video[a-z0-9_-]*)""");
-                if (mVideoKey.Success)
-                {
-                    videoKey = mVideoKey.Groups[1].Value;
-                }
-            }
-        }
-
-        string? mi18nJsonUrl = null;
-        if (!string.IsNullOrWhiteSpace(mi18nProjectId))
-        {
-            var baseUrl = mi18nBaseUrl ?? "https://webstatic.mihoyo.com/admin/mi18n";
-            var biz = string.IsNullOrWhiteSpace(mi18nBizKey) ? "hyg_cn" : mi18nBizKey;
-            mi18nJsonUrl = $"{baseUrl}/{biz}/{mi18nProjectId}/{mi18nProjectId}-zh-cn.json";
-        }
-
-        return (mi18nJsonUrl, videoKey);
-    }
-
-    private async Task<string?> FetchVideoUrlFromMi18nAsync(
-        string mi18nJsonUrl,
-        string videoKey,
-        CancellationToken cancellationToken)
-    {
-        try
-        {
-            var jsonText = await _metadataClient.GetStringAsync(mi18nJsonUrl, cancellationToken).ConfigureAwait(false);
-            var obj = JObject.Parse(jsonText);
-
-            if (obj.TryGetValue(videoKey, StringComparison.OrdinalIgnoreCase, out var exactToken))
-            {
-                return (exactToken.Value<string>() ?? string.Empty).Trim();
-            }
-
-            // 若未来字段名微调，兜底查找键名同时包含 background/bg 与 video 且指向 mp4 的字段
-            foreach (var prop in obj.Properties())
-            {
-                var val = prop.Value.Type == JTokenType.String ? (prop.Value.Value<string>() ?? string.Empty).Trim() : string.Empty;
-                if (!val.StartsWith("https://", StringComparison.OrdinalIgnoreCase) ||
-                    !val.EndsWith(".mp4", StringComparison.OrdinalIgnoreCase))
-                {
-                    continue;
-                }
-
-                var key = prop.Name.ToLowerInvariant();
-                if ((key.Contains("background") || key.Contains("bg")) && (key.Contains("kv") || key.Contains("video")))
-                {
-                    return val;
-                }
-            }
-
-            return string.Empty;
-        }
-        catch (Exception ex)
-        {
-            _logger?.LogDebug(ex, "Failed to fetch mi18n JSON from {Url}", mi18nJsonUrl);
             return null;
         }
+
+        var list = root["data"]?["game_info_list"] as JArray;
+        if (list == null)
+        {
+            return null;
+        }
+
+        JObject? targetGame = null;
+        foreach (var item in list.OfType<JObject>())
+        {
+            var game = item["game"] as JObject;
+            var biz = game?["biz"]?.Value<string>();
+            var id = game?["id"]?.Value<string>();
+            if (string.Equals(biz, TargetGameBiz, StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(id, TargetGameId, StringComparison.OrdinalIgnoreCase))
+            {
+                targetGame = item;
+                break;
+            }
+        }
+
+        if (targetGame?["backgrounds"] is not JArray backgrounds || backgrounds.Count == 0)
+        {
+            return null;
+        }
+
+        // 优先选择带动态视频的背景条目，其次回退到第一条静态背景
+        JObject? selected = backgrounds
+            .OfType<JObject>()
+            .FirstOrDefault(bg =>
+                string.Equals(bg["type"]?.Value<string>(), BackgroundTypeVideo, StringComparison.OrdinalIgnoreCase) &&
+                !string.IsNullOrWhiteSpace(bg["video"]?["url"]?.Value<string>()))
+            ?? backgrounds.OfType<JObject>().FirstOrDefault();
+
+        if (selected == null)
+        {
+            return null;
+        }
+
+        var bgId = selected["id"]?.Value<string>();
+        var bgUrl = selected["background"]?["url"]?.Value<string>()?.Trim();
+        var videoUrl = selected["video"]?["url"]?.Value<string>()?.Trim();
+
+        return new HoYoPlayBackgroundEntry(bgId, bgUrl, videoUrl);
     }
 
     private async Task<string?> EnsureVideoCachedAsync(string videoUrl, CancellationToken cancellationToken)
     {
         Directory.CreateDirectory(_cacheDir);
 
+        var ext = GetNormalizedVideoExtension(videoUrl);
         var hash = ComputeShortHash(videoUrl);
-        var fileName = $"kv_bg_{hash}.mp4";
+        var fileName = $"hoyoplay_bg_{hash}{ext}";
         var targetPath = Path.Combine(_cacheDir, fileName);
 
-        if (IsValidCachedMp4(targetPath))
+        if (IsValidCachedVideo(targetPath))
         {
             CleanupStaleVideos(fileName);
             return targetPath;
@@ -428,10 +263,12 @@ public class OfficialCoverService
         var tempPath = targetPath + ".tmp";
         try
         {
-            using var resp = await _downloadClient.GetAsync(videoUrl, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
+            using var resp = await _downloadClient
+                .GetAsync(videoUrl, HttpCompletionOption.ResponseHeadersRead, cancellationToken)
+                .ConfigureAwait(false);
             if (!resp.IsSuccessStatusCode)
             {
-                _logger?.LogWarning("Official cover video download returned HTTP {StatusCode}: {Url}", (int)resp.StatusCode, videoUrl);
+                _logger?.LogWarning("HoYoPlay cover video download returned HTTP {StatusCode}: {Url}", (int)resp.StatusCode, videoUrl);
                 return null;
             }
 
@@ -441,24 +278,43 @@ public class OfficialCoverService
                 await remoteStream.CopyToAsync(fileStream, cancellationToken).ConfigureAwait(false);
             }
 
-            if (!IsValidCachedMp4(tempPath))
+            if (!IsValidCachedVideo(tempPath))
             {
-                _logger?.LogWarning("Downloaded official cover video failed MP4 validation: {Url}", videoUrl);
+                _logger?.LogWarning("Downloaded HoYoPlay cover video failed container validation: {Url}", videoUrl);
                 TryDeleteFile(tempPath);
                 return null;
             }
 
             File.Move(tempPath, targetPath, overwrite: true);
             CleanupStaleVideos(fileName);
-            _logger?.LogInformation("Cached latest official cover video to {Path}", targetPath);
+            _logger?.LogInformation("Cached latest HoYoPlay cover video to {Path}", targetPath);
             return targetPath;
         }
         catch (Exception ex)
         {
             TryDeleteFile(tempPath);
-            _logger?.LogWarning(ex, "Failed to download official cover video from {Url}", videoUrl);
+            _logger?.LogWarning(ex, "Failed to download HoYoPlay cover video from {Url}", videoUrl);
             return null;
         }
+    }
+
+    private static string GetNormalizedVideoExtension(string url)
+    {
+        try
+        {
+            var path = new Uri(url).AbsolutePath;
+            var ext = Path.GetExtension(path).ToLowerInvariant();
+            if (ext is ".webm" or ".mp4" or ".mkv")
+            {
+                return ext;
+            }
+        }
+        catch
+        {
+            // Ignored
+        }
+
+        return ".webm";
     }
 
     private void CleanupStaleVideos(string keepFileName)
@@ -466,9 +322,14 @@ public class OfficialCoverService
         try
         {
             if (!Directory.Exists(_cacheDir)) return;
-            foreach (var file in Directory.EnumerateFiles(_cacheDir, "kv_bg_*.mp4"))
+            foreach (var file in Directory.EnumerateFiles(_cacheDir))
             {
-                if (!string.Equals(Path.GetFileName(file), keepFileName, StringComparison.OrdinalIgnoreCase))
+                var name = Path.GetFileName(file);
+                bool isManagedVideo =
+                    name.StartsWith("hoyoplay_bg_", StringComparison.OrdinalIgnoreCase) ||
+                    name.StartsWith("kv_bg_", StringComparison.OrdinalIgnoreCase);
+
+                if (isManagedVideo && !string.Equals(name, keepFileName, StringComparison.OrdinalIgnoreCase))
                 {
                     TryDeleteFile(file);
                 }
@@ -476,11 +337,11 @@ public class OfficialCoverService
         }
         catch
         {
-            // Ignore cleanup errors (e.g. if an older file is still briefly locked by MediaElement)
+            // Ignore cleanup errors (e.g. if an older file is still briefly locked by player)
         }
     }
 
-    private static bool IsValidCachedMp4(string path)
+    internal static bool IsValidCachedVideo(string path)
     {
         try
         {
@@ -493,8 +354,12 @@ public class OfficialCoverService
             if (fs.Read(header) < 8)
                 return false;
 
-            // Standard ISO Base Media File Format (MP4) starts with [4-byte size]['f','t','y','p']
-            return header[4] == (byte)'f' && header[5] == (byte)'t' && header[6] == (byte)'y' && header[7] == (byte)'p';
+            // WebM / Matroska EBML header: 0x1A 0x45 0xDF 0xA3
+            bool isEbml = header[0] == 0x1A && header[1] == 0x45 && header[2] == 0xDF && header[3] == 0xA3;
+            // ISO Base Media File Format (MP4): [4-byte size]['f','t','y','p']
+            bool isMp4 = header[4] == (byte)'f' && header[5] == (byte)'t' && header[6] == (byte)'y' && header[7] == (byte)'p';
+
+            return isEbml || isMp4;
         }
         catch
         {
