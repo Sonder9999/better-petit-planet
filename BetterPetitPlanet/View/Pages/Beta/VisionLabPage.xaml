@@ -43,6 +43,44 @@
                     <Border Style="{StaticResource BppCardStyle}" Margin="0,0,0,12">
                         <StackPanel>
                             <Grid Margin="0,0,0,10">
+                                <StackPanel Margin="0,0,86,0">
+                                    <TextBlock FontSize="14" FontWeight="SemiBold" Text="YOLO 深度学习检测模型" />
+                                    <TextBlock Margin="0,2,0,0" FontSize="11.5"
+                                               Foreground="{DynamicResource TextFillColorTertiaryBrush}"
+                                               Text="按需开启查看实机画框效果（首次勾选懒加载 DirectML ONNX）" TextWrapping="Wrap" />
+                                </StackPanel>
+                                <Border HorizontalAlignment="Right" VerticalAlignment="Top"
+                                        Padding="7,2" Background="{DynamicResource BppGreenTintBrush}" CornerRadius="4">
+                                    <TextBlock FontSize="11" FontWeight="SemiBold"
+                                               Foreground="{DynamicResource BppGreenBrush}" Text="5 模型 · DirectML" />
+                                </Border>
+                            </Grid>
+
+                            <ItemsControl ItemsSource="{Binding YoloModules}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Grid Margin="0,6">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel Margin="0,0,8,0">
+                                                <TextBlock FontSize="13" FontWeight="Medium" Text="{Binding Title}" />
+                                                <TextBlock FontSize="11" Foreground="{DynamicResource TextFillColorTertiaryBrush}"
+                                                           Text="{Binding Description}" TextWrapping="Wrap" />
+                                            </StackPanel>
+                                            <ui:ToggleSwitch Grid.Column="1" VerticalAlignment="Center"
+                                                             IsChecked="{Binding IsEnabled, Mode=TwoWay}" />
+                                        </Grid>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+                    </Border>
+
+                    <Border Style="{StaticResource BppCardStyle}" Margin="0,0,0,12">
+                        <StackPanel>
+                            <Grid Margin="0,0,0,10">
                                 <StackPanel>
                                     <TextBlock FontSize="14" FontWeight="SemiBold" Text="实时叠加检测模块" />
                                     <TextBlock Margin="0,2,0,0" FontSize="11.5"
@@ -55,7 +93,7 @@
                                 </Border>
                             </Grid>
 
-                            <ItemsControl ItemsSource="{Binding Modules}">
+                            <ItemsControl ItemsSource="{Binding BaseModules}">
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate>
                                         <Grid Margin="0,6">

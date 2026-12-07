@@ -15,6 +15,7 @@ using BetterPetitPlanet.GameTask.AutoFishing;
 using BetterPetitPlanet.GameTask.AutoPick;
 using BetterPetitPlanet.GameTask.AutoPick.Ocr;
 using BetterPetitPlanet.GameTask.Common;
+using BetterPetitPlanet.GameTask.Common.Yolo;
 using BetterPetitPlanet.GameTask.Music.Instrument;
 using BetterPetitPlanet.GameTask.Music.Overlay;
 using BetterPetitPlanet.GameTask.Music.Rendering;
@@ -212,6 +213,7 @@ public partial class App : Application
             services.AddSingleton<SettingsPageViewModel>();
 
             // Beta Services (RhythmGame & MapScanner integrated; remaining modules reserved as stubs)
+            services.AddSingleton<YoloModelManager>();
             services.AddSingleton<IRhythmGameService, RhythmGameService>();
             services.AddSingleton<IMapScannerService, MapScannerService>();
             services.AddSingleton<IModelingPreviewService, StubModelingPreviewService>();

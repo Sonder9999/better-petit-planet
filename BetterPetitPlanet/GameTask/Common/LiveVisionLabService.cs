@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 using BetterPetitPlanet.Core.Beta;
 using BetterPetitPlanet.Core.Process;
 using BetterPetitPlanet.GameTask.AutoFishing;
+using BetterPetitPlanet.GameTask.Common.Yolo;
 using Microsoft.Extensions.Logging;
 using OpenCvSharp;
 
@@ -20,6 +21,7 @@ namespace BetterPetitPlanet.GameTask.Common;
 public sealed class LiveVisionLabService : IVisionLabService, IDisposable
 {
     private readonly GameProcessDetector _processDetector;
+    private readonly YoloModelManager _yoloModels;
     private readonly ILogger<LiveVisionLabService> _logger;
     private readonly SemaphoreSlim _lifecycleLock = new(1, 1);
     private readonly object _stateLock = new();
@@ -35,7 +37,12 @@ public sealed class LiveVisionLabService : IVisionLabService, IDisposable
         ["scene"] = true,
         ["collectible"] = true,
         ["aim_ring"] = true,
-        ["multiplayer"] = false
+        ["multiplayer"] = false,
+        ["yolo_fishing"] = false,
+        ["yolo_tree"] = false,
+        ["yolo_ui_state"] = false,
+        ["yolo_flower"] = false,
+        ["yolo_general"] = false
     };
 
     private readonly CollectibleTracker _collectibleTracker = new();
@@ -66,7 +73,7 @@ public sealed class LiveVisionLabService : IVisionLabService, IDisposable
     public bool IsRunning => _isRunning;
     public string StatusText => Volatile.Read(ref _statusText);
     public Task Completion => Volatile.Read(ref _completion);
-    public string RegressionSummaryText => "基础底座 8 模块已接入";
+    public string RegressionSummaryText => "基础 10 模块 + 5 YOLO 模型";
     public string AvgFrameLatencyText => Volatile.Read(ref _avgFrameLatencyText);
 
     public bool ShowRoiOverlay
@@ -85,9 +92,11 @@ public sealed class LiveVisionLabService : IVisionLabService, IDisposable
 
     public LiveVisionLabService(
         GameProcessDetector processDetector,
+        YoloModelManager yoloModels,
         ILogger<LiveVisionLabService> logger)
     {
         _processDetector = processDetector;
+        _yoloModels = yoloModels;
         _logger = logger;
         _previewSnapshot = BuildIdlePreview();
     }
@@ -96,8 +105,8 @@ public sealed class LiveVisionLabService : IVisionLabService, IDisposable
     {
         lock (_stateLock)
         {
-            return
-            [
+            var list = new List<LabModuleToggleItem>
+            {
                 new("tool", "L1 底座", "当前工具检测", "右下角 Tab 圆标 + 工具/动作图标模板识别", _moduleEnabled["tool"], "tool"),
                 new("wheel", "L1 底座", "工具轮盘 9 槽识别", "按住 Tab 时动态匹配 9 槽位图标（抗雪地反光）", _moduleEnabled["wheel"], "wheel"),
                 new("pin", "L1 感知", "世界黄色高亮标", "实时识别昆虫 / 赶海生物 / 鱼钩水滴高亮标", _moduleEnabled["pin"], "highlight_pin"),
@@ -108,7 +117,24 @@ public sealed class LiveVisionLabService : IVisionLabService, IDisposable
                 new("collectible", "L1 底座", "收集物入账弹窗与 OCR", "检测左侧入账弹窗并异步识别收集物中文名与计数", _moduleEnabled["collectible"], "collectible_roi"),
                 new("aim_ring", "L1 钓鱼", "钓鱼落点环（实线 / 虚线）与位置", "识别抛竿落点实线锁定 vs 虚线超距并标注圆环坐标（滤夜雪）", _moduleEnabled["aim_ring"], "fishing_aim_ring"),
                 new("multiplayer", "L1 底座", "联机状态横幅检测", "识别左上角联机横幅供防误判门控", _moduleEnabled["multiplayer"], "multiplayer")
-            ];
+            };
+
+            foreach (var spec in YoloModelCatalog.All)
+            {
+                bool filePresent = _yoloModels.IsModelFilePresent(spec.Kind);
+                string desc = filePresent
+                    ? spec.Description
+                    : $"[未找到 {spec.FileName}] {spec.Description}";
+                list.Add(new LabModuleToggleItem(
+                    spec.LabModuleId,
+                    "YOLO 模型",
+                    spec.Title,
+                    desc,
+                    _moduleEnabled[spec.LabModuleId],
+                    spec.LabModuleId));
+            }
+
+            return list;
         }
     }
 
@@ -284,11 +310,50 @@ public sealed class LiveVisionLabService : IVisionLabService, IDisposable
                     });
                 }
 
+                string lastItem = _collectibleTracker.LastRecognizedName;
+                var boxes = new List<VisionOverlayBox>(
+                    CommonPerceptionPipeline.BuildOverlayBoxes(result, mask, showIdleRois: true, lastCollectibleName: lastItem));
+
+                var activeYoloKinds = GetEnabledYoloKinds();
+                var yoloSummaryParts = new List<string>();
+                var yoloAsciiParts = new List<string>();
+                string yoloProviderTag = "";
+                int totalYoloBoxes = 0;
+
+                foreach (var kind in activeYoloKinds)
+                {
+                    var detector = _yoloModels.GetOrLoad(kind);
+                    if (!detector.IsAvailable)
+                    {
+                        yoloSummaryParts.Add($"{detector.Spec.Id}:未加载");
+                        continue;
+                    }
+
+                    yoloProviderTag = detector.ExecutionProviderName;
+                    var dets = detector.Detect(frame);
+                    totalYoloBoxes += dets.Count;
+                    for (int i = 0; i < dets.Count; i++)
+                    {
+                        boxes.Add(dets[i].ToOverlayBox($"yolo-{detector.Spec.Id}", i + 1));
+                    }
+
+                    if (dets.Count > 0)
+                    {
+                        var grouped = dets
+                            .GroupBy(d => d.DisplayName)
+                            .Select(g => $"{g.Key}×{g.Count()}");
+                        yoloSummaryParts.Add(string.Join("/", grouped));
+
+                        var asciiGrouped = dets
+                            .GroupBy(d => d.Key)
+                            .Select(g => $"{g.Key}:{g.Count()}");
+                        yoloAsciiParts.Add($"{detector.Spec.Id}[{string.Join(",", asciiGrouped)}]");
+                    }
+                }
+
                 double elapsedMs = Math.Max(0.1, sw.ElapsedMilliseconds - t0);
                 emaMs = emaMs <= 0 ? elapsedMs : emaMs * 0.8 + elapsedMs * 0.2;
 
-                string lastItem = _collectibleTracker.LastRecognizedName;
-                var boxes = CommonPerceptionPipeline.BuildOverlayBoxes(result, mask, showIdleRois: true, lastCollectibleName: lastItem);
                 var previewBmp = AutomationFrameHelper.ToPreviewBitmapSource(frame, maxWidth: 960);
 
                 string itemTag = string.IsNullOrEmpty(lastItem)
@@ -300,30 +365,37 @@ public sealed class LiveVisionLabService : IVisionLabService, IDisposable
                     AimRingState.DashedNotLocked => $" | 落点:虚线({result.AimRing.NormalizedCenter.X:F2},{result.AimRing.NormalizedCenter.Y:F2})",
                     _ => ""
                 };
+                string yoloTag = activeYoloKinds.Count == 0
+                    ? ""
+                    : yoloSummaryParts.Count > 0
+                        ? $" | YOLO({yoloProviderTag}): {string.Join(" · ", yoloSummaryParts)}"
+                        : $" | YOLO({yoloProviderTag}): 无目标";
+
                 string strip = $"工具:{CommonPerceptionPipeline.FormatToolShort(result.Tool.Tool)} | " +
                                $"高亮标:{CommonPerceptionPipeline.FormatPinShort(result.HighlightPin.PinType)}" +
                                (result.HighlightPin.PinType != HighlightPinType.None ? $"({result.HighlightPin.Confidence:P0})" : "") +
                                $" | 场景:{CommonPerceptionPipeline.FormatSceneShort(result.Scene.State)} | " +
                                $"力气:{(result.Stamina.IsNoFoodToast ? "无食物!" : result.Stamina.IsPouchEmptyIcon ? "归零(0)!" : "正常")} | " +
                                $"疾跑:{(result.Sprint.IsSprintHighlighted ? "开" : "关")} | " +
-                               $"跳跃:{(result.Jump.CanJump ? "可跳" : "无")}{aimTag}{itemTag}";
+                               $"跳跃:{(result.Jump.CanJump ? "可跳" : "无")}{aimTag}{itemTag}{yoloTag}";
 
+                string yoloAscii = yoloAsciiParts.Count > 0 ? $" YOLO={string.Join(";", yoloAsciiParts)}" : "";
                 string asciiStatus = $"Tool={result.Tool.Tool} Pin={result.HighlightPin.PinType}({result.HighlightPin.Confidence:F2}) " +
                                      $"AimRing={result.AimRing.State}({result.AimRing.NormalizedCenter.X:F2},{result.AimRing.NormalizedCenter.Y:F2}) " +
                                      $"Scene={result.Scene.State} StaminaZero={result.Stamina.IsPouchEmptyIcon} NoFood={result.Stamina.IsNoFoodToast} " +
-                                     $"Sprint={result.Sprint.IsSprintHighlighted} Jump={result.Jump.CanJump} {emaMs:F1}ms";
+                                     $"Sprint={result.Sprint.IsSprintHighlighted} Jump={result.Jump.CanJump}{yoloAscii} {emaMs:F1}ms";
 
                 // Log only on meaningful state transitions so review logs stay crisp and readable
                 string sig = $"{result.Tool.Tool}|{result.ToolWheel.IsOpen}|{result.HighlightPin.PinType}|{result.AimRing.State}|" +
                              $"{result.Stamina.IsPouchEmptyIcon}|{result.Stamina.IsNoFoodToast}|" +
-                             $"{result.Sprint.IsSprintHighlighted}|{result.Jump.CanJump}|{result.Scene.State}|{result.Multiplayer.IsMultiplayerActive}";
+                             $"{result.Sprint.IsSprintHighlighted}|{result.Jump.CanJump}|{result.Scene.State}|{result.Multiplayer.IsMultiplayerActive}|{yoloAscii}";
                 if (sig != lastLogSignature)
                 {
                     lastLogSignature = sig;
                     _logger.LogInformation(
                         "[VisionLab] 状态变化 | Tool={Tool}({ToolConf:P0},Tab={Tab}) Wheel={Wheel} Pin={Pin}({PinConf:P0}) " +
                         "AimRing={AimRing}({AimX:F2},{AimY:F2},arc={ArcPx},dash={DashCnt}) " +
-                        "StaminaZero={Zero}({RedPx}px) NoFood={NoFood}({NoFoodScore:P0}) Sprint={Sprint}({SprintPx}px) Jump={Jump}({JumpPx}px) Scene={Scene} MP={Mp}",
+                        "StaminaZero={Zero}({RedPx}px) NoFood={NoFood}({NoFoodScore:P0}) Sprint={Sprint}({SprintPx}px) Jump={Jump}({JumpPx}px) Scene={Scene} MP={Mp} YoloBoxes={YoloCnt}{YoloInfo}",
                         result.Tool.Tool, result.Tool.Confidence, result.Tool.TabVisible,
                         result.ToolWheel.IsOpen,
                         result.HighlightPin.PinType, result.HighlightPin.Confidence,
@@ -333,7 +405,8 @@ public sealed class LiveVisionLabService : IVisionLabService, IDisposable
                         result.Stamina.IsNoFoodToast, result.Stamina.NoFoodMatchScore,
                         result.Sprint.IsSprintHighlighted, result.Sprint.YellowHaloPixels1080p,
                         result.Jump.CanJump, result.Jump.YellowPixels1080p,
-                        result.Scene.State, result.Multiplayer.IsMultiplayerActive);
+                        result.Scene.State, result.Multiplayer.IsMultiplayerActive,
+                        totalYoloBoxes, yoloAscii);
 
                     if (_autoSaveAnomalySnapshots &&
                         (result.Stamina.IsPouchEmptyIcon || result.Stamina.IsNoFoodToast || result.HighlightPin.PinType != HighlightPinType.None) &&
@@ -393,6 +466,20 @@ public sealed class LiveVisionLabService : IVisionLabService, IDisposable
             if (_moduleEnabled["aim_ring"]) m |= CommonPerceptionMask.FishingAimRing;
             if (_moduleEnabled["multiplayer"]) m |= CommonPerceptionMask.Multiplayer;
             return m;
+        }
+    }
+
+    private List<YoloModelKind> GetEnabledYoloKinds()
+    {
+        lock (_stateLock)
+        {
+            var kinds = new List<YoloModelKind>(5);
+            foreach (var spec in YoloModelCatalog.All)
+            {
+                if (_moduleEnabled.TryGetValue(spec.LabModuleId, out bool enabled) && enabled)
+                    kinds.Add(spec.Kind);
+            }
+            return kinds;
         }
     }
 
