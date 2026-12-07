@@ -90,6 +90,8 @@ public sealed class GeneralConfig
     public string CustomManifestUrl { get; set; } = string.Empty;
     /// <summary>Version skipped by user in startup update prompt.</summary>
     public string SkippedUpdateVersion { get; set; } = string.Empty;
+    /// <summary>Preferred DirectML GPU adapter index for ONNX inference (OCR / YOLO).</summary>
+    public int DirectMlDeviceId { get; set; } = 0;
 }
 
 public sealed class AutoPickConfig

@@ -12,6 +12,7 @@ namespace BetterPetitPlanet.GameTask.AutoPick.Ocr;
 public sealed class DirectMlOcrEngine : IOcrEngine, IDisposable
 {
     private readonly ILogger<DirectMlOcrEngine>? _logger;
+    private readonly int _deviceId;
     private readonly object _inferenceLock = new();
     private InferenceSession? _session;
     private List<string> _characterList = [];
@@ -20,9 +21,10 @@ public sealed class DirectMlOcrEngine : IOcrEngine, IDisposable
     public string Name => "DirectML";
     public bool IsAvailable => _session != null;
 
-    public DirectMlOcrEngine(ILogger<DirectMlOcrEngine>? logger = null)
+    public DirectMlOcrEngine(ILogger<DirectMlOcrEngine>? logger = null, int deviceId = 0)
     {
         _logger = logger;
+        _deviceId = Math.Max(0, deviceId);
         InitializeEngine();
     }
 
@@ -33,8 +35,7 @@ public sealed class DirectMlOcrEngine : IOcrEngine, IDisposable
             Path.Combine(AppContext.BaseDirectory, "Assets", "Models", "Ocr", "ch_PP-OCRv3_rec_infer.onnx"),
             Path.Combine(AppContext.BaseDirectory, "Assets", "Model", "ch_PP-OCRv3_rec_infer.onnx"),
             Path.Combine(AppContext.BaseDirectory, "assets", "models", "ocr", "ch_PP-OCRv3_rec_infer.onnx"),
-            Path.Combine(AppContext.BaseDirectory, "assets", "models", "ocr", "recognition.onnx"),
-            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "miniconda3", "Lib", "site-packages", "rapidocr_onnxruntime", "models", "ch_PP-OCRv3_rec_infer.onnx")
+            Path.Combine(AppContext.BaseDirectory, "assets", "models", "ocr", "recognition.onnx")
         };
 
         string? modelPath = null;
@@ -64,20 +65,20 @@ public sealed class DirectMlOcrEngine : IOcrEngine, IDisposable
             bool dmlAttached = false;
             try
             {
-                // Try DirectML GPU acceleration (Device 0)
-                options.AppendExecutionProvider_DML(0);
+                // Try DirectML GPU acceleration on configured adapter
+                options.AppendExecutionProvider_DML(_deviceId);
                 dmlAttached = true;
-                _logger?.LogInformation("DirectML Execution Provider initialized successfully.");
+                _logger?.LogInformation("DirectML Execution Provider initialized on adapter {DeviceId}.", _deviceId);
             }
             catch (Exception ex)
             {
-                _logger?.LogWarning(ex, "DirectML execution provider failed, falling back to CPU.");
+                _logger?.LogWarning(ex, "DirectML execution provider failed on adapter {DeviceId}, falling back to CPU.", _deviceId);
             }
 
             var candidate = new InferenceSession(modelPath, options);
             if (dmlAttached && !TryWarmupSession(candidate, TimeSpan.FromSeconds(4)))
             {
-                _logger?.LogWarning("DirectML OCR warmup timed out or failed on adapter 0; falling back to CPU Execution Provider.");
+                _logger?.LogWarning("DirectML OCR warmup timed out or failed on adapter {DeviceId}; falling back to CPU Execution Provider.", _deviceId);
                 // Do not dispose a hung DML session synchronously on startup; switch cleanly to CPU.
                 var cpuOptions = new SessionOptions
                 {

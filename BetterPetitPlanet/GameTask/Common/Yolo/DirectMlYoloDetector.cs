@@ -17,6 +17,7 @@ namespace BetterPetitPlanet.GameTask.Common.Yolo;
 public sealed class DirectMlYoloDetector : IDisposable
 {
     private readonly ILogger? _logger;
+    private readonly int _deviceId;
     private readonly object _inferenceLock = new();
     private InferenceSession? _session;
     private string _inputName = "images";
@@ -28,10 +29,11 @@ public sealed class DirectMlYoloDetector : IDisposable
     public string ExecutionProviderName { get; private set; } = "Unavailable";
     public bool IsAvailable => _session is not null && !_isDisposed;
 
-    public DirectMlYoloDetector(YoloModelSpec spec, ILogger? logger = null, string? explicitModelPath = null)
+    public DirectMlYoloDetector(YoloModelSpec spec, ILogger? logger = null, string? explicitModelPath = null, int deviceId = 0)
     {
         Spec = spec;
         _logger = logger;
+        _deviceId = Math.Max(0, deviceId);
         Initialize(explicitModelPath);
     }
 
@@ -59,12 +61,12 @@ public sealed class DirectMlYoloDetector : IDisposable
             bool dmlAttached = false;
             try
             {
-                options.AppendExecutionProvider_DML(0);
+                options.AppendExecutionProvider_DML(_deviceId);
                 dmlAttached = true;
             }
             catch (Exception ex)
             {
-                _logger?.LogWarning(ex, "[YOLO] DirectML provider failed for {ModelId}, falling back to CPU.", Spec.Id);
+                _logger?.LogWarning(ex, "[YOLO] DirectML provider failed on adapter {DeviceId} for {ModelId}, falling back to CPU.", _deviceId, Spec.Id);
             }
 
             var candidate = new InferenceSession(ModelPath, options);

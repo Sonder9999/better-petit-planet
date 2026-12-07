@@ -142,15 +142,25 @@ public partial class App : Application
             services.AddSingleton<GameTaskManager>();
 
             // AutoPick services
-            services.AddSingleton<IOcrEngine, DirectMlOcrEngine>();
+            services.AddSingleton<IOcrEngine>(sp =>
+            {
+                var configService = sp.GetRequiredService<IConfigService>();
+                return new DirectMlOcrEngine(
+                    sp.GetService<ILogger<DirectMlOcrEngine>>(),
+                    configService.Config.General.DirectMlDeviceId);
+            });
             services.AddSingleton(sp =>
             {
                 var configService = sp.GetRequiredService<IConfigService>();
                 return new ItemNameRecognitionService(configService, () =>
                 {
                     // Lazy background initialization; never share the pickup OCR session lock.
-                    var detector = new DirectMlDetEngine(configService.Config.AutoPick.ItemNameRecognition.Detection);
-                    try { return new ItemNameRecognizer(detector, new DirectMlOcrEngine(),
+                    var detConfig = configService.Config.AutoPick.ItemNameRecognition.Detection;
+                    var detector = new DirectMlDetEngine(detConfig);
+                    int ocrDeviceId = detConfig.DeviceId != 0
+                        ? detConfig.DeviceId
+                        : configService.Config.General.DirectMlDeviceId;
+                    try { return new ItemNameRecognizer(detector, new DirectMlOcrEngine(deviceId: ocrDeviceId),
                         Math.Clamp(configService.Config.AutoPick.ItemNameRecognition.MinimumTextLength, 1, 64)); }
                     catch { detector.Dispose(); throw; }
                 }, sp.GetRequiredService<ILogger<AutoPickTrigger>>());
