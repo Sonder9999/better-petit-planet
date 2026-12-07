@@ -105,7 +105,7 @@ public sealed class AutoPickConfig
     public int PressDurationMs { get; set; } = 40;
     public int CooldownMs { get; set; } = 50;
     public double MinConfidence { get; set; } = 0.50;
-    public List<string> Whitelist { get; set; } = ["拾取"];
+    public List<string> Whitelist { get; set; } = ["拾取", "采摘", "拾最", "抢取", "招取", "合取"];
     public List<string> Blacklist { get; set; } = ["拾取雪球"];
     public bool FastPrescreenEnabled { get; set; } = true;
     public double PrescreenMinScore { get; set; } = 0.70;
