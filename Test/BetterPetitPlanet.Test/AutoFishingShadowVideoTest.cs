@@ -12,8 +12,8 @@ namespace BetterPetitPlanet.Test;
 
 public sealed class AutoFishingShadowVideoTest(ITestOutputHelper output)
 {
-    private const string FishingAssetsRoot = @"D:\Coding\Game\petit_planet\petit_fishing\assets";
-    private const string LabVideosRoot = @"D:\Coding\Game\petit_planet\petit_fishing\assets\lab_videos";
+    private static string FishingAssetsRoot => TestAssetPaths.FishingAssetsRoot!;
+    private static string LabVideosRoot => TestAssetPaths.FishingLabVideosRoot!;
 
     private static string ResolveLabVideo(string prefix)
     {
@@ -74,7 +74,7 @@ public sealed class AutoFishingShadowVideoTest(ITestOutputHelper output)
         return results;
     }
 
-    [Fact]
+    [LocalAssetFact(TestAssetKeys.FishingAssetsRoot, TestAssetKeys.FishingLabVideosRoot)]
     [Trait("Category", "VideoReplay")]
     public void Video_FishShadowsAndRareGolden_MultiWeatherRegression()
     {
@@ -100,7 +100,7 @@ public sealed class AutoFishingShadowVideoTest(ITestOutputHelper output)
         }
     }
 
-    [Fact]
+    [LocalAssetFact(TestAssetKeys.FishingAssetsRoot)]
     [Trait("Category", "VideoReplay")]
     public void Video_PipelineWithShadowEnabled_IntegratesCleanly()
     {
