@@ -94,14 +94,14 @@ public sealed class LiveVisionLabService : IVisionLabService, IDisposable
         {
             return
             [
-                new("tool", "L1 底座", "01 · 当前工具检测", "右下角 Tab 圆标 + 工具/动作图标模板识别", _moduleEnabled["tool"], "tool"),
-                new("wheel", "L1 底座", "02 · 工具轮盘 9 槽识别", "按住 Tab 时动态匹配 9 槽位图标（抗雪地反光）", _moduleEnabled["wheel"], "wheel"),
-                new("pin", "L1 感知", "08 · 世界黄色高亮标", "实时识别昆虫 / 赶海生物 / 鱼钩水滴高亮标", _moduleEnabled["pin"], "highlight_pin"),
-                new("stamina", "L1 守护", "04 · 力气归零与无食物提示", "监测 Z 键红 0 及顶部无食物黑条提示", _moduleEnabled["stamina"], "stamina_zero"),
-                new("sprint", "L1 底座", "03 · 疾跑 / 步行光晕检测", "识别右下角右键暖黄光晕（仅检测显示，不自动切换）", _moduleEnabled["sprint"], "sprint"),
-                new("jump", "L2 导航", "11 · 黄色 Space 跳跃提示", "监测 Tab 上方跨河/翻越跳跃提示图标", _moduleEnabled["jump"], "jump"),
-                new("scene", "L1 守护", "05 · 场景与新品种弹窗检测", "区分世界态 / 轮盘 / 对话或新品种弹窗 / 菜单", _moduleEnabled["scene"], "scene_hud"),
-                new("multiplayer", "L1 底座", "06 · 联机状态横幅检测", "识别左上角联机横幅供防误判门控", _moduleEnabled["multiplayer"], "multiplayer")
+                new("tool", "L1 底座", "当前工具检测", "右下角 Tab 圆标 + 工具/动作图标模板识别", _moduleEnabled["tool"], "tool"),
+                new("wheel", "L1 底座", "工具轮盘 9 槽识别", "按住 Tab 时动态匹配 9 槽位图标（抗雪地反光）", _moduleEnabled["wheel"], "wheel"),
+                new("pin", "L1 感知", "世界黄色高亮标", "实时识别昆虫 / 赶海生物 / 鱼钩水滴高亮标", _moduleEnabled["pin"], "highlight_pin"),
+                new("stamina", "L1 守护", "力气归零与无食物提示", "监测 Z 键红 0 及顶部无食物黑条提示", _moduleEnabled["stamina"], "stamina_zero"),
+                new("sprint", "L1 底座", "疾跑 / 步行光晕检测", "识别右下角右键暖黄光晕（仅检测显示，不自动切换）", _moduleEnabled["sprint"], "sprint"),
+                new("jump", "L2 导航", "黄色 Space 跳跃提示", "监测 Tab 上方跨河/翻越跳跃提示图标", _moduleEnabled["jump"], "jump"),
+                new("scene", "L1 守护", "场景与新品种弹窗检测", "区分世界态 / 轮盘 / 对话或新品种弹窗 / 菜单", _moduleEnabled["scene"], "scene_hud"),
+                new("multiplayer", "L1 底座", "联机状态横幅检测", "识别左上角联机横幅供防误判门控", _moduleEnabled["multiplayer"], "multiplayer")
             ];
         }
     }

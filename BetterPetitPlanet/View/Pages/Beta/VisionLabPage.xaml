@@ -44,10 +44,10 @@
                         <StackPanel>
                             <Grid Margin="0,0,0,10">
                                 <StackPanel>
-                                    <TextBlock FontSize="14" FontWeight="SemiBold" Text="实时叠加检测模块 (20 原子模块)" />
+                                    <TextBlock FontSize="14" FontWeight="SemiBold" Text="实时叠加检测模块" />
                                     <TextBlock Margin="0,2,0,0" FontSize="11.5"
                                                Foreground="{DynamicResource TextFillColorTertiaryBrush}"
-                                               Text="勾选后在右侧实时画面中绘制对应 ROI 与检测框" />
+                                               Text="勾选后在右侧实时画面中绘制对应 ROI 与检测框" TextWrapping="Wrap" />
                                 </StackPanel>
                                 <Border HorizontalAlignment="Right" VerticalAlignment="Top"
                                         Padding="7,2" Background="{DynamicResource BppSkyTintBrush}" CornerRadius="4">
@@ -66,7 +66,7 @@
                                             <StackPanel Margin="0,0,8,0">
                                                 <TextBlock FontSize="13" FontWeight="Medium" Text="{Binding Title}" />
                                                 <TextBlock FontSize="11" Foreground="{DynamicResource TextFillColorTertiaryBrush}"
-                                                           Text="{Binding Description}" />
+                                                           Text="{Binding Description}" TextWrapping="Wrap" />
                                             </StackPanel>
                                             <ui:ToggleSwitch Grid.Column="1" VerticalAlignment="Center"
                                                              IsChecked="{Binding IsEnabled, Mode=TwoWay}" />
