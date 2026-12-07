@@ -11,8 +11,18 @@ namespace BetterPetitPlanet.GameTask.Music.Service;
 
 public sealed class MusicLibraryService
 {
+    public const string CommonSongsFolderName = "common";
+    public const string UniversalInstrumentLabel = "通用";
+
+    private static readonly string[] SupportedExtensions = [".json", ".mid", ".midi"];
+    private static readonly HashSet<string> UniversalFolderNames = new(StringComparer.OrdinalIgnoreCase)
+    {
+        CommonSongsFolderName, "general", "universal", UniversalInstrumentLabel
+    };
+
     private readonly ILogger<MusicLibraryService>? _logger;
     private readonly PetitScoreParser _parser;
+    private readonly MidiScoreParser _midiParser;
     private readonly IConfigService _configService;
 
     private readonly List<PerformanceTimeline> _cachedScores = [];
@@ -24,11 +34,19 @@ public sealed class MusicLibraryService
     public MusicLibraryService(
         PetitScoreParser parser,
         IConfigService configService,
-        ILogger<MusicLibraryService>? logger = null)
+        ILogger<MusicLibraryService>? logger = null,
+        MidiScoreParser? midiParser = null)
     {
         _parser = parser;
+        _midiParser = midiParser ?? new MidiScoreParser();
         _configService = configService;
         _logger = logger;
+    }
+
+    public static bool IsSupportedScoreFile(string filePath)
+    {
+        var ext = Path.GetExtension(filePath);
+        return SupportedExtensions.Any(supported => string.Equals(ext, supported, StringComparison.OrdinalIgnoreCase));
     }
 
     public async Task<List<PerformanceTimeline>> ScanAndLoadScoresAsync(string? targetDir = null, string instrumentFilter = "全部乐器")
@@ -45,14 +63,27 @@ public sealed class MusicLibraryService
 
         try
         {
-            var files = Directory.GetFiles(directory, "*.json", SearchOption.AllDirectories);
+            var files = Directory.EnumerateFiles(directory, "*.*", SearchOption.AllDirectories)
+                .Where(IsSupportedScoreFile)
+                .OrderBy(path => path, StringComparer.OrdinalIgnoreCase);
+
+            var midiOptions = _configService.Config.Music.MidiImport;
             foreach (var file in files)
             {
-                var timeline = await _parser.ParseFileAsync(file);
+                var timeline = MidiScoreParser.IsMidiFile(file)
+                    ? await _midiParser.ParseFileAsync(file, midiOptions)
+                    : await _parser.ParseFileAsync(file);
                 if (timeline == null) continue;
 
-                // Instrument filter
-                if (!string.IsNullOrWhiteSpace(instrumentFilter) && instrumentFilter != "全部乐器")
+                // Files placed in the universal common/ folder (or root with no specific instrument) are tagged as 通用.
+                if (IsInUniversalFolder(file, directory))
+                {
+                    timeline.Metadata.Instrument = UniversalInstrumentLabel;
+                }
+
+                // Instrument filter (only scores marked as universal/common are visible under every instrument filter)
+                if (!string.IsNullOrWhiteSpace(instrumentFilter) && instrumentFilter != "全部乐器" &&
+                    !MusicReadinessGate.IsAllInstruments(timeline.Metadata?.Instrument))
                 {
                     bool matched = false;
                     if (BetterPetitPlanet.GameTask.Music.Instrument.InstrumentRegistry.Default.TryGetProfile(instrumentFilter, out var targetProfile) && targetProfile != null)
@@ -136,11 +167,29 @@ public sealed class MusicLibraryService
         return _cachedScores[_currentIndex];
     }
 
+    public static bool IsInUniversalFolder(string filePath, string rootDirectory)
+    {
+        if (string.IsNullOrWhiteSpace(filePath) || string.IsNullOrWhiteSpace(rootDirectory))
+        {
+            return false;
+        }
+
+        var relativePath = Path.GetRelativePath(rootDirectory, filePath);
+        var relativeDir = Path.GetDirectoryName(relativePath);
+        if (string.IsNullOrWhiteSpace(relativeDir))
+        {
+            return false;
+        }
+
+        var segments = relativeDir.Split([Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar], StringSplitOptions.RemoveEmptyEntries);
+        return segments.Any(UniversalFolderNames.Contains);
+    }
+
     public static string? FindSongsDirectory(string? targetDir = null)
     {
         return AppPathResolver.FindDirectory(
             Path.Combine("data", "songs"),
             explicitPath: targetDir,
-            predicate: dir => Directory.EnumerateFiles(dir, "*.json", SearchOption.AllDirectories).Any());
+            predicate: dir => Directory.EnumerateFiles(dir, "*.*", SearchOption.AllDirectories).Any(IsSupportedScoreFile));
     }
 }

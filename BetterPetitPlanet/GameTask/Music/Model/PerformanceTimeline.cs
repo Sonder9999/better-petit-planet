@@ -25,6 +25,12 @@ public sealed class PerformanceEvent
 public enum MusicLane { A, S, D, F, J, K, L }
 public enum MusicNoteKind { Tap, Hold }
 
+public static class ScoreSourceFormats
+{
+    public const string PetitJson = "Petit JSON";
+    public const string Midi = "MIDI";
+}
+
 public sealed class PerformanceTimeline
 {
     public PetitSongMetadata Metadata { get; set; } = new();
@@ -32,6 +38,7 @@ public sealed class PerformanceTimeline
     public List<SongSectionMarker> Sections { get; set; } = [];
     public int TotalDurationMs { get; set; }
     public string FilePath { get; set; } = string.Empty;
+    public string SourceFormat { get; set; } = ScoreSourceFormats.PetitJson;
 
     public static PerformanceTimeline Empty => new();
 }

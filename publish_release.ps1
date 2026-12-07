@@ -99,11 +99,18 @@ if (Test-Path $PublishedUpdaterExe) {
 # 2. Copy selected songs (dao_xiang.json, one_last_kiss.json, and see_you_again.json for release)
 $RecorderSongsDest = Join-Path $ReleaseDir "data\songs\recorder"
 $GuitarSongsDest = Join-Path $ReleaseDir "data\songs\guitar"
+$CommonSongsDest = Join-Path $ReleaseDir "data\songs\common"
 if (Test-Path $SongsDest) {
     Remove-Item -Path $SongsDest -Recurse -Force -ErrorAction SilentlyContinue
 }
 New-Item -ItemType Directory -Path $RecorderSongsDest -Force | Out-Null
 New-Item -ItemType Directory -Path $GuitarSongsDest -Force | Out-Null
+New-Item -ItemType Directory -Path $CommonSongsDest -Force | Out-Null
+
+$CommonSongsSource = Join-Path $SongsSource "common"
+if (Test-Path $CommonSongsSource) {
+    Copy-Item -Path (Join-Path $CommonSongsSource "*") -Destination $CommonSongsDest -Recurse -Force -ErrorAction SilentlyContinue
+}
 
 $ReleaseSongs = @("dao_xiang.json", "one_last_kiss.json", "see_you_again.json")
 foreach ($songFile in $ReleaseSongs) {

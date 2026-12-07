@@ -348,12 +348,12 @@ public class InstrumentDetectorTest
     }
 
     [Fact]
-    public void TestMusicPageViewModel_DefaultsAndNormalization_NeverBlankAndNoMidi()
+    public void TestMusicPageViewModel_DefaultsAndNormalization_SupportsMidiAndRejectsUnknown()
     {
         var configService = new FakeConfigService();
-        // 模拟旧版或异常配置（空白、英文、已隐藏的 MIDI）
+        // 模拟旧版或异常配置（未知乐器、未知格式）
         configService.Config.Music.SelectedInstrument = "unknown_inst";
-        configService.Config.Music.SelectedFormat = "MIDI";
+        configService.Config.Music.SelectedFormat = "UNKNOWN_FORMAT";
 
         var scoreParser = new PetitScoreParser();
         var libraryService = new MusicLibraryService(scoreParser, configService);
@@ -364,11 +364,16 @@ public class InstrumentDetectorTest
         Assert.Equal("全部乐器", vm.SelectedInstrument);
         Assert.Equal("全部格式", vm.SelectedFormat);
         Assert.Equal("全部乐器", vm.AvailableInstruments[0]);
-        Assert.DoesNotContain("MIDI", vm.AvailableFormats);
+        Assert.Contains("MIDI", vm.AvailableFormats);
         Assert.Contains("全部格式", vm.AvailableFormats);
         Assert.Contains("Petit JSON", vm.AvailableFormats);
         Assert.Equal("全部乐器", configService.Config.Music.SelectedInstrument);
         Assert.Equal("全部格式", configService.Config.Music.SelectedFormat);
+
+        // 切换为 MIDI 格式应正常生效并写回配置
+        vm.SelectedFormat = "MIDI";
+        Assert.Equal("MIDI", vm.SelectedFormat);
+        Assert.Equal("MIDI", configService.Config.Music.SelectedFormat);
     }
 
     [Fact]

@@ -169,7 +169,54 @@
                     </StackPanel>
                 </Border>
 
-                <!-- 3. 按键输入与焦点策略卡片 -->
+                <!-- 3. MIDI 曲谱解析卡片 -->
+                <Border Margin="0,0,0,12"
+                        Padding="18"
+                        Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                        BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
+                        BorderThickness="1"
+                        CornerRadius="8">
+                    <StackPanel>
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <Border Width="36"
+                                    Height="36"
+                                    Margin="0,0,12,0"
+                                    Background="{DynamicResource ControlFillColorSecondaryBrush}"
+                                    CornerRadius="8">
+                                <ui:SymbolIcon FontSize="18" Symbol="MusicNote124" />
+                            </Border>
+                            <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                <TextBlock FontSize="15" FontWeight="SemiBold" Text="MIDI 曲谱解析" />
+                                <TextBlock Margin="0,2,0,0"
+                                           FontSize="12"
+                                           Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                           Text="切换 MIDI 转换策略，修改后自动重新加载曲库" />
+                            </StackPanel>
+                        </Grid>
+
+                        <Grid Margin="0,16,0,0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel VerticalAlignment="Center">
+                                <TextBlock FontWeight="Medium" Text="MIDI 主旋律简化模式" />
+                                <TextBlock FontSize="12"
+                                           Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                           Text="开启后仅提取高音主旋律单音并节流；关闭后保留原版全部和弦与音符" />
+                            </StackPanel>
+                            <ui:ToggleSwitch Grid.Column="1"
+                                             VerticalAlignment="Center"
+                                             IsChecked="{Binding MidiMelodyOnlyMode, Mode=TwoWay}" />
+                        </Grid>
+                    </StackPanel>
+                </Border>
+
+                <!-- 4. 按键输入与焦点策略卡片 -->
                 <Border Margin="0,0,0,12"
                         Padding="18"
                         Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
