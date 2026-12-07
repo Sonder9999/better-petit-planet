@@ -253,12 +253,6 @@ public partial class StarfriendMarketPageViewModel : ObservableObject, IDisposab
 
         _ = LoadOfficialLogoAsync();
 
-        // 若尚未配置 Cookie，尝试从程序同级或父级目录自动探测 act.mihoyo.com_cookies.json
-        if (!_marketService.HasConfiguredCookie)
-        {
-            TryAutoDetectLocalCookieFile();
-        }
-
         if (_marketService.HasConfiguredCookie)
         {
             CookieStatusText = "已加载本地 Cookie 配置";
@@ -269,34 +263,6 @@ public partial class StarfriendMarketPageViewModel : ObservableObject, IDisposab
         {
             IsCookiePanelExpanded = true;
             UpdateEmptyState();
-        }
-    }
-
-    private void TryAutoDetectLocalCookieFile()
-    {
-        string baseDir = AppContext.BaseDirectory;
-        string[] candidates =
-        [
-            Path.Combine(baseDir, "act.mihoyo.com_cookies.json"),
-            Path.Combine(baseDir, "config", "act.mihoyo.com_cookies.json"),
-            Path.Combine(baseDir, "data", "act.mihoyo.com_cookies.json"),
-            Path.GetFullPath(Path.Combine(baseDir, "..", "act.mihoyo.com_cookies.json")),
-            Path.GetFullPath(Path.Combine(baseDir, "..", "..", "act.mihoyo.com_cookies.json")),
-            Path.GetFullPath(Path.Combine(baseDir, "..", "..", "..", "..", "..", "act.mihoyo.com_cookies.json"))
-        ];
-
-        foreach (string path in candidates)
-        {
-            if (File.Exists(path))
-            {
-                var parsed = MarketCookieParser.ParseFromFile(path);
-                if (parsed.IsValid && parsed.HasAuthToken)
-                {
-                    _marketService.ApplyCookie(File.ReadAllText(path), path);
-                    _logger?.LogInformation("自动探测并加载了本地 Cookie 文件: {Path}", path);
-                    return;
-                }
-            }
         }
     }
 
