@@ -329,6 +329,33 @@ if ($PackageRelease) {
         $packages.musicSkins = Build-AssetEntry -FilePath $SkinsZipPath -TargetSubPath "data/music-skins" -AssetVersion $AppVersion
     }
 
+    # Package all-in-one portable zip (ready to extract and run: app + runtime + OCR models + 3 songs + music skins)
+    $PortableExcludes = @(
+        "config/",
+        "data/logs/",
+        "data/diagnostics/",
+        "data/cache/",
+        "data/map_scanner/",
+        "Assets/MusicOverlay/Reference/"
+    )
+    $PortableZipPath = Join-Path $DistDir "BetterPetitPlanet-$Tag-win-x64.zip"
+    New-FilteredZipFromDirectory -SourceDir $ReleaseDir -ZipPath $PortableZipPath -ExcludePrefixes $PortableExcludes -Predicate {
+        param($r)
+        -not ($r.EndsWith(".pdb", [System.StringComparison]::OrdinalIgnoreCase) -or $r.EndsWith(".old", [System.StringComparison]::OrdinalIgnoreCase))
+    }
+
+    # Copy standalone OCR models and setup_dev_assets.ps1 for developer convenience
+    foreach ($modelName in @("ch_PP-OCRv3_rec_infer.onnx", "ch_PP-OCRv3_det_infer.onnx")) {
+        $modelFile = Join-Path $ModelDestDir $modelName
+        if (Test-Path $modelFile) {
+            Copy-Item -Path $modelFile -Destination (Join-Path $DistDir $modelName) -Force
+        }
+    }
+    $DevSetupScript = Join-Path $ProjectRoot "setup_dev_assets.ps1"
+    if (Test-Path $DevSetupScript) {
+        Copy-Item -Path $DevSetupScript -Destination (Join-Path $DistDir "setup_dev_assets.ps1") -Force
+    }
+
     $manifest = [ordered]@{
         schemaVersion = 1
         version       = $AppVersion

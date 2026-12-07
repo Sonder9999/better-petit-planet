@@ -11,7 +11,7 @@
 
 [CmdletBinding()]
 param(
-    [string]$Tag = "v0.2.0",
+    [string]$Tag = "v0.3.0",
     [string]$Repo = "Sonder9999/better-petit-planet",
     [string]$SampleDir = "../../pick_images",
     [string]$Mirror = "",
