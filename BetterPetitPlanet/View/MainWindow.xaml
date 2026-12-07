@@ -199,5 +199,9 @@
                 </ui:NavigationViewItem>
             </ui:NavigationView.FooterMenuItems>
         </ui:NavigationView>
+
+        <ui:ContentDialogHost x:Name="RootContentDialog"
+                              Grid.Row="0"
+                              Grid.RowSpan="2" />
     </Grid>
 </ui:FluentWindow>

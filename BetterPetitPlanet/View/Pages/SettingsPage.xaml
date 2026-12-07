@@ -280,6 +280,26 @@
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
                         <StackPanel>
+                            <TextBlock FontWeight="Medium" Text="启动时自动检查更新" />
+                            <TextBlock Margin="0,3,0,0"
+                                       FontSize="12"
+                                       Foreground="{DynamicResource TextFillColorTertiaryBrush}"
+                                       Text="开启后每次启动自动在后台检测新版本，发现新版时弹窗提醒" />
+                        </StackPanel>
+                        <ui:ToggleSwitch Grid.Column="1"
+                                         Margin="0,0,8,0"
+                                         VerticalAlignment="Center"
+                                         IsChecked="{Binding AutoCheckUpdates, Mode=TwoWay}" />
+                    </Grid>
+
+                    <Separator Margin="-18,0" BorderThickness="0,1,0,0" />
+
+                    <Grid Margin="16">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel>
                             <TextBlock FontWeight="Medium" Text="启用国内镜像加速" />
                             <TextBlock Margin="0,3,0,0"
                                        FontSize="12"

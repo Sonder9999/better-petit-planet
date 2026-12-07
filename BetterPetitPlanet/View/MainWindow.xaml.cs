@@ -1,9 +1,13 @@
 using System;
 using System.ComponentModel;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using BetterPetitPlanet.Core.Config;
+using BetterPetitPlanet.Core.Services;
+using BetterPetitPlanet.UpdateCore;
 using BetterPetitPlanet.View.Pages;
 using BetterPetitPlanet.ViewModel;
 using Wpf.Ui;
@@ -14,6 +18,9 @@ namespace BetterPetitPlanet.View;
 
 public partial class MainWindow : FluentWindow, INavigationWindow
 {
+    private readonly IConfigService _configService;
+    private readonly UpdateService _updateService;
+    private bool _startupUpdateCheckTriggered;
     private ScrollViewer? _currentScrollViewer;
     private double _targetOffset;
     private double _inputVelocity;
@@ -34,9 +41,13 @@ public partial class MainWindow : FluentWindow, INavigationWindow
     public MainWindow(
         MainWindowViewModel viewModel,
         INavigationService navigationService,
-        INavigationViewPageProvider pageProvider)
+        INavigationViewPageProvider pageProvider,
+        IConfigService configService,
+        UpdateService updateService)
     {
         ViewModel = viewModel;
+        _configService = configService;
+        _updateService = updateService;
         DataContext = ViewModel;
 
         InitializeComponent();
@@ -52,7 +63,112 @@ public partial class MainWindow : FluentWindow, INavigationWindow
         {
             Navigate(typeof(HomePage));
             Activate();
+            if (!_startupUpdateCheckTriggered)
+            {
+                _startupUpdateCheckTriggered = true;
+                _ = CheckStartupUpdatesAsync();
+            }
         };
+    }
+
+    private async Task CheckStartupUpdatesAsync()
+    {
+        try
+        {
+            var general = _configService.Config.General;
+            if (!general.AutoCheckUpdates)
+            {
+                return;
+            }
+
+            // Delay slightly so HomePage finishes initial render before any dialog appears.
+            await Task.Delay(1200).ConfigureAwait(false);
+            var result = await _updateService.CheckForUpdatesAsync().ConfigureAwait(false);
+            if (result.Status != UpdateCheckStatus.UpdateAvailable || result.Manifest is null)
+            {
+                return;
+            }
+
+            var targetVersion = result.Manifest.Version.TrimStart('v', 'V');
+            var skippedVersion = general.SkippedUpdateVersion?.TrimStart('v', 'V');
+            if (string.Equals(targetVersion, skippedVersion, StringComparison.OrdinalIgnoreCase))
+            {
+                return;
+            }
+
+            await Dispatcher.InvokeAsync(async () =>
+            {
+                if (!IsLoaded)
+                {
+                    return;
+                }
+
+                var currentVersion = _updateService.CurrentVersion.TrimStart('v', 'V');
+                var notes = string.IsNullOrWhiteSpace(result.Manifest.ReleaseNotes)
+                    ? "包含最新功能改进与问题修复。"
+                    : result.Manifest.ReleaseNotes.Trim();
+
+                var contentPanel = new StackPanel { MaxWidth = 440 };
+                contentPanel.Children.Add(new System.Windows.Controls.TextBlock
+                {
+                    Text = $"当前版本：v{currentVersion}  ->  最新版本：v{targetVersion}",
+                    FontWeight = FontWeights.SemiBold,
+                    Margin = new Thickness(0, 0, 0, 8),
+                    TextWrapping = TextWrapping.Wrap
+                });
+                contentPanel.Children.Add(new System.Windows.Controls.TextBlock
+                {
+                    Text = notes,
+                    Margin = new Thickness(0, 0, 0, 10),
+                    TextWrapping = TextWrapping.Wrap
+                });
+                contentPanel.Children.Add(new System.Windows.Controls.TextBlock
+                {
+                    Text = "升级将自动保留 config 配置、个人曲谱与皮肤，无需手动卸载旧版。",
+                    FontSize = 12,
+                    Opacity = 0.72,
+                    TextWrapping = TextWrapping.Wrap
+                });
+
+                var dialog = new ContentDialog(RootContentDialog)
+                {
+                    Title = $"发现新版本 v{targetVersion}",
+                    Content = contentPanel,
+                    PrimaryButtonText = "立即更新",
+                    SecondaryButtonText = "跳过此版本",
+                    CloseButtonText = "稍后提醒",
+                    DefaultButton = ContentDialogButton.Primary
+                };
+
+                var dialogResult = await dialog.ShowAsync();
+                if (dialogResult == ContentDialogResult.Primary)
+                {
+                    if (_updateService.TryLaunchUpdater(out var error))
+                    {
+                        Application.Current?.Shutdown();
+                    }
+                    else if (!string.IsNullOrWhiteSpace(error))
+                    {
+                        var errorDialog = new ContentDialog(RootContentDialog)
+                        {
+                            Title = "无法启动更新器",
+                            Content = error,
+                            CloseButtonText = "确定"
+                        };
+                        await errorDialog.ShowAsync();
+                    }
+                }
+                else if (dialogResult == ContentDialogResult.Secondary)
+                {
+                    _configService.Config.General.SkippedUpdateVersion = targetVersion;
+                    _configService.Save();
+                }
+            });
+        }
+        catch
+        {
+            // Startup update check is best-effort and must never interrupt normal launch.
+        }
     }
 
     private void OnGlobalPreviewMouseWheel(object sender, MouseWheelEventArgs e)

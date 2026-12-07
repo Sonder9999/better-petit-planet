@@ -87,6 +87,8 @@ public sealed class GeneralConfig
     public bool UseUpdateMirror { get; set; } = true;
     /// <summary>Optional override URL or local path for manifest.json (empty uses GitHub latest release).</summary>
     public string CustomManifestUrl { get; set; } = string.Empty;
+    /// <summary>Version skipped by user in startup update prompt.</summary>
+    public string SkippedUpdateVersion { get; set; } = string.Empty;
 }
 
 public sealed class AutoPickConfig
