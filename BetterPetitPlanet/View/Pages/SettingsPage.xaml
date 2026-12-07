@@ -219,6 +219,102 @@
                            Content="打开日志文件夹"
                            Icon="{ui:SymbolIcon FolderOpen24}" />
             </ui:CardControl>
+
+            <!-- 应用更新 -->
+            <ui:CardExpander Margin="0,0,0,12"
+                             ContentPadding="0"
+                             Icon="{ui:SymbolIcon ArrowSync24}"
+                             IsExpanded="True">
+                <ui:CardExpander.Header>
+                    <Grid>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+                        <TextBlock Grid.Row="0"
+                                   FontSize="14"
+                                   FontWeight="Medium"
+                                   Text="应用更新与安装器" />
+                        <TextBlock Grid.Row="1"
+                                   Margin="0,3,0,0"
+                                   FontSize="12"
+                                   Foreground="{DynamicResource TextFillColorTertiaryBrush}"
+                                   Text="{Binding CurrentVersionLabel}" />
+                    </Grid>
+                </ui:CardExpander.Header>
+
+                <StackPanel>
+                    <Grid Margin="16">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel VerticalAlignment="Center">
+                            <TextBlock FontWeight="Medium" Text="版本检查状态" />
+                            <TextBlock Margin="0,3,12,0"
+                                       FontSize="12"
+                                       Foreground="{DynamicResource TextFillColorTertiaryBrush}"
+                                       Text="{Binding UpdateStatusText}"
+                                       TextWrapping="Wrap" />
+                        </StackPanel>
+                        <StackPanel Grid.Column="1"
+                                    VerticalAlignment="Center"
+                                    Orientation="Horizontal">
+                            <ui:Button Margin="0,0,8,0"
+                                       Command="{Binding CheckForUpdatesCommand}"
+                                       Content="检查更新"
+                                       Icon="{ui:SymbolIcon ArrowSync24}" />
+                            <ui:Button Appearance="Primary"
+                                       Command="{Binding LaunchUpdaterCommand}"
+                                       Content="立即更新"
+                                       Icon="{ui:SymbolIcon ArrowDownload24}"
+                                       IsEnabled="{Binding CanApplyUpdate}" />
+                        </StackPanel>
+                    </Grid>
+
+                    <Separator Margin="-18,0" BorderThickness="0,1,0,0" />
+
+                    <Grid Margin="16">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel>
+                            <TextBlock FontWeight="Medium" Text="启用国内镜像加速" />
+                            <TextBlock Margin="0,3,0,0"
+                                       FontSize="12"
+                                       Foreground="{DynamicResource TextFillColorTertiaryBrush}"
+                                       Text="优先通过国内镜像拉取 GitHub Release 资源，失败时自动回退官方直连" />
+                        </StackPanel>
+                        <ui:ToggleSwitch Grid.Column="1"
+                                         Margin="0,0,8,0"
+                                         VerticalAlignment="Center"
+                                         IsChecked="{Binding UseUpdateMirror, Mode=TwoWay}" />
+                    </Grid>
+
+                    <Separator Margin="-18,0" BorderThickness="0,1,0,0" />
+
+                    <Grid Margin="16">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel>
+                            <TextBlock FontWeight="Medium" Text="自定义更新清单地址（可选）" />
+                            <TextBlock Margin="0,3,12,0"
+                                       FontSize="12"
+                                       Foreground="{DynamicResource TextFillColorTertiaryBrush}"
+                                       Text="留空默认使用 GitHub 最新 Release；发版前可填入本地 manifest.json 路径进行预览测试"
+                                       TextWrapping="Wrap" />
+                        </StackPanel>
+                        <ui:TextBox Grid.Column="1"
+                                    Width="240"
+                                    Margin="0,0,8,0"
+                                    PlaceholderText="留空使用默认 Release"
+                                    Text="{Binding CustomManifestUrl, Mode=TwoWay}" />
+                    </Grid>
+                </StackPanel>
+            </ui:CardExpander>
         </StackPanel>
     </ScrollViewer>
 </Page>

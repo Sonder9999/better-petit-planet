@@ -22,4 +22,10 @@
   <Project Path="BetterPetitPlanet.WindowsInput/BetterPetitPlanet.WindowsInput.csproj">
     <Platform Project="x64" />
   </Project>
+  <Project Path="BetterPetitPlanet.UpdateCore/BetterPetitPlanet.UpdateCore.csproj">
+    <Platform Project="x64" />
+  </Project>
+  <Project Path="BetterPetitPlanet.Updater/BetterPetitPlanet.Updater.csproj">
+    <Platform Project="x64" />
+  </Project>
 </Solution>

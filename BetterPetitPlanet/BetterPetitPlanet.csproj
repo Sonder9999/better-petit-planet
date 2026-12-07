@@ -45,6 +45,7 @@
 		<ProjectReference Include="..\BetterPetitPlanet.MusicOverlay.Gpu\BetterPetitPlanet.MusicOverlay.Gpu.csproj" />
 		<ProjectReference Include="..\BetterPetitPlanet.HotkeyCapture\BetterPetitPlanet.HotkeyCapture.csproj" />
 		<ProjectReference Include="..\BetterPetitPlanet.WindowsInput\BetterPetitPlanet.WindowsInput.csproj" />
+		<ProjectReference Include="..\BetterPetitPlanet.UpdateCore\BetterPetitPlanet.UpdateCore.csproj" />
 	</ItemGroup>
 
 	<ItemGroup>

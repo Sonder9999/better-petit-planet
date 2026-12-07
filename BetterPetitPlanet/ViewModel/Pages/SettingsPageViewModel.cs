@@ -2,8 +2,11 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Threading.Tasks;
+using System.Windows;
 using BetterPetitPlanet.Core.Config;
 using BetterPetitPlanet.Core.Services;
+using BetterPetitPlanet.UpdateCore;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 
@@ -13,6 +16,7 @@ public partial class SettingsPageViewModel : ObservableObject
 {
     private readonly IConfigService _configService;
     private readonly IThemeService _themeService;
+    private readonly UpdateService _updateService;
     private readonly MainWindowViewModel _mainWindowViewModel;
     private readonly HomePageViewModel _homePageViewModel;
     private readonly bool _isInitializing;
@@ -38,16 +42,38 @@ public partial class SettingsPageViewModel : ObservableObject
     [ObservableProperty]
     private bool _enableHomeDynamicBackground = false;
 
+    [ObservableProperty]
+    private bool _autoCheckUpdates = true;
+
+    [ObservableProperty]
+    private bool _useUpdateMirror = true;
+
+    [ObservableProperty]
+    private string _customManifestUrl = string.Empty;
+
+    [ObservableProperty]
+    private string _updateStatusText = "点击「检查更新」获取最新版本信息";
+
+    [ObservableProperty]
+    private bool _isCheckingUpdate;
+
+    [ObservableProperty]
+    private bool _canApplyUpdate;
+
+    public string CurrentVersionLabel => $"当前版本：v{_updateService.CurrentVersion.TrimStart('v', 'V')}";
+
     public string CurrentThemePreviewLabel => $"当前生效：{_themeService.EffectiveThemeDisplayLabel}";
 
     public SettingsPageViewModel(
         IConfigService configService,
         IThemeService themeService,
+        UpdateService updateService,
         MainWindowViewModel mainWindowViewModel,
         HomePageViewModel homePageViewModel)
     {
         _configService = configService;
         _themeService = themeService;
+        _updateService = updateService;
         _mainWindowViewModel = mainWindowViewModel;
         _homePageViewModel = homePageViewModel;
 
@@ -59,9 +85,45 @@ public partial class SettingsPageViewModel : ObservableObject
         _selectedBackdrop = string.IsNullOrWhiteSpace(general.WindowBackdrop) ? "Mica" : general.WindowBackdrop;
         _showBetaFeatures = general.ShowBetaFeatures;
         _enableHomeDynamicBackground = general.EnableHomeDynamicBackground;
+        _autoCheckUpdates = general.AutoCheckUpdates;
+        _useUpdateMirror = general.UseUpdateMirror;
+        _customManifestUrl = general.CustomManifestUrl;
         _isInitializing = false;
 
         _themeService.ThemeChanged += (_, _) => OnPropertyChanged(nameof(CurrentThemePreviewLabel));
+    }
+
+    [RelayCommand]
+    private async Task CheckForUpdatesAsync()
+    {
+        if (IsCheckingUpdate) return;
+        IsCheckingUpdate = true;
+        CanApplyUpdate = false;
+        UpdateStatusText = "正在检查更新...";
+
+        try
+        {
+            var result = await _updateService.CheckForUpdatesAsync();
+            UpdateStatusText = result.Message ?? "检查完成";
+            CanApplyUpdate = result.Status == UpdateCheckStatus.UpdateAvailable;
+        }
+        finally
+        {
+            IsCheckingUpdate = false;
+        }
+    }
+
+    [RelayCommand]
+    private void LaunchUpdater()
+    {
+        if (_updateService.TryLaunchUpdater(out var error))
+        {
+            Application.Current?.Shutdown();
+        }
+        else if (!string.IsNullOrWhiteSpace(error))
+        {
+            UpdateStatusText = error;
+        }
     }
 
     [RelayCommand]
@@ -118,6 +180,27 @@ public partial class SettingsPageViewModel : ObservableObject
         _configService.Config.General.EnableHomeDynamicBackground = value;
         _configService.Save();
         _homePageViewModel.IsDynamicBackgroundEnabled = value;
+    }
+
+    partial void OnAutoCheckUpdatesChanged(bool value)
+    {
+        if (_isInitializing) return;
+        _configService.Config.General.AutoCheckUpdates = value;
+        _configService.Save();
+    }
+
+    partial void OnUseUpdateMirrorChanged(bool value)
+    {
+        if (_isInitializing) return;
+        _configService.Config.General.UseUpdateMirror = value;
+        _configService.Save();
+    }
+
+    partial void OnCustomManifestUrlChanged(string value)
+    {
+        if (_isInitializing) return;
+        _configService.Config.General.CustomManifestUrl = value?.Trim() ?? string.Empty;
+        _configService.Save();
     }
 
     private void ApplyAndSaveTheme()

@@ -4,6 +4,7 @@ obj/
 publish/
 [Dd]ebug/
 [Rr]elease/
+release-dist/
 *.zip
 *.user
 *.suo
@@ -26,6 +27,7 @@ data/cache/
 data/validation/
 data/*.db
 config/config.json
+config/install-state.json
 
 # Test Artifacts & Local Fixtures
 Test/**/Validation/

@@ -1,26 +1,46 @@
 # BetterPetitPlanet Release Publish Script
+# Default: builds local preview into ./release (fast local iteration).
+# With -PackageRelease: additionally builds ./release-dist with GitHub Release assets
+#   (BetterPetitPlanet-Installer.exe, app.zip, ocr-models.zip, songs.zip, music-skins.zip, manifest.json).
 [CmdletBinding()]
 param(
     [string]$CondaPrefix = $env:CONDA_PREFIX,
-    [string]$CustomOcrModelDirectory = $null
+    [string]$CustomOcrModelDirectory = $null,
+    [switch]$PackageRelease,
+    [switch]$LocalManifest,
+    [string]$Repo = "Sonder9999/better-petit-planet",
+    [string]$Tag = "",
+    [string]$ReleaseNotes = ""
 )
 
 $ErrorActionPreference = "Stop"
 
 $ProjectRoot = $PSScriptRoot
 $ReleaseDir = Join-Path $ProjectRoot "release"
+$DistDir = Join-Path $ProjectRoot "release-dist"
 $ProjectPath = Join-Path $ProjectRoot "BetterPetitPlanet\BetterPetitPlanet.csproj"
+$UpdaterProjectPath = Join-Path $ProjectRoot "BetterPetitPlanet.Updater\BetterPetitPlanet.Updater.csproj"
 $SongsSource = Join-Path $ProjectRoot "data\songs"
 $SongsDest = Join-Path $ReleaseDir "data\songs"
 $TargetExe = Join-Path $ReleaseDir "BetterPetitPlanet.exe"
 
+# Read version from BetterPetitPlanet.csproj
+[xml]$csprojXml = Get-Content -Path $ProjectPath -Raw
+$AppVersion = ($csprojXml.Project.PropertyGroup | ForEach-Object { $_.Version } | Where-Object { $_ } | Select-Object -First 1)
+if ([string]::IsNullOrWhiteSpace($AppVersion)) {
+    $AppVersion = "0.2.0"
+}
+if ([string]::IsNullOrWhiteSpace($Tag)) {
+    $Tag = "v$AppVersion"
+}
+
 Write-Host "==================================================" -ForegroundColor Cyan
-Write-Host "Compiling and publishing BetterPetitPlanet (Win-x64 Release)..." -ForegroundColor Cyan
+Write-Host "Compiling and publishing BetterPetitPlanet v$AppVersion (Win-x64 Release)..." -ForegroundColor Cyan
 Write-Host "==================================================" -ForegroundColor Cyan
 
 # 0. If files in release are locked by a running instance, rename them to .old
 if (Test-Path $ReleaseDir) {
-    @("BetterPetitPlanet.exe", "BetterPetitPlanet.dll", "BetterPetitPlanet.MusicOverlay.Gpu.dll", "BetterPetitPlanet.GameCapture.dll", "BetterPetitPlanet.HotkeyCapture.dll", "BetterPetitPlanet.WindowsInput.dll") | ForEach-Object {
+    @("BetterPetitPlanet.exe", "BetterPetitPlanet.dll", "BetterPetitPlanet.MusicOverlay.Gpu.dll", "BetterPetitPlanet.GameCapture.dll", "BetterPetitPlanet.HotkeyCapture.dll", "BetterPetitPlanet.WindowsInput.dll", "BetterPetitPlanet.UpdateCore.dll", "BetterPetitPlanet.Updater.exe") | ForEach-Object {
         $filePath = Join-Path $ReleaseDir $PSItem
         if (Test-Path $filePath) {
             try {
@@ -36,7 +56,7 @@ if (Test-Path $ReleaseDir) {
     }
 }
 
-# 1. Self-contained + ReadyToRun ahead-of-time machine code compilation
+# 1. Self-contained + ReadyToRun ahead-of-time machine code compilation for main app
 dotnet publish $ProjectPath `
     -c Release `
     -r win-x64 `
@@ -45,8 +65,35 @@ dotnet publish $ProjectPath `
     -o $ReleaseDir
 
 if ($LASTEXITCODE -ne 0) {
-    Write-Host "Publish failed with error code $LASTEXITCODE" -ForegroundColor Red
+    Write-Host "Main app publish failed with error code $LASTEXITCODE" -ForegroundColor Red
     exit $LASTEXITCODE
+}
+
+# 1.1 Publish lightweight single-file Updater/Installer
+$UpdaterTempDir = Join-Path $ProjectRoot ".temp_assets\updater-publish"
+if (Test-Path $UpdaterTempDir) {
+    Remove-Item -Path $UpdaterTempDir -Recurse -Force -ErrorAction SilentlyContinue
+}
+Write-Host "Publishing single-file BetterPetitPlanet.Updater.exe..." -ForegroundColor Cyan
+dotnet publish $UpdaterProjectPath `
+    -c Release `
+    -r win-x64 `
+    --self-contained true `
+    -p:PublishSingleFile=true `
+    -p:EnableCompressionInSingleFile=true `
+    -p:IncludeNativeLibrariesForSelfExtract=true `
+    -p:DebugType=None `
+    -p:DebugSymbols=false `
+    -o $UpdaterTempDir
+
+if ($LASTEXITCODE -ne 0) {
+    Write-Host "Updater publish failed with error code $LASTEXITCODE" -ForegroundColor Red
+    exit $LASTEXITCODE
+}
+
+$PublishedUpdaterExe = Join-Path $UpdaterTempDir "BetterPetitPlanet.Updater.exe"
+if (Test-Path $PublishedUpdaterExe) {
+    Copy-Item -Path $PublishedUpdaterExe -Destination (Join-Path $ReleaseDir "BetterPetitPlanet.Updater.exe") -Force
 }
 
 # 2. Copy selected songs (dao_xiang.json, one_last_kiss.json, and see_you_again.json for release)
@@ -127,6 +174,136 @@ foreach ($modelName in @("ch_PP-OCRv3_rec_infer.onnx", "ch_PP-OCRv3_det_infer.on
     } else {
         Write-Host "Warning: OCR model $modelName not found in search paths; skipping." -ForegroundColor DarkYellow
     }
+}
+
+# 4. Optional: package GitHub Release assets + manifest.json into ./release-dist
+if ($PackageRelease) {
+    Write-Host ""
+    Write-Host "==================================================" -ForegroundColor Cyan
+    Write-Host "Packaging GitHub Release assets into $DistDir ..." -ForegroundColor Cyan
+    Write-Host "==================================================" -ForegroundColor Cyan
+
+    Add-Type -AssemblyName System.IO.Compression
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+
+    if (Test-Path $DistDir) {
+        Remove-Item -Path $DistDir -Recurse -Force
+    }
+    New-Item -ItemType Directory -Path $DistDir -Force | Out-Null
+
+    function New-ZipFromDirectory {
+        param(
+            [string]$SourceDir,
+            [string]$ZipPath,
+            [string[]]$ExcludePrefixes = @()
+        )
+        if (Test-Path $ZipPath) { Remove-Item $ZipPath -Force }
+        $zip = [System.IO.Compression.ZipFile]::Open($ZipPath, [System.IO.Compression.ZipArchiveMode]::Create)
+        try {
+            $baseLen = $SourceDir.TrimEnd('\', '/').Length + 1
+            Get-ChildItem -Path $SourceDir -Recurse -File | ForEach-Object {
+                $rel = $_.FullName.Substring($baseLen).Replace('\', '/')
+                foreach ($prefix in $ExcludePrefixes) {
+                    if ($rel.StartsWith($prefix, [System.StringComparison]::OrdinalIgnoreCase)) {
+                        return
+                    }
+                }
+                [System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile(
+                    $zip, $_.FullName, $rel, [System.IO.Compression.CompressionLevel]::Optimal) | Out-Null
+            }
+        } finally {
+            $zip.Dispose()
+        }
+    }
+
+    function Build-AssetEntry {
+        param(
+            [string]$FilePath,
+            [string]$TargetSubPath,
+            [string]$AssetVersion
+        )
+        $fileInfo = Get-Item $FilePath
+        $sha = (Get-FileHash -Path $FilePath -Algorithm SHA256).Hash.ToLowerInvariant()
+        $url = if ($LocalManifest) {
+            $fileInfo.Name
+        } else {
+            "https://github.com/$Repo/releases/download/$Tag/$($fileInfo.Name)"
+        }
+        return [ordered]@{
+            fileName      = $fileInfo.Name
+            url           = $url
+            sha256        = $sha
+            sizeBytes     = $fileInfo.Length
+            version       = $AssetVersion
+            targetSubPath = $TargetSubPath
+        }
+    }
+
+    # Copy standalone Installer exe
+    $InstallerDistExe = Join-Path $DistDir "BetterPetitPlanet-Installer.exe"
+    Copy-Item -Path $PublishedUpdaterExe -Destination $InstallerDistExe -Force
+
+    # Package app.zip (excluding user config/logs and separately managed OCR/songs/skins)
+    $AppZipPath = Join-Path $DistDir "app.zip"
+    New-ZipFromDirectory -SourceDir $ReleaseDir -ZipPath $AppZipPath -ExcludePrefixes @(
+        "config/",
+        "data/logs/",
+        "data/diagnostics/",
+        "data/cache/",
+        "data/map_scanner/",
+        "data/songs/",
+        "data/music-skins/",
+        "Assets/Models/Ocr/"
+    )
+
+    $packages = [ordered]@{
+        app = Build-AssetEntry -FilePath $AppZipPath -TargetSubPath "" -AssetVersion $AppVersion
+    }
+
+    # Package ocr-models.zip
+    if ((Test-Path $ModelDestDir) -and (Get-ChildItem -Path $ModelDestDir -Filter "*.onnx" -ErrorAction SilentlyContinue).Count -gt 0) {
+        $OcrZipPath = Join-Path $DistDir "ocr-models.zip"
+        New-ZipFromDirectory -SourceDir $ModelDestDir -ZipPath $OcrZipPath
+        $packages.ocrModels = Build-AssetEntry -FilePath $OcrZipPath -TargetSubPath "Assets/Models/Ocr" -AssetVersion "ppocr-v3"
+    }
+
+    # Package songs.zip
+    if (Test-Path $SongsDest) {
+        $SongsZipPath = Join-Path $DistDir "songs.zip"
+        New-ZipFromDirectory -SourceDir $SongsDest -ZipPath $SongsZipPath
+        $packages.songs = Build-AssetEntry -FilePath $SongsZipPath -TargetSubPath "data/songs" -AssetVersion $AppVersion
+    }
+
+    # Package music-skins.zip
+    if (Test-Path $SkinsDest) {
+        $SkinsZipPath = Join-Path $DistDir "music-skins.zip"
+        New-ZipFromDirectory -SourceDir $SkinsDest -ZipPath $SkinsZipPath
+        $packages.musicSkins = Build-AssetEntry -FilePath $SkinsZipPath -TargetSubPath "data/music-skins" -AssetVersion $AppVersion
+    }
+
+    $manifest = [ordered]@{
+        schemaVersion = 1
+        version       = $AppVersion
+        tag           = $Tag
+        publishedAt   = (Get-Date).ToString("o")
+        releaseNotes  = if ([string]::IsNullOrWhiteSpace($ReleaseNotes)) { "BetterPetitPlanet $Tag 发布包" } else { $ReleaseNotes }
+        mirrors       = @("https://ghfast.top/", "https://gh-proxy.com/")
+        packages      = $packages
+    }
+
+    $ManifestPath = Join-Path $DistDir "manifest.json"
+    $manifest | ConvertTo-Json -Depth 6 | Set-Content -Path $ManifestPath -Encoding UTF8
+
+    Write-Host "Release distribution assets generated in: $DistDir" -ForegroundColor Green
+    Get-ChildItem -Path $DistDir | ForEach-Object {
+        $mb = [math]::Round($_.Length / 1MB, 2)
+        Write-Host "  - $($_.Name) ($mb MB)" -ForegroundColor White
+    }
+}
+
+# Clean updater temp dir
+if (Test-Path $UpdaterTempDir) {
+    Remove-Item -Path $UpdaterTempDir -Recurse -Force -ErrorAction SilentlyContinue
 }
 
 Write-Host "==================================================" -ForegroundColor Green

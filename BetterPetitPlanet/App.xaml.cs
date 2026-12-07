@@ -118,6 +118,7 @@ public partial class App : Application
             // Core & Process
             services.AddSingleton<IConfigService, ConfigService>();
             services.AddSingleton<BetterPetitPlanet.Core.Services.IThemeService, BetterPetitPlanet.Core.Services.ThemeService>();
+            services.AddSingleton<BetterPetitPlanet.Core.Services.UpdateService>();
             services.AddSingleton<GameProcessDetector>();
             services.AddSingleton<BetterPetitPlanet.Core.Web.OfficialCoverService>();
             services.AddSingleton<TaskTriggerDispatcher>();

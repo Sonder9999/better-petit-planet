@@ -81,6 +81,12 @@ public sealed class GeneralConfig
     /// Default false: official video is 5000x2160 H.264 (>4096px DXVA2 cap), which may cause UI stutter in WPF MediaElement.
     /// </summary>
     public bool EnableHomeDynamicBackground { get; set; } = false;
+    /// <summary>Check for updates automatically when opening settings or starting the app.</summary>
+    public bool AutoCheckUpdates { get; set; } = true;
+    /// <summary>Use domestic GitHub mirror acceleration when checking or downloading updates.</summary>
+    public bool UseUpdateMirror { get; set; } = true;
+    /// <summary>Optional override URL or local path for manifest.json (empty uses GitHub latest release).</summary>
+    public string CustomManifestUrl { get; set; } = string.Empty;
 }
 
 public sealed class AutoPickConfig
