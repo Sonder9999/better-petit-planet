@@ -17,6 +17,9 @@ internal static class ReferenceFrameStore
     private static readonly LinkedList<Entry> Lru = new();
     private static readonly Dictionary<string, ZipArchive> Archives = [];
     private static readonly Dictionary<string, BitmapSource> Atlases = [];
+    private static readonly Dictionary<string, BitmapSource> DirectBitmaps = [];
+    private static readonly LinkedList<string> DirectBitmapLru = new();
+    private const int MaxDirectBitmaps = 256;
     private static long _bytes;
     internal static long CachedBytes { get { lock (Gate) return _bytes; } }
 
@@ -113,7 +116,71 @@ internal static class ReferenceFrameStore
         }
     }
 
-    private static ReferencePixels? LoadFromAtlas(string atlasUrl, int frame)
+    /// <summary>
+    /// Fast frozen BitmapSource lookup for direct WPF DrawingContext.DrawImage rendering
+    /// without RenderTargetBitmap or CopyPixels readback.
+    /// </summary>
+    public static BitmapSource? GetBitmap(string atlasUrl, int frame)
+    {
+        if (frame < 0) return null;
+        string key = Path.GetFileNameWithoutExtension(atlasUrl) + "/" + frame.ToString("D4") + ".png";
+        lock (Gate)
+        {
+            if (DirectBitmaps.TryGetValue(key, out var cached))
+            {
+                return cached;
+            }
+
+            BitmapSource? bitmap = LoadBitmapFromAtlas(atlasUrl, frame);
+            if (bitmap == null)
+            {
+                string skin = Path.GetFileNameWithoutExtension(atlasUrl).Split('-')[0];
+                if (!Archives.TryGetValue(skin, out var archive))
+                {
+                    string zipPath = Path.Combine(MusicReferenceSkinCatalog.AssetRoot, "frames", skin + ".zip");
+                    if (File.Exists(zipPath))
+                    {
+                        if (Archives.Count >= 4)
+                        {
+                            foreach (var opened in Archives.Values) opened.Dispose();
+                            Archives.Clear();
+                        }
+                        Archives[skin] = archive = OpenZipReadOnly(zipPath);
+                    }
+                }
+
+                if (archive != null && archive.GetEntry(key) is { } entry)
+                {
+                    using var stream = entry.Open();
+                    var ms = new MemoryStream();
+                    stream.CopyTo(ms);
+                    ms.Position = 0;
+                    var img = new BitmapImage();
+                    img.BeginInit();
+                    img.CacheOption = BitmapCacheOption.OnLoad;
+                    img.StreamSource = ms;
+                    img.EndInit();
+                    img.Freeze();
+                    bitmap = img;
+                }
+            }
+
+            if (bitmap != null)
+            {
+                while (DirectBitmaps.Count >= MaxDirectBitmaps && DirectBitmapLru.Last is { } oldest)
+                {
+                    DirectBitmapLru.RemoveLast();
+                    DirectBitmaps.Remove(oldest.Value);
+                }
+                DirectBitmaps[key] = bitmap;
+                DirectBitmapLru.AddFirst(key);
+            }
+
+            return bitmap;
+        }
+    }
+
+    private static BitmapSource? LoadBitmapFromAtlas(string atlasUrl, int frame)
     {
         if (!Atlases.TryGetValue(atlasUrl, out var atlas))
         {
@@ -140,7 +207,13 @@ internal static class ReferenceFrameStore
 
         var cropped = new CroppedBitmap(atlas, new System.Windows.Int32Rect(col * frameSize, row * frameSize, frameSize, frameSize));
         cropped.Freeze();
-        return new ReferencePixels(cropped);
+        return cropped;
+    }
+
+    private static ReferencePixels? LoadFromAtlas(string atlasUrl, int frame)
+    {
+        var cropped = LoadBitmapFromAtlas(atlasUrl, frame);
+        return cropped != null ? new ReferencePixels(cropped) : null;
     }
 
     private static void StorePixelLru(string key, ReferencePixels pixels)
@@ -160,6 +233,8 @@ internal static class ReferenceFrameStore
             foreach (var archive in Archives.Values) archive.Dispose();
             Archives.Clear();
             Atlases.Clear();
+            DirectBitmaps.Clear();
+            DirectBitmapLru.Clear();
         }
     }
 }

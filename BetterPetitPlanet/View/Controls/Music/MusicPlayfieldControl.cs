@@ -45,11 +45,13 @@ public class MusicPlayfieldControl : FrameworkElement
     private double _lastWidth;
     private double _lastHeight;
     private double _lastPixelsPerDip;
+    private RectangleGeometry? _boundsClip;
 
     private readonly MusicEffectTimeline _effectTimeline = new();
-    private readonly Dictionary<PerformanceEvent, HoldEffectRenderer> _holdRenderers = new();
-    private readonly Dictionary<PerformanceEvent, ReferenceCompiledHoldRenderer> _compiledHoldRenderers = new();
-    private readonly Dictionary<MusicEffectTimeline.Hit, ReferenceHitRenderer> _referenceHitRenderers = new();
+    private readonly HashSet<string> _activeKeysBuffer = new(StringComparer.OrdinalIgnoreCase);
+    private readonly List<PerformanceEvent> _holdingNotesBuffer = new(8);
+    private readonly Dictionary<string, double> _singleKeyElapsedBuffer = new(1, StringComparer.OrdinalIgnoreCase);
+    private readonly string[] _singleKeyArrayBuffer = new string[1];
 
     public MusicOverlayLayoutConfig LayoutConfig { get; set; } = new();
     public MusicOverlayEffectsConfig EffectsConfig { get; set; } = new();
@@ -137,9 +139,6 @@ public class MusicPlayfieldControl : FrameworkElement
     {
         if (_wasLoaded && (!_isLoaded || !IsVisible)) return;
         _resourcesReleased = false;
-        _holdRenderers.Clear();
-        _compiledHoldRenderers.Clear();
-        _referenceHitRenderers.Clear();
         Skin = skin ?? MusicSkin.Default;
         SkinRenderDiagnostic = null;
         _tracksDirty = true;
@@ -162,9 +161,6 @@ public class MusicPlayfieldControl : FrameworkElement
         SkinRenderDiagnostic = null;
         _tracksDirty = true;
         _effectTimeline.Clear();
-        _holdRenderers.Clear();
-        _compiledHoldRenderers.Clear();
-        _referenceHitRenderers.Clear();
         using (_tracksVisual.RenderOpen()) { }
         using (_notesVisual.RenderOpen()) { }
         using (_feedbackVisual.RenderOpen()) { }
@@ -181,9 +177,6 @@ public class MusicPlayfieldControl : FrameworkElement
         ChartIndex = chartIndex;
         _tracksDirty = true;
         _effectTimeline.Clear();
-        _holdRenderers.Clear();
-        _compiledHoldRenderers.Clear();
-        _referenceHitRenderers.Clear();
     }
 
     public void UpdateSnapshot(MusicRenderSnapshot snapshot)
@@ -191,6 +184,13 @@ public class MusicPlayfieldControl : FrameworkElement
         using var diagnostic = MusicOverlayDiagnostics.Measure(MusicOverlayDiagnostics.Metric.SnapshotDrawMs);
         if (_diagnostic != null) System.Threading.Interlocked.Increment(ref _diagnostic.SnapshotDraws);
         AcceptSnapshot(snapshot);
+
+        // 播放/准备期间 CompositionTarget.Rendering 已按 VSync 驱动渲染，避免同一帧同步重画两次
+        if (_isRenderingHooked && !_tracksDirty && (snapshot.IsPlaying || snapshot.IsPreparing) &&
+            ActualWidth > 0 && ActualHeight > 0)
+        {
+            return;
+        }
 
         double w = ActualWidth > 0 ? ActualWidth : (_lastWidth > 0 ? _lastWidth : Width);
         double h = ActualHeight > 0 ? ActualHeight : (_lastHeight > 0 ? _lastHeight : Height);
@@ -219,7 +219,6 @@ public class MusicPlayfieldControl : FrameworkElement
             Trace.TraceWarning(SkinRenderDiagnostic);
             Skin = MusicSkin.Default;
             _tracksDirty = true;
-            _holdRenderers.Clear(); _compiledHoldRenderers.Clear(); _referenceHitRenderers.Clear();
             RenderSnapshotCore(snapshot, width, height);
         }
     }
@@ -266,23 +265,43 @@ public class MusicPlayfieldControl : FrameworkElement
             : Array.Empty<PerformanceEvent>();
         double effectTime = useSongClock ? displayTime : now;
         _effectTimeline.Update(snapshot, useSongClock ? visibleNotes : Array.Empty<PerformanceEvent>(), useSongClock, effectTime, duration);
-        var activeKeys = new HashSet<string>(snapshot.ActiveKeys, StringComparer.OrdinalIgnoreCase);
-        var holdingNotes = visibleNotes.Where(note => MusicChartIndex.GetNoteDuration(note) > 0 &&
-            activeKeys.Contains(note.Key) && displayTime >= note.TimeMs &&
-            displayTime < note.TimeMs + MusicChartIndex.GetNoteDuration(note)).ToArray();
-        foreach (var note in _holdRenderers.Keys.Except(holdingNotes).ToArray()) _holdRenderers.Remove(note);
-        foreach (var note in _compiledHoldRenderers.Keys.Except(holdingNotes).ToArray()) _compiledHoldRenderers.Remove(note);
-        foreach (var hit in _referenceHitRenderers.Keys.Except(_effectTimeline.Hits).ToArray()) _referenceHitRenderers.Remove(hit);
+
+        _activeKeysBuffer.Clear();
+        for (int i = 0; i < snapshot.ActiveKeys.Count; i++)
+        {
+            _activeKeysBuffer.Add(snapshot.ActiveKeys[i]);
+        }
+
+        _holdingNotesBuffer.Clear();
+        for (int i = 0; i < visibleNotes.Count; i++)
+        {
+            var note = visibleNotes[i];
+            int noteDuration = MusicChartIndex.GetNoteDuration(note);
+            if (noteDuration > 0 && _activeKeysBuffer.Contains(note.Key) &&
+                displayTime >= note.TimeMs && displayTime < note.TimeMs + noteDuration)
+            {
+                _holdingNotesBuffer.Add(note);
+            }
+        }
 
         MusicOverlayDiagnostics.Record(MusicOverlayDiagnostics.Metric.VisibleNotes, visibleNotes.Count);
         MusicOverlayDiagnostics.Record(MusicOverlayDiagnostics.Metric.ActiveHits, _effectTimeline.Hits.Count);
-        MusicOverlayDiagnostics.Record(MusicOverlayDiagnostics.Metric.ActiveHolds, holdingNotes.Length);
+        MusicOverlayDiagnostics.Record(MusicOverlayDiagnostics.Metric.ActiveHolds, _holdingNotesBuffer.Count);
+
         double pixelsPerDip = VisualTreeHelper.GetDpi(this).PixelsPerDip;
         if (_diagnostic != null) { _diagnostic.Width = width; _diagnostic.Height = height; _diagnostic.Dpi = pixelsPerDip; }
-        var boundsClip = new RectangleGeometry(new Rect(0, 0, width, height));
-        boundsClip.Freeze();
-        if (_tracksDirty || Math.Abs(_lastWidth - width) > .001 || Math.Abs(_lastHeight - height) > .001 ||
-            Math.Abs(_lastPixelsPerDip - pixelsPerDip) > .001)
+
+        bool sizeChanged = Math.Abs(_lastWidth - width) > .001 || Math.Abs(_lastHeight - height) > .001;
+        if (_boundsClip == null || sizeChanged)
+        {
+            _boundsClip = new RectangleGeometry(new Rect(0, 0, width, height));
+            _boundsClip.Freeze();
+        }
+        var boundsClip = _boundsClip;
+
+        // 静态背景与轨道仅在尺寸/DPI/皮肤变更时重绘，且始终保持可见，不再每帧复制到 DrawingGroup 或 RenderTargetBitmap
+        _tracksVisual.Opacity = 1;
+        if (_tracksDirty || sizeChanged || Math.Abs(_lastPixelsPerDip - pixelsPerDip) > .001)
         {
             using var dc = _tracksVisual.RenderOpen();
             dc.PushClip(boundsClip);
@@ -292,124 +311,97 @@ public class MusicPlayfieldControl : FrameworkElement
         }
         _lastWidth = width; _lastHeight = height; _lastPixelsPerDip = pixelsPerDip;
 
-        // Beams and ribbons are behind the source hold layer; the source flowers sit above it.
-        var beams = new DrawingGroup();
-        using (var dc = beams.Open())
-        {
-            MusicPlayfieldDrawing.DrawNotes(dc, visibleNotes, displayTime, FallDurationMs, width, height,
-                LayoutConfig, EffectsConfig, snapshot.ActiveKeys, Skin, drawSprites: false);
-            if (hasChart) PlayfieldTrackRenderer.DrawJudgePoints(dc, width, height, LayoutConfig, Skin);
-        }
-        DrawingGroup scene = beams;
-        bool sourceHolds = !Skin.IsCustom && EffectsConfig.HoldGlow && EffectsConfig.Intensity > 0 &&
-            holdingNotes.Length > 0 && HoldEffectRenderer.HasSource;
-        _tracksVisual.Opacity = sourceHolds ? 0 : 1;
-        if (sourceHolds)
-        {
-            scene = new DrawingGroup();
-            if (_tracksVisual.Drawing != null) scene.Children.Add(_tracksVisual.Drawing);
-            scene.Children.Add(beams);
-            double judgeY = MusicPlayfieldGeometry.GetJudgementY(height, LayoutConfig);
-            // Simultaneous chord notes share sprite generation, but each still
-            // composites against its own position and the preceding scene.
-            var preparedHolds = new Dictionary<double, ReferenceEffectChannels>();
-            foreach (var note in holdingNotes)
-            {
-                using var holdDiagnostic = MusicOverlayDiagnostics.Measure(MusicOverlayDiagnostics.Metric.HoldMs);
-                double laneX = MusicPlayfieldGeometry.GetLaneX(note.Key, width, LayoutConfig);
-                Rect rect;
-                System.Windows.Media.Imaging.BitmapSource? bitmap;
-                if (Skin.Reference?.Definition.HoldProfile is { } profile)
-                {
-                    if (!_compiledHoldRenderers.TryGetValue(note, out var compiled))
-                        _compiledHoldRenderers[note] = compiled = new ReferenceCompiledHoldRenderer(profile);
-                    double size = compiled.DisplaySize * width / 1920 * LayoutConfig.Scale * Skin.HitEffectScale;
-                    rect = new Rect(laneX - size / 2, judgeY - size / 2, size, size);
-                    double age = displayTime - note.TimeMs;
-                    bool reused = preparedHolds.TryGetValue(age, out var channels);
-                    bitmap = compiled.Render(scene, rect, age, EffectsConfig.Intensity, pixelsPerDip, reused ? channels : null);
-                    if (!reused) preparedHolds.Add(age, compiled.Channels);
-                }
-                else
-                {
-                    if (!_holdRenderers.TryGetValue(note, out var renderer))
-                        _holdRenderers[note] = renderer = new HoldEffectRenderer(FindNoteIndex(note),
-                            Skin.Reference?.Definition.HoldStyles.Select(style => new HoldParticleStyle(style.Texture,
-                                style.Size, style.LifeMs, style.IntervalMs, style.Opacity, style.Color, style.Motion, style.Blend == "add")).ToArray());
-                    rect = HoldEffectRenderer.Bounds(laneX, judgeY, width, LayoutConfig, Skin.HitEffectScale);
-                    bitmap = renderer.Render(scene, rect, displayTime - note.TimeMs, EffectsConfig.Intensity, pixelsPerDip);
-                }
-                if (bitmap == null) continue;
-                // The sprite compositor returns the already-composited backdrop. Exclude
-                // the replaced rectangle to preserve alpha on transparent overlays too.
-                var replacement = new DrawingGroup();
-                using (var dc = replacement.Open())
-                {
-                    var innerRect = new Rect(rect.X + 0.5, rect.Y + 0.5, Math.Max(0, rect.Width - 1), Math.Max(0, rect.Height - 1));
-                    dc.PushClip(new CombinedGeometry(GeometryCombineMode.Exclude, boundsClip, new RectangleGeometry(innerRect)));
-                    dc.DrawDrawing(scene); dc.Pop();
-                    dc.DrawImage(bitmap, rect);
-                }
-                scene = replacement;
-            }
-        }
+        double judgeY = MusicPlayfieldGeometry.GetJudgementY(height, LayoutConfig);
+
+        // 直接在 _notesVisual 中绘制长音光束、判定点、零回读长按粒子特效与音符（彻底消除 RenderTargetBitmap/CopyPixels/WritePixels）
         _notesVisual.Opacity = 1;
         using (var dc = _notesVisual.RenderOpen())
         {
             dc.PushClip(boundsClip);
-            dc.DrawDrawing(scene);
-            if (Skin.IsCustom && EffectsConfig.HoldGlow)
-                foreach (var note in holdingNotes)
-                    HoldEffectRenderer.DrawHoldingEffect(dc, MusicPlayfieldGeometry.GetLaneX(note.Key, width, LayoutConfig),
-                        MusicPlayfieldGeometry.GetJudgementY(height, LayoutConfig), displayTime - note.TimeMs,
-                        width, LayoutConfig, Skin, EffectsConfig.Intensity, MusicPlayfieldGeometry.GetLaneIndex(note.Key));
+            MusicPlayfieldDrawing.DrawNotes(dc, visibleNotes, displayTime, FallDurationMs, width, height,
+                LayoutConfig, EffectsConfig, snapshot.ActiveKeys, Skin, drawSprites: false);
+            if (hasChart) PlayfieldTrackRenderer.DrawJudgePoints(dc, width, height, LayoutConfig, Skin);
+
+            if (EffectsConfig.HoldGlow && EffectsConfig.Intensity > 0.001 && _holdingNotesBuffer.Count > 0)
+            {
+                for (int i = 0; i < _holdingNotesBuffer.Count; i++)
+                {
+                    var note = _holdingNotesBuffer[i];
+                    CustomHoldEffectRenderer.DrawHoldingEffect(
+                        dc,
+                        MusicPlayfieldGeometry.GetLaneX(note.Key, width, LayoutConfig),
+                        judgeY,
+                        displayTime - note.TimeMs,
+                        width,
+                        LayoutConfig,
+                        Skin,
+                        EffectsConfig.Intensity,
+                        MusicPlayfieldGeometry.GetLaneIndex(note.Key));
+                }
+            }
+
             MusicPlayfieldDrawing.DrawNotes(dc, visibleNotes, displayTime, FallDurationMs, width, height,
                 LayoutConfig, EffectsConfig, snapshot.ActiveKeys, Skin, drawBeams: false, drawSync: false);
             dc.Pop();
         }
+
         using (var dc = _feedbackVisual.RenderOpen())
         {
             dc.PushClip(boundsClip);
             if (Skin.Reference is { } reference)
             {
-                var complete = new DrawingGroup();
-                if (_tracksVisual.Opacity > 0 && _tracksVisual.Drawing != null) complete.Children.Add(_tracksVisual.Drawing);
-                complete.Children.Add(_notesVisual.Drawing);
-                DrawingGroup composite = complete;
-                var preparedHits = new Dictionary<int, ReferenceEffectChannels>();
-                if (EffectsConfig.HitBursts)
+                if (EffectsConfig.HitBursts && EffectsConfig.Intensity > 0.001)
+                {
+                    double size = reference.Definition.Hit.DisplaySize * width / 1920 * LayoutConfig.Scale * Skin.HitEffectScale;
+                    double opacity = Math.Clamp(EffectsConfig.Intensity, 0.0, 1.0);
                     foreach (var hit in _effectTimeline.Hits)
                     {
                         using var hitDiagnostic = MusicOverlayDiagnostics.Measure(MusicOverlayDiagnostics.Metric.HitMs);
-                        if (!_referenceHitRenderers.TryGetValue(hit, out var renderer))
-                            _referenceHitRenderers[hit] = renderer = new ReferenceHitRenderer();
-                        double size = reference.Definition.Hit.DisplaySize * width / 1920 * LayoutConfig.Scale * Skin.HitEffectScale;
+                        int frame = reference.Definition.Hit.FrameAt(effectTime - hit.StartMs);
+                        if (frame < 0) continue;
+
                         double x = MusicPlayfieldGeometry.GetLaneX(hit.Key, width, LayoutConfig);
-                        double y = MusicPlayfieldGeometry.GetJudgementY(height, LayoutConfig);
-                        var rect = new Rect(x - size / 2, y - size / 2, size, size);
-                        double age = effectTime - hit.StartMs;
-                        int frame = reference.Definition.Hit.FrameAt(age);
-                        bool reused = preparedHits.TryGetValue(frame, out var channels);
-                        var bitmap = renderer.Render(composite, rect, reference.Definition.Hit, age,
-                            EffectsConfig.Intensity, pixelsPerDip, reused ? channels : null);
-                        if (!reused && bitmap != null) preparedHits.Add(frame, renderer.Channels);
-                        if (bitmap != null) composite = ReferenceEffectSurface.Replace(composite, bitmap, rect, boundsClip);
+                        var rect = new Rect(x - size / 2, judgeY - size / 2, size, size);
+
+                        var normalBmp = ReferenceFrameStore.GetBitmap(reference.Definition.Hit.Url, frame);
+                        if (normalBmp != null)
+                        {
+                            dc.PushOpacity(opacity);
+                            dc.DrawImage(normalBmp, rect);
+                            dc.Pop();
+                        }
+
+                        if (reference.Definition.Hit.AdditiveUrl is { } lightUrl)
+                        {
+                            var lightBmp = ReferenceFrameStore.GetBitmap(lightUrl, frame);
+                            if (lightBmp != null)
+                            {
+                                dc.PushOpacity(opacity * 0.85);
+                                dc.DrawImage(lightBmp, rect);
+                                dc.Pop();
+                            }
+                        }
                     }
-                _tracksVisual.Opacity = 0; _notesVisual.Opacity = 0;
-                dc.DrawDrawing(composite);
+                }
+
                 if (hasChart) PlayfieldTrackRenderer.DrawLabels(dc, width, height, LayoutConfig, EffectsConfig, pixelsPerDip, Skin);
                 else
+                {
                     foreach (var hit in _effectTimeline.Hits)
-                        MusicPlayfieldDrawing.DrawFeedback(dc, new[] { hit.Key }, snapshot.ActiveManualKeys,
+                    {
+                        _singleKeyArrayBuffer[0] = hit.Key;
+                        MusicPlayfieldDrawing.DrawFeedback(dc, _singleKeyArrayBuffer, snapshot.ActiveManualKeys,
                             snapshot.ActiveAutomaticKeys, width, height, LayoutConfig, EffectsConfig, Skin,
                             pixelsPerDip: pixelsPerDip, drawEffects: false);
+                    }
+                }
             }
             else if (hasChart)
             {
                 if (EffectsConfig.HitBursts)
                     foreach (var hit in _effectTimeline.Hits)
                         HitBurstEffectRenderer.DrawHitBurst(dc, MusicPlayfieldGeometry.GetLaneX(hit.Key, width, LayoutConfig),
-                            MusicPlayfieldGeometry.GetJudgementY(height, LayoutConfig), effectTime - hit.StartMs,
+                            judgeY, effectTime - hit.StartMs,
                             width, LayoutConfig, Skin, EffectsConfig.Intensity);
                 PlayfieldTrackRenderer.DrawLabels(dc, width, height, LayoutConfig, EffectsConfig, pixelsPerDip, Skin);
             }
@@ -417,21 +409,18 @@ public class MusicPlayfieldControl : FrameworkElement
             {
                 // Uncharted key feedback retains the existing ownership indication.
                 foreach (var hit in _effectTimeline.Hits)
-                    MusicPlayfieldDrawing.DrawFeedback(dc, new[] { hit.Key }, snapshot.ActiveManualKeys,
+                {
+                    _singleKeyArrayBuffer[0] = hit.Key;
+                    _singleKeyElapsedBuffer.Clear();
+                    _singleKeyElapsedBuffer[hit.Key] = effectTime - hit.StartMs;
+                    MusicPlayfieldDrawing.DrawFeedback(dc, _singleKeyArrayBuffer, snapshot.ActiveManualKeys,
                         snapshot.ActiveAutomaticKeys, width, height, LayoutConfig, EffectsConfig, Skin,
-                        keyElapsedMs: new Dictionary<string, double> { [hit.Key] = effectTime - hit.StartMs }, pixelsPerDip: pixelsPerDip);
+                        keyElapsedMs: _singleKeyElapsedBuffer, pixelsPerDip: pixelsPerDip);
+                }
             }
             dc.Pop();
         }
         UpdateRenderingHook();
-    }
-
-    private int FindNoteIndex(PerformanceEvent note)
-    {
-        if (ChartIndex == null) return 0;
-        for (int i = 0; i < ChartIndex.AllNotes.Count; i++)
-            if (ReferenceEquals(ChartIndex.AllNotes[i], note)) return i;
-        return 0;
     }
 
     private void AcceptSnapshot(MusicRenderSnapshot snapshot)
@@ -439,9 +428,6 @@ public class MusicPlayfieldControl : FrameworkElement
         if (CurrentSnapshot.SessionId != snapshot.SessionId || CurrentSnapshot.Revision != snapshot.Revision)
         {
             _effectTimeline.Clear();
-            _holdRenderers.Clear();
-            _compiledHoldRenderers.Clear();
-            _referenceHitRenderers.Clear();
         }
         if (MusicOverlayDiagnostics.Enabled && CurrentSnapshot.SessionId == snapshot.SessionId &&
             CurrentSnapshot.Revision == snapshot.Revision &&
