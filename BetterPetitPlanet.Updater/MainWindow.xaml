@@ -93,7 +93,7 @@
                                            Margin="0,0,6,0"
                                            Click="PickLocalManifestButton_Click"
                                            Content="本地清单"
-                                           Icon="{ui:SymbolIcon DocumentArrowUp24}"
+                                           Icon="{ui:SymbolIcon Document24}"
                                            ToolTip="选择本地 manifest.json 进行离线安装或发版前测试" />
                                 <ui:Button x:Name="RefreshManifestButton"
                                            Click="RefreshManifestButton_Click"
