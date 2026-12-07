@@ -37,12 +37,14 @@
                 <StackPanel Grid.Column="0">
                     <Border Style="{StaticResource BppCardStyle}" Margin="0,0,0,12">
                         <StackPanel>
-                            <TextBlock FontSize="14" FontWeight="SemiBold" Text="自动赶海配置 (T09 实验模块)" />
-                            <TextBlock Margin="0,2,0,10" FontSize="11.5"
+                            <TextBlock FontSize="14" FontWeight="SemiBold" Text="半自动赶海配置" />
+                            <TextBlock Margin="0,2,0,12" FontSize="11.5"
                                        Foreground="{DynamicResource TextFillColorTertiaryBrush}"
-                                       Text="海滩巡逻 + 黄色高亮标视觉伺服 + 警觉急停" />
+                                       Text="手持赶海夹跑图，检出赶海黄色高亮标自动下钳（力气归零按 Z 补食，10 秒冷却防连吃）"
+                                       TextWrapping="Wrap" />
 
-                            <Grid Margin="0,6">
+                            <!-- 未实装/待测试选项已隐藏，后续按阶段逐步开放 -->
+                            <Grid Margin="0,6" Visibility="Collapsed">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*" />
                                     <ColumnDefinition Width="Auto" />
@@ -56,7 +58,7 @@
                                                  IsChecked="{Binding AutoSwitchClampEnabled, Mode=TwoWay}" />
                             </Grid>
 
-                            <Grid Margin="0,6">
+                            <Grid Margin="0,6" Visibility="Collapsed">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*" />
                                     <ColumnDefinition Width="Auto" />
@@ -71,7 +73,7 @@
                                                  IsChecked="{Binding ForceWalkApproachEnabled, Mode=TwoWay}" />
                             </Grid>
 
-                            <Grid Margin="0,6">
+                            <Grid Margin="0,6" Visibility="Collapsed">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*" />
                                     <ColumnDefinition Width="Auto" />
@@ -85,7 +87,7 @@
                                                  IsChecked="{Binding AlertExclamationStopEnabled, Mode=TwoWay}" />
                             </Grid>
 
-                            <StackPanel Margin="0,4,0,8">
+                            <StackPanel Margin="0,4,0,8" Visibility="Collapsed">
                                 <TextBlock FontSize="13" FontWeight="Medium" Text="海滩巡逻航线" />
                                 <TextBlock Margin="0,2,0,5" FontSize="11" Foreground="{DynamicResource TextFillColorTertiaryBrush}"
                                            Text="绑定地图扫描生成的 4 段海岸沙滩航点" />
@@ -94,7 +96,7 @@
                                           SelectedItem="{Binding PatrolRoute, Mode=TwoWay}" />
                             </StackPanel>
 
-                            <StackPanel Margin="0,4,0,12">
+                            <StackPanel Margin="0,4,0,12" Visibility="Collapsed">
                                 <TextBlock FontSize="13" FontWeight="Medium" Text="目标过滤" />
                                 <TextBlock Margin="0,2,0,5" FontSize="11" Foreground="{DynamicResource TextFillColorTertiaryBrush}"
                                            Text="区分贝壳 / 寄居蟹 / 鳌龙虾高亮标剪影" />
@@ -114,25 +116,13 @@
 
                     <Border Style="{StaticResource BppCardStyle}">
                         <StackPanel>
-                            <TextBlock Margin="0,0,0,10" FontSize="14" FontWeight="SemiBold" Text="赶海产出统计 (Collectible OCR)" />
-                            <UniformGrid Columns="3">
+                            <TextBlock Margin="0,0,0,10" FontSize="14" FontWeight="SemiBold" Text="赶海触发统计" />
+                            <UniformGrid Columns="1">
                                 <StackPanel>
-                                    <TextBlock FontSize="11" Foreground="{DynamicResource TextFillColorTertiaryBrush}" Text="本次收获" />
+                                    <TextBlock FontSize="11" Foreground="{DynamicResource TextFillColorTertiaryBrush}" Text="本次触发下钳" />
                                     <TextBlock Margin="0,3,0,0" FontSize="20" FontWeight="Bold"
                                                Foreground="{DynamicResource BppGreenBrush}"
-                                               Text="{Binding HarvestedCount, StringFormat={}{0} 件}" />
-                                </StackPanel>
-                                <StackPanel>
-                                    <TextBlock FontSize="11" Foreground="{DynamicResource TextFillColorTertiaryBrush}" Text="警觉急停" />
-                                    <TextBlock Margin="0,3,0,0" FontSize="20" FontWeight="Bold"
-                                               Foreground="{DynamicResource BppAmberBrush}"
-                                               Text="{Binding AlertStopCount, StringFormat={}{0} 次}" />
-                                </StackPanel>
-                                <StackPanel>
-                                    <TextBlock FontSize="11" Foreground="{DynamicResource TextFillColorTertiaryBrush}" Text="失手惊跑" />
-                                    <TextBlock Margin="0,3,0,0" FontSize="20" FontWeight="Bold"
-                                               Foreground="{DynamicResource BppSkyBrush}"
-                                               Text="{Binding SpookedCount, StringFormat={}{0} 次}" />
+                                               Text="{Binding HarvestedCount, StringFormat={}{0} 次}" />
                                 </StackPanel>
                             </UniformGrid>
                         </StackPanel>

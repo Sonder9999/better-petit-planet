@@ -15,49 +15,74 @@ public enum StaminaGuardResult
     Replenished,
     OutOfFoodAbort,
     StillDepleted,
+    CooldownActive,
     CaptureUnavailable
 }
 
 /// <summary>
 /// Stamina & food guard controller (ported from lab SDD #04).
-/// When Z-key stamina hits red "0", presses Z to consume food and verifies recovery or no-food abort.
+/// When Z-key stamina hits red "0", presses Z once and enforces a 10-second cooldown
+/// so eating animations / movement never trigger repeated Z presses or waste food.
 /// </summary>
 public sealed class StaminaGuardController
 {
+    public const long DefaultEatCooldownMs = 10_000;
+
     private readonly GameProcessDetector _processDetector;
     private readonly InputOwner _inputOwner;
     private readonly ILogger _logger;
+    private readonly long _eatCooldownMs;
+    private long _lastEatAttemptTickMs = long.MinValue;
 
-    public StaminaGuardController(GameProcessDetector processDetector, InputOwner inputOwner, ILogger logger)
+    public StaminaGuardController(
+        GameProcessDetector processDetector,
+        InputOwner inputOwner,
+        ILogger logger,
+        long eatCooldownMs = DefaultEatCooldownMs)
     {
         _processDetector = processDetector;
         _inputOwner = inputOwner;
         _logger = logger;
+        _eatCooldownMs = Math.Max(1000, eatCooldownMs);
     }
+
+    public void ResetCooldown() => _lastEatAttemptTickMs = long.MinValue;
 
     public StaminaGuardResult EnsureStamina(IntPtr hwnd, StaminaWarningResult currentObservation, CancellationToken ct)
     {
+        long now = Environment.TickCount64;
+
         if (currentObservation.IsNoFoodToast)
         {
-            _logger.LogWarning("[StaminaGuard] 检测到顶部无食物提示 (score={Score:P0})，中止补食", currentObservation.NoFoodMatchScore);
+            if (_lastEatAttemptTickMs == long.MinValue || now - _lastEatAttemptTickMs >= _eatCooldownMs)
+            {
+                _lastEatAttemptTickMs = now;
+                _logger.LogWarning("[StaminaGuard] 检测到顶部无食物提示 (score={Score:P0})，中止补食", currentObservation.NoFoodMatchScore);
+            }
             return StaminaGuardResult.OutOfFoodAbort;
         }
 
         if (!currentObservation.IsPouchEmptyIcon)
             return StaminaGuardResult.Ready;
 
-        _logger.LogInformation("[StaminaGuard] 检测到力气归零 (redZero={Px}px)，尝试按 Z 键自动进食", currentObservation.RedZeroPixels1080p);
+        if (_lastEatAttemptTickMs != long.MinValue && now - _lastEatAttemptTickMs < _eatCooldownMs)
+            return StaminaGuardResult.CooldownActive;
+
+        _lastEatAttemptTickMs = now;
+        _logger.LogInformation("[StaminaGuard] 检测到力气归零 (redZero={Px}px)，按一次 Z 键进食并进入 {CooldownSec}s 冷却",
+            currentObservation.RedZeroPixels1080p, _eatCooldownMs / 1000);
+
         if (!AutomationInputHelper.TryTapKey(_processDetector, _inputOwner, "Z", holdMs: 50))
         {
             _logger.LogWarning("[StaminaGuard] 游戏不在前台，取消按 Z 补食");
             return StaminaGuardResult.StillDepleted;
         }
 
+        // Brief settle check for immediate "no food" toast; do NOT re-press Z during the 10s cooldown.
         var sw = Stopwatch.StartNew();
-        StaminaGuardResult last = StaminaGuardResult.StillDepleted;
-        while (!ct.IsCancellationRequested && sw.ElapsedMilliseconds < 850)
+        while (!ct.IsCancellationRequested && sw.ElapsedMilliseconds < 450)
         {
-            Thread.Sleep(100);
+            Thread.Sleep(150);
             using Mat? frame = AutomationFrameHelper.CaptureClientFrame(hwnd, out _);
             if (frame is null || frame.Empty())
                 return StaminaGuardResult.CaptureUnavailable;
@@ -73,11 +98,10 @@ public sealed class StaminaGuardController
                 _logger.LogInformation("[StaminaGuard] 补食成功，力气已恢复 (耗时 {Ms}ms)", sw.ElapsedMilliseconds);
                 return StaminaGuardResult.Replenished;
             }
-            last = StaminaGuardResult.StillDepleted;
         }
 
-        _logger.LogWarning("[StaminaGuard] 按 Z 后 850ms 仍显示力气 0 (可能无食物或动画未结束)");
-        return last;
+        _logger.LogInformation("[StaminaGuard] 已发送一次 Z 键，等待进食动画与体力恢复（{CooldownSec}s 内不再重复按 Z）", _eatCooldownMs / 1000);
+        return StaminaGuardResult.StillDepleted;
     }
 }
 
