@@ -11,21 +11,21 @@
                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                     <TextBlock FontSize="20" FontWeight="SemiBold"
                                Foreground="{DynamicResource TextFillColorPrimaryBrush}"
-                               Text="自动赶海" />
+                               Text="自动赶海 (半自动高亮标瞬发)" />
                     <Border Margin="10,0,0,0" Padding="7,2" VerticalAlignment="Center"
-                            Background="{DynamicResource BppAmberTintBrush}" CornerRadius="4">
+                            Background="{DynamicResource BppGreenTintBrush}" CornerRadius="4">
                         <TextBlock FontSize="11" FontWeight="SemiBold"
-                                   Foreground="{DynamicResource BppAmberBrush}" Text="P1 优先级 · T09" />
+                                   Foreground="{DynamicResource BppGreenBrush}" Text="已接入 · 一期" />
                     </Border>
                 </StackPanel>
                 <TextBlock Margin="0,4,0,0" FontSize="12"
                            Foreground="{DynamicResource TextFillColorSecondaryBrush}"
-                           Text="海滩巡逻、黄色高亮标伺服接近与鳌龙虾举螯警觉急停控制" />
+                           Text="识别手持赶海夹与赶海生物黄色高亮标，毫秒级自动下钳；右侧实时画框预览工具 / 高亮标 / 力气 / 疾跑 / 跳跃状态" />
             </StackPanel>
 
             <controls:BetaBannerBar Message="{Binding StatusMessage}"
-                                    ContractHint="预留接口：IBeachcombingService（后续接入 T09 黄色高亮标视觉伺服与警觉急停状态机）"
-                                    StatusBadge="Beta · 实验开发中" />
+                                    ContractHint="前台焦点硬守护 · F12 急停 · 触发日志写入 data/logs/better_petit_planet.log"
+                                    StatusBadge="Beta · 半自动瞬发" />
 
             <Grid>
                 <Grid.ColumnDefinitions>
@@ -48,11 +48,26 @@
                                     <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
                                 <StackPanel Margin="0,0,8,0">
-                                    <TextBlock FontSize="13" FontWeight="Medium" Text="强制切回步行 / 长按潜行接近" />
+                                    <TextBlock FontSize="13" FontWeight="Medium" Text="自动切赶海夹 (Tab 9槽动态匹配)" />
                                     <TextBlock FontSize="11" Foreground="{DynamicResource TextFillColorTertiaryBrush}"
-                                               Text="接近目标前自动关闭疾跑光晕，防止惊跑螃蟹/鳌龙虾" TextWrapping="Wrap" />
+                                               Text="手持其他工具时按图标模板自动切至赶海夹" TextWrapping="Wrap" />
                                 </StackPanel>
                                 <ui:ToggleSwitch Grid.Column="1" VerticalAlignment="Center"
+                                                 IsChecked="{Binding AutoSwitchClampEnabled, Mode=TwoWay}" />
+                            </Grid>
+
+                            <Grid Margin="0,6">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Margin="0,0,8,0">
+                                    <TextBlock FontSize="13" FontWeight="Medium" Text="强制切回步行接近 (暂不启用)" />
+                                    <TextBlock FontSize="11" Foreground="{DynamicResource TextFillColorTertiaryBrush}"
+                                               Text="当前仅在右侧预览与日志中显示疾跑状态，暂不自动切换步行" TextWrapping="Wrap" />
+                                </StackPanel>
+                                <ui:ToggleSwitch Grid.Column="1" VerticalAlignment="Center"
+                                                 IsEnabled="False"
                                                  IsChecked="{Binding ForceWalkApproachEnabled, Mode=TwoWay}" />
                             </Grid>
 
@@ -128,6 +143,7 @@
                                              PanelTitle="{Binding Preview.PanelTitle}"
                                              StatusStripText="{Binding Preview.StatusStripText}"
                                              FooterNote="{Binding Preview.FooterNote}"
+                                             PreviewImage="{Binding Preview.PreviewImage}"
                                              OverlayBoxes="{Binding Preview.Boxes}"
                                              ShowRoiOverlay="{Binding ShowRoiOverlay, Mode=TwoWay}"
                                              CaptureSnapshotCommand="{Binding CaptureSnapshotCommand}" />

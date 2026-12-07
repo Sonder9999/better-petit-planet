@@ -51,6 +51,8 @@ public partial class App : Application
     private IRhythmGameService? _rhythmGame;
     private IMapScannerService? _mapScanner;
     private IAutoFishingService? _autoFishing;
+    private IBeachcombingService? _beachcombing;
+    private IBugCatchingService? _bugCatching;
     private IVisionLabService? _visionLab;
     private IConfigService? _configuration;
     private int _shutdownBudgetMs = 2000;
@@ -74,6 +76,8 @@ public partial class App : Application
             new("Rhythm game", deadline => _rhythmGame?.RequestStop(deadline), () => _rhythmGame?.Completion ?? Task.CompletedTask),
             new("Map scanner", deadline => _mapScanner?.RequestStop(deadline), () => _mapScanner?.Completion ?? Task.CompletedTask),
             new("Auto fishing", deadline => _autoFishing?.RequestStop(deadline), () => _autoFishing?.Completion ?? Task.CompletedTask),
+            new("Beachcombing", deadline => _beachcombing?.RequestStop(deadline), () => _beachcombing?.Completion ?? Task.CompletedTask),
+            new("Bug catching", deadline => _bugCatching?.RequestStop(deadline), () => _bugCatching?.Completion ?? Task.CompletedTask),
             new("Vision lab", deadline => _visionLab?.RequestStop(deadline), () => _visionLab?.Completion ?? Task.CompletedTask),
             new("Pickup", deadline => _pickup?.RequestStop(deadline), () => _pickup?.Completion ?? Task.CompletedTask),
             new("Capture", deadline => _capture?.RequestStop(deadline), () => _capture?.Completion ?? Task.CompletedTask),
@@ -207,8 +211,8 @@ public partial class App : Application
             services.AddSingleton<IModelingPreviewService, StubModelingPreviewService>();
             services.AddSingleton<IMinimapNavigationService, StubMinimapNavigationService>();
             services.AddSingleton<IAutoFishingService, AutoFishingService>();
-            services.AddSingleton<IBeachcombingService, StubBeachcombingService>();
-            services.AddSingleton<IBugCatchingService, StubBugCatchingService>();
+            services.AddSingleton<IBeachcombingService, BeachcombingService>();
+            services.AddSingleton<IBugCatchingService, BugCatchingService>();
             services.AddSingleton<ITreeFlowerFarmService, StubTreeFlowerFarmService>();
             services.AddSingleton<IDailyRoutineService, StubDailyRoutineService>();
             services.AddSingleton<IRecipeCatalogService, StubRecipeCatalogService>();
@@ -307,6 +311,8 @@ public partial class App : Application
             _rhythmGame = _host.Services.GetRequiredService<IRhythmGameService>();
             _mapScanner = _host.Services.GetRequiredService<IMapScannerService>();
             _autoFishing = _host.Services.GetRequiredService<IAutoFishingService>();
+            _beachcombing = _host.Services.GetRequiredService<IBeachcombingService>();
+            _bugCatching = _host.Services.GetRequiredService<IBugCatchingService>();
             _visionLab = _host.Services.GetRequiredService<IVisionLabService>();
 
             // Pre-resolve ViewModels that listen to background trigger/hotkey events

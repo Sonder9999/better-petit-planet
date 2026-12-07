@@ -90,6 +90,7 @@ public interface IAutoFishingService : IBetaModuleService, IVisionPreviewProvide
 // 6. 自动赶海 (T09)
 public interface IBeachcombingService : IBetaModuleService, IVisionPreviewProvider
 {
+    bool AutoSwitchClampEnabled { get; set; }
     bool ForceWalkApproachEnabled { get; set; }
     bool AlertExclamationStopEnabled { get; set; }
     string PatrolRoute { get; set; }
@@ -97,6 +98,8 @@ public interface IBeachcombingService : IBetaModuleService, IVisionPreviewProvid
     int HarvestedCount { get; }
     int AlertStopCount { get; }
     int SpookedCount { get; }
+    Task Completion { get; }
+    void RequestStop(long deadlineMs);
 }
 
 // 7. 自动捉虫 (T10)
@@ -108,6 +111,8 @@ public interface IBugCatchingService : IBetaModuleService, IVisionPreviewProvide
     bool AutoSkipNewSpeciesPopup { get; set; }
     int CaughtCount { get; }
     int NewSpeciesCount { get; }
+    Task Completion { get; }
+    void RequestStop(long deadlineMs);
     Task<string> TriggerSemiAutoSwingAsync(CancellationToken cancellationToken = default);
 }
 

@@ -1,5 +1,7 @@
+using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
+using System.Windows;
 using BetterPetitPlanet.Core.Beta;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -10,7 +12,7 @@ public partial class BugCatchingPageViewModel : ObservableObject
 {
     private readonly IBugCatchingService _service;
 
-    public IReadOnlyList<string> TimingProfiles { get; } = ["树干 + 地面 + 飞虫", "仅树干静止虫", "仅地面虫"];
+    public IReadOnlyList<string> TimingProfiles { get; } = ["半自动高亮标瞬发 (一期)", "树干静止虫 (后续规划)", "地面/飞虫 (后续规划)"];
 
     [ObservableProperty] private bool _autoSwitchNetEnabled;
     [ObservableProperty] private bool _forceWalkEnabled;
@@ -19,10 +21,10 @@ public partial class BugCatchingPageViewModel : ObservableObject
     [ObservableProperty] private bool _showRoiOverlay;
     [ObservableProperty] private string _statusMessage;
     [ObservableProperty] private bool _isRunning;
+    [ObservableProperty] private VisionPreviewSnapshot _preview;
 
     public int CaughtCount => _service.CaughtCount;
     public int NewSpeciesCount => _service.NewSpeciesCount;
-    public VisionPreviewSnapshot Preview => _service.GetPreviewSnapshot();
 
     public BugCatchingPageViewModel(IBugCatchingService service)
     {
@@ -34,6 +36,29 @@ public partial class BugCatchingPageViewModel : ObservableObject
         _showRoiOverlay = service.ShowRoiOverlay;
         _statusMessage = service.StatusText;
         _isRunning = service.IsRunning;
+        _preview = service.GetPreviewSnapshot();
+
+        _service.StateChanged += OnServiceStateChanged;
+    }
+
+    private void OnServiceStateChanged(object? sender, EventArgs e)
+    {
+        var dispatcher = Application.Current?.Dispatcher;
+        if (dispatcher is not null && !dispatcher.CheckAccess())
+        {
+            dispatcher.BeginInvoke(RefreshFromService);
+            return;
+        }
+        RefreshFromService();
+    }
+
+    private void RefreshFromService()
+    {
+        IsRunning = _service.IsRunning;
+        StatusMessage = _service.StatusText;
+        Preview = _service.GetPreviewSnapshot();
+        OnPropertyChanged(nameof(CaughtCount));
+        OnPropertyChanged(nameof(NewSpeciesCount));
     }
 
     partial void OnAutoSwitchNetEnabledChanged(bool value) => _service.AutoSwitchNetEnabled = value;
@@ -46,11 +71,15 @@ public partial class BugCatchingPageViewModel : ObservableObject
     private async Task StartBugCatchingAsync()
     {
         StatusMessage = await _service.StartAsync();
-        IsRunning = _service.IsRunning;
+        RefreshFromService();
     }
 
     [RelayCommand]
-    private async Task SemiAutoSwingAsync() => StatusMessage = await _service.TriggerSemiAutoSwingAsync();
+    private async Task SemiAutoSwingAsync()
+    {
+        StatusMessage = await _service.StopAsync();
+        RefreshFromService();
+    }
 
     [RelayCommand]
     private async Task CaptureSnapshotAsync() => StatusMessage = await _service.CaptureSnapshotAsync();

@@ -14,8 +14,8 @@ public static class BetaFeatureFlags
 
     // Beta · 日常自动化
     public static bool AutoFishing => true;
-    public static bool Beachcombing => false;
-    public static bool BugCatching => false;
+    public static bool Beachcombing => true;
+    public static bool BugCatching => true;
     public static bool TreeFlowerFarm => false;
     public static bool DailyRoutine => false;
 

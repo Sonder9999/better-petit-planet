@@ -11,21 +11,21 @@
                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                     <TextBlock FontSize="20" FontWeight="SemiBold"
                                Foreground="{DynamicResource TextFillColorPrimaryBrush}"
-                               Text="自动捉虫 (实验预留)" />
+                               Text="自动捉虫 (半自动高亮标瞬发)" />
                     <Border Margin="10,0,0,0" Padding="7,2" VerticalAlignment="Center"
-                            Background="{DynamicResource BppPurpleTintBrush}" CornerRadius="4">
+                            Background="{DynamicResource BppGreenTintBrush}" CornerRadius="4">
                         <TextBlock FontSize="11" FontWeight="SemiBold"
-                                   Foreground="{DynamicResource BppPurpleBrush}" Text="T10 预留" />
+                                   Foreground="{DynamicResource BppGreenBrush}" Text="已接入 · 一期" />
                     </Border>
                 </StackPanel>
                 <TextBlock Margin="0,4,0,0" FontSize="12"
                            Foreground="{DynamicResource TextFillColorSecondaryBrush}"
-                           Text="捕虫网动态切换、强制步行接近、树干/地面/飞虫挥网时机建模与实时框选预览" />
+                           Text="识别手持捕虫网与昆虫黄色高亮标，毫秒级自动挥网；右侧实时画框预览工具 / 高亮标 / 力气 / 疾跑 / 跳跃状态" />
             </StackPanel>
 
             <controls:BetaBannerBar Message="{Binding StatusMessage}"
-                                    ContractHint="预留接口：IBugCatchingService（文案占位待后续统一调整，T10 挥网时机建模接入点）"
-                                    StatusBadge="UI 预留 / 实验" />
+                                    ContractHint="前台焦点硬守护 · F12 急停 · 触发日志写入 data/logs/better_petit_planet.log"
+                                    StatusBadge="Beta · 半自动瞬发" />
 
             <Grid>
                 <Grid.ColumnDefinitions>
@@ -62,11 +62,12 @@
                                     <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
                                 <StackPanel Margin="0,0,8,0">
-                                    <TextBlock FontSize="13" FontWeight="Medium" Text="强制切回步行防惊跑" />
+                                    <TextBlock FontSize="13" FontWeight="Medium" Text="强制切回步行防惊跑 (暂不启用)" />
                                     <TextBlock FontSize="11" Foreground="{DynamicResource TextFillColorTertiaryBrush}"
-                                               Text="进入搜索/接近阶段前校验右下角无暖黄疾跑光晕" TextWrapping="Wrap" />
+                                               Text="当前仅在右侧预览与日志中显示疾跑状态，暂不自动切换步行" TextWrapping="Wrap" />
                                 </StackPanel>
                                 <ui:ToggleSwitch Grid.Column="1" VerticalAlignment="Center"
+                                                 IsEnabled="False"
                                                  IsChecked="{Binding ForceWalkEnabled, Mode=TwoWay}" />
                             </Grid>
 
@@ -95,9 +96,9 @@
 
                             <UniformGrid Columns="2">
                                 <ui:Button Margin="0,0,6,0" HorizontalAlignment="Stretch" Appearance="Primary"
-                                           Command="{Binding StartBugCatchingCommand}" Content="启动捉虫" />
-                                <ui:Button Margin="6,0,0,0" HorizontalAlignment="Stretch"
-                                           Command="{Binding SemiAutoSwingCommand}" Content="半自动快挥网" />
+                                           Command="{Binding StartBugCatchingCommand}" Content="启动捉虫助手" />
+                                <ui:Button Margin="6,0,0,0" HorizontalAlignment="Stretch" Appearance="Danger"
+                                           Command="{Binding SemiAutoSwingCommand}" Content="停止 (F12)" />
                             </UniformGrid>
                         </StackPanel>
                     </Border>
@@ -132,6 +133,7 @@
                                              PanelTitle="{Binding Preview.PanelTitle}"
                                              StatusStripText="{Binding Preview.StatusStripText}"
                                              FooterNote="{Binding Preview.FooterNote}"
+                                             PreviewImage="{Binding Preview.PreviewImage}"
                                              OverlayBoxes="{Binding Preview.Boxes}"
                                              ShowRoiOverlay="{Binding ShowRoiOverlay, Mode=TwoWay}"
                                              CaptureSnapshotCommand="{Binding CaptureSnapshotCommand}" />
