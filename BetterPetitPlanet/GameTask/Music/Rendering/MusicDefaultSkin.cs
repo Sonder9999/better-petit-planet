@@ -323,48 +323,8 @@ public static class MusicDefaultSkin
 
     private static IEnumerable<string> GetOverlaySearchRoots()
     {
-        var visited = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-
-        void AddIfValid(string? path, List<string> list)
-        {
-            if (!string.IsNullOrEmpty(path) && visited.Add(path) && Directory.Exists(path))
-            {
-                list.Add(path);
-            }
-        }
-
-        var roots = new List<string>();
-
-        string baseDir = AppDomain.CurrentDomain.BaseDirectory;
-        AddIfValid(Path.Combine(baseDir, "Assets", "MusicOverlay"), roots);
-
-        string cwd = Directory.GetCurrentDirectory();
-        AddIfValid(Path.Combine(cwd, "Assets", "MusicOverlay"), roots);
-
-        try
-        {
-            var dir = new DirectoryInfo(baseDir);
-            for (int i = 0; i < 6 && dir != null; i++)
-            {
-                AddIfValid(Path.Combine(dir.FullName, "BetterPetitPlanet", "Assets", "MusicOverlay"), roots);
-                AddIfValid(Path.Combine(dir.FullName, "Assets", "MusicOverlay"), roots);
-                dir = dir.Parent;
-            }
-        }
-        catch { }
-
-        try
-        {
-            var dir = new DirectoryInfo(cwd);
-            for (int i = 0; i < 6 && dir != null; i++)
-            {
-                AddIfValid(Path.Combine(dir.FullName, "BetterPetitPlanet", "Assets", "MusicOverlay"), roots);
-                AddIfValid(Path.Combine(dir.FullName, "Assets", "MusicOverlay"), roots);
-                dir = dir.Parent;
-            }
-        }
-        catch { }
-
-        return roots;
+        return BetterPetitPlanet.Core.Config.AppPathResolver.FindDirectories(
+            Path.Combine("Assets", "MusicOverlay"),
+            includeProjectSubdir: true);
     }
 }

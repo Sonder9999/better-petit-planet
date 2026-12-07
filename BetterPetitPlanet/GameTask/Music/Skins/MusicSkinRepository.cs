@@ -48,43 +48,8 @@ public sealed class MusicSkinRepository
             return Path.GetFullPath(explicitPath);
         }
 
-        // 1. Probing AppDomain.CurrentDomain.BaseDirectory
-        string baseDir = AppDomain.CurrentDomain.BaseDirectory;
-        string candidate = Path.Combine(baseDir, "data", "music-skins");
-        if (Directory.Exists(candidate)) return Path.GetFullPath(candidate);
-
-        // 2. Probing Directory.GetCurrentDirectory()
-        string currentDir = Directory.GetCurrentDirectory();
-        candidate = Path.Combine(currentDir, "data", "music-skins");
-        if (Directory.Exists(candidate)) return Path.GetFullPath(candidate);
-
-        // 3. Traverse parents from BaseDirectory
-        try
-        {
-            var dir = new DirectoryInfo(baseDir);
-            for (int i = 0; i < 8 && dir != null; i++)
-            {
-                candidate = Path.Combine(dir.FullName, "data", "music-skins");
-                if (Directory.Exists(candidate)) return Path.GetFullPath(candidate);
-                dir = dir.Parent;
-            }
-        }
-        catch { }
-
-        // 4. Traverse parents from CurrentDirectory
-        try
-        {
-            var dir = new DirectoryInfo(currentDir);
-            for (int i = 0; i < 8 && dir != null; i++)
-            {
-                candidate = Path.Combine(dir.FullName, "data", "music-skins");
-                if (Directory.Exists(candidate)) return Path.GetFullPath(candidate);
-                dir = dir.Parent;
-            }
-        }
-        catch { }
-
-        return Path.GetFullPath(Path.Combine(baseDir, "data", "music-skins"));
+        return BetterPetitPlanet.Core.Config.AppPathResolver.FindDirectory(Path.Combine("data", "music-skins"))
+            ?? Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "data", "music-skins"));
     }
 
     /// <summary>

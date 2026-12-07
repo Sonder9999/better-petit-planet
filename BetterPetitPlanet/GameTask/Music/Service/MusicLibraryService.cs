@@ -138,34 +138,9 @@ public sealed class MusicLibraryService
 
     public static string? FindSongsDirectory(string? targetDir = null)
     {
-        if (!string.IsNullOrWhiteSpace(targetDir) && Directory.Exists(targetDir))
-        {
-            return targetDir;
-        }
-
-        var dir = AppContext.BaseDirectory;
-        for (int i = 0; i < 8 && !string.IsNullOrEmpty(dir); i++)
-        {
-            var candidate = Path.Combine(dir, "data", "songs");
-            if (Directory.Exists(candidate) && Directory.EnumerateFiles(candidate, "*.json", SearchOption.AllDirectories).Any())
-            {
-                return candidate;
-            }
-            dir = Path.GetDirectoryName(dir);
-        }
-
-        var currentCandidate = Path.Combine(Directory.GetCurrentDirectory(), "data", "songs");
-        if (Directory.Exists(currentCandidate) && Directory.EnumerateFiles(currentCandidate, "*.json", SearchOption.AllDirectories).Any())
-        {
-            return currentCandidate;
-        }
-
-        var relativeFallback = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "petit_music", "petit_music", "data", "songs"));
-        if (Directory.Exists(relativeFallback))
-        {
-            return relativeFallback;
-        }
-
-        return null;
+        return AppPathResolver.FindDirectory(
+            Path.Combine("data", "songs"),
+            explicitPath: targetDir,
+            predicate: dir => Directory.EnumerateFiles(dir, "*.json", SearchOption.AllDirectories).Any());
     }
 }

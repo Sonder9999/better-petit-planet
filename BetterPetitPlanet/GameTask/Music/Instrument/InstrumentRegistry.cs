@@ -579,28 +579,8 @@ public sealed class InstrumentRegistry : IInstrumentRegistry
 
     private static List<string> GetCandidateSearchDirectories(string? baseDirectory)
     {
-        var dirs = new List<string>();
-        if (!string.IsNullOrWhiteSpace(baseDirectory) && Directory.Exists(baseDirectory))
-        {
-            dirs.Add(baseDirectory);
-        }
-
-        var appBase = AppContext.BaseDirectory;
-        dirs.Add(appBase);
-
-        // Project source fallbacks for development/testing
-        try
-        {
-            dirs.Add(Path.GetFullPath(Path.Combine(appBase, "..", "..", "..")));
-            dirs.Add(Path.GetFullPath(Path.Combine(appBase, "..", "..", "..", "..", "BetterPetitPlanet")));
-            dirs.Add(Path.GetFullPath(Path.Combine(appBase, "..", "..", "..", "BetterPetitPlanet")));
-        }
-        catch
-        {
-            // Ignore path resolution errors
-        }
-
-        // Unique existing directories
-        return dirs.Distinct(StringComparer.OrdinalIgnoreCase).Where(Directory.Exists).ToList();
+        return BetterPetitPlanet.Core.Config.AppPathResolver
+            .GetSearchRoots(baseDirectory, includeProjectSubdir: true)
+            .ToList();
     }
 }
