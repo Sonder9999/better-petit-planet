@@ -325,6 +325,8 @@ public sealed class StubVisionLabService : BetaModuleStubBase, IVisionLabService
     public bool AutoSaveAnomalySnapshots { get; set; } = true;
     public string RegressionSummaryText => "282/282 PASS";
     public string AvgFrameLatencyText => "12.53 ms/帧";
+    public Task Completion => Task.CompletedTask;
+    public void RequestStop(long deadlineMs) { }
 
     public IReadOnlyList<LabModuleToggleItem> GetModules() => _modules;
 

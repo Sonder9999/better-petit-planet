@@ -29,7 +29,7 @@
             </StackPanel>
 
             <controls:BetaBannerBar Message="{Binding StatusMessage}"
-                                    ContractHint="预留接口：IVisionLabService（后续直接引用 BetterPetitPlanet.Automation.Core 20 个视觉模块）"
+                                    ContractHint="只读实时基础检测（工具 / 轮盘 / 高亮标 / 力气食物 / 疾跑 / 跳跃 / 场景）· 状态变化写入 better_petit_planet.log"
                                     StatusBadge="{Binding RegressionSummaryText}" />
 
             <Grid>
@@ -103,11 +103,18 @@
                                                  IsChecked="{Binding AutoSaveAnomalySnapshots, Mode=TwoWay}" />
                             </Grid>
 
-                            <UniformGrid Columns="2">
+                            <UniformGrid Columns="2" Margin="0,0,0,8">
                                 <ui:Button Margin="0,0,6,0" HorizontalAlignment="Stretch" Appearance="Primary"
-                                           Command="{Binding CaptureSnapshotCommand}" Content="抓取当前帧快照" />
+                                           Command="{Binding StartLivePreviewCommand}" Content="启动实时预览" />
+                                <ui:Button Margin="6,0,0,0" HorizontalAlignment="Stretch" Appearance="Danger"
+                                           Command="{Binding StopLivePreviewCommand}" Content="停止预览" />
+                            </UniformGrid>
+
+                            <UniformGrid Columns="2">
+                                <ui:Button Margin="0,0,6,0" HorizontalAlignment="Stretch"
+                                           Command="{Binding CaptureSnapshotCommand}" Content="截图留档 (原图+画框)" />
                                 <ui:Button Margin="6,0,0,0" HorizontalAlignment="Stretch"
-                                           Command="{Binding LoadTestVideoCommand}" Content="加载测试视频" />
+                                           Command="{Binding LoadTestVideoCommand}" Content="离线回归说明" />
                             </UniformGrid>
                         </StackPanel>
                     </Border>
@@ -117,6 +124,7 @@
                                              PanelTitle="{Binding Preview.PanelTitle}"
                                              StatusStripText="{Binding Preview.StatusStripText}"
                                              FooterNote="{Binding Preview.FooterNote}"
+                                             PreviewImage="{Binding Preview.PreviewImage}"
                                              OverlayBoxes="{Binding Preview.Boxes}"
                                              ShowRoiOverlay="{Binding ShowRoiOverlay, Mode=TwoWay}"
                                              CaptureSnapshotCommand="{Binding CaptureSnapshotCommand}" />

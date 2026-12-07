@@ -21,7 +21,7 @@ public static class BetaFeatureFlags
 
     // Beta · 百科与实验室
     public static bool Recipes => false;
-    public static bool VisionLab => false;
+    public static bool VisionLab => true;
 
     public static bool AnyPlayAndMapEnabled =>
         RhythmGame || MapScanner || ModelingPreview || MinimapNavigation;
