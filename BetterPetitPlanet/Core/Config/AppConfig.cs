@@ -76,6 +76,8 @@ public sealed class GeneralConfig
     public string WindowBackdrop { get; set; } = "Mica";
     /// <summary>Whether to display Beta experimental feature pages in navigation.</summary>
     public bool ShowBetaFeatures { get; set; } = true;
+    /// <summary>Whether to play the official website animated background video on HomePage.</summary>
+    public bool EnableHomeDynamicBackground { get; set; } = true;
 }
 
 public sealed class AutoPickConfig

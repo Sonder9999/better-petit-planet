@@ -121,6 +121,26 @@
                                   ItemsSource="{Binding BackdropOptions}"
                                   SelectedItem="{Binding SelectedBackdrop, Mode=TwoWay}" />
                     </Grid>
+
+                    <Separator Margin="-18,0" BorderThickness="0,1,0,0" />
+
+                    <Grid Margin="16">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel>
+                            <TextBlock FontWeight="Medium" Text="首页动态背景视频" />
+                            <TextBlock Margin="0,3,0,0"
+                                       FontSize="12"
+                                       Foreground="{DynamicResource TextFillColorTertiaryBrush}"
+                                       Text="自动追随官网最新动态主视觉并缓存在程序相对目录（data/cache/official-cover），截图运行时自动暂停" />
+                        </StackPanel>
+                        <ui:ToggleSwitch Grid.Column="1"
+                                         Margin="0,0,8,0"
+                                         VerticalAlignment="Center"
+                                         IsChecked="{Binding EnableHomeDynamicBackground, Mode=TwoWay}" />
+                    </Grid>
                 </StackPanel>
             </ui:CardExpander>
 

@@ -43,6 +43,22 @@
                        Stretch="Uniform"
                        RenderOptions.BitmapScalingMode="HighQuality" />
 
+                <!-- 3.5 官网实时动态背景视频层（缓存在程序相对目录 data/cache/official-cover，就绪后无缝淡入） -->
+                <MediaElement x:Name="OfficialCoverVideo"
+                              LoadedBehavior="Manual"
+                              UnloadedBehavior="Manual"
+                              Stretch="UniformToFill"
+                              HorizontalAlignment="Center"
+                              VerticalAlignment="Center"
+                              IsMuted="True"
+                              Volume="0"
+                              ScrubbingEnabled="False"
+                              Opacity="0"
+                              IsHitTestVisible="False"
+                              MediaOpened="OfficialCoverVideo_MediaOpened"
+                              MediaEnded="OfficialCoverVideo_MediaEnded"
+                              MediaFailed="OfficialCoverVideo_MediaFailed" />
+
                 <!-- 4. 左侧优雅渐变蒙版，确保文字高对比度和清爽阅读 -->
                 <Border>
                     <Border.Background>

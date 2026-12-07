@@ -31,6 +31,12 @@ public partial class HomePageViewModel : ObservableObject
     private string _officialStarrySkyUrl = "https://planet.mihoyo.com/_nuxt/img/starry-sky@2x.c86a4f8.png";
 
     [ObservableProperty]
+    private string? _officialVideoLocalPath;
+
+    [ObservableProperty]
+    private bool _isDynamicBackgroundEnabled = true;
+
+    [ObservableProperty]
     private bool _isCapturing;
 
     [ObservableProperty]
@@ -85,6 +91,7 @@ public partial class HomePageViewModel : ObservableObject
 
         _autoStartGame = _configService.Config.General.AutoStartGame;
         _gameExecutablePath = _configService.Config.General.GameExecutablePath;
+        _isDynamicBackgroundEnabled = _configService.Config.General.EnableHomeDynamicBackground;
 
         var savedMode = _configService.Config.General.CaptureMode;
         if (savedMode.StartsWith("PrintWindow", StringComparison.OrdinalIgnoreCase) || savedMode.StartsWith("BitBlt", StringComparison.OrdinalIgnoreCase))
@@ -109,7 +116,13 @@ public partial class HomePageViewModel : ObservableObject
             CheckGameStatus();
         }
 
-        // 异步查询官网最新主视觉资源（不下载落盘，直接通过远程连接流式更新）
+        // 1. 同步读取程序相对目录下的本地缓存（0ms 秒开动态背景）
+        if (_coverService != null)
+        {
+            ApplyCoverVisuals(_coverService.GetCachedVisuals());
+        }
+
+        // 2. 后台静默追随官网最新主视觉与动态背景视频，按需增量缓存到 data/cache/official-cover
         _ = LoadLiveOfficialCoverAsync();
     }
 
@@ -118,7 +131,19 @@ public partial class HomePageViewModel : ObservableObject
         if (_coverService == null) return;
         try
         {
-            var visuals = await _coverService.FetchLatestCoverVisualsAsync();
+            var visuals = await _coverService.FetchLatestCoverVisualsAsync(downloadVideo: IsDynamicBackgroundEnabled);
+            ApplyCoverVisuals(visuals);
+        }
+        catch
+        {
+            // 网络异常时保持本地缓存或官方预设链接
+        }
+    }
+
+    private void ApplyCoverVisuals(BetterPetitPlanet.Core.Web.OfficialCoverVisuals visuals)
+    {
+        void Update()
+        {
             if (!string.IsNullOrEmpty(visuals.BackgroundUrl))
             {
                 OfficialBackgroundUrl = visuals.BackgroundUrl;
@@ -131,10 +156,24 @@ public partial class HomePageViewModel : ObservableObject
             {
                 OfficialStarrySkyUrl = visuals.StarrySkyUrl;
             }
+            OfficialVideoLocalPath = visuals.LocalVideoPath;
         }
-        catch
+
+        if (System.Windows.Application.Current?.Dispatcher != null && !System.Windows.Application.Current.Dispatcher.CheckAccess())
         {
-            // 网络异常时保持官方预设远端链接
+            System.Windows.Application.Current.Dispatcher.Invoke(Update);
+        }
+        else
+        {
+            Update();
+        }
+    }
+
+    partial void OnIsDynamicBackgroundEnabledChanged(bool value)
+    {
+        if (value)
+        {
+            _ = LoadLiveOfficialCoverAsync();
         }
     }
 
