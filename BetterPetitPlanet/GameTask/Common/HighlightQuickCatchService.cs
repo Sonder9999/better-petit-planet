@@ -25,7 +25,8 @@ public abstract class HighlightQuickCatchServiceBase : IBetaModuleService, IVisi
         CommonPerceptionMask.Scene |
         CommonPerceptionMask.Stamina |
         CommonPerceptionMask.Sprint |
-        CommonPerceptionMask.Jump;
+        CommonPerceptionMask.Jump |
+        CommonPerceptionMask.CollectiblePopup;
 
     private readonly GameProcessDetector _processDetector;
     private readonly ILogger _logger;
@@ -33,6 +34,7 @@ public abstract class HighlightQuickCatchServiceBase : IBetaModuleService, IVisi
     private readonly StaminaGuardController _staminaGuard;
     private readonly DialogSkipController _dialogSkip;
     private readonly ToolWheelSwitcher _wheelSwitcher;
+    private readonly CollectibleTracker _collectibleTracker = new();
     private readonly HighlightPinType _expectedPin;
     private readonly FishingToolType _expectedTool;
     private readonly string _logTag;
@@ -238,6 +240,7 @@ public abstract class HighlightQuickCatchServiceBase : IBetaModuleService, IVisi
         {
             using var pipeline = new CommonPerceptionPipeline();
             _staminaGuard.ResetCooldown();
+            _collectibleTracker.Reset();
             var engine = new HighlightQuickTriggerEngine(
                 _expectedPin,
                 _expectedTool,
@@ -284,6 +287,11 @@ public abstract class HighlightQuickCatchServiceBase : IBetaModuleService, IVisi
                 }
 
                 var perception = pipeline.Detect(frame, ActiveMask);
+                _collectibleTracker.ObserveNonBlocking(frame, perception.CollectiblePopup, sw.ElapsedMilliseconds, ct, entry =>
+                {
+                    _logger.LogInformation("[{Tag}] 收集物入账 OCR: {Name} (累计 {Total} 件, 去重 {Unique} 种)",
+                        _logTag, entry.Name, _collectibleTracker.TotalCount, _collectibleTracker.UniqueCount);
+                });
                 double elapsedMs = Math.Max(0.1, sw.ElapsedMilliseconds - t0);
                 emaMs = emaMs <= 0 ? elapsedMs : emaMs * 0.8 + elapsedMs * 0.2;
 
@@ -367,15 +375,19 @@ public abstract class HighlightQuickCatchServiceBase : IBetaModuleService, IVisi
                 if (sw.ElapsedMilliseconds - lastPreviewUpdateMs >= 65 || perception.HighlightPin.PinType == _expectedPin)
                 {
                     lastPreviewUpdateMs = sw.ElapsedMilliseconds;
-                    var boxes = CommonPerceptionPipeline.BuildOverlayBoxes(perception, ActiveMask, showIdleRois: true);
+                    string lastItem = _collectibleTracker.LastRecognizedName;
+                    var boxes = CommonPerceptionPipeline.BuildOverlayBoxes(perception, ActiveMask, showIdleRois: true, lastCollectibleName: lastItem);
                     var previewBmp = AutomationFrameHelper.ToPreviewBitmapSource(frame, maxWidth: 960);
 
+                    string ocrTag = string.IsNullOrEmpty(lastItem)
+                        ? ""
+                        : $" | 入账:{lastItem}(共{_collectibleTracker.TotalCount})";
                     string strip = $"工具:{CommonPerceptionPipeline.FormatToolShort(perception.Tool.Tool)} | " +
                                    $"高亮标:{CommonPerceptionPipeline.FormatPinShort(perception.HighlightPin.PinType)}" +
                                    (perception.HighlightPin.PinType != HighlightPinType.None ? $"({perception.HighlightPin.Confidence:P0})" : "") +
                                    $" | 力气:{(perception.Stamina.IsPouchEmptyIcon ? "0!" : "正常")} | " +
                                    $"疾跑:{(perception.Sprint.IsSprintHighlighted ? "开" : "关")} | " +
-                                   $"跳跃:{(perception.Jump.CanJump ? "可跳" : "无")} | {lastDecisionNote}";
+                                   $"跳跃:{(perception.Jump.CanJump ? "可跳" : "无")}{ocrTag} | {lastDecisionNote}";
 
                     string asciiStatus = $"[{_logTag}] Tool={perception.Tool.Tool} Pin={perception.HighlightPin.PinType}({perception.HighlightPin.Confidence:F2}) " +
                                          $"Scene={perception.Scene.State} StaminaZero={perception.Stamina.IsPouchEmptyIcon} Sprint={perception.Sprint.IsSprintHighlighted} " +
