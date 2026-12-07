@@ -7,6 +7,7 @@ using System.Windows.Threading;
 using System.Threading.Tasks;
 using BetterPetitPlanet.Core.Beta;
 using BetterPetitPlanet.Core.Config;
+using BetterPetitPlanet.Core.Market;
 using BetterPetitPlanet.Core.Process;
 using BetterPetitPlanet.Core.Services;
 using BetterPetitPlanet.GameTask;
@@ -128,6 +129,8 @@ public partial class App : Application
             services.AddSingleton<BetterPetitPlanet.Core.Services.UpdateService>();
             services.AddSingleton<GameProcessDetector>();
             services.AddSingleton<BetterPetitPlanet.Core.Web.OfficialCoverService>();
+            services.AddSingleton<IMarketService, MarketApiClient>();
+            services.AddSingleton<MarketImageCacheService>();
             services.AddSingleton<TaskTriggerDispatcher>();
             services.AddSingleton<GameTaskManager>();
 
@@ -198,6 +201,9 @@ public partial class App : Application
 
             services.AddSingleton<MusicPage>();
             services.AddSingleton<MusicPageViewModel>();
+
+            services.AddSingleton<StarfriendMarketPage>();
+            services.AddSingleton<StarfriendMarketPageViewModel>();
 
             services.AddSingleton<HotkeyPage>();
             services.AddSingleton<HotkeyPageViewModel>();
