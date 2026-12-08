@@ -76,7 +76,6 @@
             </Setter>
         </Style>
 
-        <!-- 专属菜谱整卡按钮样式：严格撑满整张卡片、圆角 Hover 边框+背景一体高亮、加载不变灰 -->
         <Style x:Key="RecipeCardButtonStyle" TargetType="Button">
             <Setter Property="HorizontalAlignment" Value="Stretch" />
             <Setter Property="VerticalAlignment" Value="Stretch" />
@@ -102,6 +101,10 @@
                                 <Setter TargetName="CardBd" Property="Background" Value="{DynamicResource PetitSubtleBrush}" />
                                 <Setter TargetName="CardBd" Property="BorderBrush" Value="{DynamicResource PetitAccentYellowBrush}" />
                             </Trigger>
+                            <DataTrigger Binding="{Binding IsSettingsCard}" Value="True">
+                                <Setter TargetName="CardBd" Property="Background" Value="{DynamicResource PetitTintMarketBrush}" />
+                                <Setter TargetName="CardBd" Property="BorderBrush" Value="{DynamicResource PetitAccentCaramelBrush}" />
+                            </DataTrigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
                 </Setter.Value>
@@ -118,7 +121,7 @@
                 <RowDefinition Height="*" />
             </Grid.RowDefinitions>
 
-            <!-- 顶部搜索、解锁筛选与同步栏 -->
+            <!-- 顶部搜索、解锁筛选、品质排序与同步栏 -->
             <Border Grid.Row="0"
                     Margin="0,0,0,10"
                     Padding="12,10"
@@ -179,7 +182,7 @@
                             </StackPanel>
                         </Border>
 
-                        <!-- 品质排序切换（默认 / 蓝→紫→金 / 金→紫→蓝） -->
+                        <!-- 品质排序切换 -->
                         <Button Margin="0,0,10,0"
                                 Height="30"
                                 Padding="11,0"
@@ -250,7 +253,7 @@
                 </DockPanel>
             </Border>
 
-            <!-- 分类胶囊栏（首项“全部菜谱”默认高亮选中） -->
+            <!-- 分类胶囊栏 -->
             <DockPanel Grid.Row="1" Margin="0,0,0,6">
                 <TextBlock DockPanel.Dock="Right"
                            VerticalAlignment="Center"
@@ -291,22 +294,11 @@
                 </ItemsControl>
             </DockPanel>
 
-            <!-- 菜谱自适应等宽卡片网格（消除右侧空白） -->
+            <!-- 菜谱自适应等宽卡片网格（置顶第 1 张为“展示设置”卡片） -->
             <ScrollViewer Grid.Row="2"
                           HorizontalScrollBarVisibility="Disabled"
                           VerticalScrollBarVisibility="Auto">
                 <Grid Margin="0,0,4,0">
-                    <Border MaxWidth="360"
-                            Margin="0,40,0,0"
-                            VerticalAlignment="Top"
-                            HorizontalAlignment="Center"
-                            Style="{StaticResource PetitCardStyle}"
-                            Visibility="{Binding IsEmpty, Converter={StaticResource BooleanToVisibilityConverter}}">
-                        <TextBlock HorizontalAlignment="Center"
-                                   Style="{StaticResource PetitSubtitleStyle}"
-                                   Text="未找到匹配的菜谱" />
-                    </Border>
-
                     <ItemsControl ItemsSource="{Binding FilteredRecipes}">
                         <ItemsControl.ItemsPanel>
                             <ItemsPanelTemplate>
@@ -319,17 +311,63 @@
                         <ItemsControl.ItemTemplate>
                             <DataTemplate>
                                 <Grid>
-                                    <!-- 整张菜谱卡片按钮（严格铺满，Hover 整卡圆角高亮，绝不局部高亮或加载变灰） -->
                                     <Button Style="{StaticResource RecipeCardButtonStyle}"
                                             Command="{Binding DataContext.OpenDetailCommand, RelativeSource={RelativeSource AncestorType=Page}}"
                                             CommandParameter="{Binding}">
                                         <Grid>
+                                            <!-- A. 置顶第 1 张：菜谱卡片展示设置入口 -->
+                                            <Grid Visibility="{Binding IsSettingsCard, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="92" />
+                                                    <ColumnDefinition Width="*" />
+                                                </Grid.ColumnDefinitions>
+                                                <Border Grid.Column="0"
+                                                        Width="88"
+                                                        Height="104"
+                                                        VerticalAlignment="Center"
+                                                        CornerRadius="12"
+                                                        Background="#2A241B"
+                                                        BorderBrush="{DynamicResource PetitAccentCaramelBrush}"
+                                                        BorderThickness="1">
+                                                    <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
+                                                        <ui:SymbolIcon FontSize="30"
+                                                                       Foreground="{DynamicResource PetitAccentYellowBrush}"
+                                                                       Symbol="Settings24" />
+                                                        <Border Margin="0,8,0,0"
+                                                                Padding="7,1.5"
+                                                                Background="{DynamicResource PetitAccentYellowBrush}"
+                                                                CornerRadius="8">
+                                                            <TextBlock FontSize="10"
+                                                                       FontWeight="Bold"
+                                                                       Foreground="{DynamicResource PetitAccentYellowTextBrush}"
+                                                                       Text="自定义" />
+                                                        </Border>
+                                                    </StackPanel>
+                                                </Border>
+                                                <StackPanel Grid.Column="1" Margin="12,4,4,4" VerticalAlignment="Center">
+                                                    <TextBlock FontSize="14.5"
+                                                               FontWeight="Bold"
+                                                               Foreground="{DynamicResource PetitAccentYellowBrush}"
+                                                               Text="菜谱展示设置" />
+                                                    <TextBlock Margin="0,6,0,0"
+                                                               FontSize="11.5"
+                                                               Foreground="{DynamicResource PetitTextSecondaryBrush}"
+                                                               Text="点击进入实时预览界面，自由勾选详情页展示的栏目。"
+                                                               TextWrapping="Wrap" />
+                                                    <TextBlock Margin="0,8,0,0"
+                                                               FontSize="11"
+                                                               Foreground="{DynamicResource PetitTextMutedBrush}"
+                                                               Text="食材 · 效果 · 烹饪品质 · 获取方法" />
+                                                </StackPanel>
+                                            </Grid>
+
+                                            <!-- B. 正常菜谱卡片 -->
+                                            <Grid Visibility="{Binding IsRecipeCard, Converter={StaticResource BooleanToVisibilityConverter}}">
                                                 <Grid.ColumnDefinitions>
                                                     <ColumnDefinition Width="92" />
                                                     <ColumnDefinition Width="*" />
                                                 </Grid.ColumnDefinitions>
 
-                                                <!-- 左侧菜品卡背 + 菜品远端图 + 类型标签 -->
                                                 <Border Grid.Column="0"
                                                         Width="88"
                                                         Height="104"
@@ -363,7 +401,6 @@
                                                     </Grid>
                                                 </Border>
 
-                                                <!-- 右侧菜名 + 食材列表 + 食用效果 -->
                                                 <Grid Grid.Column="1" Margin="10,2,2,2">
                                                     <Grid.RowDefinitions>
                                                         <RowDefinition Height="Auto" />
@@ -371,7 +408,6 @@
                                                         <RowDefinition Height="Auto" />
                                                     </Grid.RowDefinitions>
 
-                                                    <!-- 菜名（右侧为 CheckBox 预留 30px 空间） -->
                                                     <TextBlock Grid.Row="0"
                                                                Margin="0,0,28,0"
                                                                FontSize="14"
@@ -380,7 +416,6 @@
                                                                Text="{Binding Name}"
                                                                TextTrimming="CharacterEllipsis" />
 
-                                                    <!-- 食材列表 -->
                                                     <ItemsControl Grid.Row="1" Margin="0,6,0,6" ItemsSource="{Binding Ingredients}">
                                                         <ItemsControl.ItemTemplate>
                                                             <DataTemplate>
@@ -418,7 +453,6 @@
                                                         </ItemsControl.ItemTemplate>
                                                     </ItemsControl>
 
-                                                    <!-- 底部效果胶囊 -->
                                                     <Border Grid.Row="2"
                                                             Padding="0,5,0,0"
                                                             BorderBrush="{DynamicResource PetitBorderBrush}"
@@ -452,14 +486,16 @@
                                                     </Border>
                                                 </Grid>
                                             </Grid>
-                                        </Button>
+                                        </Grid>
+                                    </Button>
 
-                                        <!-- 右上角独立「已解锁」CheckBox（不触发打开详情） -->
-                                        <CheckBox HorizontalAlignment="Right"
-                                                  VerticalAlignment="Top"
-                                                  Margin="0,10,10,0"
-                                                  IsChecked="{Binding IsUnlocked, Mode=TwoWay}"
-                                                  ToolTip="标记该菜谱是否已解锁" />
+                                    <!-- 仅正常菜谱卡片显示右上角“已解锁”CheckBox -->
+                                    <CheckBox HorizontalAlignment="Right"
+                                              VerticalAlignment="Top"
+                                              Margin="0,10,10,0"
+                                              IsChecked="{Binding IsUnlocked, Mode=TwoWay}"
+                                              Visibility="{Binding IsRecipeCard, Converter={StaticResource BooleanToVisibilityConverter}}"
+                                              ToolTip="标记该菜谱是否已解锁" />
                                 </Grid>
                             </DataTemplate>
                         </ItemsControl.ItemTemplate>
@@ -468,12 +504,12 @@
             </ScrollViewer>
         </Grid>
 
-        <!-- ======================== 详情视图（复刻 gameta.gg 菜品详情页） ======================== -->
+        <!-- ======================== 详情 / 展示设置实时预览视图 ======================== -->
         <ScrollViewer Visibility="{Binding HasDetail, Converter={StaticResource BooleanToVisibilityConverter}}"
                       HorizontalScrollBarVisibility="Disabled"
                       VerticalScrollBarVisibility="Auto">
-            <StackPanel MaxWidth="960" HorizontalAlignment="Stretch">
-                <!-- 返回条 + 同步「已解锁」CheckBox -->
+            <StackPanel MaxWidth="980" HorizontalAlignment="Stretch">
+                <!-- 返回条 + 已解锁开关 -->
                 <DockPanel Margin="0,0,0,12">
                     <ui:Button DockPanel.Dock="Left"
                                Command="{Binding CloseDetailCommand}"
@@ -485,7 +521,8 @@
                             Background="{DynamicResource PetitCardBrush}"
                             BorderBrush="{DynamicResource PetitBorderBrush}"
                             BorderThickness="1"
-                            CornerRadius="14">
+                            CornerRadius="14"
+                            Visibility="{Binding IsConfigPreviewMode, Converter={StaticResource BooleanToVisibilityRevertConverter}}">
                         <CheckBox VerticalAlignment="Center"
                                   Content="已解锁此菜谱"
                                   FontSize="12.5"
@@ -500,7 +537,24 @@
                                Text="{Binding SelectedDetail.GroupName, StringFormat='菜谱列表 / {0}'}" />
                 </DockPanel>
 
-                <!-- 上半区：大图 + 基本属性表 -->
+                <!-- 设置预览模式提示横幅 -->
+                <Border Margin="0,0,0,12"
+                        Padding="14,10"
+                        Background="{DynamicResource PetitTintMarketBrush}"
+                        BorderBrush="{DynamicResource PetitAccentYellowBrush}"
+                        BorderThickness="1"
+                        CornerRadius="14"
+                        Visibility="{Binding IsConfigPreviewMode, Converter={StaticResource BooleanToVisibilityConverter}}">
+                    <StackPanel Orientation="Horizontal">
+                        <ui:SymbolIcon Margin="0,0,10,0" FontSize="18" Foreground="{DynamicResource PetitAccentYellowBrush}" Symbol="Settings24" />
+                        <StackPanel>
+                            <TextBlock FontSize="13.5" FontWeight="Bold" Foreground="{DynamicResource PetitAccentYellowBrush}" Text="菜谱展示设置 · 实时预览模式" />
+                            <TextBlock Margin="0,2,0,0" FontSize="12" Foreground="{DynamicResource PetitTextSecondaryBrush}" Text="勾选下方各栏目右上角的复选框即可决定正常浏览时是否显示该栏目（基础信息固定必选），修改即时自动保存。" />
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+
+                <!-- 1. 基础信息卡（必选） -->
                 <Border Padding="20"
                         Background="{DynamicResource PetitCardBrush}"
                         BorderBrush="{DynamicResource PetitBorderBrush}"
@@ -534,10 +588,20 @@
                         </Border>
 
                         <StackPanel Grid.Column="1" Margin="18,0,0,0">
-                            <TextBlock FontSize="24"
-                                       FontWeight="Bold"
-                                       Foreground="{DynamicResource PetitTextPrimaryBrush}"
-                                       Text="{Binding SelectedDetail.Name}" />
+                            <DockPanel>
+                                <Border DockPanel.Dock="Right"
+                                        Padding="8,3"
+                                        VerticalAlignment="Center"
+                                        Background="{DynamicResource PetitSubtleBrush}"
+                                        CornerRadius="10"
+                                        Visibility="{Binding IsConfigPreviewMode, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                    <TextBlock FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource PetitAccentGreenBrush}" Text="✓ 基础信息 · 必选" />
+                                </Border>
+                                <TextBlock FontSize="24"
+                                           FontWeight="Bold"
+                                           Foreground="{DynamicResource PetitTextPrimaryBrush}"
+                                           Text="{Binding SelectedDetail.Name}" />
+                            </DockPanel>
 
                             <TextBlock Margin="0,8,0,0"
                                        FontSize="13"
@@ -554,7 +618,6 @@
                                        TextWrapping="Wrap"
                                        Visibility="{Binding SelectedDetail.QuoteLine, Converter={StaticResource StrVis}}" />
 
-                            <!-- 属性键值表 -->
                             <ItemsControl ItemsSource="{Binding SelectedDetail.Facts}">
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate>
@@ -592,31 +655,40 @@
                     </Grid>
                 </Border>
 
-                <!-- 下半区：所需食材（顶栏统一圆角 15,15,0,0 彻底消除尖角） -->
+                <!-- 2. 所需食材卡 -->
                 <Border Margin="0,14,0,0"
                         Background="{DynamicResource PetitCardBrush}"
                         BorderBrush="{DynamicResource PetitBorderBrush}"
                         BorderThickness="1"
-                        CornerRadius="16">
+                        CornerRadius="16"
+                        Visibility="{Binding IsIngredientsSectionVisible, Converter={StaticResource BooleanToVisibilityConverter}}">
                     <StackPanel>
                         <Border Padding="16,10"
                                 Background="{DynamicResource PetitDarkPillBrush}"
                                 CornerRadius="15,15,0,0">
-                            <StackPanel Orientation="Horizontal">
-                                <Image Width="22"
-                                       Height="22"
-                                       Margin="0,0,8,0"
-                                       Stretch="Uniform"
-                                       RenderOptions.BitmapScalingMode="HighQuality"
-                                       conv:RemoteImageHelper.SourceUrl="{Binding SelectedDetail.DishImageUrl}" />
-                                <TextBlock VerticalAlignment="Center"
-                                           FontSize="14.5"
-                                           FontWeight="Bold"
-                                           Foreground="{DynamicResource PetitDarkPillTextBrush}"
-                                           Text="{Binding SelectedDetail.Name, StringFormat='{}{0}的食材'}" />
-                            </StackPanel>
+                            <DockPanel>
+                                <CheckBox DockPanel.Dock="Right"
+                                          VerticalAlignment="Center"
+                                          Content="显示此栏目"
+                                          Foreground="{DynamicResource PetitAccentYellowBrush}"
+                                          IsChecked="{Binding DisplaySettings.ShowRecipeIngredients, Mode=TwoWay}"
+                                          Visibility="{Binding IsConfigPreviewMode, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                                <StackPanel Orientation="Horizontal">
+                                    <Image Width="22"
+                                           Height="22"
+                                           Margin="0,0,8,0"
+                                           Stretch="Uniform"
+                                           RenderOptions.BitmapScalingMode="HighQuality"
+                                           conv:RemoteImageHelper.SourceUrl="{Binding SelectedDetail.DishImageUrl}" />
+                                    <TextBlock VerticalAlignment="Center"
+                                               FontSize="14.5"
+                                               FontWeight="Bold"
+                                               Foreground="{DynamicResource PetitDarkPillTextBrush}"
+                                               Text="{Binding SelectedDetail.Name, StringFormat='{}{0}的食材'}" />
+                                </StackPanel>
+                            </DockPanel>
                         </Border>
-                        <StackPanel Margin="16,14">
+                        <StackPanel Margin="16,14" Visibility="{Binding DisplaySettings.ShowRecipeIngredients, Converter={StaticResource BooleanToVisibilityConverter}}">
                             <ItemsControl ItemsSource="{Binding SelectedDetail.Ingredients}">
                                 <ItemsControl.ItemsPanel>
                                     <ItemsPanelTemplate>
@@ -661,119 +733,213 @@
                                        Text="{Binding SelectedDetail.CookwareName, StringFormat='使用 {0} 烹饪。'}"
                                        Visibility="{Binding SelectedDetail.CookwareName, Converter={StaticResource StrVis}}" />
                         </StackPanel>
+                        <TextBlock Margin="16,10" FontSize="12" Foreground="{DynamicResource PetitTextMutedBrush}" Text="已设为隐藏（正常浏览时不会显示此栏目）"
+                                   Visibility="{Binding DisplaySettings.ShowRecipeIngredients, Converter={StaticResource BooleanToVisibilityRevertConverter}}" />
                     </StackPanel>
                 </Border>
 
-                <!-- 食用效果（若有） -->
-                <ItemsControl Margin="0,14,0,0" ItemsSource="{Binding SelectedDetail.Effects}">
-                    <ItemsControl.ItemTemplate>
-                        <DataTemplate>
-                            <Border Margin="0,0,0,10"
-                                    Padding="16,12"
-                                    Background="{DynamicResource PetitTintMarketBrush}"
-                                    BorderBrush="{DynamicResource PetitAccentCaramelBrush}"
-                                    BorderThickness="1"
-                                    CornerRadius="14">
-                                <StackPanel>
-                                    <StackPanel Orientation="Horizontal">
-                                        <Image Width="20"
-                                               Height="20"
-                                               Margin="0,0,8,0"
-                                               Stretch="Uniform"
-                                               RenderOptions.BitmapScalingMode="HighQuality"
-                                               conv:RemoteImageHelper.SourceUrl="{Binding IconUrl}" />
-                                        <TextBlock VerticalAlignment="Center"
-                                                   FontSize="14"
-                                                   FontWeight="Bold"
-                                                   Foreground="{DynamicResource PetitAccentYellowBrush}"
-                                                   Text="{Binding Name}" />
-                                        <TextBlock Margin="10,0,0,0"
-                                                   VerticalAlignment="Center"
-                                                   FontSize="12"
-                                                   Foreground="{DynamicResource PetitTextSecondaryBrush}"
-                                                   Text="{Binding ChanceLabel}" />
-                                    </StackPanel>
-                                    <TextBlock Margin="0,6,0,0"
-                                               FontSize="12.5"
-                                               Foreground="{DynamicResource PetitTextPrimaryBrush}"
-                                               Text="{Binding Description}"
-                                               TextWrapping="Wrap"
-                                               Visibility="{Binding Description, Converter={StaticResource StrVis}}" />
-                                </StackPanel>
-                            </Border>
-                        </DataTemplate>
-                    </ItemsControl.ItemTemplate>
-                </ItemsControl>
-
-                <!-- 扩展板块（全量数据已缓存，由 WikiDisplayConfig 控制显隐，默认隐藏） -->
+                <!-- 3. 食用效果卡 -->
                 <Border Margin="0,14,0,0"
                         Background="{DynamicResource PetitCardBrush}"
                         BorderBrush="{DynamicResource PetitBorderBrush}"
                         BorderThickness="1"
                         CornerRadius="16"
-                        Visibility="{Binding ShowObtainWays, Converter={StaticResource BooleanToVisibilityConverter}}">
+                        Visibility="{Binding IsEffectsSectionVisible, Converter={StaticResource BooleanToVisibilityConverter}}">
                     <StackPanel>
                         <Border Padding="16,10"
                                 Background="{DynamicResource PetitDarkPillBrush}"
                                 CornerRadius="15,15,0,0">
-                            <TextBlock FontSize="14.5"
-                                       FontWeight="Bold"
-                                       Foreground="{DynamicResource PetitDarkPillTextBrush}"
-                                       Text="获取条件与途径" />
+                            <DockPanel>
+                                <CheckBox DockPanel.Dock="Right"
+                                          VerticalAlignment="Center"
+                                          Content="显示此栏目"
+                                          Foreground="{DynamicResource PetitAccentYellowBrush}"
+                                          IsChecked="{Binding DisplaySettings.ShowRecipeEffects, Mode=TwoWay}"
+                                          Visibility="{Binding IsConfigPreviewMode, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                                <TextBlock VerticalAlignment="Center"
+                                           FontSize="14.5"
+                                           FontWeight="Bold"
+                                           Foreground="{DynamicResource PetitDarkPillTextBrush}"
+                                           Text="食用效果" />
+                            </DockPanel>
                         </Border>
-                        <ItemsControl Margin="16,12" ItemsSource="{Binding SelectedDetail.ObtainWays}">
+                        <ItemsControl Margin="14,12"
+                                      ItemsSource="{Binding SelectedDetail.Effects}"
+                                      Visibility="{Binding DisplaySettings.ShowRecipeEffects, Converter={StaticResource BooleanToVisibilityConverter}}">
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate>
                                     <Border Margin="0,0,0,8"
-                                            Padding="12,10"
-                                            Background="{DynamicResource PetitSubtleBrush}"
+                                            Padding="14,10"
+                                            Background="{DynamicResource PetitTintMarketBrush}"
+                                            BorderBrush="{DynamicResource PetitAccentCaramelBrush}"
+                                            BorderThickness="1"
                                             CornerRadius="12">
                                         <StackPanel>
-                                            <TextBlock FontSize="13" FontWeight="Bold" Foreground="{DynamicResource PetitTextPrimaryBrush}" Text="{Binding Title}" />
-                                            <TextBlock Margin="0,4,0,0" FontSize="12" Foreground="{DynamicResource PetitTextSecondaryBrush}" Text="{Binding Description}" TextWrapping="Wrap" />
+                                            <StackPanel Orientation="Horizontal">
+                                                <Image Width="20" Height="20" Margin="0,0,8,0" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality"
+                                                       conv:RemoteImageHelper.SourceUrl="{Binding IconUrl}" />
+                                                <TextBlock VerticalAlignment="Center" FontSize="14" FontWeight="Bold" Foreground="{DynamicResource PetitAccentYellowBrush}" Text="{Binding Name}" />
+                                                <TextBlock Margin="10,0,0,0" VerticalAlignment="Center" FontSize="12" Foreground="{DynamicResource PetitTextSecondaryBrush}" Text="{Binding ChanceLabel}" />
+                                            </StackPanel>
+                                            <TextBlock Margin="0,6,0,0" FontSize="12.5" Foreground="{DynamicResource PetitTextPrimaryBrush}" Text="{Binding Description}" TextWrapping="Wrap"
+                                                       Visibility="{Binding Description, Converter={StaticResource StrVis}}" />
                                         </StackPanel>
                                     </Border>
                                 </DataTemplate>
                             </ItemsControl.ItemTemplate>
                         </ItemsControl>
+                        <TextBlock Margin="16,10" FontSize="12" Foreground="{DynamicResource PetitTextMutedBrush}" Text="已设为隐藏（正常浏览时不会显示此栏目）"
+                                   Visibility="{Binding DisplaySettings.ShowRecipeEffects, Converter={StaticResource BooleanToVisibilityRevertConverter}}" />
                     </StackPanel>
                 </Border>
 
+                <!-- 4. 烹饪品质（复刻 gameta.gg 6 列表格） -->
                 <Border Margin="0,14,0,0"
                         Background="{DynamicResource PetitCardBrush}"
                         BorderBrush="{DynamicResource PetitBorderBrush}"
                         BorderThickness="1"
                         CornerRadius="16"
-                        Visibility="{Binding ShowMasteryLevels, Converter={StaticResource BooleanToVisibilityConverter}}">
+                        Visibility="{Binding IsMasterySectionVisible, Converter={StaticResource BooleanToVisibilityConverter}}">
                     <StackPanel>
                         <Border Padding="16,10"
                                 Background="{DynamicResource PetitDarkPillBrush}"
                                 CornerRadius="15,15,0,0">
-                            <TextBlock FontSize="14.5"
-                                       FontWeight="Bold"
-                                       Foreground="{DynamicResource PetitDarkPillTextBrush}"
-                                       Text="熟练度等级效果" />
+                            <DockPanel>
+                                <CheckBox DockPanel.Dock="Right"
+                                          VerticalAlignment="Center"
+                                          Content="显示此栏目"
+                                          Foreground="{DynamicResource PetitAccentYellowBrush}"
+                                          IsChecked="{Binding DisplaySettings.ShowRecipeMasteryLevels, Mode=TwoWay}"
+                                          Visibility="{Binding IsConfigPreviewMode, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                                <StackPanel Orientation="Horizontal">
+                                    <Image Width="22" Height="22" Margin="0,0,8,0" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality"
+                                           conv:RemoteImageHelper.SourceUrl="{Binding SelectedDetail.DishImageUrl}" />
+                                    <TextBlock VerticalAlignment="Center" FontSize="14.5" FontWeight="Bold" Foreground="{DynamicResource PetitDarkPillTextBrush}" Text="烹饪品质" />
+                                </StackPanel>
+                            </DockPanel>
                         </Border>
-                        <ItemsControl Margin="16,12" ItemsSource="{Binding SelectedDetail.MasteryLevels}">
+
+                        <StackPanel Margin="14,12" Visibility="{Binding DisplaySettings.ShowRecipeMasteryLevels, Converter={StaticResource BooleanToVisibilityConverter}}">
+                            <Border Padding="12,8" Background="#F4C85D" CornerRadius="10">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="104" />
+                                        <ColumnDefinition Width="86" />
+                                        <ColumnDefinition Width="74" />
+                                        <ColumnDefinition Width="80" />
+                                        <ColumnDefinition Width="84" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock FontSize="12" FontWeight="Bold" Foreground="#3B332D" Text="等级" />
+                                    <TextBlock Grid.Column="1" FontSize="12" FontWeight="Bold" Foreground="#3B332D" Text="熟练度" />
+                                    <TextBlock Grid.Column="2" FontSize="12" FontWeight="Bold" Foreground="#3B332D" Text="★ 概率" />
+                                    <TextBlock Grid.Column="3" FontSize="12" FontWeight="Bold" Foreground="#3B332D" Text="★★ 概率" />
+                                    <TextBlock Grid.Column="4" FontSize="12" FontWeight="Bold" Foreground="#3B332D" Text="售价" />
+                                    <TextBlock Grid.Column="5" FontSize="12" FontWeight="Bold" Foreground="#3B332D" Text="解锁" />
+                                </Grid>
+                            </Border>
+
+                            <ItemsControl Margin="0,6,0,0" ItemsSource="{Binding SelectedDetail.MasteryLevels}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Border Margin="0,0,0,5" Padding="12,8" Background="{DynamicResource PetitSubtleBrush}" CornerRadius="10">
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="104" />
+                                                    <ColumnDefinition Width="86" />
+                                                    <ColumnDefinition Width="74" />
+                                                    <ColumnDefinition Width="80" />
+                                                    <ColumnDefinition Width="84" />
+                                                    <ColumnDefinition Width="*" />
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock VerticalAlignment="Center" FontSize="12.5" FontWeight="Bold" Foreground="{DynamicResource PetitAccentYellowBrush}" Text="{Binding LevelLabel}" />
+                                                <TextBlock Grid.Column="1" VerticalAlignment="Center" FontSize="12" Foreground="{DynamicResource PetitTextSecondaryBrush}" Text="{Binding ExpRangeLabel}" />
+                                                <TextBlock Grid.Column="2" VerticalAlignment="Center" FontSize="12" Foreground="{DynamicResource PetitTextPrimaryBrush}" Text="{Binding Star1Label}" />
+                                                <TextBlock Grid.Column="3" VerticalAlignment="Center" FontSize="12" Foreground="{DynamicResource PetitTextPrimaryBrush}" Text="{Binding Star2Label}" />
+                                                <TextBlock Grid.Column="4" VerticalAlignment="Center" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource PetitAccentGreenBrush}" Text="{Binding PriceBonusLabel}" />
+                                                <TextBlock Grid.Column="5" VerticalAlignment="Center" FontSize="12" Foreground="{DynamicResource PetitTextSecondaryBrush}" Text="{Binding UnlocksLabel}" TextWrapping="Wrap" />
+                                            </Grid>
+                                        </Border>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+                        <TextBlock Margin="16,10" FontSize="12" Foreground="{DynamicResource PetitTextMutedBrush}" Text="已设为隐藏（正常浏览时不会显示此栏目）"
+                                   Visibility="{Binding DisplaySettings.ShowRecipeMasteryLevels, Converter={StaticResource BooleanToVisibilityRevertConverter}}" />
+                    </StackPanel>
+                </Border>
+
+                <!-- 5. 菜谱获取方法（复刻 gameta.gg 获取途径 + 关联友邻头像列表） -->
+                <Border Margin="0,14,0,12"
+                        Background="{DynamicResource PetitCardBrush}"
+                        BorderBrush="{DynamicResource PetitBorderBrush}"
+                        BorderThickness="1"
+                        CornerRadius="16"
+                        Visibility="{Binding IsObtainWaysSectionVisible, Converter={StaticResource BooleanToVisibilityConverter}}">
+                    <StackPanel>
+                        <Border Padding="16,10"
+                                Background="{DynamicResource PetitDarkPillBrush}"
+                                CornerRadius="15,15,0,0">
+                            <DockPanel>
+                                <CheckBox DockPanel.Dock="Right"
+                                          VerticalAlignment="Center"
+                                          Content="显示此栏目"
+                                          Foreground="{DynamicResource PetitAccentYellowBrush}"
+                                          IsChecked="{Binding DisplaySettings.ShowRecipeObtainWays, Mode=TwoWay}"
+                                          Visibility="{Binding IsConfigPreviewMode, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                                <StackPanel Orientation="Horizontal">
+                                    <Image Width="22" Height="22" Margin="0,0,8,0" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality"
+                                           conv:RemoteImageHelper.SourceUrl="{Binding SelectedDetail.DishImageUrl}" />
+                                    <TextBlock VerticalAlignment="Center" FontSize="14.5" FontWeight="Bold" Foreground="{DynamicResource PetitDarkPillTextBrush}"
+                                               Text="{Binding SelectedDetail.Name, StringFormat='{}{0}菜谱获取方法'}" />
+                                </StackPanel>
+                            </DockPanel>
+                        </Border>
+
+                        <ItemsControl Margin="14,12"
+                                      ItemsSource="{Binding SelectedDetail.ObtainWays}"
+                                      Visibility="{Binding DisplaySettings.ShowRecipeObtainWays, Converter={StaticResource BooleanToVisibilityConverter}}">
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate>
-                                    <Border Margin="0,0,0,6" Padding="10,7" Background="{DynamicResource PetitSubtleBrush}" CornerRadius="10">
+                                    <Border Margin="0,0,0,8" Padding="12,10" Background="{DynamicResource PetitSubtleBrush}" CornerRadius="12">
                                         <Grid>
                                             <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="96" />
-                                                <ColumnDefinition Width="150" />
-                                                <ColumnDefinition Width="70" />
+                                                <ColumnDefinition Width="46" />
                                                 <ColumnDefinition Width="*" />
                                             </Grid.ColumnDefinitions>
-                                            <TextBlock FontSize="12" FontWeight="Bold" Foreground="{DynamicResource PetitAccentYellowBrush}" Text="{Binding LevelLabel}" />
-                                            <TextBlock Grid.Column="1" FontSize="12" Foreground="{DynamicResource PetitTextPrimaryBrush}" Text="{Binding RateLabel}" />
-                                            <TextBlock Grid.Column="2" FontSize="12" Foreground="{DynamicResource PetitAccentGreenBrush}" Text="{Binding PriceBonusLabel}" />
-                                            <TextBlock Grid.Column="3" FontSize="12" Foreground="{DynamicResource PetitTextSecondaryBrush}" Text="{Binding Unlocks}" TextWrapping="Wrap" />
+                                            <Border Width="38" Height="38" VerticalAlignment="Top" CornerRadius="10" Background="{DynamicResource PetitDarkPillBrush}">
+                                                <Image Width="24" Height="24" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality"
+                                                       conv:RemoteImageHelper.SourceUrl="{Binding IconUrl}" />
+                                            </Border>
+                                            <StackPanel Grid.Column="1" Margin="8,0,0,0">
+                                                <TextBlock FontSize="13.5" FontWeight="Bold" Foreground="{DynamicResource PetitTextPrimaryBrush}" Text="{Binding Title}" />
+                                                <TextBlock Margin="0,4,0,0" FontSize="12" Foreground="{DynamicResource PetitTextSecondaryBrush}" Text="{Binding Description}" TextWrapping="Wrap" />
+                                                <ItemsControl Margin="0,8,0,0" ItemsSource="{Binding RelatedNeighbors}">
+                                                    <ItemsControl.ItemsPanel>
+                                                        <ItemsPanelTemplate>
+                                                            <WrapPanel Orientation="Horizontal" />
+                                                        </ItemsPanelTemplate>
+                                                    </ItemsControl.ItemsPanel>
+                                                    <ItemsControl.ItemTemplate>
+                                                        <DataTemplate>
+                                                            <Border Margin="0,0,6,4" Padding="6,3" Background="{DynamicResource PetitCardBrush}" CornerRadius="12">
+                                                                <StackPanel Orientation="Horizontal">
+                                                                    <Image Width="18" Height="18" Margin="0,0,4,0" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality"
+                                                                           conv:RemoteImageHelper.SourceUrl="{Binding HeadUrl}" />
+                                                                    <TextBlock VerticalAlignment="Center" FontSize="11" Foreground="{DynamicResource PetitTextPrimaryBrush}" Text="{Binding Name}" />
+                                                                </StackPanel>
+                                                            </Border>
+                                                        </DataTemplate>
+                                                    </ItemsControl.ItemTemplate>
+                                                </ItemsControl>
+                                            </StackPanel>
                                         </Grid>
                                     </Border>
                                 </DataTemplate>
                             </ItemsControl.ItemTemplate>
                         </ItemsControl>
+                        <TextBlock Margin="16,10" FontSize="12" Foreground="{DynamicResource PetitTextMutedBrush}" Text="已设为隐藏（正常浏览时不会显示此栏目）"
+                                   Visibility="{Binding DisplaySettings.ShowRecipeObtainWays, Converter={StaticResource BooleanToVisibilityRevertConverter}}" />
                     </StackPanel>
                 </Border>
             </StackPanel>

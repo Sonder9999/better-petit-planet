@@ -102,6 +102,10 @@
                                        VerticalAlignment="Center"
                                        Style="{StaticResource PetitMutedLabelStyle}"
                                        Text="{Binding SyncSummary}" />
+                            <ui:Button Margin="0,0,8,0"
+                                       Command="{Binding OpenDisplaySettingsCommand}"
+                                       Content="展示设置"
+                                       Style="{StaticResource PetitSecondaryPillButtonStyle}" />
                             <ui:Button Command="{Binding SyncCommand}"
                                        Content="同步数据"
                                        Style="{StaticResource PetitSecondaryPillButtonStyle}" />
@@ -439,14 +443,24 @@
                                 </Border>
                             </StackPanel>
 
-                            <!-- 右侧：特产预览 / 特有生物 / 擅长友邻 -->
+                            <!-- 右侧：特产预览 / 特有生物 / 擅长友邻（支持预览模式下逐项勾选显隐） -->
                             <StackPanel Grid.Column="2">
-                                <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
-                                    <TextBlock FontSize="13.5" FontWeight="Bold" Foreground="{DynamicResource PetitTextPrimaryBrush}" Text="特产预览" />
-                                    <TextBlock Margin="6,0,0,0" VerticalAlignment="Center" FontSize="12" Foreground="{DynamicResource PetitTextMutedBrush}" Text="{Binding SelectedIslet.Specialties.Count}" />
-                                </StackPanel>
+                                <StackPanel Visibility="{Binding IsSpecialtiesSectionVisible, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                    <DockPanel Margin="0,0,0,8">
+                                        <CheckBox DockPanel.Dock="Right"
+                                                  Content="显示特产"
+                                                  Foreground="{DynamicResource PetitAccentYellowBrush}"
+                                                  IsChecked="{Binding DisplaySettings.ShowIsletSpecialties, Mode=TwoWay}"
+                                                  Visibility="{Binding IsConfigPreviewMode, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBlock FontSize="13.5" FontWeight="Bold" Foreground="{DynamicResource PetitTextPrimaryBrush}" Text="特产预览" />
+                                            <TextBlock Margin="6,0,0,0" VerticalAlignment="Center" FontSize="12" Foreground="{DynamicResource PetitTextMutedBrush}" Text="{Binding SelectedIslet.Specialties.Count}" />
+                                        </StackPanel>
+                                    </DockPanel>
 
-                                <ItemsControl Margin="0,0,0,12" ItemsSource="{Binding SelectedIslet.Specialties}">
+                                    <ItemsControl Margin="0,0,0,12"
+                                                  ItemsSource="{Binding SelectedIslet.Specialties}"
+                                                  Visibility="{Binding DisplaySettings.ShowIsletSpecialties, Converter={StaticResource BooleanToVisibilityConverter}}">
                                     <ItemsControl.ItemsPanel>
                                         <ItemsPanelTemplate>
                                             <WrapPanel Orientation="Horizontal" />
@@ -475,16 +489,26 @@
                                             </StackPanel>
                                         </DataTemplate>
                                     </ItemsControl.ItemTemplate>
-                                </ItemsControl>
+                                    </ItemsControl>
+                                </StackPanel>
 
-                                <Border Margin="0,0,0,12" Padding="0,10,0,0" BorderBrush="{DynamicResource PetitBorderBrush}" BorderThickness="0,1,0,0">
+                                <Border Margin="0,0,0,12" Padding="0,10,0,0" BorderBrush="{DynamicResource PetitBorderBrush}" BorderThickness="0,1,0,0"
+                                        Visibility="{Binding IsCreaturesSectionVisible, Converter={StaticResource BooleanToVisibilityConverter}}">
                                     <StackPanel>
-                                        <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
-                                            <TextBlock FontSize="13.5" FontWeight="Bold" Foreground="{DynamicResource PetitTextPrimaryBrush}" Text="可能出现的特有生物" />
-                                            <TextBlock Margin="6,0,0,0" VerticalAlignment="Center" FontSize="12" Foreground="{DynamicResource PetitTextMutedBrush}" Text="{Binding SelectedIslet.TotalCreatureCount}" />
-                                        </StackPanel>
+                                        <DockPanel Margin="0,0,0,6">
+                                            <CheckBox DockPanel.Dock="Right"
+                                                      Content="显示特有生物"
+                                                      Foreground="{DynamicResource PetitAccentYellowBrush}"
+                                                      IsChecked="{Binding DisplaySettings.ShowIsletCreatures, Mode=TwoWay}"
+                                                      Visibility="{Binding IsConfigPreviewMode, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                                            <StackPanel Orientation="Horizontal">
+                                                <TextBlock FontSize="13.5" FontWeight="Bold" Foreground="{DynamicResource PetitTextPrimaryBrush}" Text="可能出现的特有生物" />
+                                                <TextBlock Margin="6,0,0,0" VerticalAlignment="Center" FontSize="12" Foreground="{DynamicResource PetitTextMutedBrush}" Text="{Binding SelectedIslet.TotalCreatureCount}" />
+                                            </StackPanel>
+                                        </DockPanel>
 
-                                        <ItemsControl ItemsSource="{Binding SelectedIslet.CreatureGroups}">
+                                        <ItemsControl ItemsSource="{Binding SelectedIslet.CreatureGroups}"
+                                                      Visibility="{Binding DisplaySettings.ShowIsletCreatures, Converter={StaticResource BooleanToVisibilityConverter}}">
                                             <ItemsControl.ItemTemplate>
                                                 <DataTemplate>
                                                     <StackPanel Margin="0,4,0,4">
@@ -526,10 +550,19 @@
                                     </StackPanel>
                                 </Border>
 
-                                <Border Padding="0,10,0,0" BorderBrush="{DynamicResource PetitBorderBrush}" BorderThickness="0,1,0,0">
+                                <Border Padding="0,10,0,0" BorderBrush="{DynamicResource PetitBorderBrush}" BorderThickness="0,1,0,0"
+                                        Visibility="{Binding IsSkillsSectionVisible, Converter={StaticResource BooleanToVisibilityConverter}}">
                                     <StackPanel>
-                                        <TextBlock Margin="0,0,0,6" FontSize="13.5" FontWeight="Bold" Foreground="{DynamicResource PetitTextPrimaryBrush}" Text="擅长这项工作的友邻" />
-                                        <ItemsControl ItemsSource="{Binding SelectedIslet.SkillGroups}">
+                                        <DockPanel Margin="0,0,0,6">
+                                            <CheckBox DockPanel.Dock="Right"
+                                                      Content="显示擅长友邻"
+                                                      Foreground="{DynamicResource PetitAccentYellowBrush}"
+                                                      IsChecked="{Binding DisplaySettings.ShowIsletSkills, Mode=TwoWay}"
+                                                      Visibility="{Binding IsConfigPreviewMode, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                                            <TextBlock FontSize="13.5" FontWeight="Bold" Foreground="{DynamicResource PetitTextPrimaryBrush}" Text="擅长这项工作的友邻" />
+                                        </DockPanel>
+                                        <ItemsControl ItemsSource="{Binding SelectedIslet.SkillGroups}"
+                                                      Visibility="{Binding DisplaySettings.ShowIsletSkills, Converter={StaticResource BooleanToVisibilityConverter}}">
                                             <ItemsControl.ItemTemplate>
                                                 <DataTemplate>
                                                     <StackPanel Margin="0,4,0,6">
