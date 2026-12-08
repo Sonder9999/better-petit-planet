@@ -81,6 +81,29 @@ public sealed class RhythmGameIntegrationTest(ITestOutputHelper output)
     }
 
     [Fact]
+    public void VisionAnalyzer_PreviewTargetsHostGestureRoiInsteadOfWasdButtons()
+    {
+        string visionDir = Path.Combine(ResolveAssetsDir(), "vision");
+        using var vision = new RhythmVisionAnalyzer(visionDir, DefaultSceneRoi, 0.80);
+        Assert.True(vision.HasTurnBanners);
+        Assert.True(vision.HasPoseTemplates);
+
+        using var dummyFrame = new Mat(1080, 1920, MatType.CV_8UC3, new Scalar(30, 40, 50));
+        var result = vision.AnalyzeFullFrame(dummyFrame, 1.0, encodePreview: true);
+
+        Assert.NotNull(result.PreviewPng);
+        Assert.NotEmpty(result.PreviewPng);
+
+        using var decoded = Cv2.ImDecode(result.PreviewPng, ImreadModes.Unchanged);
+        Assert.False(decoded.Empty());
+        Assert.Equal(3, decoded.Channels());
+        // HostPreviewRoi (0.20 * 1920 = 384, 0.39 * 1080 = 421) is portrait (height > width),
+        // whereas the bottom WASD scene ROI (0.31 * 1920 = 595, 0.13 * 1080 = 140) is wide landscape.
+        Assert.True(decoded.Height > decoded.Width,
+            $"Expected host gesture ROI preview (portrait), got {decoded.Width}x{decoded.Height}");
+    }
+
+    [Fact]
     public async Task ProcessLoopbackAudioCapture_ActivatesForProcessTreeOnWindows11()
     {
         string profilePath = Path.Combine(ResolveAssetsDir(), "audio", "profile.json");

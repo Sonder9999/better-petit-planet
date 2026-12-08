@@ -147,10 +147,10 @@
                     <Border Style="{StaticResource BppCardStyle}" Margin="0,0,0,12">
                         <StackPanel>
                             <Grid Margin="0,0,0,8">
-                                <TextBlock FontSize="13.5" FontWeight="SemiBold" Text="场景 ROI 实时采样" />
+                                <TextBlock FontSize="13.5" FontWeight="SemiBold" Text="主持人手势 ROI 实时采样" />
                                 <TextBlock HorizontalAlignment="Right" FontSize="11"
                                            Foreground="{DynamicResource TextFillColorTertiaryBrush}"
-                                           Text="按钮匹配与姿态识别" />
+                                           Text="{Binding GestureSummaryText}" />
                             </Grid>
                             <Border MinHeight="260" CornerRadius="12"
                                     ClipToBounds="True"
@@ -178,7 +178,7 @@
                                         <TextBlock HorizontalAlignment="Center"
                                                    FontSize="12"
                                                    Foreground="#94A3B8"
-                                                   Text="启动监听后显示实时按钮区画面" />
+                                                   Text="启动监听后显示主持人手势区实时画面" />
                                     </StackPanel>
                                 </Grid>
                             </Border>
