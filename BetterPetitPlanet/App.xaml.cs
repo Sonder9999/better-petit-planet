@@ -146,6 +146,7 @@ public partial class App : Application
             services.AddBppDataSources();
             services.AddSingleton<IMihoyoQrLoginService, MihoyoQrLoginService>();
             services.AddSingleton<IMihoyoQrLoginLauncher, BetterPetitPlanet.View.Windows.WpfMihoyoQrLoginLauncher>();
+            services.AddSingleton<MarketBestPriceCacheStore>();
             services.AddSingleton<MarketImageCacheService>();
             services.AddSingleton<TaskTriggerDispatcher>();
             services.AddSingleton<GameTaskManager>();

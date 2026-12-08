@@ -91,6 +91,7 @@ public partial class StarfriendMarketPageViewModel : ObservableObject
     private readonly IMarketDataService _marketService;
     private readonly IMihoyoQrLoginLauncher? _qrLoginLauncher;
     private readonly MarketImageCacheService? _imageCacheService;
+    private readonly MarketBestPriceCacheStore? _bestPriceCache;
     private readonly DispatcherTimer _countdownTimer;
     private CancellationTokenSource? _scanCts;
     private long _activeRefreshEndUnix;
@@ -212,11 +213,13 @@ public partial class StarfriendMarketPageViewModel : ObservableObject
     public StarfriendMarketPageViewModel(
         IMarketDataService marketService,
         IMihoyoQrLoginLauncher? qrLoginLauncher = null,
-        MarketImageCacheService? imageCacheService = null)
+        MarketImageCacheService? imageCacheService = null,
+        MarketBestPriceCacheStore? bestPriceCache = null)
     {
         _marketService = marketService;
         _qrLoginLauncher = qrLoginLauncher;
         _imageCacheService = imageCacheService;
+        _bestPriceCache = bestPriceCache;
         _countdownTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
         _countdownTimer.Tick += (_, _) => UpdateCountdownDisplay();
     }
@@ -631,18 +634,40 @@ public partial class StarfriendMarketPageViewModel : ObservableObject
             Listings.Add(card);
         }
 
-        // Top 3：当筛选“全部作物”时按作物种类各取最高价（小麦/水稻/辣椒），不足 3 项再按全局高价补齐
-        bool isAllFilter = (SelectedFilter?.ItemId ?? 0) == 0;
+        // 合并并持久化本时段（RefreshEndUnix）各作物最高价，换一批时不会让已刷出的最高价回落；跨时段/过期自动作废
+        var slotBestEntries = _bestPriceCache?.MergeAndSave(SelectedBoard, _activeRefreshEndUnix, entries)
+            ?? Array.Empty<MarketListing>();
+
+        // Top 3：当筛选“全部作物”时优先使用本时段累计的各作物最高价（小麦/水稻/辣椒），不足 3 项再按当前批高价补齐
+        int activeFilterId = SelectedFilter?.ItemId ?? 0;
         var topCards = new List<MarketListingCardItem>(3);
-        if (isAllFilter)
+        if (activeFilterId == 0)
         {
-            var seenItemIds = new HashSet<int>();
+            foreach (var best in slotBestEntries)
+            {
+                topCards.Add(CreateCardItem(best, topCards.Count + 1));
+                if (topCards.Count >= 3) break;
+            }
+
+            var seenItemIds = new HashSet<int>(topCards.Select(c => c.ItemId));
             foreach (var card in allCards)
             {
+                if (topCards.Count >= 3) break;
                 if (card.ItemId > 0 && seenItemIds.Add(card.ItemId))
                 {
                     topCards.Add(card);
-                    if (topCards.Count >= 3) break;
+                }
+            }
+        }
+        else
+        {
+            var cachedForFilter = slotBestEntries.FirstOrDefault(e => e.ItemId == activeFilterId);
+            if (cachedForFilter is not null)
+            {
+                var topBatchFirst = allCards.FirstOrDefault();
+                if (topBatchFirst is null || cachedForFilter.Price > topBatchFirst.Price)
+                {
+                    topCards.Add(CreateCardItem(cachedForFilter, 1));
                 }
             }
         }
@@ -650,7 +675,7 @@ public partial class StarfriendMarketPageViewModel : ObservableObject
         foreach (var card in allCards)
         {
             if (topCards.Count >= 3) break;
-            if (!topCards.Contains(card))
+            if (!topCards.Any(t => t.PublishId == card.PublishId && t.PublisherUid == card.PublisherUid && t.ItemId == card.ItemId))
             {
                 topCards.Add(card);
             }
@@ -679,6 +704,23 @@ public partial class StarfriendMarketPageViewModel : ObservableObject
             _ = LoadCardIconsAsync(allCards, TopThreeListings.ToList());
         }
     }
+
+    private MarketListingCardItem CreateCardItem(MarketListing e, int rank) =>
+        new()
+        {
+            PublishId = e.PublishId,
+            ItemId = e.ItemId,
+            Rank = rank,
+            ItemName = string.IsNullOrWhiteSpace(e.ItemName) ? "未知作物" : e.ItemName,
+            ItemIconUrl = e.ItemIconUrl,
+            ItemIcon = _imageCacheService?.TryGetCached(e.ItemIconUrl),
+            Price = e.Price,
+            PublisherUid = e.PublisherUid,
+            PublisherNickname = string.IsNullOrWhiteSpace(e.PublisherNickname)
+                ? "星友"
+                : MarketNicknameFormatter.StripColorTags(e.PublisherNickname),
+            VisitCode = e.VisitCode
+        };
 
     private async Task LoadCardIconsAsync(
         IReadOnlyList<MarketListingCardItem> listings,
