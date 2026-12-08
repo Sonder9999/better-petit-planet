@@ -443,6 +443,23 @@ public partial class RecipesPageViewModel : ObservableObject
         OnPropertyChanged(nameof(IsEmpty));
     }
 
+    [RelayCommand]
+    private void OpenGametaWeb()
+    {
+        try
+        {
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
+            {
+                FileName = "https://gameta.gg/petit-planet/zh-hans/recipes/",
+                UseShellExecute = true
+            });
+        }
+        catch
+        {
+            // Ignored
+        }
+    }
+
     partial void OnSearchKeywordChanged(string value)
     {
         if (_initialized) ApplyFilter();

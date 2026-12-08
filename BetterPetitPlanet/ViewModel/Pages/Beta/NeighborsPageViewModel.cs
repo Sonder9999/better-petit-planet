@@ -218,6 +218,23 @@ public partial class NeighborsPageViewModel : ObservableObject
         OnPropertyChanged(nameof(IsEmpty));
     }
 
+    [RelayCommand]
+    private void OpenGametaWeb()
+    {
+        try
+        {
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
+            {
+                FileName = "https://gameta.gg/petit-planet/zh-hans/neighbors/",
+                UseShellExecute = true
+            });
+        }
+        catch
+        {
+            // Ignored
+        }
+    }
+
     partial void OnSearchKeywordChanged(string value)
     {
         if (_initialized) ApplyFilter();

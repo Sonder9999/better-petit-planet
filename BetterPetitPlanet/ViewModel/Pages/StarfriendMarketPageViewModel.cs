@@ -944,6 +944,23 @@ public partial class StarfriendMarketPageViewModel : ObservableObject
         }
     }
 
+    [RelayCommand]
+    private void OpenOfficialMarketWeb()
+    {
+        try
+        {
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
+            {
+                FileName = "https://act.mihoyo.com/planet/event/e20261204market-r3pqf8/index.html?game_biz=hyg_cn&mhy_presentation_style=fullscreen&mhy_auth_required=true",
+                UseShellExecute = true
+            });
+        }
+        catch
+        {
+            // Ignored
+        }
+    }
+
     private void NotifyStateFlags()
     {
         OnPropertyChanged(nameof(IsAuthenticated));

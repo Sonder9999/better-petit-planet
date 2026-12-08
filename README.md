@@ -2,7 +2,7 @@
 
 针对游戏《星布谷地》（Petit Planet）开发的免费开源桌面辅助工具箱，基于纯原生 **.NET 8 + WPF (Fluent UI) + DirectComposition + OpenCV + DirectML ONNX** 构建。
 
-项目的界面设计、截图捕获框架以及触发器机制主要参考了 [BetterGI (Better Genshin Impact)](https://github.com/babalae/better-genshin-impact)。现已包含**自动拾取**、**自动演奏（支持 JSON/MIDI）与硬件加速悬浮谱面**、**好星友市集原生查询**、**在线安装与增量更新器**，以及**音游助手、地图扫描、自动钓鱼（YOLO11）、半自动捉虫/赶海、自动砍树/采花（YOLO11）、视觉 Lab** 等多项 Beta 实验功能。
+项目的界面设计、截图捕获框架以及触发器机制主要参考了 [BetterGI (Better Genshin Impact)](https://github.com/babalae/better-genshin-impact)，窗口布局与登录态交互参考了 [Starward](https://github.com/Scighost/Starward)，整体视觉与百科数据参考了 [Gameta.gg](https://gameta.gg/petit-planet/zh-hans/) 与官方「好星友市集」，地图导出格式参考了 [谷地工坊 (PetitMaker)](https://petitmaker.com.cn/)。现已包含**自动拾取**、**好星友市集（扫码登录 / 市集助手 / 菜市看板）**、**四大百科图鉴（菜谱 / 友邻 / 星海地图 / 鲜花杂交）**、**自动演奏（支持 JSON/MIDI）与硬件加速悬浮谱面**、**在线安装与增量更新器**，以及**音游助手、地图扫描、自动钓鱼（YOLO11）、半自动捉虫/赶海、自动砍树/采花（YOLO11）、视觉 Lab** 等多项 Beta 实验功能。
 
 ![BetterPetitPlanet 程序展示](https://github.com/user-attachments/assets/5795ac1c-dd1e-44d0-87a4-654a872ef89a)
 
@@ -42,14 +42,24 @@
 
 #### 3. 好星友市集（Starfriend Market）
 
-- 原生集成官方「好星友市集」行情查询页面，支持作物/商品动态筛选、智能排序与本地图片缓存，自动适配深浅主题，并支持一键跳转官方网页查看与操作。
+- 原生集成官方「好星友市集」功能，支持**米哈游扫码登录**与 **Starward 风格 WebView2 网页登录**（本地自动保存登录态）。
+- **市集助手**：实时查看「今日菜市」与玩家头像，支持一键分享星空码与「每日自动分享」开关。
+- **菜市看板**：支持作物动态筛选、多批次扫描最高价、时段 Top 3 最高价本地缓存与点击卡片一键复制星空码/UID，顶部支持一键跳转官方网页查看与操作。
 
-#### 4. 现代 Fluent UI、主题与 GPU 动态封面
+#### 4. 百科图鉴（菜谱 / 友邻 / 星海地图 / 鲜花杂交）
 
-- 全新核心功能与 Beta 实验功能分区导航，支持**深色 / 浅色 / 跟随系统 / 按昼夜自动切换**主题，以及 **Mica / Acrylic / 无材质**窗口背景。
+- 接入 [Gameta.gg](https://gameta.gg/petit-planet/zh-hans/) 星布谷地百科数据源与本地缓存，提供四大独立图鉴页面，各页面顶部均支持一键同步数据与直接跳转 Gameta 原站：
+  - **菜谱图鉴**：支持关键词搜索、分类筛选、解锁进度记录、品质排序（蓝→紫→金 / 金→紫→蓝）、仅看有效果筛选及自定义展示栏目。
+  - **友邻图鉴**：立绘卡片墙与详情页，涵盖生日、偏好礼物、羁绊等级与自定义展示设置。
+  - **星海地图**：三大星域 36 座星屿交互式地图，支持点击查看特产/生物/技能友邻并记录解锁进度。
+  - **鲜花杂交**：按花种快速筛选，可视化展示全花种杂交谱系树。
+
+#### 5. 暖色/深可可双主题与 GPU 动态封面
+
+- 采用暖色浅色 / 深可可暗色双主题视觉体系，支持跟随系统热切换与紧凑窗口自适应（参考 Starward 侧边栏折叠布局）；首页 Banner 内置 GitHub 仓库入口。
 - 支持全局快捷键自定义与冲突检测；首页动态封面已切换至 HoYoPlay 1080p 视频源并采用 **WinRT MediaPlayer GPU 硬件渲染管线**，大幅降低解码与渲染占用。
 
-#### 5. 一键安装与增量更新系统（Installer & Updater）
+#### 6. 一键安装与增量更新系统（Installer & Updater）
 
 - 提供独立单文件安装/更新器 `BetterPetitPlanet-Installer.exe`，支持按需勾选组件（OCR 模型、精选曲谱、演奏皮肤）并内置国内 GitHub 镜像加速（失败自动回退直连）。
 - 采用基础运行时（`runtime-base.zip`）与轻量主程序补丁（`app-patch.zip`，约 5 MB）分离机制，后续小版本更新无需重复下载大包，且更新过程自动保留本地用户配置与自定义曲谱。
@@ -122,7 +132,7 @@
 
 ### 2. 环境要求与工程文档
 
-本项目完全基于纯原生 **.NET 8.0 (`net8.0-windows10.0.22621.0`)** 开发，**不依赖 Node.js、Bun 或 WebView2 运行时**。详细环境配置、架构设计与发布流程请查阅 `docs/` 目录：
+本项目完全基于纯原生 **.NET 8.0 (`net8.0-windows10.0.22621.0`)** 开发，**不依赖 Node.js 或 Bun**（悬浮谱面采用纯原生 DirectComposition 渲染，仅好星友市集可选的网页登录标签页使用 Windows 自带的 WebView2 运行时）。详细环境配置、架构设计与发布流程请查阅 `docs/` 目录：
 
 - [开发环境配置与源码构建指南](docs/development/environment-setup.md)
 - [编译与发布流程](docs/development/build-and-release.md)
@@ -154,15 +164,16 @@
 - [ ] **音游模式困难难度优化**：提升高难度密集谱面下的音视判定精度与按键稳定性。
 - [ ] **悬浮谱面性能优化**：进一步降低 DirectComposition 悬浮谱面的渲染占用并提升帧率稳定性。
 - [ ] **全分辨率适配与全自动化方向深化**：完善 1080P / 4K 多分辨率校准，持续推进自动钓鱼（海岸巡逻）、海滩赶海、捉虫、砍树 / 花田（含精准种植）、小地图寻路、建模预览与全日常编排等全自动化能力。
-- [ ] **远程百科数据接入（参考 [gameta.gg](https://gameta.gg/petit-planet/zh-hans/) 等远程数据源**：
-  - [ ] **友邻信息**：接入友邻生日、喜欢与讨厌等偏好信息，方便日常送礼与好感培养。
-  - [ ] **菜谱图鉴**：对接远程菜谱数据与菜品图片，同步后续版本新增菜品。
-  - [ ] **星海地图**：接入星海地图信息，便于查阅岛屿与资源分布。
+- [ ] **远程百科数据接入（参考 [gameta.gg](https://gameta.gg/petit-planet/zh-hans/) 等远程数据源）**：
+  - [X] **友邻信息**：已接入友邻生日、喜欢/讨厌偏好、羁绊信息与自定义展示设置。
+  - [X] **菜谱图鉴**：已对接远程菜谱数据与菜品图片，支持解锁记录与品质排序。
+  - [X] **星海地图**：已接入三大星域交互式地图与星屿解锁进度追踪。
+  - [X] **鲜花杂交**：已接入全花种杂交谱系树可视化查询。
   - [ ] **兑换码与实用资讯**：按需跟进有效兑换码等社区同步内容。
-- [x] **整体 UI 视觉风格重构**：参考 gameta.gg 及已接入的官方「好星友市集」同类美术风格，已完成暖色浅色 / 深可可暗色双主题视觉重构与页面统一。
+- [X] **整体 UI 视觉风格重构**：参考 gameta.gg 及官方「好星友市集」美术风格，已完成暖色浅色 / 深可可暗色双主题视觉重构与页面统一。
+- [X] **好星友市集扫码登录与市集助手**：已支持米哈游扫码登录、Starward 风格 WebView2 登录、今日菜市一键分享与每日自动分享。
 - [ ] **自动演奏设置独立**：将自动演奏相关配置从页面中抽离为独立设置项，便于快速调整与管理。
-- [ ] **好星友市集扫码登录**：支持米游社 / 网页端扫码直接获取登录态，免去手动导出与配置 Cookie。
-- [ ] **百科图鉴体验完善**：新增「全部」聚合标签页方便跨分类检索，并补齐星海地图模块。
+- [ ] **百科图鉴体验完善**：新增「全部」聚合标签页方便跨分类检索，持续补充扩展百科（DIY / 鱼类 / 作物变异）。
 
 ---
 
@@ -182,11 +193,30 @@
 
 ## 致谢
 
-- **[BetterGI (Better Genshin Impact)](https://github.com/babalae/better-genshin-impact)**：本项目的 UI 布局设计、图像捕获框架以及触发器机制大量参考了 BetterGI 的开源代码，特此致谢。
+### 项目、网站与数据源参考
+
+- **[BetterGI (Better Genshin Impact)](https://github.com/babalae/better-genshin-impact)**：本项目的 UI 架构设计、图像捕获框架以及实时触发器机制大量参考了 BetterGI 的开源代码，特此致谢。
+- **[Starward](https://github.com/Scighost/Starward)**：本项目的紧凑启动器窗口布局（`1120×680` / 侧边栏折叠）、HoYoPlay 动态封面获取思路以及 WebView2 网页登录态接入方式参考了 Starward 启动器，特此致谢。
+- **[Gameta.gg（星布谷地百科）](https://gameta.gg/petit-planet/zh-hans/)**：本项目「菜谱图鉴、友邻图鉴、星海地图、鲜花杂交」四大百科模块的数据来源与暖色/深可可 UI 视觉风格参考，欢迎前往原站支持与查阅最新攻略。
+- **[米哈游官方「好星友市集」](https://act.mihoyo.com/planet/event/e20261204market-r3pqf8/index.html?game_biz=hyg_cn&mhy_presentation_style=fullscreen&mhy_auth_required=true)**：本项目「好星友市集」原生查询与市集助手的数据来源及视觉配色风格参考。
+- **[谷地工坊（PetitMaker）](https://petitmaker.com.cn/)**：本项目「地图扫描」模块导出的 PetitMaker v3 岛屿存档格式参考了谷地工坊的数据规范，支持将扫描结果直接导入谷地工坊进行岛屿规划与 3D 预览。
 - **[@指尖灬旋律丿](https://space.bilibili.com/76052941)**：感谢大佬在 B 站公开分享的风物之诗琴谱，本项目的测试曲谱基于其琴谱改编映射。
+
+### 开源组件与模型致谢
+
+- **[windows-screen-recorder](https://github.com/zlatanov/windows-screen-recorder)**：Windows Graphics Capture (WGC) WinRT 互操作辅助实现参考。
+- **[InputSimulator](https://www.nuget.org/packages/InputSimulator)**：`BetterPetitPlanet.WindowsInput` 底层键鼠模拟封装参考。
+- 感谢 **PaddleOCR (PP-OCRv3)**、**Ultralytics YOLO11**、**ONNX Runtime (DirectML)**、**OpenCvSharp4**、**WPF-UI**、**Vortice.Windows (DirectComposition / Direct2D)**、**Melanchall.DryWetMidi** 等优秀开源项目与社区生态。
 
 ---
 
 ## 开源协议
 
 本项目基于 [GPL-3.0 License](LICENSE) 开源协议发布。
+
+
+## QQ群
+
+**群号**:1139569925
+
+<img width="1080" height="1920" alt="743d172afe7c3295e0b794173e72b583" src="https://github.com/user-attachments/assets/4e0403d0-cb42-4bc4-b766-2498db4b938a" />

@@ -117,6 +117,23 @@ public partial class FlowerBreedingPageViewModel : ObservableObject
     }
 
     [RelayCommand]
+    private void OpenGametaWeb()
+    {
+        try
+        {
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
+            {
+                FileName = "https://gameta.gg/petit-planet/zh-hans/flowers/breeding/",
+                UseShellExecute = true
+            });
+        }
+        catch
+        {
+            // Ignored
+        }
+    }
+
+    [RelayCommand]
     private async Task SyncAsync()
     {
         if (IsSyncing) return;

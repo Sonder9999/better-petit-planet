@@ -281,8 +281,14 @@
                     </Border>
                 </StackPanel>
 
-                <!-- 右侧：换一批 + 扫描最高价 + 玩家头像 -->
+                <!-- 右侧：官方网页 + 换一批 + 扫描最高价 + 玩家头像 -->
                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                    <ui:Button Margin="0,0,8,0"
+                               Command="{Binding OpenOfficialMarketWebCommand}"
+                               Content="官方网页"
+                               Style="{StaticResource PetitSecondaryPillButtonStyle}"
+                               ToolTip="在浏览器中打开米哈游官方「好星友市集」网页" />
+
                     <ui:Button Margin="0,0,8,0"
                                Command="{Binding ToggleMockAuthStateCommand}"
                                Content="切换登录态"

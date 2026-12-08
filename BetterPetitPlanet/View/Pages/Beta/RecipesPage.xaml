@@ -241,6 +241,11 @@
                                    FontWeight="SemiBold"
                                    Foreground="{DynamicResource PetitTextPrimaryBrush}"
                                    Text="{Binding CountLabel}" />
+                        <ui:Button Margin="0,0,8,0"
+                                   Command="{Binding OpenGametaWebCommand}"
+                                   Content="Gameta 原站"
+                                   Style="{StaticResource PetitSecondaryPillButtonStyle}"
+                                   ToolTip="在浏览器中打开 Gameta.gg 菜谱图鉴原网页" />
                         <ui:Button Command="{Binding SyncCommand}"
                                    Content="同步数据"
                                    Style="{StaticResource PetitSecondaryPillButtonStyle}" />
