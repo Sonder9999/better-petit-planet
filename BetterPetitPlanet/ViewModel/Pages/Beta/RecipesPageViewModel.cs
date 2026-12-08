@@ -9,49 +9,35 @@ using CommunityToolkit.Mvvm.Input;
 
 namespace BetterPetitPlanet.ViewModel.Pages.Beta;
 
-public sealed record WikiCategoryTab(WikiCategory Category, string Label);
-
-public sealed record WikiAttributeRow(string Label, string Value);
-
-public sealed class WikiCardItem
+public partial class RecipeGroupTabViewModel : ObservableObject
 {
-    public required WikiItemSummary Summary { get; init; }
-    public string Name => Summary.Name;
-    public string Slug => Summary.Slug;
-    public string Id => Summary.Id;
-    public string SubCategory => Summary.SubCategory;
-    public string RarityOrTag => string.IsNullOrWhiteSpace(Summary.RarityOrTag) ? Summary.SubCategory : Summary.RarityOrTag;
-    public string ShortNote => Summary.ShortNote;
-    public string Glyph => string.IsNullOrEmpty(Summary.Name) ? "图" : Summary.Name[..1];
-    public string PriceText => Summary.SellPrice.HasValue ? $"{Summary.SellPrice.Value} 星币" : Summary.SubCategory;
+    public string Slug { get; init; } = string.Empty;
+    public string Name { get; init; } = string.Empty;
+    public int Count { get; init; }
+    public string IconUrl { get; init; } = string.Empty;
+    public bool HasIcon => !string.IsNullOrWhiteSpace(IconUrl);
+
+    [ObservableProperty]
+    private bool _isSelected;
 }
 
 public partial class RecipesPageViewModel : ObservableObject
 {
-    private readonly IWikiDataService _wikiService;
+    private readonly IGametaRichWikiService _wikiService;
+    private IReadOnlyList<GametaRecipeSummary> _allRecipes = [];
     private bool _initialized;
 
-    public IReadOnlyList<WikiCategoryTab> CategoryTabs { get; } =
-    [
-        new(WikiCategory.Recipes, "菜肴"),
-        new(WikiCategory.Flowers, "花卉"),
-        new(WikiCategory.Fish, "鱼类"),
-        new(WikiCategory.Crops, "作物"),
-        new(WikiCategory.Bugs, "昆虫"),
-        new(WikiCategory.ShoreCreatures, "海滨"),
-        new(WikiCategory.Neighbors, "友邻"),
-        new(WikiCategory.Materials, "材料")
-    ];
-
-    public ObservableCollection<WikiCardItem> Items { get; } = [];
-    public ObservableCollection<WikiAttributeRow> DetailAttributes { get; } = [];
-    public ObservableCollection<string> DetailSources { get; } = [];
+    public ObservableCollection<RecipeGroupTabViewModel> GroupTabs { get; } = [];
+    public ObservableCollection<GametaRecipeSummary> FilteredRecipes { get; } = [];
 
     [ObservableProperty]
-    private WikiCategory _selectedCategory = WikiCategory.Recipes;
+    private string _selectedGroupSlug = string.Empty;
 
     [ObservableProperty]
     private string _searchKeyword = string.Empty;
+
+    [ObservableProperty]
+    private bool _onlyWithEffect;
 
     [ObservableProperty]
     private bool _isLoading;
@@ -60,21 +46,20 @@ public partial class RecipesPageViewModel : ObservableObject
     private bool _isSyncing;
 
     [ObservableProperty]
-    private string _syncSummary = "本地缓存就绪";
+    private string _syncSummary = "等待加载...";
 
     [ObservableProperty]
-    private WikiItemDetail? _selectedDetail;
+    private bool _isDetailLoading;
+
+    [ObservableProperty]
+    private GametaRecipeDetail? _selectedDetail;
 
     public bool HasDetail => SelectedDetail is not null;
-    public bool IsEmpty => !IsLoading && Items.Count == 0;
-    public string CountLabel => $"共 {Items.Count} 条";
-    public string DetailTitle => SelectedDetail?.Summary.Name ?? string.Empty;
-    public string DetailCode => SelectedDetail?.Summary.Id ?? string.Empty;
-    public string DetailTag => SelectedDetail?.Summary.RarityOrTag ?? string.Empty;
-    public string DetailGlyph => string.IsNullOrEmpty(DetailTitle) ? "图" : DetailTitle[..1];
-    public string DetailDescription => SelectedDetail?.Description ?? string.Empty;
+    public bool IsListVisible => SelectedDetail is null;
+    public bool IsEmpty => !IsLoading && FilteredRecipes.Count == 0;
+    public string CountLabel => $"共 {FilteredRecipes.Count} 道菜谱";
 
-    public RecipesPageViewModel(IWikiDataService wikiService)
+    public RecipesPageViewModel(IGametaRichWikiService wikiService)
     {
         _wikiService = wikiService;
     }
@@ -83,33 +68,45 @@ public partial class RecipesPageViewModel : ObservableObject
     {
         if (_initialized) return;
         _initialized = true;
-        await LoadItemsAsync();
+        await LoadCatalogAsync(forceRefresh: false);
     }
 
-    [RelayCommand]
-    private async Task SelectCategoryAsync(WikiCategory category)
-    {
-        if (SelectedCategory == category && Items.Count > 0) return;
-        SelectedCategory = category;
-        SelectedDetail = null;
-        await LoadItemsAsync();
-    }
-
-    [RelayCommand]
-    private async Task LoadItemsAsync()
+    private async Task LoadCatalogAsync(bool forceRefresh)
     {
         IsLoading = true;
+        OnPropertyChanged(nameof(IsEmpty));
         try
         {
-            var list = await _wikiService.GetItemsAsync(SelectedCategory, SearchKeyword);
-            Items.Clear();
-            foreach (var item in list)
+            var catalog = await _wikiService.GetRecipesAsync(forceRefresh);
+            _allRecipes = catalog.Recipes;
+
+            GroupTabs.Clear();
+            GroupTabs.Add(new RecipeGroupTabViewModel
             {
-                Items.Add(new WikiCardItem { Summary = item });
+                Slug = string.Empty,
+                Name = "全部菜谱",
+                Count = catalog.Recipes.Count,
+                IsSelected = string.IsNullOrEmpty(SelectedGroupSlug)
+            });
+
+            foreach (var g in catalog.Groups)
+            {
+                GroupTabs.Add(new RecipeGroupTabViewModel
+                {
+                    Slug = g.Slug,
+                    Name = g.Name,
+                    Count = g.Count > 0 ? g.Count : catalog.Recipes.Count(r => string.Equals(r.GroupSlug, g.Slug, StringComparison.OrdinalIgnoreCase)),
+                    IconUrl = g.IconUrl,
+                    IsSelected = string.Equals(SelectedGroupSlug, g.Slug, StringComparison.OrdinalIgnoreCase)
+                });
             }
 
-            OnPropertyChanged(nameof(CountLabel));
-            OnPropertyChanged(nameof(IsEmpty));
+            SyncSummary = $"{(catalog.FromCache ? "本地缓存" : "已同步")} · {catalog.UpdatedAt.ToLocalTime():HH:mm}";
+            ApplyFilter();
+        }
+        catch (Exception ex)
+        {
+            SyncSummary = $"加载失败：{ex.Message}";
         }
         finally
         {
@@ -119,11 +116,46 @@ public partial class RecipesPageViewModel : ObservableObject
     }
 
     [RelayCommand]
-    private async Task OpenDetailAsync(WikiCardItem? card)
+    private void SelectGroup(RecipeGroupTabViewModel? tab)
     {
-        if (card is null) return;
-        var detail = await _wikiService.GetItemDetailAsync(SelectedCategory, card.Slug);
-        SelectedDetail = detail;
+        if (tab is null) return;
+        SelectedGroupSlug = tab.Slug;
+        foreach (var t in GroupTabs)
+        {
+            t.IsSelected = string.Equals(t.Slug, tab.Slug, StringComparison.OrdinalIgnoreCase);
+        }
+        SelectedDetail = null;
+        ApplyFilter();
+    }
+
+    [RelayCommand]
+    private async Task OpenDetailAsync(GametaRecipeSummary? summary)
+    {
+        if (summary is null) return;
+        IsDetailLoading = true;
+        try
+        {
+            var detail = await _wikiService.GetRecipeDetailAsync(summary.Slug);
+            SelectedDetail = detail ?? new GametaRecipeDetail(
+                Slug: summary.Slug,
+                Name: summary.Name,
+                GroupName: summary.GroupName,
+                TypeName: summary.TypeName,
+                DishImageUrl: summary.DishImageUrl,
+                CardBgUrl: summary.CardBgUrl,
+                Lead: string.Empty,
+                QuoteLine: string.Empty,
+                CookwareName: string.Empty,
+                CookwareIconUrl: string.Empty,
+                Facts: [new("种类", summary.GroupName), new("类型", summary.TypeName)],
+                Ingredients: summary.Ingredients,
+                Effects: summary.HasEffect ? [new(summary.EffectName, string.Empty, null, summary.EffectIconUrl)] : [],
+                LovedByNeighbors: []);
+        }
+        finally
+        {
+            IsDetailLoading = false;
+        }
     }
 
     [RelayCommand]
@@ -133,20 +165,14 @@ public partial class RecipesPageViewModel : ObservableObject
     }
 
     [RelayCommand]
-    private async Task SyncCurrentCategoryAsync()
+    private async Task SyncAsync()
     {
         if (IsSyncing) return;
         IsSyncing = true;
-        SyncSummary = "同步百科数据...";
+        SyncSummary = "正在从 gameta.gg 同步...";
         try
         {
-            var result = await _wikiService.SyncCategoryAsync(SelectedCategory, forceRefresh: true);
-            SyncSummary = $"{(result.FromCache ? "缓存" : "已同步")} {result.ItemCount} 条 · {result.UpdatedAt:HH:mm}";
-            await LoadItemsAsync();
-        }
-        catch (Exception ex)
-        {
-            SyncSummary = $"同步失败：{ex.Message}";
+            await LoadCatalogAsync(forceRefresh: true);
         }
         finally
         {
@@ -154,36 +180,54 @@ public partial class RecipesPageViewModel : ObservableObject
         }
     }
 
-    partial void OnSearchKeywordChanged(string value)
+    private void ApplyFilter()
     {
-        if (_initialized)
+        IEnumerable<GametaRecipeSummary> query = _allRecipes;
+
+        if (!string.IsNullOrWhiteSpace(SelectedGroupSlug))
         {
-            _ = LoadItemsAsync();
+            query = query.Where(r => string.Equals(r.GroupSlug, SelectedGroupSlug, StringComparison.OrdinalIgnoreCase));
         }
+
+        if (OnlyWithEffect)
+        {
+            query = query.Where(r => r.HasEffect);
+        }
+
+        if (!string.IsNullOrWhiteSpace(SearchKeyword))
+        {
+            string kw = SearchKeyword.Trim();
+            query = query.Where(r =>
+                r.Name.Contains(kw, StringComparison.OrdinalIgnoreCase)
+                || r.TypeName.Contains(kw, StringComparison.OrdinalIgnoreCase)
+                || r.GroupName.Contains(kw, StringComparison.OrdinalIgnoreCase)
+                || r.EffectName.Contains(kw, StringComparison.OrdinalIgnoreCase)
+                || r.Ingredients.Any(i => i.Name.Contains(kw, StringComparison.OrdinalIgnoreCase)));
+        }
+
+        FilteredRecipes.Clear();
+        foreach (var item in query)
+        {
+            FilteredRecipes.Add(item);
+        }
+
+        OnPropertyChanged(nameof(CountLabel));
+        OnPropertyChanged(nameof(IsEmpty));
     }
 
-    partial void OnSelectedDetailChanged(WikiItemDetail? value)
+    partial void OnSearchKeywordChanged(string value)
     {
-        DetailAttributes.Clear();
-        DetailSources.Clear();
+        if (_initialized) ApplyFilter();
+    }
 
-        if (value is not null)
-        {
-            foreach (var kv in value.Attributes)
-            {
-                DetailAttributes.Add(new WikiAttributeRow(kv.Key, kv.Value));
-            }
-            foreach (var src in value.IngredientsOrSources)
-            {
-                DetailSources.Add(src);
-            }
-        }
+    partial void OnOnlyWithEffectChanged(bool value)
+    {
+        if (_initialized) ApplyFilter();
+    }
 
+    partial void OnSelectedDetailChanged(GametaRecipeDetail? value)
+    {
         OnPropertyChanged(nameof(HasDetail));
-        OnPropertyChanged(nameof(DetailTitle));
-        OnPropertyChanged(nameof(DetailCode));
-        OnPropertyChanged(nameof(DetailTag));
-        OnPropertyChanged(nameof(DetailGlyph));
-        OnPropertyChanged(nameof(DetailDescription));
+        OnPropertyChanged(nameof(IsListVisible));
     }
 }

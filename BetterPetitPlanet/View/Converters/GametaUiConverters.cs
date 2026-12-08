@@ -1,0 +1,63 @@
+using System;
+using System.Globalization;
+using System.Windows;
+using System.Windows.Data;
+using System.Windows.Media;
+
+namespace BetterPetitPlanet.View.Converters;
+
+/// <summary>
+/// 将 Gameta 品质等级 (0=灰, 1=蓝, 2=紫, 3=金) 或 CSS class (q-grey/q-blue/q-purple/q-gold) 转为对应圆底画刷。
+/// </summary>
+public sealed class GametaQualityBrushConverter : IValueConverter
+{
+    private static readonly SolidColorBrush GreyBrush = CreateFrozen("#9E9A8E");
+    private static readonly SolidColorBrush BlueBrush = CreateFrozen("#6CB4D8");
+    private static readonly SolidColorBrush PurpleBrush = CreateFrozen("#A78BC7");
+    private static readonly SolidColorBrush GoldBrush = CreateFrozen("#E3B448");
+
+    public object Convert(object value, Type targetType, object parameter, CultureInfo culture)
+    {
+        if (value is int r)
+        {
+            return r switch
+            {
+                1 => BlueBrush,
+                2 => PurpleBrush,
+                >= 3 => GoldBrush,
+                _ => GreyBrush
+            };
+        }
+
+        if (value is string cls)
+        {
+            if (cls.Contains("gold", StringComparison.OrdinalIgnoreCase)) return GoldBrush;
+            if (cls.Contains("purple", StringComparison.OrdinalIgnoreCase)) return PurpleBrush;
+            if (cls.Contains("blue", StringComparison.OrdinalIgnoreCase)) return BlueBrush;
+        }
+
+        return GreyBrush;
+    }
+
+    public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture) =>
+        Binding.DoNothing;
+
+    private static SolidColorBrush CreateFrozen(string hex)
+    {
+        var b = new SolidColorBrush((Color)ColorConverter.ConvertFromString(hex));
+        b.Freeze();
+        return b;
+    }
+}
+
+/// <summary>
+/// 非空字符串转 Visibility（非空 Visible，空 Collapsed）。
+/// </summary>
+public sealed class StringNotEmptyToVisibilityConverter : IValueConverter
+{
+    public object Convert(object value, Type targetType, object parameter, CultureInfo culture) =>
+        value is string s && !string.IsNullOrWhiteSpace(s) ? Visibility.Visible : Visibility.Collapsed;
+
+    public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture) =>
+        Binding.DoNothing;
+}

@@ -106,19 +106,6 @@
                             </StackPanel>
                         </RadioButton>
 
-                        <RadioButton x:Name="NavWiki"
-                                     Style="{StaticResource PetitNavButtonStyle}"
-                                     Tag="Wiki"
-                                     ToolTip="百科图鉴"
-                                     Visibility="{Binding ShowRecipes, Converter={StaticResource BooleanToVisibilityConverter}}"
-                                     Click="NavButton_Click">
-                            <StackPanel Orientation="Horizontal">
-                                <ui:SymbolIcon FontSize="16" Symbol="BookOpen24" />
-                                <TextBlock Margin="10,0,0,0" VerticalAlignment="Center" Text="百科图鉴"
-                                           Visibility="{Binding IsSidebarCollapsed, Converter={StaticResource BooleanToVisibilityRevertConverter}}" />
-                            </StackPanel>
-                        </RadioButton>
-
                         <RadioButton x:Name="NavTrigger"
                                      Style="{StaticResource PetitNavButtonStyle}"
                                      Tag="Trigger"
@@ -127,6 +114,62 @@
                             <StackPanel Orientation="Horizontal">
                                 <ui:SymbolIcon FontSize="16" Symbol="Timer24" />
                                 <TextBlock Margin="10,0,0,0" VerticalAlignment="Center" Text="实时触发"
+                                           Visibility="{Binding IsSidebarCollapsed, Converter={StaticResource BooleanToVisibilityRevertConverter}}" />
+                            </StackPanel>
+                        </RadioButton>
+
+                        <!-- 百科图鉴（独立界面） -->
+                        <TextBlock Margin="18,10,12,4"
+                                   FontSize="11"
+                                   Foreground="{DynamicResource PetitSidebarMutedBrush}"
+                                   Text="百科图鉴"
+                                   Visibility="{Binding IsSidebarCollapsed, Converter={StaticResource BooleanToVisibilityRevertConverter}}" />
+
+                        <RadioButton x:Name="NavWiki"
+                                     Style="{StaticResource PetitNavButtonStyle}"
+                                     Tag="Wiki"
+                                     ToolTip="菜谱图鉴"
+                                     Visibility="{Binding ShowRecipes, Converter={StaticResource BooleanToVisibilityConverter}}"
+                                     Click="NavButton_Click">
+                            <StackPanel Orientation="Horizontal">
+                                <ui:SymbolIcon FontSize="16" Symbol="Food24" />
+                                <TextBlock Margin="10,0,0,0" VerticalAlignment="Center" Text="菜谱图鉴"
+                                           Visibility="{Binding IsSidebarCollapsed, Converter={StaticResource BooleanToVisibilityRevertConverter}}" />
+                            </StackPanel>
+                        </RadioButton>
+
+                        <RadioButton x:Name="NavNeighbors"
+                                     Style="{StaticResource PetitNavButtonStyle}"
+                                     Tag="Neighbors"
+                                     ToolTip="友邻图鉴"
+                                     Click="NavButton_Click">
+                            <StackPanel Orientation="Horizontal">
+                                <ui:SymbolIcon FontSize="16" Symbol="People24" />
+                                <TextBlock Margin="10,0,0,0" VerticalAlignment="Center" Text="友邻图鉴"
+                                           Visibility="{Binding IsSidebarCollapsed, Converter={StaticResource BooleanToVisibilityRevertConverter}}" />
+                            </StackPanel>
+                        </RadioButton>
+
+                        <RadioButton x:Name="NavStarseaMap"
+                                     Style="{StaticResource PetitNavButtonStyle}"
+                                     Tag="StarseaMap"
+                                     ToolTip="星海地图"
+                                     Click="NavButton_Click">
+                            <StackPanel Orientation="Horizontal">
+                                <ui:SymbolIcon FontSize="16" Symbol="Globe24" />
+                                <TextBlock Margin="10,0,0,0" VerticalAlignment="Center" Text="星海地图"
+                                           Visibility="{Binding IsSidebarCollapsed, Converter={StaticResource BooleanToVisibilityRevertConverter}}" />
+                            </StackPanel>
+                        </RadioButton>
+
+                        <RadioButton x:Name="NavFlowerBreeding"
+                                     Style="{StaticResource PetitNavButtonStyle}"
+                                     Tag="FlowerBreeding"
+                                     ToolTip="鲜花杂交"
+                                     Click="NavButton_Click">
+                            <StackPanel Orientation="Horizontal">
+                                <ui:SymbolIcon FontSize="16" Symbol="LeafThree24" />
+                                <TextBlock Margin="10,0,0,0" VerticalAlignment="Center" Text="鲜花杂交"
                                            Visibility="{Binding IsSidebarCollapsed, Converter={StaticResource BooleanToVisibilityRevertConverter}}" />
                             </StackPanel>
                         </RadioButton>

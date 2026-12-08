@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Linq;
 using System.ComponentModel;
 using System.Threading;
 using System.Windows;
@@ -280,6 +281,12 @@ public partial class App : Application
             services.AddSingleton<DailyRoutinePageViewModel>();
             services.AddSingleton<RecipesPage>();
             services.AddSingleton<RecipesPageViewModel>();
+            services.AddSingleton<NeighborsPage>();
+            services.AddSingleton<NeighborsPageViewModel>();
+            services.AddSingleton<StarseaMapPage>();
+            services.AddSingleton<StarseaMapPageViewModel>();
+            services.AddSingleton<FlowerBreedingPage>();
+            services.AddSingleton<FlowerBreedingPageViewModel>();
             services.AddSingleton<VisionLabPage>();
             services.AddSingleton<VisionLabPageViewModel>();
 
@@ -375,7 +382,22 @@ public partial class App : Application
                 taskManager.Start();
             }
 
+            // 确保 Gameta 远端图片缓存服务已就绪
+            _host.Services.GetRequiredService<BetterPetitPlanet.Core.DataSources.Gameta.GametaImageCacheService>();
+
             var mainWindow = _host.Services.GetRequiredService<MainWindow>();
+            string? reviewPagesArg = e.Args.FirstOrDefault(a => a.StartsWith("--review-pages=", StringComparison.OrdinalIgnoreCase));
+            if (reviewPagesArg is not null)
+            {
+                string reviewOut = e.Args.FirstOrDefault(a => a.StartsWith("--review-out=", StringComparison.OrdinalIgnoreCase))?
+                    .Substring("--review-out=".Length).Trim('"')
+                    ?? Path.Combine(AppContext.BaseDirectory, "review_shots");
+                string pagesCsv = reviewPagesArg.Substring("--review-pages=".Length).Trim('"');
+                await RunSilentReviewCaptureAsync(mainWindow, pagesCsv, reviewOut);
+                Environment.Exit(0);
+                return;
+            }
+
             mainWindow.Closing += OnMainWindowClosing;
             mainWindow.Show();
             mainWindow.Navigate(typeof(HomePage));
@@ -397,6 +419,92 @@ public partial class App : Application
                 // UI failed to show message box
             }
             Shutdown(-1);
+        }
+    }
+
+    private async Task RunSilentReviewCaptureAsync(MainWindow mainWindow, string pagesCsv, string outputDir)
+    {
+        Directory.CreateDirectory(outputDir);
+        mainWindow.SuppressActivation = true;
+        mainWindow.ShowActivated = false;
+        mainWindow.ShowInTaskbar = false;
+        mainWindow.WindowStartupLocation = WindowStartupLocation.Manual;
+        mainWindow.Left = -3200;
+        mainWindow.Top = -3200;
+        mainWindow.Width = 1280;
+        mainWindow.Height = 820;
+        mainWindow.Show();
+
+        var targets = pagesCsv.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        foreach (string rawTarget in targets)
+        {
+            string key = rawTarget;
+            bool openDetail = false;
+            if (rawTarget.EndsWith(":detail", StringComparison.OrdinalIgnoreCase))
+            {
+                key = rawTarget[..^":detail".Length];
+                openDetail = true;
+            }
+
+            if (!mainWindow.NavigateByKey(key))
+            {
+                continue;
+            }
+
+            // 等待页面数据与远端 WebP 图片加载完成
+            await Task.Delay(3800);
+
+            if (openDetail)
+            {
+                if (key.Equals("Wiki", StringComparison.OrdinalIgnoreCase))
+                {
+                    var vm = _host.Services.GetRequiredService<RecipesPageViewModel>();
+                    var first = vm.FilteredRecipes.FirstOrDefault();
+                    if (first is not null)
+                    {
+                        await vm.OpenDetailCommand.ExecuteAsync(first);
+                        await Task.Delay(2600);
+                    }
+                }
+                else if (key.Equals("Neighbors", StringComparison.OrdinalIgnoreCase))
+                {
+                    var vm = _host.Services.GetRequiredService<NeighborsPageViewModel>();
+                    var first = vm.FilteredNeighbors.FirstOrDefault();
+                    if (first is not null)
+                    {
+                        await vm.OpenDetailCommand.ExecuteAsync(first);
+                        await Task.Delay(2600);
+                    }
+                }
+            }
+            else
+            {
+                if (key.Equals("Wiki", StringComparison.OrdinalIgnoreCase))
+                {
+                    _host.Services.GetRequiredService<RecipesPageViewModel>().CloseDetailCommand.Execute(null);
+                }
+                else if (key.Equals("Neighbors", StringComparison.OrdinalIgnoreCase))
+                {
+                    _host.Services.GetRequiredService<NeighborsPageViewModel>().CloseDetailCommand.Execute(null);
+                }
+            }
+
+            mainWindow.UpdateLayout();
+            await Task.Delay(400);
+
+            int width = Math.Max(1, (int)Math.Round(mainWindow.ActualWidth));
+            int height = Math.Max(1, (int)Math.Round(mainWindow.ActualHeight));
+            var rtb = new System.Windows.Media.Imaging.RenderTargetBitmap(
+                width, height, 96, 96, System.Windows.Media.PixelFormats.Pbgra32);
+            rtb.Render(mainWindow);
+
+            var encoder = new System.Windows.Media.Imaging.PngBitmapEncoder();
+            encoder.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(rtb));
+            string safeName = rawTarget.Replace(':', '_');
+            string outPath = Path.Combine(outputDir, $"review_{safeName}.png");
+            await using var fs = File.Create(outPath);
+            encoder.Save(fs);
+            Log.Information("静默 Review 截图已保存: {Path}", outPath);
         }
     }
 

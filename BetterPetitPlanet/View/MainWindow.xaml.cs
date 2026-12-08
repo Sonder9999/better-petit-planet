@@ -43,6 +43,7 @@ public partial class MainWindow : FluentWindow
     private const double TargetFps = 60.0;
 
     public MainWindowViewModel ViewModel { get; }
+    public bool SuppressActivation { get; set; }
 
     public MainWindow(
         MainWindowViewModel viewModel,
@@ -63,7 +64,10 @@ public partial class MainWindow : FluentWindow
         {
             ["Home"] = (typeof(HomePage), "总览", "星布谷地桌面伴侣", NavHome),
             ["Market"] = (typeof(StarfriendMarketPage), "好星友市集", "菜市与商店高价扫描", NavMarket),
-            ["Wiki"] = (typeof(RecipesPage), "百科图鉴", "菜肴、花卉、生物与友邻", NavWiki),
+            ["Wiki"] = (typeof(RecipesPage), "菜谱图鉴", "全 166 道菜肴、食材与食用效果", NavWiki),
+            ["Neighbors"] = (typeof(NeighborsPage), "友邻图鉴", "友邻立绘、亲密度奖励与喜好", NavNeighbors),
+            ["StarseaMap"] = (typeof(StarseaMapPage), "星海地图", "星域星屿特产、生物与擅长友邻", NavStarseaMap),
+            ["FlowerBreeding"] = (typeof(FlowerBreedingPage), "鲜花杂交", "12+ 种鲜花杂交颜色谱系图", NavFlowerBreeding),
             ["Trigger"] = (typeof(TriggerSettingsPage), "实时触发", "自动拾取与关键词过滤", NavTrigger),
             ["Music"] = (typeof(MusicPage), "自动演奏", "曲谱管理与乐器演奏", NavMusic),
             ["RhythmGame"] = (typeof(RhythmGamePage), "音游助手", "音频同步与节拍辅助", NavRhythm),
@@ -103,12 +107,15 @@ public partial class MainWindow : FluentWindow
         Loaded += (_, _) =>
         {
             ViewModel.UpdateAutoCollapseForWidth(ActualWidth);
-            Navigate(typeof(HomePage));
-            Activate();
-            if (!_startupUpdateCheckTriggered)
+            if (!SuppressActivation)
             {
-                _startupUpdateCheckTriggered = true;
-                _ = CheckStartupUpdatesAsync();
+                Navigate(typeof(HomePage));
+                Activate();
+                if (!_startupUpdateCheckTriggered)
+                {
+                    _startupUpdateCheckTriggered = true;
+                    _ = CheckStartupUpdatesAsync();
+                }
             }
         };
     }
