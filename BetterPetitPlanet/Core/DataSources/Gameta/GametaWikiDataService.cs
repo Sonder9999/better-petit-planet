@@ -257,7 +257,14 @@ public sealed class GametaWikiDataService : IWikiDataService, IDisposable
                     Details = new Dictionary<string, WikiItemDetail>(StringComparer.OrdinalIgnoreCase)
                 };
                 envelope.Details[normalizedSlug] = detail;
-                await _diskCache.WriteAsync(envelope, ct).ConfigureAwait(false);
+                try
+                {
+                    await _diskCache.WriteAsync(envelope, ct).ConfigureAwait(false);
+                }
+                catch (Exception cacheEx) when (cacheEx is not OperationCanceledException)
+                {
+                    _logger?.LogWarning(cacheEx, "Failed to persist Gameta detail cache for {Category}/{Slug}.", category, normalizedSlug);
+                }
                 return detail;
             }
         }

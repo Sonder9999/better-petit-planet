@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
 using System.Text.Json;
@@ -30,6 +31,10 @@ public sealed class GametaDiskCache
     private readonly string _cacheDirectory;
     private readonly TimeSpan _ttl;
     private readonly Func<DateTimeOffset> _clock;
+    private readonly ConcurrentDictionary<WikiCategory, SemaphoreSlim> _categoryLocks = new();
+
+    private SemaphoreSlim GetCategoryLock(WikiCategory category) =>
+        _categoryLocks.GetOrAdd(category, static _ => new SemaphoreSlim(1, 1));
 
     public GametaDiskCache(string cacheDirectory, TimeSpan ttl, Func<DateTimeOffset>? clock = null)
     {
@@ -66,14 +71,16 @@ public sealed class GametaDiskCache
         WikiCategory category,
         CancellationToken ct = default)
     {
-        string path = GetCategoryCachePath(category);
-        if (!File.Exists(path))
-        {
-            return (null, false);
-        }
-
+        var gate = GetCategoryLock(category);
+        await gate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
+            string path = GetCategoryCachePath(category);
+            if (!File.Exists(path))
+            {
+                return (null, false);
+            }
+
             string json = await File.ReadAllTextAsync(path, ct).ConfigureAwait(false);
             var cached = JsonSerializer.Deserialize<GametaCachedCategory>(json, JsonOptions);
             if (cached is null)
@@ -97,16 +104,49 @@ public sealed class GametaDiskCache
         {
             return (null, false);
         }
+        finally
+        {
+            gate.Release();
+        }
     }
 
     public async Task WriteAsync(GametaCachedCategory data, CancellationToken ct = default)
     {
-        Directory.CreateDirectory(_cacheDirectory);
-        string path = GetCategoryCachePath(data.Category);
-        string tempPath = $"{path}.{Guid.NewGuid():N}.tmp";
+        var gate = GetCategoryLock(data.Category);
+        await gate.WaitAsync(ct).ConfigureAwait(false);
+        string? tempPath = null;
+        try
+        {
+            Directory.CreateDirectory(_cacheDirectory);
+            string path = GetCategoryCachePath(data.Category);
+            tempPath = $"{path}.{Guid.NewGuid():N}.tmp";
 
-        string json = JsonSerializer.Serialize(data, JsonOptions);
-        await File.WriteAllTextAsync(tempPath, json, ct).ConfigureAwait(false);
-        File.Move(tempPath, path, overwrite: true);
+            string json = JsonSerializer.Serialize(data, JsonOptions);
+            await File.WriteAllTextAsync(tempPath, json, ct).ConfigureAwait(false);
+
+            for (int attempt = 0; attempt < 5; attempt++)
+            {
+                try
+                {
+                    File.Move(tempPath, path, overwrite: true);
+                    tempPath = null;
+                    return;
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException && attempt < 4)
+                {
+                    await Task.Delay(20 * (attempt + 1), ct).ConfigureAwait(false);
+                }
+            }
+
+            await File.WriteAllTextAsync(path, json, ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            if (tempPath is not null && File.Exists(tempPath))
+            {
+                try { File.Delete(tempPath); } catch { }
+            }
+            gate.Release();
+        }
     }
 }
