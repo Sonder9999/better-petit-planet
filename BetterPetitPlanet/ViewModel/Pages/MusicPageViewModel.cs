@@ -1,3 +1,14 @@
+using BetterPetitPlanet.Core.Config;
+using BetterPetitPlanet.Core.Process;
+using BetterPetitPlanet.GameTask;
+using BetterPetitPlanet.GameTask.Music.Model;
+using BetterPetitPlanet.GameTask.Music.Rendering;
+using BetterPetitPlanet.GameTask.Music.Service;
+using BetterPetitPlanet.View.Windows;
+using BetterPetitPlanet.ViewModel.Windows;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using Serilog;
 using System;
 using System.Collections.ObjectModel;
 using System.Diagnostics;
@@ -7,15 +18,6 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Threading;
-using CommunityToolkit.Mvvm.ComponentModel;
-using CommunityToolkit.Mvvm.Input;
-using BetterPetitPlanet.Core.Config;
-using BetterPetitPlanet.Core.Process;
-using BetterPetitPlanet.GameTask;
-using BetterPetitPlanet.GameTask.Music.Model;
-using BetterPetitPlanet.GameTask.Music.Rendering;
-using BetterPetitPlanet.GameTask.Music.Service;
-using Serilog;
 using Wpf.Ui.Controls;
 
 namespace BetterPetitPlanet.ViewModel.Pages;
@@ -37,6 +39,7 @@ public sealed class SongItemViewModel : ObservableObject
 
 public partial class MusicPageViewModel : ObservableObject, IDisposable
 {
+
     private readonly IConfigService _configService;
     private readonly MusicLibraryService _libraryService;
     private readonly MusicPlaybackService _playbackService;
@@ -111,6 +114,21 @@ public partial class MusicPageViewModel : ObservableObject, IDisposable
     [ObservableProperty]
     private bool _isMouseInput;
 
+    public bool IsWatcherEnabled
+    {
+        get => _configService.Config.Music.WatcherEnabled;
+        set
+        {
+            if (_configService.Config.Music.WatcherEnabled == value) return;
+            _configService.Config.Music.WatcherEnabled = value;
+            _configService.Save();
+
+            if (value) TryStartSongsWatcher();
+            else StopSongsWatcher();
+
+            OnPropertyChanged();
+        }
+    }
     public bool AutoFocusGameOnPlayback
     {
         get => _configService.Config.Music.AutoFocusGameOnPlayback;
@@ -328,6 +346,12 @@ public partial class MusicPageViewModel : ObservableObject, IDisposable
     private void TryStartSongsWatcher()
     {
         StopSongsWatcher();
+
+        // 开关关闭时不启动监听
+        if (!_configService.Config.Music.WatcherEnabled)
+        {
+            return;
+        }
 
         var path = SongsDirectory;
         if (string.IsNullOrWhiteSpace(path) || !Directory.Exists(path))
@@ -1058,6 +1082,67 @@ public partial class MusicPageViewModel : ObservableObject, IDisposable
     }
 
     private bool _isSettingsOpen;
+
+    [RelayCommand]
+    private void EditSong(SongItemViewModel? song)
+    {
+        var target = song ?? SelectedSong;
+        if (target == null) return;
+
+        OpenMidiEditor(target.FilePath);
+    }
+
+    [RelayCommand]
+    private void CreateNewSong()
+    {
+        OpenMidiEditor(null);
+    }
+
+    private void OpenMidiEditor(string? filePath)
+    {
+        try
+        {
+            var win = new MidiEditorWindow(
+     filePath,
+     SongsDirectory,
+     loadScoreAsync: async (targetFile, targetDir, ct) =>
+     {
+         if (string.IsNullOrWhiteSpace(targetFile) || !System.IO.File.Exists(targetFile))
+             return new ExternalScoreLoadResult(null);
+
+         try
+         {
+             var scores = await _libraryService.ScanAndLoadScoresAsync(targetDir ?? string.Empty, "全部乐器", ct);
+             var matched = scores.FirstOrDefault(s =>
+                 string.Equals(
+                     System.IO.Path.GetFullPath(s.FilePath),
+                     System.IO.Path.GetFullPath(targetFile),
+                     StringComparison.OrdinalIgnoreCase));
+
+             return new ExternalScoreLoadResult(matched);
+         }
+         catch (System.IO.InvalidDataException ex)
+         {
+             // 方案 A：同轨道 hold 重叠导致解析失败时，交由原始 JSON 回退载入修复
+             var rawJson = await System.IO.File.ReadAllTextAsync(targetFile, ct);
+             return new ExternalScoreLoadResult(null, rawJson, ex.Message);
+         }
+     })
+            {
+                Owner = Application.Current?.MainWindow
+            };
+
+            if (win.ShowDialog() == true)
+            {
+                // 保存后刷新曲库（避免 watcher 关闭时看不到新文件）
+                FireAndForget(RefreshSongsAsync(), "MIDI 编辑器保存后刷新");
+            }
+        }
+        catch (Exception ex)
+        {
+            Log.Warning(ex, "打开 MIDI 编辑器失败");
+        }
+    }
 
     [RelayCommand]
     private void OpenSettings()

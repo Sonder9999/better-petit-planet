@@ -1,0 +1,367 @@
+﻿<ui:FluentWindow x:Class="BetterPetitPlanet.View.Windows.MidiEditorWindow"
+                 xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                 xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                 xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+                 xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+                 xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
+                 xmlns:controls="clr-namespace:BetterPetitPlanet.View.Controls"
+                 xmlns:viewModel="clr-namespace:BetterPetitPlanet.ViewModel.Windows"
+                 Title="MIDI 编辑器"
+                 Width="1040"
+                 Height="760"
+                 MinWidth="820"
+                 MinHeight="560"
+                 WindowStartupLocation="CenterOwner"
+                 d:DataContext="{d:DesignInstance Type=viewModel:MidiEditorViewModel}"
+                 mc:Ignorable="d"
+                 ExtendsContentIntoTitleBar="True"
+                 WindowBackdropType="Mica">
+
+    <Window.InputBindings>
+        <KeyBinding Key="Space" Command="{Binding TogglePlayCommand}" />
+        <KeyBinding Key="C" Modifiers="Ctrl" Command="{Binding CopySelectedNotesCommand}" />
+        <KeyBinding Key="V" Modifiers="Ctrl" Command="{Binding PasteNotesCommand}" />
+        <KeyBinding Key="A" Modifiers="Ctrl" Command="{Binding SelectAllNotesCommand}" />
+        <KeyBinding Key="Delete" Command="{Binding RemoveSelectedNoteCommand}" />
+    </Window.InputBindings>
+
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <!-- 标题栏 -->
+        <ui:TitleBar Grid.Row="0" Title="MIDI 编辑器">
+            <ui:TitleBar.Icon>
+                <ui:SymbolIcon Symbol="MusicNote224" />
+            </ui:TitleBar.Icon>
+        </ui:TitleBar>
+
+        <!-- 元数据编辑 -->
+        <Border Grid.Row="1"
+                Margin="16,8,16,8"
+                Padding="14"
+                Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
+                BorderThickness="1"
+                CornerRadius="10">
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+
+                <StackPanel Grid.Row="0" Grid.Column="0" Margin="0,0,8,0">
+                    <TextBlock FontSize="11" Foreground="{DynamicResource TextFillColorSecondaryBrush}" Text="标题" />
+                    <ui:TextBox Margin="0,4,0,0" Text="{Binding Title, UpdateSourceTrigger=PropertyChanged}" />
+                </StackPanel>
+
+                <StackPanel Grid.Row="0" Grid.Column="1" Margin="0,0,8,0">
+                    <TextBlock FontSize="11" Foreground="{DynamicResource TextFillColorSecondaryBrush}" Text="作者" />
+                    <ui:TextBox Margin="0,4,0,0" Text="{Binding Artist, UpdateSourceTrigger=PropertyChanged}" />
+                </StackPanel>
+
+                <StackPanel Grid.Row="0" Grid.Column="2" Margin="0,0,8,0">
+                    <TextBlock FontSize="11" Foreground="{DynamicResource TextFillColorSecondaryBrush}" Text="乐器" />
+                    <ComboBox Margin="0,4,0,0"
+                              DisplayMemberPath="DisplayName"
+                              ItemsSource="{Binding AvailableInstruments}"
+                              SelectedItem="{Binding SelectedInstrument, Mode=TwoWay}" />
+                </StackPanel>
+
+                <StackPanel Grid.Row="0" Grid.Column="3">
+                    <TextBlock FontSize="11" Foreground="{DynamicResource TextFillColorSecondaryBrush}" Text="BPM" />
+                    <ui:NumberBox Width="110"
+                                  Margin="0,4,0,0"
+                                  Minimum="30"
+                                  Maximum="400"
+                                  SmallChange="1"
+                                  SpinButtonPlacementMode="Hidden"
+                                  Value="{Binding Bpm, Mode=TwoWay}" />
+                </StackPanel>
+
+                <StackPanel Grid.Row="1" Grid.Column="0" Margin="0,8,8,0">
+                    <TextBlock FontSize="11" Foreground="{DynamicResource TextFillColorSecondaryBrush}" Text="拍号" />
+                    <ui:TextBox Margin="0,4,0,0" Text="{Binding TimeSignature, UpdateSourceTrigger=PropertyChanged}" ToolTip="例如 4/4、3/4、6/8" />
+                </StackPanel>
+
+                <StackPanel Grid.Row="1" Grid.Column="1" Margin="0,8,8,0">
+                    <TextBlock FontSize="11" Foreground="{DynamicResource TextFillColorSecondaryBrush}" Text="调性" />
+                    <ui:TextBox Margin="0,4,0,0" Text="{Binding KeySignature, UpdateSourceTrigger=PropertyChanged}" ToolTip="例如 C、G、Am" />
+                </StackPanel>
+
+                <StackPanel Grid.Row="1" Grid.Column="2" Margin="0,8,8,0">
+                    <TextBlock FontSize="11" Foreground="{DynamicResource TextFillColorSecondaryBrush}" Text="版本" />
+                    <ui:TextBox Margin="0,4,0,0" Text="{Binding Version, UpdateSourceTrigger=PropertyChanged}" ToolTip="例如 1.0.0" />
+                </StackPanel>
+
+                <TextBlock Grid.Row="2"
+                           Grid.ColumnSpan="4"
+                           Margin="0,8,0,0"
+                           FontSize="11"
+                           Foreground="{DynamicResource TextFillColorTertiaryBrush}"
+                           Text="{Binding StatusMessage}"
+                           TextWrapping="Wrap" />
+            </Grid>
+        </Border>
+
+        <!-- MIDI 钢琴卷帘编辑区 -->
+        <Border Grid.Row="2"
+                Margin="16,0,16,8"
+                Padding="0"
+                Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
+                BorderThickness="1"
+                CornerRadius="10">
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                </Grid.RowDefinitions>
+
+                <Grid Margin="10,8,10,6">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+
+                    <StackPanel Grid.Column="0" Orientation="Horizontal">
+                        <ui:Button Height="30" Margin="0,0,6,0" Appearance="Secondary"
+                   Command="{Binding AddNoteCommand}" Content="添加" Icon="{ui:SymbolIcon Add24}" />
+                        <ui:Button Height="30" Margin="0,0,6,0"
+                   Command="{Binding CopySelectedNotesCommand}" Content="复制" Icon="{ui:SymbolIcon Copy24}" ToolTip="Ctrl+C" />
+                        <ui:Button Height="30" Margin="0,0,6,0"
+                   Command="{Binding PasteNotesCommand}" Content="粘贴" Icon="{ui:SymbolIcon ClipboardPaste24}" ToolTip="Ctrl+V（粘贴到播放头位置）" />
+                        <ui:Button Height="30" Margin="0,0,6,0"
+                   Command="{Binding RemoveSelectedNoteCommand}" Content="删除" Icon="{ui:SymbolIcon Delete24}" ToolTip="Delete" />
+                        <ui:Button Height="30"
+                   Command="{Binding ClearNotesCommand}" Content="清空" Icon="{ui:SymbolIcon Eraser24}" />
+                    </StackPanel>
+
+                    <!-- ★ 新增：虚拟键盘（按住持续发声，录制中可用来录单音） -->
+                    <StackPanel Grid.Column="1" Orientation="Horizontal"
+                HorizontalAlignment="Center" VerticalAlignment="Center">
+                        <ui:Button Width="42" Height="32" Margin="2,0" Content="A" Tag="A"
+                   PreviewMouseLeftButtonDown="OnVirtualKeyDown"
+                   PreviewMouseLeftButtonUp="OnVirtualKeyUp"
+                   ToolTip="do / lane A" />
+                        <ui:Button Width="42" Height="32" Margin="2,0" Content="S" Tag="S"
+                   PreviewMouseLeftButtonDown="OnVirtualKeyDown"
+                   PreviewMouseLeftButtonUp="OnVirtualKeyUp"
+                   ToolTip="re / lane S" />
+                        <ui:Button Width="42" Height="32" Margin="2,0" Content="D" Tag="D"
+                   PreviewMouseLeftButtonDown="OnVirtualKeyDown"
+                   PreviewMouseLeftButtonUp="OnVirtualKeyUp"
+                   ToolTip="mi / lane D" />
+                        <ui:Button Width="42" Height="32" Margin="2,0" Content="F" Tag="F"
+                   PreviewMouseLeftButtonDown="OnVirtualKeyDown"
+                   PreviewMouseLeftButtonUp="OnVirtualKeyUp"
+                   ToolTip="fa / lane F" />
+                        <ui:Button Width="42" Height="32" Margin="2,0" Content="J" Tag="J"
+                   PreviewMouseLeftButtonDown="OnVirtualKeyDown"
+                   PreviewMouseLeftButtonUp="OnVirtualKeyUp"
+                   ToolTip="so / lane J" />
+                        <ui:Button Width="42" Height="32" Margin="2,0" Content="K" Tag="K"
+                   PreviewMouseLeftButtonDown="OnVirtualKeyDown"
+                   PreviewMouseLeftButtonUp="OnVirtualKeyUp"
+                   ToolTip="la / lane K" />
+                        <ui:Button Width="42" Height="32" Margin="2,0" Content="L" Tag="L"
+                   PreviewMouseLeftButtonDown="OnVirtualKeyDown"
+                   PreviewMouseLeftButtonUp="OnVirtualKeyUp"
+                   ToolTip="ti / lane L" />
+                    </StackPanel>
+
+                    <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                        <TextBlock VerticalAlignment="Center" Margin="0,0,6,0" FontSize="11"
+                   Foreground="{DynamicResource TextFillColorSecondaryBrush}" Text="键位:" />
+                        <ComboBox x:Name="SelectedKeyCombo"
+                  Width="82" Height="30" Margin="0,0,10,0"
+                  ItemsSource="{Binding AvailableLanes}"
+                  SelectedItem="{Binding SelectedEvent.Key, Mode=TwoWay}"
+                  SelectionChanged="OnNotePropertyChanged" />
+
+                        <TextBlock VerticalAlignment="Center" Margin="0,0,6,0" FontSize="11"
+                   Foreground="{DynamicResource TextFillColorSecondaryBrush}" Text="起始(ms):" />
+                        <ui:NumberBox Width="105" Height="30" Margin="0,0,10,0" Minimum="0" SmallChange="25"
+                      Value="{Binding SelectedEvent.TimeMs, Mode=TwoWay}"
+                      ValueChanged="OnNotePropertyChanged" />
+
+                        <TextBlock VerticalAlignment="Center" Margin="0,0,6,0" FontSize="11"
+                   Foreground="{DynamicResource TextFillColorSecondaryBrush}" Text="时长(ms):" />
+                        <ui:NumberBox Width="105" Height="30" Margin="0,0,12,0" Minimum="45" SmallChange="25"
+                      Value="{Binding SelectedEvent.DurationMs, Mode=TwoWay}"
+                      ValueChanged="OnNotePropertyChanged" />
+
+                        <TextBlock VerticalAlignment="Center" FontSize="11"
+                   Foreground="{DynamicResource TextFillColorTertiaryBrush}"
+                   Text="{Binding EventCountText}" />
+                    </StackPanel>
+                </Grid>
+
+                <controls:PianoRollControl x:Name="PianoRoll"
+                           Grid.Row="1"
+                           Events="{Binding Events}"
+                           Bpm="{Binding Bpm}"
+                           TimeSignature="{Binding TimeSignature}"
+                           PlayheadMs="{Binding PlayheadMs}"
+                           PixelsPerSecond="{Binding PixelsPerSecond, Mode=TwoWay}"
+                           GridDivision="{Binding GridDivision}"
+                           SnapEnabled="{Binding SnapEnabled}"
+                           SelectedEvent="{Binding SelectedEvent, Mode=TwoWay}" />
+            </Grid>
+        </Border>
+
+        <!-- 底部 MIDI 走带与网格控制栏 -->
+        <Border Grid.Row="3"
+                Margin="16,0,16,8"
+                Padding="12,8"
+                Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
+                BorderThickness="1"
+                CornerRadius="10">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+
+                <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                    <ui:Button Height="32" Width="96" Margin="0,0,6,0" Appearance="Primary"
+               Command="{Binding TogglePlayCommand}" ToolTip="空格键播放/暂停">
+                        <ui:Button.Style>
+                            <Style TargetType="ui:Button" BasedOn="{StaticResource {x:Type ui:Button}}">
+                                <Setter Property="Content" Value="播放预览" />
+                                <Setter Property="Icon" Value="{ui:SymbolIcon Play24}" />
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsPlaying}" Value="True">
+                                        <Setter Property="Content" Value="暂停" />
+                                        <Setter Property="Icon" Value="{ui:SymbolIcon Pause24}" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </ui:Button.Style>
+                    </ui:Button>
+
+                    <!-- ★ 新增：录音按钮 -->
+                    <ui:Button Height="32" Width="96" Margin="0,0,6,0"
+               Command="{Binding ToggleRecordingCommand}"
+               ToolTip="录音（敲击 A S D F J K L，按住 = Hold，轻点 = Tap）">
+                        <ui:Button.Style>
+                            <Style TargetType="ui:Button" BasedOn="{StaticResource {x:Type ui:Button}}">
+                                <Setter Property="Content" Value="录音" />
+                                <Setter Property="Icon" Value="{ui:SymbolIcon Mic24}" />
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsRecording}" Value="True">
+                                        <Setter Property="Content" Value="停止录音" />
+                                        <Setter Property="Icon" Value="{ui:SymbolIcon Stop24}" />
+                                        <Setter Property="Appearance" Value="Danger" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </ui:Button.Style>
+                    </ui:Button>
+
+                    <ui:Button Height="32" Width="76" Margin="0,0,12,0"
+               Command="{Binding StopPlaybackCommand}"
+               Content="停止"
+               Icon="{ui:SymbolIcon Stop24}" />
+                </StackPanel>
+
+                <Border Grid.Column="1"
+                        Padding="12,4"
+                        CornerRadius="6"
+                        Background="{DynamicResource SubtleFillColorSecondaryBrush}"
+                        VerticalAlignment="Center">
+                    <TextBlock FontFamily="Consolas"
+                               FontSize="13"
+                               FontWeight="SemiBold"
+                               Text="{Binding PlayheadDisplay}" />
+                </Border>
+
+                <StackPanel Grid.Column="3" Orientation="Horizontal" VerticalAlignment="Center">
+                    <CheckBox Margin="0,0,12,0" Content="节拍器" IsChecked="{Binding MetronomeEnabled, Mode=TwoWay}" />
+                    <CheckBox Margin="0,0,12,0" Content="网格吸附" IsChecked="{Binding SnapEnabled, Mode=TwoWay}" />
+
+                    <TextBlock VerticalAlignment="Center" Margin="0,0,6,0" FontSize="11"
+                               Foreground="{DynamicResource TextFillColorSecondaryBrush}" Text="网格精度:" />
+                    <ComboBox  Margin="0,0,14,0"
+                              SelectedValuePath="Tag"
+                              SelectedValue="{Binding GridDivision, Mode=TwoWay}">
+                        <ComboBoxItem Content="1/1 拍" Tag="1" />
+                        <ComboBoxItem Content="1/2 拍" Tag="2" />
+                        <ComboBoxItem Content="1/4 拍" Tag="4" />
+                    </ComboBox>
+
+                    <TextBlock VerticalAlignment="Center" Margin="0,0,6,0" FontSize="11"
+                               Foreground="{DynamicResource TextFillColorSecondaryBrush}" Text="缩放:" />
+                    <Slider Width="110"
+                            VerticalAlignment="Center"
+                            Minimum="50"
+                            Maximum="500"
+                            Value="{Binding PixelsPerSecond, Mode=TwoWay}" />
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <!-- 底部文件操作按钮 -->
+        <Border Grid.Row="4"
+        Padding="16,10"
+        BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
+        BorderThickness="0,1,0,0">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+
+                <TextBlock Grid.Column="0"
+                   VerticalAlignment="Center"
+                   FontSize="11"
+                   Foreground="{DynamicResource TextFillColorTertiaryBrush}"
+                   Text="{Binding FilePathDisplay}"
+                   TextTrimming="CharacterEllipsis"
+                   ToolTip="{Binding FilePathDisplay}" />
+
+                <ui:Button Grid.Column="1" Height="32" Margin="0,0,8,0"
+                   Command="{Binding ImportMidiCommand}"
+                   Content="导入 MIDI"
+                   Icon="{ui:SymbolIcon MusicNote224}"
+                   ToolTip="从 .mid / .midi 导入旋律（自动选轨、取最高音、移调到白键）" />
+
+                <ui:Button Grid.Column="2" Height="32" Margin="0,0,8,0"
+                   Command="{Binding ImportSimpleScoreCommand}"
+                   Content="导入简谱"
+                   Icon="{ui:SymbolIcon ArrowUpload24}"
+                   ToolTip="从简谱文本（*.txt）导入音符，覆盖当前内容" />
+
+                <ui:Button Grid.Column="3" Height="32" Margin="0,0,8,0"
+                   Command="{Binding ExportSimpleScoreCommand}"
+                   Content="导出简谱"
+                   Icon="{ui:SymbolIcon ArrowDownload24}"
+                   ToolTip="导出简谱文本（*.txt）和图片（*.png）" />
+
+                <ui:Button Grid.Column="4" Width="96" Height="32" Margin="0,0,8,0" Content="取消" Click="OnCancelClick" />
+                <ui:Button Grid.Column="5" Width="120" Height="32" Appearance="Primary"
+                   Command="{Binding SaveCommand}" Content="保存" Icon="{ui:SymbolIcon Save24}" />
+            </Grid>
+        </Border>
+    </Grid>
+</ui:FluentWindow>

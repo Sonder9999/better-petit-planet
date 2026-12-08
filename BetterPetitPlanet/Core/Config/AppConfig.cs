@@ -153,6 +153,9 @@ public sealed class MusicConfig
     public bool AutoPauseOnFocusLost { get; set; } = false;
     public bool AutoFocusGameOnPlayback { get; set; } = true;
     public MusicPlaybackMode PlaybackMode { get; set; } = MusicPlaybackMode.PlayOnce;
+
+    /// <summary>是否自动监听曲谱目录的变化（新建/删除/修改文件后自动刷新曲库）。</summary>
+    public bool WatcherEnabled { get; set; } = true;
 }
 
 public sealed class HotkeyConfig
