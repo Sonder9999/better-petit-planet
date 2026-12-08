@@ -1,200 +1,322 @@
 <Page x:Class="BetterPetitPlanet.View.Pages.Beta.ModelingPreviewPage"
       xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
       xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-      xmlns:controls="clr-namespace:BetterPetitPlanet.View.Controls"
-      xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
+      xmlns:wv2="clr-namespace:Microsoft.Web.WebView2.Wpf;assembly=Microsoft.Web.WebView2.Wpf"
       Title="ModelingPreviewPage"
-      Foreground="{DynamicResource TextFillColorPrimaryBrush}">
-    <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
-        <StackPanel Margin="{StaticResource PagePadding}">
-            <StackPanel Margin="0,0,0,12">
-                <WrapPanel VerticalAlignment="Center">
-                    <TextBlock Margin="0,0,10,0" FontSize="20" FontWeight="SemiBold"
-                               Foreground="{DynamicResource TextFillColorPrimaryBrush}"
-                               Text="地图建模与 2.5D/3D 预览" />
-                    <Border Padding="7,2" VerticalAlignment="Center"
-                            Background="{DynamicResource BppGreenTintBrush}" CornerRadius="4">
-                        <TextBlock FontSize="11" FontWeight="SemiBold"
-                                   Foreground="{DynamicResource BppGreenBrush}" Text="已同步最新扫描" />
-                    </Border>
-                </WrapPanel>
-                <TextBlock Margin="0,4,0,0" FontSize="12"
-                           Foreground="{DynamicResource TextFillColorSecondaryBrush}"
-                           Text="高程重建与 PetitMaker 预览"
-                           TextWrapping="Wrap" />
+      Background="#FAF7EC"
+      FontFamily="Microsoft YaHei UI"
+      Foreground="#3B332D">
+    <Page.Resources>
+        <BooleanToVisibilityConverter x:Key="BoolToVis" />
+
+        <!-- Page-local warm cream & deep cocoa palette tokens (UI_v2/DESIGN_TOKENS.md) -->
+        <SolidColorBrush x:Key="LocalCanvasBrush" Color="#FAF7EC" />
+        <SolidColorBrush x:Key="LocalCardBrush" Color="#FFFDF6" />
+        <SolidColorBrush x:Key="LocalSubtleBrush" Color="#F1ECDC" />
+        <SolidColorBrush x:Key="LocalBorderBrush" Color="#E4DEC9" />
+        <SolidColorBrush x:Key="LocalTextPrimaryBrush" Color="#3B332D" />
+        <SolidColorBrush x:Key="LocalTextSecondaryBrush" Color="#756B62" />
+        <SolidColorBrush x:Key="LocalAccentYellowBrush" Color="#F4C85D" />
+        <SolidColorBrush x:Key="LocalAccentYellowHoverBrush" Color="#E8B949" />
+        <SolidColorBrush x:Key="LocalDarkPillBrush" Color="#4A433D" />
+        <SolidColorBrush x:Key="LocalPlantTintBrush" Color="#EAF3E3" />
+        <SolidColorBrush x:Key="LocalPlantAccentBrush" Color="#5A8A45" />
+        <SolidColorBrush x:Key="LocalMarketTintBrush" Color="#FBF1D4" />
+        <SolidColorBrush x:Key="LocalCaramelTextBrush" Color="#8C6223" />
+
+        <Style x:Key="LocalPillButtonStyle" TargetType="Button">
+            <Setter Property="Height" Value="30" />
+            <Setter Property="Padding" Value="12,0" />
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Foreground" Value="{StaticResource LocalTextPrimaryBrush}" />
+            <Setter Property="Background" Value="{StaticResource LocalCardBrush}" />
+            <Setter Property="BorderBrush" Value="{StaticResource LocalBorderBrush}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd"
+                                Padding="{TemplateBinding Padding}"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="15">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{StaticResource LocalSubtleBrush}" />
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Bd" Property="Opacity" Value="0.86" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="LocalPrimaryPillButtonStyle" TargetType="Button" BasedOn="{StaticResource LocalPillButtonStyle}">
+            <Setter Property="Background" Value="{StaticResource LocalAccentYellowBrush}" />
+            <Setter Property="BorderBrush" Value="{StaticResource LocalAccentYellowBrush}" />
+            <Setter Property="Foreground" Value="{StaticResource LocalTextPrimaryBrush}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd"
+                                Padding="{TemplateBinding Padding}"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="1"
+                                CornerRadius="15">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{StaticResource LocalAccentYellowHoverBrush}" />
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="{StaticResource LocalAccentYellowHoverBrush}" />
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Bd" Property="Opacity" Value="0.86" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="LocalSegmentButtonStyle" TargetType="Button">
+            <Setter Property="Height" Value="24" />
+            <Setter Property="MinWidth" Value="42" />
+            <Setter Property="Padding" Value="10,0" />
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="FontWeight" Value="Bold" />
+            <Setter Property="Foreground" Value="{StaticResource LocalTextSecondaryBrush}" />
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd"
+                                Padding="{TemplateBinding Padding}"
+                                Background="{TemplateBinding Background}"
+                                CornerRadius="12">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="LocalLayerCheckBoxStyle" TargetType="CheckBox">
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="Foreground" Value="{StaticResource LocalTextPrimaryBrush}" />
+            <Setter Property="Margin" Value="0,0,14,0" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="Cursor" Value="Hand" />
+        </Style>
+    </Page.Resources>
+
+    <!-- Full-viewport layout: central WebView2 canvas occupies >= 85% of viewport at 1120x680 and 960x600 -->
+    <Grid Margin="14,10,14,12">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <!-- Compact Single-Row Top Toolbar -->
+        <DockPanel Grid.Row="0" Margin="0,0,0,8" LastChildFill="True">
+            <!-- Left: Title & Status Badge -->
+            <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,10,0">
+                <TextBlock FontSize="17" FontWeight="Bold" VerticalAlignment="Center"
+                           Foreground="{StaticResource LocalTextPrimaryBrush}"
+                           Text="地图预览" />
+                <Border Margin="8,0,0,0" Padding="8,2" VerticalAlignment="Center"
+                        Background="{StaticResource LocalPlantTintBrush}" CornerRadius="10">
+                    <TextBlock FontSize="11" FontWeight="SemiBold"
+                               Foreground="{StaticResource LocalPlantAccentBrush}"
+                               Text="{Binding StatusBadgeText}" />
+                </Border>
+                <Border Margin="6,0,0,0" Width="20" Height="20" CornerRadius="10"
+                        VerticalAlignment="Center"
+                        Background="{StaticResource LocalDarkPillBrush}"
+                        ToolTip="静态产物放置于 data/petitmaker-dist/，可选美术资源放置于 data/petitmaker-assets/；无资源时自动启用纯色降级渲染。">
+                    <TextBlock HorizontalAlignment="Center" VerticalAlignment="Center"
+                               FontSize="11" FontWeight="Bold" Foreground="#FFFDF6" Text="?" />
+                </Border>
             </StackPanel>
 
-            <controls:BetaBannerBar Message="{Binding StatusMessage}"
-                                    ContractHint="预留接口：IModelingPreviewService（后续接入 Poisson 悬崖高程重建与本地 PetitMaker 5173 桥接）"
-                                    StatusBadge="{Binding ActiveViewMode}" />
+            <!-- Right: Essential Action Pills -->
+            <WrapPanel HorizontalAlignment="Right" VerticalAlignment="Center" Orientation="Horizontal">
+                <Button Margin="0,0,6,0"
+                        Style="{StaticResource LocalPrimaryPillButtonStyle}"
+                        Command="{Binding LoadLatestScanCommand}"
+                        Content="加载最新扫描" />
 
-            <Grid>
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="1.25*" MinWidth="320" />
-                    <ColumnDefinition Width="14" />
-                    <ColumnDefinition Width="1*" MinWidth="300" />
-                </Grid.ColumnDefinitions>
+                <Button Margin="0,0,6,0"
+                        Style="{StaticResource LocalPillButtonStyle}"
+                        Command="{Binding ImportSaveFileCommand}"
+                        Content="导入存档" />
 
-                <!-- Left 2.5D / 3D Canvas Preview -->
-                <Border Grid.Column="0" Style="{StaticResource BppCardStyle}">
-                    <Grid>
-                        <Grid.RowDefinitions>
-                            <RowDefinition Height="Auto" />
-                            <RowDefinition Height="*" MinHeight="320" />
-                            <RowDefinition Height="Auto" />
-                        </Grid.RowDefinitions>
-
-                        <WrapPanel Grid.Row="0" Margin="0,0,0,10">
-                            <ui:Button Margin="0,0,6,6" Command="{Binding SelectViewModeCommand}"
-                                       CommandParameter="2.5D 高程预览" Content="2.5D 高程预览" />
-                            <ui:Button Margin="0,0,6,6" Command="{Binding SelectViewModeCommand}"
-                                       CommandParameter="2D 俯视" Content="2D 俯视" />
-                            <ui:Button Margin="0,0,0,6" Command="{Binding SelectViewModeCommand}"
-                                       CommandParameter="3D 网格 (WebView2)" Content="3D 网格 (WebView2)" />
-                        </WrapPanel>
-
-                        <!-- Non-overlapping proportional grid for elevation blocks -->
-                        <Border Grid.Row="1" Background="{DynamicResource BppPreviewBgBrush}"
-                                BorderBrush="{DynamicResource BppBorderSubtleBrush}" BorderThickness="1" CornerRadius="8">
-                            <Grid Margin="16">
-                                <Grid.RowDefinitions>
-                                    <RowDefinition Height="*" />
-                                    <RowDefinition Height="10" />
-                                    <RowDefinition Height="*" />
-                                    <RowDefinition Height="10" />
-                                    <RowDefinition Height="0.85*" />
-                                </Grid.RowDefinitions>
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="10" />
-                                    <ColumnDefinition Width="*" />
-                                </Grid.ColumnDefinitions>
-
-                                <Border Grid.Row="0" Grid.Column="0" Grid.ColumnSpan="2"
-                                        Background="#2638BDF8" BorderBrush="#38BDF8" BorderThickness="1.5" CornerRadius="8">
-                                    <TextBlock HorizontalAlignment="Center" VerticalAlignment="Center"
-                                               Foreground="#60C5F7" FontWeight="SemiBold" Text="Layer 3 (+2m)" />
-                                </Border>
-                                <Border Grid.Row="2" Grid.Column="0" Grid.ColumnSpan="3" Margin="20,0"
-                                        Background="#2634D399" BorderBrush="#34D399" BorderThickness="1.5" CornerRadius="8">
-                                    <TextBlock HorizontalAlignment="Center" VerticalAlignment="Center"
-                                               Foreground="#4ADE80" FontWeight="SemiBold" Text="Layer 2 (+1m)" />
-                                </Border>
-                                <Border Grid.Row="4" Grid.Column="0"
-                                        Background="#26C084FC" BorderBrush="#C084FC" BorderThickness="1.5" CornerRadius="8">
-                                    <TextBlock HorizontalAlignment="Center" VerticalAlignment="Center"
-                                               Foreground="#C084FC" FontWeight="SemiBold" Text="42格农田" />
-                                </Border>
-                                <Border Grid.Row="4" Grid.Column="2"
-                                        Background="#26F43F5E" BorderBrush="#F43F5E" BorderThickness="1.5" CornerRadius="8">
-                                    <TextBlock HorizontalAlignment="Center" VerticalAlignment="Center"
-                                               Foreground="#FB7185" FontWeight="SemiBold" Text="木码头 (避障)" />
-                                </Border>
-                            </Grid>
-                        </Border>
-
-                        <StackPanel Grid.Row="2" Margin="0,12,0,0">
-                            <TextBlock FontSize="12" FontWeight="SemiBold"
-                                       Foreground="{DynamicResource TextFillColorPrimaryBrush}"
-                                       Text="高程图例 (Poisson 定向悬崖重建)" />
-                            <TextBlock Margin="0,4,0,0" FontSize="11.5"
-                                       Foreground="{DynamicResource TextFillColorSecondaryBrush}"
-                                       Text="高地 / 悬崖 / 平原 / 农田 / 障碍图例"
-                                       TextWrapping="Wrap" />
-                        </StackPanel>
-                    </Grid>
+                <!-- 2D / 3D Segmented Capsule -->
+                <Border Margin="0,0,6,0" Padding="3" Height="30" CornerRadius="15"
+                        Background="{StaticResource LocalSubtleBrush}"
+                        BorderBrush="{StaticResource LocalBorderBrush}" BorderThickness="1">
+                    <StackPanel Orientation="Horizontal">
+                        <Button Command="{Binding SelectViewModeCommand}" CommandParameter="2d" Content="2D">
+                            <Button.Style>
+                                <Style TargetType="Button" BasedOn="{StaticResource LocalSegmentButtonStyle}">
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding Is3DMode}" Value="False">
+                                            <Setter Property="Background" Value="{StaticResource LocalAccentYellowBrush}" />
+                                            <Setter Property="Foreground" Value="{StaticResource LocalTextPrimaryBrush}" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Button.Style>
+                        </Button>
+                        <Button Command="{Binding SelectViewModeCommand}" CommandParameter="3d" Content="3D">
+                            <Button.Style>
+                                <Style TargetType="Button" BasedOn="{StaticResource LocalSegmentButtonStyle}">
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding Is3DMode}" Value="True">
+                                            <Setter Property="Background" Value="{StaticResource LocalAccentYellowBrush}" />
+                                            <Setter Property="Foreground" Value="{StaticResource LocalTextPrimaryBrush}" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Button.Style>
+                        </Button>
+                    </StackPanel>
                 </Border>
 
-                <!-- Right Controls -->
-                <StackPanel Grid.Column="2">
-                    <Border Style="{StaticResource BppCardStyle}" Margin="0,0,0,12">
-                        <StackPanel>
-                            <Grid Margin="0,0,0,10">
-                                <TextBlock FontSize="14" FontWeight="SemiBold" Text="图层显示开关" />
-                                <TextBlock HorizontalAlignment="Right" FontSize="11"
-                                           Foreground="{DynamicResource BppSkyBrush}" Text="6 图层" />
-                            </Grid>
+                <Button Margin="0,0,6,0"
+                        Style="{StaticResource LocalPillButtonStyle}"
+                        Command="{Binding ResetCameraCommand}"
+                        Content="重置视角" />
 
-                            <Grid Margin="0,6">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-                                <StackPanel Margin="0,0,8,0">
-                                    <TextBlock FontSize="13" FontWeight="Medium" Text="悬崖高程层 (Layer 1/2/3)" TextWrapping="Wrap" />
-                                    <TextBlock FontSize="11" Foreground="{DynamicResource TextFillColorTertiaryBrush}"
-                                               Text="Poisson 定向高程重建着色" TextWrapping="Wrap" />
-                                </StackPanel>
-                                <ui:ToggleSwitch Grid.Column="1" VerticalAlignment="Center"
-                                                 IsChecked="{Binding ShowElevationLayers, Mode=TwoWay}" />
-                            </Grid>
+                <Button Margin="0,0,6,0"
+                        Style="{StaticResource LocalPillButtonStyle}"
+                        Command="{Binding ToggleLayerBarCommand}"
+                        Content="图层" />
 
-                            <Grid Margin="0,6">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-                                <StackPanel Margin="0,0,8,0">
-                                    <TextBlock FontSize="13" FontWeight="Medium" Text="海岸线与沙滩边界" TextWrapping="Wrap" />
-                                    <TextBlock FontSize="11" Foreground="{DynamicResource TextFillColorTertiaryBrush}"
-                                               Text="对齐 BTID+NVDB 解包边界" TextWrapping="Wrap" />
-                                </StackPanel>
-                                <ui:ToggleSwitch Grid.Column="1" VerticalAlignment="Center"
-                                                 IsChecked="{Binding ShowCoastlineBoundary, Mode=TwoWay}" />
-                            </Grid>
+                <Button Margin="0,0,6,0"
+                        Style="{StaticResource LocalPillButtonStyle}"
+                        Command="{Binding ToggleThemeCommand}"
+                        Content="{Binding ThemeButtonLabel}" />
 
-                            <Grid Margin="0,6">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-                                <StackPanel Margin="0,0,8,0">
-                                    <TextBlock FontSize="13" FontWeight="Medium" Text="障碍物与空气墙标注" TextWrapping="Wrap" />
-                                    <TextBlock FontSize="11" Foreground="{DynamicResource TextFillColorTertiaryBrush}"
-                                               Text="高亮木码头边缘与巨岩不可通行区" TextWrapping="Wrap" />
-                                </StackPanel>
-                                <ui:ToggleSwitch Grid.Column="1" VerticalAlignment="Center"
-                                                 IsChecked="{Binding ShowObstaclesAndPier, Mode=TwoWay}" />
-                            </Grid>
+                <Button Style="{StaticResource LocalPillButtonStyle}"
+                        Command="{Binding ExportSaveCommand}"
+                        Content="导出" />
+            </WrapPanel>
+        </DockPanel>
 
-                            <Grid Margin="0,6">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-                                <StackPanel Margin="0,0,8,0">
-                                    <TextBlock FontSize="13" FontWeight="Medium" Text="全岛 POI / 航点叠加" TextWrapping="Wrap" />
-                                    <TextBlock FontSize="11" Foreground="{DynamicResource TextFillColorTertiaryBrush}"
-                                               Text="鱼点、果树、花田、42格农田" TextWrapping="Wrap" />
-                                </StackPanel>
-                                <ui:ToggleSwitch Grid.Column="1" VerticalAlignment="Center"
-                                                 IsChecked="{Binding ShowIslandPois, Mode=TwoWay}" />
-                            </Grid>
-                        </StackPanel>
-                    </Border>
+        <!-- Collapsible Compact Layer Strip (Hidden by default to maximize canvas area) -->
+        <Border Grid.Row="1" Margin="0,0,0,8" Padding="12,6"
+                Background="{StaticResource LocalCardBrush}"
+                BorderBrush="{StaticResource LocalBorderBrush}" BorderThickness="1" CornerRadius="12"
+                Visibility="{Binding IsLayerBarOpen, Converter={StaticResource BoolToVis}}">
+            <DockPanel LastChildFill="False">
+                <WrapPanel DockPanel.Dock="Left" Orientation="Horizontal" VerticalAlignment="Center">
+                    <CheckBox Style="{StaticResource LocalLayerCheckBoxStyle}"
+                              IsChecked="{Binding ShowElevationLayers, Mode=TwoWay}"
+                              Content="高程地形" />
+                    <CheckBox Style="{StaticResource LocalLayerCheckBoxStyle}"
+                              IsChecked="{Binding ShowCoastlineBoundary, Mode=TwoWay}"
+                              Content="海岸线" />
+                    <CheckBox Style="{StaticResource LocalLayerCheckBoxStyle}"
+                              IsChecked="{Binding ShowIslandPois, Mode=TwoWay}"
+                              Content="42格农田" />
+                    <CheckBox Style="{StaticResource LocalLayerCheckBoxStyle}"
+                              IsChecked="{Binding ShowObstaclesAndPier, Mode=TwoWay}"
+                              Content="建筑障碍" />
+                    <CheckBox Style="{StaticResource LocalLayerCheckBoxStyle}"
+                              IsChecked="{Binding ShowChunkGrid, Mode=TwoWay}"
+                              Content="区块网格" />
+                </WrapPanel>
 
-                    <Border Style="{StaticResource BppCardStyle}">
-                        <StackPanel>
-                            <TextBlock FontSize="14" FontWeight="SemiBold" Text="建模重建与 PetitMaker 导出" />
-                            <TextBlock Margin="0,2,0,10" FontSize="11.5"
-                                       Foreground="{DynamicResource TextFillColorTertiaryBrush}"
-                                       Text="输出 PetitMaker v3 存档" TextWrapping="Wrap" />
-                            <StackPanel Margin="0,4,0,12">
-                                <TextBlock FontSize="12.5" FontWeight="Medium" Text="目标岛屿模板" />
-                                <ComboBox Margin="0,6,0,0" HorizontalAlignment="Stretch"
-                                          ItemsSource="{Binding IslandTemplates}"
-                                          SelectedItem="{Binding TargetIslandTemplate, Mode=TwoWay}" />
-                            </StackPanel>
-                            <ui:Button Margin="0,0,0,8" HorizontalAlignment="Stretch" Appearance="Primary"
-                                       Command="{Binding RebuildModelCommand}" Content="重新生成 2.5D/3D 地形模型" />
-                            <ui:Button Margin="0,0,0,8" HorizontalAlignment="Stretch"
-                                       Command="{Binding OpenLocalPetitMakerCommand}" Content="在本地 PetitMaker (5173) 中打开" />
-                            <ui:Button HorizontalAlignment="Stretch"
-                                       Command="{Binding ExportJsonCommand}" Content="导出存档 JSON (petitmaker.com.cn)" />
-                        </StackPanel>
-                    </Border>
-                </StackPanel>
+                <Button DockPanel.Dock="Right" Height="24" Padding="10,0"
+                        Style="{StaticResource LocalPillButtonStyle}"
+                        Command="{Binding ToggleDevServerModeCommand}"
+                        Content="{Binding DevModeButtonLabel}" />
+            </DockPanel>
+        </Border>
+
+        <!-- Central PetitMaker WebView2 Canvas Card (>= 85% Viewport) -->
+        <Border Grid.Row="2"
+                Background="{StaticResource LocalCardBrush}"
+                BorderBrush="{StaticResource LocalBorderBrush}"
+                BorderThickness="1"
+                CornerRadius="14"
+                ClipToBounds="True">
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="*" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+
+                <!-- Embedded WebView2 Host -->
+                <wv2:WebView2 x:Name="PetitMakerWebView" Grid.Row="0" />
+
+                <!-- Non-crashing Fallback Overlay (Only shown when Runtime or dist is missing) -->
+                <Border Grid.Row="0"
+                        Background="{StaticResource LocalCardBrush}"
+                        Visibility="{Binding IsFallbackVisible, Converter={StaticResource BoolToVis}}">
+                    <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="560" Margin="20">
+                        <TextBlock HorizontalAlignment="Center" FontSize="15" FontWeight="Bold"
+                                   Foreground="{StaticResource LocalTextPrimaryBrush}"
+                                   Text="PetitMaker 预览器未就绪" />
+                        <TextBlock Margin="0,6,0,14" HorizontalAlignment="Center" FontSize="12"
+                                   Foreground="{StaticResource LocalTextSecondaryBrush}"
+                                   Text="{Binding FallbackHintText}"
+                                   TextAlignment="Center" TextWrapping="Wrap" />
+                        <WrapPanel HorizontalAlignment="Center">
+                            <Button Margin="0,0,8,0"
+                                    Style="{StaticResource LocalPrimaryPillButtonStyle}"
+                                    Command="{Binding ToggleDevServerModeCommand}"
+                                    Content="{Binding DevModeButtonLabel}" />
+                            <Button Margin="0,0,8,0"
+                                    Style="{StaticResource LocalPillButtonStyle}"
+                                    Command="{Binding RetryHostCommand}"
+                                    Content="重新检测" />
+                            <Button Style="{StaticResource LocalPillButtonStyle}"
+                                    Click="OnOpenDistDirectoryClick"
+                                    Content="打开产物目录" />
+                        </WrapPanel>
+                    </StackPanel>
+                </Border>
+
+                <!-- Slim Single-Line Footer Status Bar (26px) -->
+                <Border Grid.Row="1" Height="26" Padding="12,0"
+                        Background="{StaticResource LocalSubtleBrush}"
+                        BorderBrush="{StaticResource LocalBorderBrush}"
+                        BorderThickness="0,1,0,0">
+                    <DockPanel LastChildFill="True">
+                        <Border DockPanel.Dock="Right" Margin="8,0,0,0" Padding="8,1"
+                                VerticalAlignment="Center" CornerRadius="9"
+                                Background="{StaticResource LocalMarketTintBrush}"
+                                Visibility="{Binding HasMissingAssetsBadge, Converter={StaticResource BoolToVis}}"
+                                ToolTip="将 PetitMaker 美术资源放入 data/petitmaker-assets/ 即可自动加载贴图与图标">
+                            <TextBlock FontSize="11" FontWeight="SemiBold"
+                                       Foreground="{StaticResource LocalCaramelTextBrush}"
+                                       Text="{Binding MissingAssetsBadgeText}" />
+                        </Border>
+
+                        <TextBlock DockPanel.Dock="Right" Margin="10,0,0,0" VerticalAlignment="Center"
+                                   FontSize="11" Foreground="{StaticResource LocalTextSecondaryBrush}"
+                                   Text="{Binding ActiveSaveLabel}" />
+
+                        <TextBlock VerticalAlignment="Center" FontSize="11"
+                                   Foreground="{StaticResource LocalTextSecondaryBrush}"
+                                   Text="{Binding StatusMessage}"
+                                   TextTrimming="CharacterEllipsis" />
+                    </DockPanel>
+                </Border>
             </Grid>
-        </StackPanel>
-    </ScrollViewer>
+        </Border>
+    </Grid>
 </Page>

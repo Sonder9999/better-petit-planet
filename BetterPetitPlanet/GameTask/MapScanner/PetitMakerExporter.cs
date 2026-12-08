@@ -1,9 +1,23 @@
 using System;
 using System.Collections.Generic;
 using System.Text;
+using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
 using OpenCvSharp;
 
 namespace BetterPetitPlanet.GameTask.MapScanner;
+
+/// <summary>
+/// Lightweight summary parsed from a PetitMaker v3 SaveFile JSON payload for UI badges and bridge validation.
+/// </summary>
+public sealed record PetitMakerSaveSummary(
+    int Version,
+    string TemplateId,
+    string PlanetName,
+    int Width,
+    int Height,
+    int ObjectCount,
+    int FarmlandCount);
 
 /// <summary>
 /// Exports a chunk-aligned TerrainModel to a PetitMaker v3 SaveFile JSON payload
@@ -12,6 +26,7 @@ namespace BetterPetitPlanet.GameTask.MapScanner;
 public static class PetitMakerExporter
 {
     public const int SaveVersion = 3;
+    public const string FarmlandCatalogId = "path-tilled-soil";
     private const string PlanetTemplatePrefix = "custom-";
     private const uint FnvBasis = 0x811C9DC5u;
     private const uint FnvPrime = 0x01000193u;
@@ -215,6 +230,192 @@ public static class PetitMakerExporter
                 ["inlandWaterCells"] = waterCells,
             },
         };
+    }
+
+    /// <summary>
+    /// Serializes a PetitMaker v3 save dictionary directly to JSON for WebView2 bridge transport or disk export.
+    /// </summary>
+    public static string SerializeSaveToJson(Dictionary<string, object> save, bool indented = false) =>
+        JsonConvert.SerializeObject(save, indented ? Formatting.Indented : Formatting.None);
+
+    /// <summary>
+    /// Exports a <see cref="TerrainModel"/> directly into a PetitMaker v3 SaveFile JSON string.
+    /// </summary>
+    public static string ExportPetitMakerSaveJson(
+        TerrainModel model,
+        ChunkGrid? chunkGrid = null,
+        string planetName = "Scanned Planet",
+        string? templateId = null,
+        bool indented = false) =>
+        SerializeSaveToJson(ExportPetitMakerSave(model, chunkGrid, planetName, templateId), indented);
+
+    /// <summary>
+    /// Validates a PetitMaker v3 SaveFile JSON payload before pushing it across the WebView2 bridge or writing to disk.
+    /// </summary>
+    public static bool TryValidateSaveFileJson(string json, out PetitMakerSaveSummary? summary, out string? error)
+    {
+        summary = null;
+        error = null;
+
+        if (string.IsNullOrWhiteSpace(json))
+        {
+            error = "存档内容为空";
+            return false;
+        }
+
+        try
+        {
+            var root = JObject.Parse(json);
+            int version = root.Value<int?>("version") ?? 0;
+            if (version != SaveVersion)
+            {
+                error = $"仅支持 PetitMaker v{SaveVersion} 存档（当前版本：{version}）";
+                return false;
+            }
+
+            string? templateId = root.Value<string>("templateId");
+            if (string.IsNullOrWhiteSpace(templateId))
+            {
+                error = "缺少 templateId 字段";
+                return false;
+            }
+
+            string? cells = root.Value<string>("cells");
+            if (string.IsNullOrWhiteSpace(cells))
+            {
+                error = "缺少 cells 地形编码字段";
+                return false;
+            }
+
+            if (root["objects"] is not JArray objectsArray)
+            {
+                error = "缺少 objects 数组字段";
+                return false;
+            }
+
+            var templateObj = root["template"] as JObject;
+            int width = templateObj?.Value<int?>("width") ?? 0;
+            int height = templateObj?.Value<int?>("height") ?? 0;
+            string planetName = templateObj?.Value<string>("name") ?? templateId;
+
+            if (templateId.StartsWith(PlanetTemplatePrefix, StringComparison.Ordinal))
+            {
+                if (templateObj is null || width <= 0 || height <= 0)
+                {
+                    error = "自定义模板缺少有效的 template.width / height";
+                    return false;
+                }
+
+                string? zones = templateObj.Value<string>("zones");
+                if (string.IsNullOrWhiteSpace(zones))
+                {
+                    error = "自定义模板缺少 template.zones 区域编码";
+                    return false;
+                }
+            }
+
+            int farmlandCount = 0;
+            foreach (var item in objectsArray)
+            {
+                string? cid = item?["catalogId"]?.Value<string>();
+                if (string.Equals(cid, FarmlandCatalogId, StringComparison.OrdinalIgnoreCase))
+                    farmlandCount++;
+            }
+
+            summary = new PetitMakerSaveSummary(
+                Version: version,
+                TemplateId: templateId,
+                PlanetName: planetName,
+                Width: width,
+                Height: height,
+                ObjectCount: objectsArray.Count,
+                FarmlandCount: farmlandCount);
+            return true;
+        }
+        catch (JsonException ex)
+        {
+            error = $"JSON 格式错误：{ex.Message}";
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Generates a deterministic 32x32 PetitMaker v3 preview island containing ocean, beach,
+    /// inland pond, multi-tier elevation cliffs, and a 42-tile (7x6) farmland block for zero-asset verification.
+    /// </summary>
+    public static string CreateSampleFarmlandSaveJson(string planetName = "Petit Preview Island")
+    {
+        const int size = 32;
+        var terrain = new int[size, size];
+        var elevation = new int[size, size];
+        var cliff = new int[size, size];
+        var walkable = new int[size, size];
+
+        for (int r = 3; r < size - 3; r++)
+        {
+            for (int c = 3; c < size - 3; c++)
+            {
+                bool isBeach = r == 3 || r == size - 4 || c == 3 || c == size - 4;
+                terrain[r, c] = isBeach ? 2 : 3;
+                elevation[r, c] = isBeach ? 0 : 1;
+                walkable[r, c] = 1;
+            }
+        }
+
+        // Inland pond
+        for (int r = 7; r < 11; r++)
+            for (int c = 7; c < 12; c++)
+                terrain[r, c] = 1;
+
+        // Tier-2 and Tier-3 elevation plateau
+        for (int r = 17; r < 25; r++)
+            for (int c = 16; c < 25; c++)
+                elevation[r, c] = 2;
+
+        for (int r = 19; r < 23; r++)
+            for (int c = 18; c < 23; c++)
+                elevation[r, c] = 3;
+
+        var model = new TerrainModel(
+            CellPx: 24,
+            Rows: size,
+            Cols: size,
+            ClassLegend: MapTerrainModeler.ClassLegend,
+            TerrainGrid: terrain,
+            ElevationGrid: elevation,
+            CliffMaskGrid: cliff,
+            WalkableGrid: walkable,
+            Stats: new Dictionary<string, object>());
+
+        var save = ExportPetitMakerSave(model, planetName: planetName);
+
+        // Place a 7x6 = 42-tile farmland block using PetitMaker's native tilled-soil catalog item.
+        var farmlandObjects = new List<Dictionary<string, object>>(42);
+        int idx = 1;
+        for (int y = 14; y < 20; y++)
+        {
+            for (int x = 6; x < 13; x++)
+            {
+                farmlandObjects.Add(new Dictionary<string, object>
+                {
+                    ["id"] = $"farm_{idx:D2}",
+                    ["catalogId"] = FarmlandCatalogId,
+                    ["x"] = x,
+                    ["y"] = y,
+                    ["rotation"] = 0,
+                    ["elevation"] = 0,
+                });
+                idx++;
+            }
+        }
+
+        save["objects"] = farmlandObjects;
+        if (save["stats"] is Dictionary<string, object> stats)
+        {
+            stats["farmlandCells"] = farmlandObjects.Count;
+        }
+
+        return SerializeSaveToJson(save, indented: false);
     }
 
     public static Mat RenderGridComparison(
