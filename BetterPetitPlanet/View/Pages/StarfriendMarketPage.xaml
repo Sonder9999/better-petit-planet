@@ -476,11 +476,14 @@
                                               IsChecked="{Binding ShareWithVisitCode, Mode=TwoWay}"
                                               Style="{StaticResource PetitOliveCheckBoxStyle}" />
                                     <Border Margin="0,0,14,0"
-                                            Padding="10,3"
+                                            Padding="10,4"
+                                            VerticalAlignment="Center"
                                             Background="{DynamicResource PetitTintMarketBrush}"
                                             CornerRadius="10"
                                             Visibility="{Binding HasMyVisitCode, Converter={StaticResource BooleanToVisibilityConverter}}">
-                                        <TextBlock FontSize="12.5"
+                                        <TextBlock VerticalAlignment="Center"
+                                                   HorizontalAlignment="Center"
+                                                   FontSize="12.5"
                                                    FontWeight="Bold"
                                                    Foreground="#8FB565"
                                                    Text="{Binding MyVisitCode}" />
