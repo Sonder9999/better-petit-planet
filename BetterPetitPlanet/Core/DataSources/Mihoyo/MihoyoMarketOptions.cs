@@ -14,9 +14,9 @@ public sealed class MihoyoMarketOptions
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 
     /// <summary>
-    /// 本地 Cookie 配置文件路径（支持浏览器导出的 Cookie JSON 数组、JSON 对象或原始 Cookie 字符串）。
+    /// 本地 Cookie 配置文件相对路径（相对于程序目录，支持浏览器导出的 Cookie JSON 数组、JSON 对象或原始 Cookie 字符串）。
     /// </summary>
-    public string CookieFilePath { get; set; } = Path.Combine(AppContext.BaseDirectory, "config", "mihoyo_cookies.json");
+    public string CookieFilePath { get; set; } = Path.Combine("data", "mihoyo_cookies.json");
 
     /// <summary>
     /// 可选的原始 Cookie 字符串覆盖；非空时优先于 CookieFilePath。

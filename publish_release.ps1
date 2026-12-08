@@ -300,6 +300,8 @@ if ($PackageRelease) {
         "data/map_scanner/",
         "data/songs/",
         "data/music-skins/",
+        "data/mihoyo_cookies.json",
+        "data/act.mihoyo.com_cookies.json",
         "Assets/Models/Ocr/",
         "Assets/MusicOverlay/Reference/"
     )
@@ -343,6 +345,8 @@ if ($PackageRelease) {
         "data/diagnostics/",
         "data/cache/",
         "data/map_scanner/",
+        "data/mihoyo_cookies.json",
+        "data/act.mihoyo.com_cookies.json",
         "Assets/MusicOverlay/Reference/"
     )
     $PortableZipPath = Join-Path $DistDir "BetterPetitPlanet-$Tag-win-x64.zip"

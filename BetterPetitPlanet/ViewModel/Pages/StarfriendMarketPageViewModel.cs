@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Threading;
 using BetterPetitPlanet.Core.DataSources.Contracts;
+using BetterPetitPlanet.Core.DataSources.Mihoyo;
 using BetterPetitPlanet.Core.DataSources.Mocks;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -47,6 +48,7 @@ public sealed partial class MarketListingCardItem : ObservableObject
 public partial class StarfriendMarketPageViewModel : ObservableObject
 {
     private readonly IMarketDataService _marketService;
+    private readonly IMihoyoQrLoginLauncher? _qrLoginLauncher;
     private readonly DispatcherTimer _countdownTimer;
     private CancellationTokenSource? _scanCts;
     private long _activeRefreshEndUnix;
@@ -119,13 +121,16 @@ public partial class StarfriendMarketPageViewModel : ObservableObject
 
     public string AuthTitle => AuthState == MarketAuthState.Expired ? "米游社登录态已过期" : "连接好星友市集";
     public string AuthHint => AuthState == MarketAuthState.Expired
-        ? "请更新本地 Cookie 后重新刷新"
-        : "配置米游社 Cookie 后自动扫描高价菜市";
+        ? "点击下方按钮扫码重新登录，Cookie 将自动保存至 data 目录"
+        : "点击下方按钮扫码登录米游社，Cookie 将自动保存至 data 目录";
     public string ScanProgressText => $"已扫描 {ScanCompletedBatches}/{ScanTotalBatches} 批";
 
-    public StarfriendMarketPageViewModel(IMarketDataService marketService)
+    public StarfriendMarketPageViewModel(
+        IMarketDataService marketService,
+        IMihoyoQrLoginLauncher? qrLoginLauncher = null)
     {
         _marketService = marketService;
+        _qrLoginLauncher = qrLoginLauncher;
         _countdownTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
         _countdownTimer.Tick += (_, _) => UpdateCountdownDisplay();
     }
@@ -135,15 +140,21 @@ public partial class StarfriendMarketPageViewModel : ObservableObject
         if (_initialized) return;
         _initialized = true;
         _countdownTimer.Start();
-        await RefreshHomeAndBoardAsync();
+        await RefreshHomeAndBoardInternalAsync(allowQrLoginPrompt: false);
     }
 
     [RelayCommand]
-    private async Task RefreshHomeAndBoardAsync()
+    private Task RefreshHomeAndBoardAsync()
+    {
+        return RefreshHomeAndBoardInternalAsync(allowQrLoginPrompt: true);
+    }
+
+    private async Task RefreshHomeAndBoardInternalAsync(bool allowQrLoginPrompt)
     {
         if (IsLoading) return;
         IsLoading = true;
         StatusMessage = "同步市集状态...";
+        bool shouldPromptQrLogin = false;
 
         try
         {
@@ -168,6 +179,10 @@ public partial class StarfriendMarketPageViewModel : ObservableObject
                 Listings.Clear();
                 TopThreeListings.Clear();
                 StatusMessage = home.ErrorMessage ?? "未配置登录态";
+                shouldPromptQrLogin = allowQrLoginPrompt
+                    && _qrLoginLauncher is not null
+                    && !IsMockProvider
+                    && AuthState is MarketAuthState.MissingCookie or MarketAuthState.Expired;
                 NotifyStateFlags();
                 return;
             }
@@ -183,6 +198,15 @@ public partial class StarfriendMarketPageViewModel : ObservableObject
         {
             IsLoading = false;
             NotifyStateFlags();
+        }
+
+        if (shouldPromptQrLogin && _qrLoginLauncher is not null)
+        {
+            bool loggedIn = await _qrLoginLauncher.ShowQrLoginDialogAsync();
+            if (loggedIn)
+            {
+                await RefreshHomeAndBoardInternalAsync(allowQrLoginPrompt: false);
+            }
         }
     }
 
@@ -317,7 +341,7 @@ public partial class StarfriendMarketPageViewModel : ObservableObject
         OnPropertyChanged(nameof(IsSeedBoard));
         if (_initialized)
         {
-            _ = RefreshHomeAndBoardAsync();
+            _ = RefreshHomeAndBoardInternalAsync(allowQrLoginPrompt: false);
         }
     }
 

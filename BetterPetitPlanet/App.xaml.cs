@@ -140,8 +140,12 @@ public partial class App : Application
             services.AddSingleton<GameProcessDetector>();
             services.AddSingleton<BetterPetitPlanet.Core.Web.OfficialCoverService>();
             // Shared DataSource Contracts (live MihoyoMarketDataService + GametaWikiDataService adapters, wired to AppConfig.Market)
-            services.AddSingleton<IMihoyoCookieProvider, ConfigAwareMihoyoCookieProvider>();
+            services.AddSingleton<ConfigAwareMihoyoCookieProvider>();
+            services.AddSingleton<IMihoyoCookieProvider>(sp => sp.GetRequiredService<ConfigAwareMihoyoCookieProvider>());
+            services.AddSingleton<IMihoyoCookieStore>(sp => sp.GetRequiredService<ConfigAwareMihoyoCookieProvider>());
             services.AddBppDataSources();
+            services.AddSingleton<IMihoyoQrLoginService, MihoyoQrLoginService>();
+            services.AddSingleton<IMihoyoQrLoginLauncher, BetterPetitPlanet.View.Windows.WpfMihoyoQrLoginLauncher>();
             services.AddSingleton<MarketImageCacheService>();
             services.AddSingleton<TaskTriggerDispatcher>();
             services.AddSingleton<GameTaskManager>();
