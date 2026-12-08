@@ -110,7 +110,7 @@
                         </Grid>
                     </ui:CardExpander.Header>
 
-                    <StackPanel Padding="16,8,16,12">
+                    <StackPanel Margin="16,8,16,12">
                         <Grid Margin="0,6">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*" />
@@ -209,7 +209,7 @@
                     </Grid>
                 </ui:CardExpander.Header>
 
-                <StackPanel Padding="16,8,16,12">
+                <StackPanel Margin="16,8,16,12">
                     <Grid Margin="0,6">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*" />
