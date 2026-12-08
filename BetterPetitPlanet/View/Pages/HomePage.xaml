@@ -117,6 +117,21 @@
                                 <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
                             <StackPanel VerticalAlignment="Center"
+                                        ToolTip="仅在打开程序时自动尝试开启一次截图器；手动停止后不会在后台自动重启">
+                                <TextBlock FontWeight="SemiBold" Text="打开程序自动开启" />
+                                <TextBlock Margin="0,2,0,0" Style="{StaticResource PetitSubtitleStyle}" Text="启动软件时尝试开启一次，手动停止后不自启" />
+                            </StackPanel>
+                            <ui:ToggleSwitch Grid.Column="1" IsChecked="{Binding AutoStartCapture, Mode=TwoWay}" />
+                        </Grid>
+
+                        <Rectangle Style="{StaticResource PetitDottedDividerStyle}" />
+
+                        <Grid Margin="0,6">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel VerticalAlignment="Center"
                                         ToolTip="推荐使用 WindowsGraphicsCapture；带星号模式在当前环境不可用">
                                 <TextBlock FontWeight="SemiBold" Text="捕获模式" />
                                 <TextBlock Margin="0,2,0,0" Style="{StaticResource PetitSubtitleStyle}" Text="优先使用 WGC 硬件捕获" />

@@ -6,6 +6,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using BetterPetitPlanet.Core.Config;
 using BetterPetitPlanet.GameTask;
+using BetterPetitPlanet.GameTask.AutoDialogue;
 using BetterPetitPlanet.GameTask.AutoPick;
 using Serilog;
 
@@ -15,12 +16,25 @@ public partial class TriggerSettingsPageViewModel : ObservableObject, IDisposabl
 {
     private readonly IConfigService _configService;
     private readonly AutoPickTrigger? _autoPickTrigger;
+    private readonly AutoDialogueTrigger? _autoDialogueTrigger;
     private readonly GameTaskManager? _taskManager;
     private bool _isSyncingFromTrigger;
     private bool _isLoading;
 
     [ObservableProperty]
     private bool _autoPickEnabled;
+
+    [ObservableProperty]
+    private bool _autoDialogueEnabled;
+
+    [ObservableProperty]
+    private bool _skipNewSpeciesPopup = true;
+
+    [ObservableProperty]
+    private int _dialogueClickIntervalMs = 220;
+
+    [ObservableProperty]
+    private int _dialogueMaxConsecutiveClicks = 10;
 
     [ObservableProperty]
     private bool _fastPrescreenEnabled = true;
@@ -55,16 +69,22 @@ public partial class TriggerSettingsPageViewModel : ObservableObject, IDisposabl
     public TriggerSettingsPageViewModel(
         IConfigService configService,
         AutoPickTrigger? autoPickTrigger = null,
-        GameTaskManager? taskManager = null)
+        GameTaskManager? taskManager = null,
+        AutoDialogueTrigger? autoDialogueTrigger = null)
     {
         _configService = configService;
         _autoPickTrigger = autoPickTrigger;
+        _autoDialogueTrigger = autoDialogueTrigger;
         _taskManager = taskManager;
         LoadFromConfig();
 
         if (_autoPickTrigger != null)
         {
             _autoPickTrigger.StateChanged += OnAutoPickTriggerStateChanged;
+        }
+        if (_autoDialogueTrigger != null)
+        {
+            _autoDialogueTrigger.StateChanged += OnAutoDialogueTriggerStateChanged;
         }
     }
 
@@ -81,6 +101,46 @@ public partial class TriggerSettingsPageViewModel : ObservableObject, IDisposabl
             {
                 _isSyncingFromTrigger = false;
             }
+        }
+        if (_autoDialogueTrigger != null && AutoDialogueEnabled != _autoDialogueTrigger.IsEnabled)
+        {
+            _isSyncingFromTrigger = true;
+            try
+            {
+                AutoDialogueEnabled = _autoDialogueTrigger.IsEnabled;
+            }
+            finally
+            {
+                _isSyncingFromTrigger = false;
+            }
+        }
+    }
+
+    private void OnAutoDialogueTriggerStateChanged(bool enabled)
+    {
+        void Update()
+        {
+            if (AutoDialogueEnabled != enabled)
+            {
+                _isSyncingFromTrigger = true;
+                try
+                {
+                    AutoDialogueEnabled = enabled;
+                }
+                finally
+                {
+                    _isSyncingFromTrigger = false;
+                }
+            }
+        }
+
+        if (System.Windows.Application.Current?.Dispatcher != null && !System.Windows.Application.Current.Dispatcher.CheckAccess())
+        {
+            System.Windows.Application.Current.Dispatcher.Invoke(Update);
+        }
+        else
+        {
+            Update();
         }
     }
 
@@ -177,6 +237,16 @@ public partial class TriggerSettingsPageViewModel : ObservableObject, IDisposabl
             {
                 _autoPickTrigger.IsEnabled = AutoPickEnabled;
             }
+
+            var dialogueCfg = _configService.Config.AutoDialogue;
+            AutoDialogueEnabled = dialogueCfg.Enabled;
+            SkipNewSpeciesPopup = dialogueCfg.SkipNewSpeciesPopup;
+            DialogueClickIntervalMs = dialogueCfg.ClickIntervalMs;
+            DialogueMaxConsecutiveClicks = dialogueCfg.MaxConsecutiveClicks;
+            if (_autoDialogueTrigger != null)
+            {
+                _autoDialogueTrigger.IsEnabled = AutoDialogueEnabled;
+            }
         }
         finally
         {
@@ -206,6 +276,17 @@ public partial class TriggerSettingsPageViewModel : ObservableObject, IDisposabl
         {
             _autoPickTrigger.IsEnabled = AutoPickEnabled;
         }
+
+        var dialogueCfg = _configService.Config.AutoDialogue;
+        dialogueCfg.Enabled = AutoDialogueEnabled;
+        dialogueCfg.SkipNewSpeciesPopup = SkipNewSpeciesPopup;
+        dialogueCfg.ClickIntervalMs = Math.Max(80, DialogueClickIntervalMs);
+        dialogueCfg.MaxConsecutiveClicks = Math.Max(1, DialogueMaxConsecutiveClicks);
+        if (_autoDialogueTrigger != null)
+        {
+            _autoDialogueTrigger.IsEnabled = AutoDialogueEnabled;
+        }
+
         _configService.Save();
     }
 
@@ -268,6 +349,19 @@ public partial class TriggerSettingsPageViewModel : ObservableObject, IDisposabl
             _taskManager?.ReleaseSession("AutoPick");
         }
     }
+    partial void OnAutoDialogueEnabledChanged(bool value)
+    {
+        if (_isLoading || _isSyncingFromTrigger)
+        {
+            return;
+        }
+
+        SaveToConfig();
+    }
+
+    partial void OnSkipNewSpeciesPopupChanged(bool value) { if (!_isLoading) SaveToConfig(); }
+    partial void OnDialogueClickIntervalMsChanged(int value) { if (!_isLoading) SaveToConfig(); }
+    partial void OnDialogueMaxConsecutiveClicksChanged(int value) { if (!_isLoading) SaveToConfig(); }
     partial void OnFastPrescreenEnabledChanged(bool value) { if (!_isLoading) SaveToConfig(); }
     partial void OnSelectedOcrEngineChanged(string value) { if (!_isLoading) SaveToConfig(); }
     partial void OnItemNameRecognitionEnabledChanged(bool value) { if (!_isLoading) SaveToConfig(); }
@@ -280,6 +374,10 @@ public partial class TriggerSettingsPageViewModel : ObservableObject, IDisposabl
         if (_autoPickTrigger != null)
         {
             _autoPickTrigger.StateChanged -= OnAutoPickTriggerStateChanged;
+        }
+        if (_autoDialogueTrigger != null)
+        {
+            _autoDialogueTrigger.StateChanged -= OnAutoDialogueTriggerStateChanged;
         }
     }
 }

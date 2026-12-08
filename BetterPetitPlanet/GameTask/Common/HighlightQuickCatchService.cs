@@ -32,7 +32,6 @@ public abstract class HighlightQuickCatchServiceBase : IBetaModuleService, IVisi
     private readonly ILogger _logger;
     private readonly InputOwner _inputOwner;
     private readonly StaminaGuardController _staminaGuard;
-    private readonly DialogSkipController _dialogSkip;
     private readonly ToolWheelSwitcher _wheelSwitcher;
     private readonly CollectibleTracker _collectibleTracker = new();
     private readonly HighlightPinType _expectedPin;
@@ -51,7 +50,6 @@ public abstract class HighlightQuickCatchServiceBase : IBetaModuleService, IVisi
     private volatile bool _isRunning;
     private volatile bool _showRoiOverlay = true;
     private volatile bool _autoSwitchTool;
-    private volatile bool _autoSkipPopup = true;
     private volatile bool _autoEatFood = true;
     private int _triggerCount;
     private string _statusText;
@@ -78,12 +76,6 @@ public abstract class HighlightQuickCatchServiceBase : IBetaModuleService, IVisi
         set { _autoSwitchTool = value; NotifyStateChanged(); }
     }
 
-    protected bool AutoSkipPopupInternal
-    {
-        get => _autoSkipPopup;
-        set { _autoSkipPopup = value; NotifyStateChanged(); }
-    }
-
     public event EventHandler? StateChanged;
 
     protected HighlightQuickCatchServiceBase(
@@ -106,7 +98,6 @@ public abstract class HighlightQuickCatchServiceBase : IBetaModuleService, IVisi
 
         _inputOwner = new InputOwner(ownerName);
         _staminaGuard = new StaminaGuardController(processDetector, _inputOwner, logger);
-        _dialogSkip = new DialogSkipController(processDetector, logger);
         _wheelSwitcher = new ToolWheelSwitcher(processDetector, _inputOwner, logger);
         _previewSnapshot = BuildIdlePreview();
     }
@@ -135,8 +126,8 @@ public abstract class HighlightQuickCatchServiceBase : IBetaModuleService, IVisi
             _isRunning = true;
             _triggerCount = 0;
             _statusText = $"运行中 · 等待{CommonPerceptionPipeline.FormatPinShort(_expectedPin)}高亮标（F12 急停）";
-            _logger.LogInformation("[{Tag}] 启动半自动高亮标捕获 | TargetPin={Pin} TargetTool={Tool} AutoSwitch={AutoSwitch} AutoSkipPopup={SkipPopup}",
-                _logTag, _expectedPin, _expectedTool, _autoSwitchTool, _autoSkipPopup);
+            _logger.LogInformation("[{Tag}] 启动半自动高亮标捕获 | TargetPin={Pin} TargetTool={Tool} AutoSwitch={AutoSwitch}",
+                _logTag, _expectedPin, _expectedTool, _autoSwitchTool);
             NotifyStateChanged();
 
             var token = _cts.Token;
@@ -295,16 +286,9 @@ public abstract class HighlightQuickCatchServiceBase : IBetaModuleService, IVisi
                 double elapsedMs = Math.Max(0.1, sw.ElapsedMilliseconds - t0);
                 emaMs = emaMs <= 0 ? elapsedMs : emaMs * 0.8 + elapsedMs * 0.2;
 
-                // 1. Handle new-species / dialogue popup if enabled
+                // 1. Handle stamina zero (Z-key food guard with strict 10-second cooldown)
                 bool skipTriggerThisFrame = false;
-                if (_autoSkipPopup && perception.Scene.State == GameSceneState.DialogueOrNewSpecies)
-                {
-                    lastDecisionNote = "跳过新品种/对话弹窗";
-                    _dialogSkip.SkipUntilWorldPlayable(hwnd, pipeline, ct);
-                    skipTriggerThisFrame = true;
-                }
-                // 2. Handle stamina zero (Z-key food guard with strict 10-second cooldown)
-                else if (_autoEatFood && (perception.Stamina.IsPouchEmptyIcon || perception.Stamina.IsNoFoodToast))
+                if (_autoEatFood && (perception.Stamina.IsPouchEmptyIcon || perception.Stamina.IsNoFoodToast))
                 {
                     var guard = _staminaGuard.EnsureStamina(hwnd, perception.Stamina, ct);
                     if (guard == StaminaGuardResult.OutOfFoodAbort)
@@ -490,12 +474,6 @@ public sealed class BugCatchingService : HighlightQuickCatchServiceBase, IBugCat
     {
         get => _bugTimingProfile;
         set { _bugTimingProfile = value; NotifyStateChanged(); }
-    }
-
-    public bool AutoSkipNewSpeciesPopup
-    {
-        get => AutoSkipPopupInternal;
-        set => AutoSkipPopupInternal = value;
     }
 
     public int CaughtCount => TriggerCount;

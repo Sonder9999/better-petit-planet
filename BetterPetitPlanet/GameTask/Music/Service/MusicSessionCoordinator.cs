@@ -130,7 +130,6 @@ public sealed class MusicSessionCoordinator : IDisposable
         if (_disposed || IsClosing || _started) return;
         _started = true;
 
-        _capture.AcquireSession("Music");
         _playback.SetReadiness(false, "等待新鲜截图与乐器检测");
         _playback.ConfigurePreparation(_config.Config.Music.PreparationMs);
         _playback.SetAutomaticPlayback(_config.Config.Music.AutomaticPlaybackEnabled);

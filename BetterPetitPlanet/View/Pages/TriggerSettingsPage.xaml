@@ -119,7 +119,7 @@
             </Border>
 
             <!-- 区块 2：黑白名单过滤 -->
-            <Border Style="{StaticResource PetitCardStyle}">
+            <Border Margin="0,0,0,12" Style="{StaticResource PetitCardStyle}">
                 <StackPanel>
                     <TextBlock Margin="0,0,0,10" Style="{StaticResource PetitSectionTitleStyle}" Text="关键词过滤" />
 
@@ -218,6 +218,66 @@
                             </DataTemplate>
                         </ItemsControl.ItemTemplate>
                     </ItemsControl>
+                </StackPanel>
+            </Border>
+
+            <!-- 区块 3：自动对话（统一管理对话与弹窗跳过，默认关闭） -->
+            <Border Style="{StaticResource PetitCardStyle}">
+                <StackPanel>
+                    <DockPanel Margin="0,0,0,10">
+                        <ui:ToggleSwitch DockPanel.Dock="Right"
+                                         IsChecked="{Binding AutoDialogueEnabled, Mode=TwoWay}" />
+                        <StackPanel VerticalAlignment="Center" ToolTip="统一管理游戏内各类对话与结算弹窗的自动跳过，默认关闭">
+                            <TextBlock Style="{StaticResource PetitSectionTitleStyle}" Text="自动对话" />
+                            <TextBlock Margin="0,2,0,0" Style="{StaticResource PetitSubtitleStyle}" Text="统一管理对话与弹窗自动跳过（默认关闭）" />
+                        </StackPanel>
+                    </DockPanel>
+
+                    <Rectangle Style="{StaticResource PetitDottedDividerStyle}" />
+
+                    <Grid Margin="0,6">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel VerticalAlignment="Center" ToolTip="捕获新物种出现结算弹窗时自动点击左键跳过">
+                            <TextBlock FontWeight="SemiBold" Text="获取新品种弹窗" />
+                            <TextBlock Margin="0,2,0,0" Style="{StaticResource PetitSubtitleStyle}" Text="捕获新物种弹出结算界面时自动点击跳过" />
+                        </StackPanel>
+                        <ui:ToggleSwitch Grid.Column="1" IsChecked="{Binding SkipNewSpeciesPopup, Mode=TwoWay}" />
+                    </Grid>
+
+                    <Rectangle Style="{StaticResource PetitDottedDividerStyle}" />
+
+                    <Grid Margin="0,6">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel VerticalAlignment="Center" ToolTip="两次自动跳过点击之间的最小间隔，推荐 200-300ms">
+                            <TextBlock FontWeight="SemiBold" Text="点击间隔" />
+                            <TextBlock Margin="0,2,0,0" Style="{StaticResource PetitSubtitleStyle}" Text="单位毫秒，推荐 200-300" />
+                        </StackPanel>
+                        <ui:TextBox Grid.Column="1"
+                                    Width="96"
+                                    Text="{Binding DialogueClickIntervalMs, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                    </Grid>
+
+                    <Rectangle Style="{StaticResource PetitDottedDividerStyle}" />
+
+                    <Grid Margin="0,6">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel VerticalAlignment="Center" ToolTip="连续点击达到上限仍未退出弹窗时进入冷却退避，避免误判界面持续点击">
+                            <TextBlock FontWeight="SemiBold" Text="单轮连点上限" />
+                            <TextBlock Margin="0,2,0,0" Style="{StaticResource PetitSubtitleStyle}" Text="达上限后自动退避冷却，防止误点" />
+                        </StackPanel>
+                        <ui:TextBox Grid.Column="1"
+                                    Width="96"
+                                    Text="{Binding DialogueMaxConsecutiveClicks, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                    </Grid>
                 </StackPanel>
             </Border>
         </StackPanel>

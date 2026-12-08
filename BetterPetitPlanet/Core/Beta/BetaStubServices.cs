@@ -160,7 +160,6 @@ public sealed class StubBugCatchingService : BetaModuleStubBase, IBugCatchingSer
     public bool AutoSwitchNetEnabled { get; set; } = true;
     public bool ForceWalkEnabled { get; set; } = true;
     public string BugTimingProfile { get; set; } = "树干 + 地面 + 飞虫";
-    public bool AutoSkipNewSpeciesPopup { get; set; } = true;
     public int CaughtCount => 11;
     public int NewSpeciesCount => 2;
     public bool ShowRoiOverlay { get; set; } = true;

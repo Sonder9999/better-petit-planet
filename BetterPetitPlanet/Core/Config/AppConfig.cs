@@ -7,6 +7,7 @@ public sealed class AppConfig
     public MusicOverlayConfig MusicOverlay { get; set; } = new();
     public GeneralConfig General { get; set; } = new();
     public AutoPickConfig AutoPick { get; set; } = new();
+    public AutoDialogueConfig AutoDialogue { get; set; } = new();
     public MusicConfig Music { get; set; } = new();
     public HotkeyConfig Hotkey { get; set; } = new();
     public RhythmGameConfig RhythmGame { get; set; } = new();
@@ -65,6 +66,8 @@ public sealed class GeneralConfig
     public string ProcessName { get; set; } = "PetitPlanet.exe";
     public string GameExecutablePath { get; set; } = string.Empty;
     public bool AutoStartGame { get; set; } = false;
+    /// <summary>打开程序时自动尝试开启一次画面捕获（默认关闭；手动停止后不会在后台自动重启）。</summary>
+    public bool AutoStartCapture { get; set; } = false;
     public string CaptureMode { get; set; } = "WindowsGraphicsCapture";
     public bool RunInBackground { get; set; } = false;
     /// <summary>Cooperative shutdown waiting budget; native calls cannot be forcibly canceled.</summary>
@@ -121,6 +124,22 @@ public sealed class AutoPickConfig
         get => Whitelist;
         set => Whitelist = value;
     }
+}
+
+public sealed class AutoDialogueConfig
+{
+    /// <summary>自动对话总开关（默认关闭）。</summary>
+    public bool Enabled { get; set; } = false;
+    /// <summary>跳过获取新品种结算弹窗（总开关开启后生效）。</summary>
+    public bool SkipNewSpeciesPopup { get; set; } = false;
+    /// <summary>单次跳过点击之间的最小间隔（毫秒）。</summary>
+    public int ClickIntervalMs { get; set; } = 220;
+    /// <summary>模拟左键按下保持时长（毫秒）。</summary>
+    public int ClickHoldMs { get; set; } = 35;
+    /// <summary>单轮连续点击仍未退出弹窗状态时的上限次数。</summary>
+    public int MaxConsecutiveClicks { get; set; } = 10;
+    /// <summary>达到连点上限后的退避冷却时长（毫秒），避免在非弹窗界面死循环点击。</summary>
+    public int FailureBackoffMs { get; set; } = 5000;
 }
 
 public enum MusicInputMode

@@ -17,7 +17,6 @@ public partial class BugCatchingPageViewModel : ObservableObject
     [ObservableProperty] private bool _autoSwitchNetEnabled;
     [ObservableProperty] private bool _forceWalkEnabled;
     [ObservableProperty] private string _bugTimingProfile;
-    [ObservableProperty] private bool _autoSkipNewSpeciesPopup;
     [ObservableProperty] private bool _showRoiOverlay;
     [ObservableProperty] private string _statusMessage;
     [ObservableProperty] private bool _isRunning;
@@ -32,7 +31,6 @@ public partial class BugCatchingPageViewModel : ObservableObject
         _autoSwitchNetEnabled = service.AutoSwitchNetEnabled;
         _forceWalkEnabled = service.ForceWalkEnabled;
         _bugTimingProfile = service.BugTimingProfile;
-        _autoSkipNewSpeciesPopup = service.AutoSkipNewSpeciesPopup;
         _showRoiOverlay = service.ShowRoiOverlay;
         _statusMessage = service.StatusText;
         _isRunning = service.IsRunning;
@@ -64,7 +62,6 @@ public partial class BugCatchingPageViewModel : ObservableObject
     partial void OnAutoSwitchNetEnabledChanged(bool value) => _service.AutoSwitchNetEnabled = value;
     partial void OnForceWalkEnabledChanged(bool value) => _service.ForceWalkEnabled = value;
     partial void OnBugTimingProfileChanged(string value) => _service.BugTimingProfile = value;
-    partial void OnAutoSkipNewSpeciesPopupChanged(bool value) => _service.AutoSkipNewSpeciesPopup = value;
     partial void OnShowRoiOverlayChanged(bool value) => _service.ShowRoiOverlay = value;
 
     [RelayCommand]

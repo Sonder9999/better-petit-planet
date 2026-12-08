@@ -1,0 +1,110 @@
+using System;
+using System.Drawing;
+using System.Threading.Tasks;
+using BetterPetitPlanet.Core.Config;
+using BetterPetitPlanet.Core.Process;
+using BetterPetitPlanet.GameTask;
+using BetterPetitPlanet.GameTask.AutoDialogue;
+using BetterPetitPlanet.GameTask.AutoFishing;
+using BetterPetitPlanet.GameTask.Common;
+using OpenCvSharp;
+using Xunit;
+
+namespace BetterPetitPlanet.Test;
+
+public sealed class AutoDialogueAndCapturePolicyTest
+{
+    private sealed class MemoryConfigService : IConfigService
+    {
+        public AppConfig Config { get; } = new();
+        public void Save() { }
+        public void Reload() { }
+        public Task SaveAsync() => Task.CompletedTask;
+    }
+
+    [Fact]
+    public void Defaults_AutoDialogueAndAutoStartCapture_AreDisabled()
+    {
+        var cfg = new AppConfig();
+        Assert.False(cfg.AutoDialogue.Enabled);
+        Assert.True(cfg.AutoDialogue.SkipNewSpeciesPopup);
+        Assert.False(cfg.General.AutoStartCapture);
+    }
+
+    [Fact]
+    public void SceneStateDetector_FullScreenCreamTaskPanel_IsClassifiedAsMenuNotDialogue()
+    {
+        // Simulate a 1920x1080 task/menu screen: large cream panel covering middle and bottom (DialogueRoi)
+        using var frame = new Mat(1080, 1920, MatType.CV_8UC3, new Scalar(40, 45, 50));
+        // Cream BGR matching HSV ~(24, 30, 240) -> B=212, G=232, R=242
+        Cv2.Rectangle(frame, new Rect(180, 120, 1560, 920), new Scalar(212, 232, 242), thickness: -1);
+
+        var result = SceneStateDetector.Detect(frame, new ToolWheelResult());
+
+        Assert.Equal(GameSceneState.MenuOrConfig, result.State);
+    }
+
+    [Fact]
+    public void SceneStateDetector_BottomDialogueBoxWithText_IsClassifiedAsDialogueOrNewSpecies()
+    {
+        // Simulate a 1920x1080 scene with dark/greenish world background and only the bottom dialogue box
+        using var frame = new Mat(1080, 1920, MatType.CV_8UC3, new Scalar(60, 110, 75));
+        Cv2.Rectangle(frame, new Rect(580, 815, 760, 205), new Scalar(212, 232, 242), thickness: -1);
+        // Dark dialogue text strokes inside DialogueRoi so it isn't 100% blank solid fill
+        Cv2.Rectangle(frame, new Rect(680, 880, 320, 18), new Scalar(45, 50, 60), thickness: -1);
+        Cv2.Rectangle(frame, new Rect(680, 920, 240, 18), new Scalar(45, 50, 60), thickness: -1);
+
+        var result = SceneStateDetector.Detect(frame, new ToolWheelResult());
+
+        Assert.Equal(GameSceneState.DialogueOrNewSpecies, result.State);
+    }
+
+    [Fact]
+    public void AutoDialogueTrigger_RespectsDefaultOff_AndEntersBackoffAfterMaxClicks()
+    {
+        var config = new MemoryConfigService();
+        config.Config.AutoDialogue.ClickIntervalMs = 100;
+        config.Config.AutoDialogue.MaxConsecutiveClicks = 3;
+        config.Config.AutoDialogue.FailureBackoffMs = 3000;
+
+        var process = new GameProcessDetector(config);
+        long nowMs = 1000;
+        int clickCount = 0;
+
+        using var trigger = new AutoDialogueTrigger(
+            config,
+            process,
+            tryLeftClick: _ => { clickCount++; return true; },
+            clockMs: () => nowMs,
+            isForeground: () => true);
+
+        using var dialogueFrame = new Mat(1080, 1920, MatType.CV_8UC3, new Scalar(60, 110, 75));
+        Cv2.Rectangle(dialogueFrame, new Rect(580, 815, 760, 205), new Scalar(212, 232, 242), thickness: -1);
+        Cv2.Rectangle(dialogueFrame, new Rect(680, 880, 320, 18), new Scalar(45, 50, 60), thickness: -1);
+
+        // Disabled by default -> zero clicks
+        using (var content = new CaptureContent(dialogueFrame.Clone(), IntPtr.Zero, new Rectangle(0, 0, 1920, 1080)))
+        {
+            trigger.OnCapture(content);
+        }
+        Assert.Equal(0, clickCount);
+
+        // Enable -> clicks up to MaxConsecutiveClicks (3), then backs off
+        trigger.IsEnabled = true;
+        for (int i = 0; i < 6; i++)
+        {
+            nowMs += 150;
+            using var content = new CaptureContent(dialogueFrame.Clone(), IntPtr.Zero, new Rectangle(0, 0, 1920, 1080));
+            trigger.OnCapture(content);
+        }
+        Assert.Equal(3, clickCount);
+
+        // After backoff expires, allows a new round
+        nowMs += 3500;
+        using (var content = new CaptureContent(dialogueFrame.Clone(), IntPtr.Zero, new Rectangle(0, 0, 1920, 1080)))
+        {
+            trigger.OnCapture(content);
+        }
+        Assert.Equal(4, clickCount);
+    }
+}

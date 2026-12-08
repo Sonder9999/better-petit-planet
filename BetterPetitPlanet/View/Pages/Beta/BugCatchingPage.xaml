@@ -21,22 +21,10 @@
                     <Border Style="{StaticResource PetitCardStyle}" Margin="0,0,0,12">
                         <StackPanel>
                             <TextBlock Style="{StaticResource PetitSectionTitleStyle}" Text="捉虫控制" />
-                            <TextBlock Margin="0,3,0,10"
+                            <TextBlock Margin="0,3,0,12"
                                        Style="{StaticResource PetitSubtitleStyle}"
                                        Text="手持捕虫网自动瞬发挥网"
                                        ToolTip="检出昆虫黄色高亮标自动挥网，力气归零按 Z 补食" />
-
-                            <Grid Margin="0,6,0,12">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-                                <StackPanel VerticalAlignment="Center" ToolTip="非世界态自动点击跳过新图鉴结算弹窗">
-                                    <TextBlock FontWeight="SemiBold" Text="跳过新种弹窗" />
-                                    <TextBlock Margin="0,2,0,0" Style="{StaticResource PetitSubtitleStyle}" Text="自动跳过首捕结算画面" />
-                                </StackPanel>
-                                <ui:ToggleSwitch Grid.Column="1" IsChecked="{Binding AutoSkipNewSpeciesPopup, Mode=TwoWay}" />
-                            </Grid>
 
                             <UniformGrid Columns="2">
                                 <ui:Button Margin="0,0,6,0"

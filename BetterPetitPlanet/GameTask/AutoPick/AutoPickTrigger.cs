@@ -113,7 +113,6 @@ public sealed class AutoPickTrigger : ITaskTrigger, IDisposable
         _isEnabled = _configService.Config.AutoPick.Enabled;
         if (_isEnabled)
         {
-            _taskManager?.AcquireSession("AutoPick");
             var cfg = _configService.Config.AutoPick;
             _logger?.LogInformation(
                 "AutoPickTrigger 初始化就绪 (已启用): 快捷键='{Key}', 间隔={Cooldown}ms, 预筛选={Prescreen}",
@@ -216,15 +215,11 @@ public sealed class AutoPickTrigger : ITaskTrigger, IDisposable
             if (!hasVisualPrompt)
             {
                 _stateTracker.ShouldTrigger(hasPrompt: false, cooldownReady);
-                _logger?.LogDebug("AutoPick [帧 #{Frame}]: 预筛选未发现按键提示 (得分: {Score:F2}, 原因: {Reason})，跳过 OCR",
-                    _totalCaptureFrames, prescreenScore, prescreenReason);
                 return;
             }
 
             if (!_stateTracker.ShouldTrigger(hasPrompt: true, cooldownReady))
             {
-                _logger?.LogDebug("AutoPick [帧 #{Frame}]: 检出提示但状态机未就绪 (Armed: {Armed}, CooldownReady: {Cooldown})，暂缓触发",
-                    _totalCaptureFrames, _stateTracker.IsArmed, cooldownReady);
                 return;
             }
 

@@ -289,12 +289,6 @@ public partial class MusicPageViewModel : ObservableObject
             return;
         }
 
-        // 若截图器未启动且游戏在运行，自动启动截图器以持续提供实时 OCR 画面流
-        if (_taskManager != null && !_taskManager.IsRunning && _processDetector.IsGameRunningCached())
-        {
-            _taskManager.StartWithCachedTarget();
-        }
-
         // 若截图器正在运行，由触发流实时驱动检测，直接依赖现有触发流，不再调用 CheckGameWindow
         if (_taskManager != null && _taskManager.IsRunning)
         {

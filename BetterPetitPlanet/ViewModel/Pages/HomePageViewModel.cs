@@ -58,6 +58,9 @@ public partial class HomePageViewModel : ObservableObject
     private bool _autoStartGame;
 
     [ObservableProperty]
+    private bool _autoStartCapture;
+
+    [ObservableProperty]
     private bool _isGameRunning;
 
     [ObservableProperty]
@@ -93,6 +96,7 @@ public partial class HomePageViewModel : ObservableObject
         _coverService = coverService;
 
         _autoStartGame = _configService.Config.General.AutoStartGame;
+        _autoStartCapture = _configService.Config.General.AutoStartCapture;
         _gameExecutablePath = _configService.Config.General.GameExecutablePath;
         _isDynamicBackgroundEnabled = _configService.Config.General.EnableHomeDynamicBackground;
 
@@ -395,6 +399,12 @@ public partial class HomePageViewModel : ObservableObject
     partial void OnAutoStartGameChanged(bool value)
     {
         _configService.Config.General.AutoStartGame = value;
+        _configService.Save();
+    }
+
+    partial void OnAutoStartCaptureChanged(bool value)
+    {
+        _configService.Config.General.AutoStartCapture = value;
         _configService.Save();
     }
 

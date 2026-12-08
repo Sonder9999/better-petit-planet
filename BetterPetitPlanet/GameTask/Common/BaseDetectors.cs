@@ -226,12 +226,14 @@ public static class SceneStateDetector
             TopRightHud.Count(roi => Ratio(hsv, roi, GoldLower, GoldUpper, mask) >= 0.12) >= 3;
         double dialogueRatio = Ratio(hsv, DialogueRoi, new Scalar(14, 9, 200), new Scalar(37, 65, 255), mask);
 
-        if (!hasTopHud && dialogueRatio >= 0.78)
-            return new SceneStateResult(GameSceneState.DialogueOrNewSpecies, Math.Round(dialogueRatio, 3), hasTopHud);
         if (wheel.IsOpen)
             return new SceneStateResult(GameSceneState.ToolWheelOpen, Math.Round(dialogueRatio, 3), hasTopHud);
+        // Check large menu/task panels BEFORE dialogue box: task/menu screens have a full-height cream panel
+        // covering DialogueRoi (ratio=100%), whereas actual dialogue boxes have height < 65px at 480x270.
         if (!hasTopHud && HasMenuPanel(scaled))
             return new SceneStateResult(GameSceneState.MenuOrConfig, Math.Round(dialogueRatio, 3), hasTopHud);
+        if (!hasTopHud && dialogueRatio >= 0.78 && dialogueRatio < 0.995)
+            return new SceneStateResult(GameSceneState.DialogueOrNewSpecies, Math.Round(dialogueRatio, 3), hasTopHud);
 
         return new SceneStateResult(
             hasTopHud ? GameSceneState.WorldPlayable : GameSceneState.Unknown,

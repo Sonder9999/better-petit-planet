@@ -15,6 +15,7 @@ using BetterPetitPlanet.Core.Market;
 using BetterPetitPlanet.Core.Process;
 using BetterPetitPlanet.Core.Services;
 using BetterPetitPlanet.GameTask;
+using BetterPetitPlanet.GameTask.AutoDialogue;
 using BetterPetitPlanet.GameTask.AutoFishing;
 using BetterPetitPlanet.GameTask.AutoPick;
 using BetterPetitPlanet.GameTask.AutoPick.Ocr;
@@ -50,6 +51,7 @@ public partial class App : Application
     private TaskTriggerDispatcher? _triggers;
     private GameTaskManager? _capture;
     private AutoPickTrigger? _pickup;
+    private AutoDialogueTrigger? _autoDialogue;
     private MusicPlaybackService? _playback;
     private MusicSessionCoordinator? _musicSession;
     private HotkeyService? _hotkeys;
@@ -92,6 +94,7 @@ public partial class App : Application
             new("Tree flower farm", deadline => _treeFlowerFarm?.RequestStop(deadline), () => _treeFlowerFarm?.Completion ?? Task.CompletedTask),
             new("Vision lab", deadline => _visionLab?.RequestStop(deadline), () => _visionLab?.Completion ?? Task.CompletedTask),
             new("Pickup", deadline => _pickup?.RequestStop(deadline), () => _pickup?.Completion ?? Task.CompletedTask),
+            new("Auto dialogue", deadline => _autoDialogue?.RequestStop(deadline), () => _autoDialogue?.Completion ?? Task.CompletedTask),
             new("Capture", deadline => _capture?.RequestStop(deadline), () => _capture?.Completion ?? Task.CompletedTask),
             new("Playback", deadline => _playback?.RequestShutdown(deadline), () => _playback?.Completion ?? Task.CompletedTask)
         ],
@@ -177,6 +180,7 @@ public partial class App : Application
                 }, sp.GetRequiredService<ILogger<AutoPickTrigger>>());
             });
             services.AddSingleton<AutoPickTrigger>();
+            services.AddSingleton<AutoDialogueTrigger>();
 
             // Music services
             services.AddSingleton<IInstrumentRegistry, InstrumentRegistry>();
@@ -338,9 +342,12 @@ public partial class App : Application
             _triggers = dispatcher;
             var autoPickTrigger = _host.Services.GetRequiredService<AutoPickTrigger>();
             _pickup = autoPickTrigger;
+            var autoDialogueTrigger = _host.Services.GetRequiredService<AutoDialogueTrigger>();
+            _autoDialogue = autoDialogueTrigger;
             _capture = _host.Services.GetRequiredService<GameTaskManager>();
             _playback = _host.Services.GetRequiredService<MusicPlaybackService>();
             dispatcher.RegisterTrigger(autoPickTrigger);
+            dispatcher.RegisterTrigger(autoDialogueTrigger);
 
             var instrumentTrigger = _host.Services.GetRequiredService<InstrumentDetectorTrigger>();
             dispatcher.RegisterTrigger(instrumentTrigger);
@@ -374,9 +381,8 @@ public partial class App : Application
             _hotkeys = hotkeyService;
             hotkeyService.Initialize();
 
-            // Start GameTaskManager whenever AutoPick or MusicOverlay/instrument detection is enabled
-            bool musicOverlayEnabled = _configuration?.Config.MusicOverlay.Enabled == true;
-            if (autoPickTrigger.IsEnabled || (musicOverlayEnabled && instrumentTrigger.IsEnabled))
+            // 仅在用户显式开启「打开程序自动开启」时，启动软件时尝试开启一次截图器（手动停止后不再自动重启）
+            if (_configuration?.Config.General.AutoStartCapture == true)
             {
                 var taskManager = _host.Services.GetRequiredService<GameTaskManager>();
                 taskManager.Start();

@@ -108,7 +108,6 @@ public interface IBugCatchingService : IBetaModuleService, IVisionPreviewProvide
     bool AutoSwitchNetEnabled { get; set; }
     bool ForceWalkEnabled { get; set; }
     string BugTimingProfile { get; set; }
-    bool AutoSkipNewSpeciesPopup { get; set; }
     int CaughtCount { get; }
     int NewSpeciesCount { get; }
     Task Completion { get; }

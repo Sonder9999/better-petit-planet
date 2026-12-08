@@ -355,13 +355,17 @@ public class AutoPickOptimizationTest
             new TestOcrEngine(),
             taskManager: taskManager);
 
-        Assert.True(taskManager.IsConsumerActive("AutoPick"));
+        // Constructor must NOT auto-acquire capture session on app startup (controlled by General.AutoStartCapture)
+        Assert.False(taskManager.IsConsumerActive("AutoPick"));
 
         trigger.IsEnabled = false;
         Assert.False(taskManager.IsConsumerActive("AutoPick"));
 
         trigger.IsEnabled = true;
         Assert.True(taskManager.IsConsumerActive("AutoPick"));
+
+        trigger.IsEnabled = false;
+        Assert.False(taskManager.IsConsumerActive("AutoPick"));
     }
 
     [Fact]
