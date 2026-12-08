@@ -120,11 +120,23 @@ public sealed class MihoyoMarketDataService : IMarketDataService, IDisposable
             player = new MarketPlayerInfo(uid, nickname, region, avatar, visitCode);
         }
 
+        var myCrops = homeData?.Crops?
+            .Where(c => c is not null)
+            .Select(c => new MarketMyCropItem(c.ItemId, c.Name, c.IconUrl, c.Price))
+            .ToList() ?? new List<MarketMyCropItem>();
+
+        _logger?.LogDebug(
+            "好星友市集 shop/home 同步完成: crops={CropCount}, hasAvatar={HasAvatar}, hasVisitCode={HasVisitCode}",
+            myCrops.Count,
+            !string.IsNullOrWhiteSpace(player?.AvatarUrl),
+            !string.IsNullOrWhiteSpace(player?.VisitCode));
+
         return new MarketHomeStatus(
             MarketAuthState.Authenticated,
             player,
             MapCountdown(homeData?.CropCountdown),
-            MapCountdown(homeData?.SeedCountdown));
+            MapCountdown(homeData?.SeedCountdown),
+            MyCrops: myCrops);
     }
 
     public async Task<IReadOnlyList<MarketFilterOption>> GetFilterOptionsAsync(
@@ -304,6 +316,76 @@ public sealed class MihoyoMarketDataService : IMarketDataService, IDisposable
             .ThenByDescending(x => !string.IsNullOrWhiteSpace(x.VisitCode))
             .ThenBy(x => x.PublishId, StringComparer.Ordinal)
             .ToList();
+    }
+
+    public async Task<MarketPublishOutcome> PublishMyMarketAsync(
+        MarketBoardType boardType,
+        bool withVisitCode = true,
+        CancellationToken ct = default)
+    {
+        var cookieResult = await _cookieProvider.GetCookieHeaderAsync(ct).ConfigureAwait(false);
+        if (!cookieResult.HasCookie)
+        {
+            AuthState = MarketAuthState.MissingCookie;
+            return new MarketPublishOutcome(false, cookieResult.ErrorMessage ?? "未配置有效的米哈游 Cookie。");
+        }
+
+        string typeParam = boardType == MarketBoardType.Crop ? "Crop" : "Seed";
+        string baseUrl = _options.ApiBaseUrl.TrimEnd('/');
+        string url =
+            $"{baseUrl}/event/hyg_wet_market/market/publish?game_biz={Uri.EscapeDataString(_options.GameBiz)}&lang={Uri.EscapeDataString(_options.Lang)}";
+        string payload = JsonSerializer.Serialize(new
+        {
+            type = typeParam,
+            with_visit_code = withVisitCode
+        });
+
+        try
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Post, url);
+            request.Headers.TryAddWithoutValidation("Referer", _options.Referer);
+            request.Headers.TryAddWithoutValidation("Origin", _options.Origin);
+            request.Headers.TryAddWithoutValidation("User-Agent", _options.UserAgent);
+            request.Headers.TryAddWithoutValidation("Accept", "application/json, text/plain, */*");
+            request.Headers.TryAddWithoutValidation("Cookie", cookieResult.CookieHeader);
+            request.Content = new StringContent(payload, System.Text.Encoding.UTF8, "application/json");
+
+            using var response = await _httpClient.SendAsync(request, ct).ConfigureAwait(false);
+            string body = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+            if (!response.IsSuccessStatusCode)
+            {
+                return new MarketPublishOutcome(false, $"HTTP {(int)response.StatusCode} ({response.ReasonPhrase})");
+            }
+
+            var envelope = JsonSerializer.Deserialize<MihoyoApiEnvelope<JsonElement>>(body, JsonOptions);
+            if (envelope is null)
+            {
+                return new MarketPublishOutcome(false, "分享接口返回空响应。");
+            }
+
+            if (envelope.Retcode != 0)
+            {
+                if (IsAuthErrorRetcode(envelope.Retcode, envelope.Message))
+                {
+                    AuthState = MarketAuthState.Expired;
+                }
+
+                string msg = string.IsNullOrWhiteSpace(envelope.Message)
+                    ? $"分享失败 (retcode={envelope.Retcode})"
+                    : envelope.Message;
+                return new MarketPublishOutcome(false, msg);
+            }
+
+            return new MarketPublishOutcome(true, "已成功分享今日菜市");
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            return new MarketPublishOutcome(false, $"分享失败: {ex.Message}");
+        }
     }
 
     private int ComputeScanDelayMs()

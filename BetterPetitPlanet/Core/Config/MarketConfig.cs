@@ -25,4 +25,13 @@ public sealed class MarketConfig
 
     /// <summary>多批扫描最高价时连续请求的批次数（1~5）。</summary>
     public int ScanBatchCount { get; set; } = 3;
+
+    /// <summary>分享今日菜市时是否同时公开星空码。</summary>
+    public bool ShareWithVisitCode { get; set; } = true;
+
+    /// <summary>是否开启每个刷新时段（每日 12:00 / 20:00）自动分享今日菜市。</summary>
+    public bool AutoShareDaily { get; set; } = false;
+
+    /// <summary>最近一次已自动分享的市集时段截止 Unix 时间戳（用于防止同一时段重复分享）。</summary>
+    public long LastAutoShareRefreshEndUnix { get; set; } = 0;
 }

@@ -25,6 +25,7 @@ data/logs/
 data/snapshots/
 data/cache/
 data/validation/
+data/market_best_cache.json
 data/*.db
 config/config.json
 config/install-state.json

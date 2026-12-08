@@ -28,14 +28,23 @@ public sealed class FileMihoyoCookieProvider : IMihoyoCookieProvider
         }
 
         string path = _options.CookieFilePath;
-        if (string.IsNullOrWhiteSpace(path) || !File.Exists(path))
+        if (string.IsNullOrWhiteSpace(path))
+        {
+            return new MihoyoCookieLoadResult(false, string.Empty, "未找到米哈游 Cookie 配置文件。");
+        }
+
+        string normalized = path.Replace('/', Path.DirectorySeparatorChar);
+        string resolvedPath = Path.IsPathRooted(normalized)
+            ? normalized
+            : Path.Combine(AppContext.BaseDirectory, normalized);
+        if (!File.Exists(resolvedPath))
         {
             return new MihoyoCookieLoadResult(false, string.Empty, "未找到米哈游 Cookie 配置文件。");
         }
 
         try
         {
-            string content = await File.ReadAllTextAsync(path, ct).ConfigureAwait(false);
+            string content = await File.ReadAllTextAsync(resolvedPath, ct).ConfigureAwait(false);
             return ParseRawContent(content);
         }
         catch (OperationCanceledException)
