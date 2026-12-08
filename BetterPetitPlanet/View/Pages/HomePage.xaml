@@ -122,7 +122,7 @@
                                 <TextBlock Margin="0,2,0,0" Style="{StaticResource PetitSubtitleStyle}" Text="优先使用 WGC 硬件捕获" />
                             </StackPanel>
                             <ComboBox Grid.Column="1"
-                                      Width="220"
+                                      Width="160"
                                       ItemsSource="{Binding AvailableCaptureModes}"
                                       SelectedItem="{Binding CaptureMode, Mode=TwoWay}" />
                         </Grid>
@@ -188,93 +188,6 @@
                            Content="{Binding CaptureButtonText}"
                            Style="{StaticResource PetitPrimaryPillButtonStyle}" />
             </Grid>
-
-            <!-- 启动联动卡 -->
-            <ui:CardExpander Margin="0,0,0,12"
-                             ContentPadding="0"
-                             Icon="{ui:SymbolIcon LinkSquare24}">
-                <ui:CardExpander.Header>
-                    <Grid>
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-                        <StackPanel VerticalAlignment="Center" ToolTip="开启捕获时若游戏未运行则自动拉起">
-                            <TextBlock FontSize="14" FontWeight="Bold" Text="联动启动" />
-                            <TextBlock Margin="0,2,0,0" Style="{StaticResource PetitSubtitleStyle}" Text="启动捕获时自动拉起游戏" />
-                        </StackPanel>
-                        <ui:ToggleSwitch Grid.Column="1"
-                                         Margin="0,0,12,0"
-                                         IsChecked="{Binding AutoStartGame, Mode=TwoWay}" />
-                    </Grid>
-                </ui:CardExpander.Header>
-
-                <StackPanel Margin="16,8,16,12">
-                    <Grid Margin="0,6">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-                        <StackPanel VerticalAlignment="Center">
-                            <TextBlock FontWeight="SemiBold" Text="游戏路径" />
-                            <TextBlock Margin="0,2,12,0"
-                                       Style="{StaticResource PetitSubtitleStyle}"
-                                       Text="{Binding GameExecutablePath}"
-                                       ToolTip="{Binding GameExecutablePath}" />
-                        </StackPanel>
-                        <ui:Button Grid.Column="1"
-                                   Command="{Binding BrowseGamePathCommand}"
-                                   Content="浏览"
-                                   Style="{StaticResource PetitSecondaryPillButtonStyle}" />
-                    </Grid>
-
-                    <Rectangle Style="{StaticResource PetitDottedDividerStyle}" />
-
-                    <Grid Margin="0,6">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-                        <StackPanel VerticalAlignment="Center" ToolTip="可选命令行启动参数，不确定时请留空">
-                            <TextBlock FontWeight="SemiBold" Text="启动参数" />
-                            <TextBlock Margin="0,2,0,0" Style="{StaticResource PetitSubtitleStyle}" Text="可选命令行参数" />
-                        </StackPanel>
-                        <ui:TextBox Grid.Column="1"
-                                    Width="240"
-                                    PlaceholderText="示例：-screen-width 1920"
-                                    Text="{Binding GameStartArgs, Mode=TwoWay}" />
-                    </Grid>
-
-                    <Rectangle Style="{StaticResource PetitDottedDividerStyle}" />
-
-                    <Grid Margin="0,6">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-                        <StackPanel VerticalAlignment="Center" ToolTip="游戏启动后自动跳过开屏进入主场景">
-                            <TextBlock FontWeight="SemiBold" Text="自动进游" />
-                            <TextBlock Margin="0,2,0,0" Style="{StaticResource PetitSubtitleStyle}" Text="启动后自动进入主场景" />
-                        </StackPanel>
-                        <ui:ToggleSwitch Grid.Column="1"
-                                         IsChecked="{Binding AutoEnterGameEnabled, Mode=TwoWay}" />
-                    </Grid>
-                </StackPanel>
-            </ui:CardExpander>
-
-            <!-- 后台分身卡 -->
-            <Border Padding="16,12" Style="{StaticResource PetitCardStyle}">
-                <DockPanel>
-                    <ui:Button DockPanel.Dock="Right"
-                               Command="{Binding OpenChildSessionWindowCommand}"
-                               Content="打开分身"
-                               Style="{StaticResource PetitSecondaryPillButtonStyle}" />
-                    <StackPanel VerticalAlignment="Center" ToolTip="在独立桌面分身中运行游戏，不占用当前键鼠">
-                        <TextBlock FontSize="14" FontWeight="Bold" Text="桌面分身" />
-                        <TextBlock Margin="0,2,0,0" Style="{StaticResource PetitSubtitleStyle}" Text="独立窗口后台运行不抢键鼠" />
-                    </StackPanel>
-                </DockPanel>
-            </Border>
         </StackPanel>
     </ScrollViewer>
 </Page>

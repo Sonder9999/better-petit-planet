@@ -14,7 +14,6 @@
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="*" MinHeight="280" />
-                <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
 
             <!-- Top Header (responsive, zero overlap on narrow screens) -->
@@ -122,30 +121,6 @@
                             SizeChanged="OverlayCanvas_SizeChanged" />
                 </Grid>
             </Border>
-
-            <!-- Footer Note -->
-            <Grid Grid.Row="3" Margin="0,10,0,0">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="Auto" />
-                </Grid.ColumnDefinitions>
-                <TextBlock Grid.Column="0"
-                           Margin="0,0,10,0"
-                           VerticalAlignment="Center"
-                           FontSize="11.5"
-                           Foreground="{DynamicResource TextFillColorTertiaryBrush}"
-                           Text="{Binding FooterNote, ElementName=RootControl}"
-                           TextWrapping="Wrap" />
-                <Border Grid.Column="1"
-                        Padding="7,3"
-                        VerticalAlignment="Center"
-                        Background="{DynamicResource BppGreenTintBrush}"
-                        CornerRadius="4">
-                    <TextBlock FontSize="11"
-                               Foreground="{DynamicResource BppGreenBrush}"
-                               Text="只读 WGC 捕获 · 零内存侵入" />
-                </Border>
-            </Grid>
         </Grid>
     </Border>
 </UserControl>

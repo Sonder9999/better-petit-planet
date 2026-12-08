@@ -12,28 +12,12 @@
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
-                <StackPanel Grid.Column="0" Margin="0,0,12,0">
-                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                        <TextBlock FontSize="20" FontWeight="SemiBold"
-                                   Foreground="{DynamicResource TextFillColorPrimaryBrush}"
-                                   Text="音游助手" />
-                        <Border Margin="10,0,0,0" Padding="8,2" VerticalAlignment="Center"
-                                Background="{DynamicResource BppSkyTintBrush}" CornerRadius="4">
-                            <TextBlock FontSize="11" FontWeight="SemiBold"
-                                       Foreground="{DynamicResource BppSkyBrush}"
-                                       Text="{Binding RunningBadgeText}" />
-                        </Border>
-                        <Border Margin="6,0,0,0" Padding="8,2" VerticalAlignment="Center"
-                                Background="{DynamicResource BppGreenTintBrush}" CornerRadius="4">
-                            <TextBlock FontSize="11" FontWeight="SemiBold"
-                                       Foreground="{DynamicResource BppGreenBrush}"
-                                       Text="{Binding ModeBadgeText}" />
-                        </Border>
-                    </StackPanel>
-                    <TextBlock Margin="0,4,0,0" FontSize="12" TextWrapping="Wrap"
-                               Foreground="{DynamicResource TextFillColorSecondaryBrush}"
-                               Text="{Binding StatusMessage}" />
-                </StackPanel>
+                <TextBlock Grid.Column="0"
+                           VerticalAlignment="Center"
+                           FontSize="20"
+                           FontWeight="SemiBold"
+                           Foreground="{DynamicResource TextFillColorPrimaryBrush}"
+                           Text="音游助手" />
 
                 <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
                     <ui:Button Margin="0,0,8,0" Appearance="Primary"
@@ -50,7 +34,7 @@
             </Grid>
 
             <!-- Live Runtime Status Strip -->
-            <UniformGrid Columns="4" Margin="0,0,0,14">
+            <UniformGrid Columns="3" Margin="0,0,0,14">
                 <Border Style="{StaticResource BppCardStyle}" Margin="0,0,6,0" Padding="12">
                     <StackPanel>
                         <TextBlock FontSize="11" Foreground="{DynamicResource TextFillColorTertiaryBrush}" Text="当前阶段" />
@@ -71,7 +55,7 @@
                                    Text="{Binding AudioDetailText}" TextTrimming="CharacterEllipsis" />
                     </StackPanel>
                 </Border>
-                <Border Style="{StaticResource BppCardStyle}" Margin="3,0" Padding="12">
+                <Border Style="{StaticResource BppCardStyle}" Margin="6,0,0,0" Padding="12">
                     <StackPanel>
                         <TextBlock FontSize="11" Foreground="{DynamicResource TextFillColorTertiaryBrush}" Text="视觉场景识别" />
                         <TextBlock Margin="0,4,0,2" FontSize="15" FontWeight="SemiBold"
@@ -79,17 +63,6 @@
                                    Text="{Binding VisionStatusText}" TextTrimming="CharacterEllipsis" />
                         <TextBlock FontSize="11" Foreground="{DynamicResource TextFillColorSecondaryBrush}"
                                    Text="{Binding ForegroundText}" TextTrimming="CharacterEllipsis" />
-                    </StackPanel>
-                </Border>
-                <Border Style="{StaticResource BppCardStyle}" Margin="6,0,0,0" Padding="12">
-                    <StackPanel>
-                        <TextBlock FontSize="11" Foreground="{DynamicResource TextFillColorTertiaryBrush}" Text="本次统计 / 时钟" />
-                        <TextBlock Margin="0,4,0,2" FontSize="15" FontWeight="SemiBold"
-                                   Foreground="{DynamicResource TextFillColorPrimaryBrush}"
-                                   Text="{Binding StatsText}" TextTrimming="CharacterEllipsis" />
-                        <TextBlock FontSize="11" FontFamily="Consolas, Segoe UI"
-                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}"
-                                   Text="{Binding ClockText}" />
                     </StackPanel>
                 </Border>
             </UniformGrid>
@@ -167,25 +140,6 @@
                             </Grid>
                         </StackPanel>
                     </Border>
-
-                    <!-- Usage Note & Future Roadmap -->
-                    <Border Style="{StaticResource BppCardStyle}">
-                        <StackPanel>
-                            <Grid Margin="0,0,0,6">
-                                <TextBlock FontSize="13.5" FontWeight="SemiBold" Text="当前限制与后续规划" />
-                                <Border HorizontalAlignment="Right" Padding="6,1" CornerRadius="4"
-                                        Background="{DynamicResource BppAmberTintBrush}">
-                                    <TextBlock FontSize="10.5" Foreground="{DynamicResource BppAmberBrush}" Text="Beta" />
-                                </Border>
-                            </Grid>
-                            <TextBlock Margin="0,0,0,6" FontSize="12" TextWrapping="Wrap"
-                                       Foreground="{DynamicResource TextFillColorSecondaryBrush}"
-                                       Text="简单与普通难度稳定，高难密集连拍持续优化" />
-                            <TextBlock FontSize="12" TextWrapping="Wrap"
-                                       Foreground="{DynamicResource TextFillColorTertiaryBrush}"
-                                       Text="后续支持单曲自动识别与参数匹配" />
-                        </StackPanel>
-                    </Border>
                 </StackPanel>
 
                 <!-- Right: Live ROI Sample + Real-Time Queues -->
@@ -198,18 +152,16 @@
                                            Foreground="{DynamicResource TextFillColorTertiaryBrush}"
                                            Text="按钮匹配与姿态识别" />
                             </Grid>
-                            <Border Height="88" CornerRadius="6"
-                                    Background="{DynamicResource ControlFillColorSecondaryBrush}"
-                                    BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
+                            <Border MinHeight="260" CornerRadius="12"
+                                    ClipToBounds="True"
+                                    Background="{DynamicResource PetitPreviewCanvasBrush}"
+                                    BorderBrush="{DynamicResource PetitBorderBrush}"
                                     BorderThickness="1">
                                 <Grid>
-                                    <Image Source="{Binding PreviewImage}" Stretch="Uniform" Margin="4" />
-                                    <TextBlock HorizontalAlignment="Center" VerticalAlignment="Center"
-                                               FontSize="12"
-                                               Foreground="{DynamicResource TextFillColorTertiaryBrush}"
-                                               Text="启动监听后显示实时按钮区画面">
-                                        <TextBlock.Style>
-                                            <Style TargetType="TextBlock">
+                                    <Image Source="{Binding PreviewImage}" Stretch="Uniform" Margin="6" />
+                                    <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
+                                        <StackPanel.Style>
+                                            <Style TargetType="StackPanel">
                                                 <Setter Property="Visibility" Value="Visible" />
                                                 <Style.Triggers>
                                                     <DataTrigger Binding="{Binding HasPreviewImage}" Value="True">
@@ -217,8 +169,17 @@
                                                     </DataTrigger>
                                                 </Style.Triggers>
                                             </Style>
-                                        </TextBlock.Style>
-                                    </TextBlock>
+                                        </StackPanel.Style>
+                                        <ui:SymbolIcon Margin="0,0,0,6"
+                                                       HorizontalAlignment="Center"
+                                                       FontSize="22"
+                                                       Foreground="#94A3B8"
+                                                       Symbol="Eye24" />
+                                        <TextBlock HorizontalAlignment="Center"
+                                                   FontSize="12"
+                                                   Foreground="#94A3B8"
+                                                   Text="启动监听后显示实时按钮区画面" />
+                                    </StackPanel>
                                 </Grid>
                             </Border>
                         </StackPanel>
@@ -287,28 +248,6 @@
                     </UniformGrid>
                 </StackPanel>
             </Grid>
-
-            <!-- Structured Live Log Panel -->
-            <Border Style="{StaticResource BppCardStyle}">
-                <StackPanel>
-                    <Grid Margin="0,0,0,8">
-                        <TextBlock FontSize="13.5" FontWeight="SemiBold" Text="运行日志 (最近 12 条)" />
-                        <TextBlock HorizontalAlignment="Right" FontSize="11"
-                                   Foreground="{DynamicResource TextFillColorTertiaryBrush}"
-                                   Text="日志写入 data/logs" />
-                    </Grid>
-                    <ItemsControl ItemsSource="{Binding RecentLogs}">
-                        <ItemsControl.ItemTemplate>
-                            <DataTemplate>
-                                <TextBlock Margin="0,2" FontFamily="Consolas, Segoe UI" FontSize="11.5"
-                                           TextWrapping="Wrap"
-                                           Foreground="{DynamicResource TextFillColorSecondaryBrush}"
-                                           Text="{Binding}" />
-                            </DataTemplate>
-                        </ItemsControl.ItemTemplate>
-                    </ItemsControl>
-                </StackPanel>
-            </Border>
         </StackPanel>
     </ScrollViewer>
 </Page>

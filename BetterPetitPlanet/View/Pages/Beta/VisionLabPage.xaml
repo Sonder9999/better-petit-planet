@@ -6,10 +6,6 @@
       Title="VisionLabPage">
     <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
         <StackPanel Margin="{StaticResource PagePadding}">
-            <controls:BetaBannerBar Message="{Binding StatusMessage}"
-                                    ContractHint="只读实时检测实验室 · 支持 YOLO DirectML 与基础 ROI 模块叠加预览"
-                                    StatusBadge="{Binding AvgFrameLatencyText}" />
-
             <Grid>
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="1*" MinWidth="290" MaxWidth="380" />
@@ -79,13 +75,7 @@
 
                     <Border Style="{StaticResource PetitCardStyle}">
                         <StackPanel>
-                            <DockPanel Margin="0,0,0,10">
-                                <TextBlock DockPanel.Dock="Right"
-                                           VerticalAlignment="Center"
-                                           Style="{StaticResource PetitMutedLabelStyle}"
-                                           Text="{Binding RegressionSummaryText}" />
-                                <TextBlock Style="{StaticResource PetitSectionTitleStyle}" Text="预览控制" />
-                            </DockPanel>
+                            <TextBlock Margin="0,0,0,10" Style="{StaticResource PetitSectionTitleStyle}" Text="预览控制" />
 
                             <Grid Margin="0,4,0,12">
                                 <Grid.ColumnDefinitions>

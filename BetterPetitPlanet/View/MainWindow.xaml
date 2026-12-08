@@ -378,32 +378,6 @@
                                        Style="{StaticResource PetitSubtitleStyle}"
                                        Text="{Binding CurrentPageSubtitle}" />
                         </StackPanel>
-
-                        <StackPanel DockPanel.Dock="Right"
-                                    HorizontalAlignment="Right"
-                                    Orientation="Horizontal"
-                                    VerticalAlignment="Center">
-                            <Border Margin="0,0,8,0"
-                                    Background="{DynamicResource PetitSubtleBrush}"
-                                    Style="{StaticResource PetitBadgeStyle}">
-                                <TextBlock FontSize="11"
-                                           FontWeight="SemiBold"
-                                           Foreground="{DynamicResource PetitTextSecondaryBrush}"
-                                           Text="{Binding ThemeBadgeText}" />
-                            </Border>
-
-                            <ui:Button Height="26"
-                                       Padding="10,0"
-                                       CornerRadius="13"
-                                       FontSize="11"
-                                       Background="{DynamicResource PetitCardBrush}"
-                                       BorderBrush="{DynamicResource PetitBorderBrush}"
-                                       BorderThickness="1"
-                                       Foreground="{DynamicResource PetitTextPrimaryBrush}"
-                                       Command="{Binding ToggleCompactModeCommand}"
-                                       Content="{Binding WindowModeBadgeText}"
-                                       ToolTip="切换标准 1120x680 与紧凑 960x600 窗口比例" />
-                        </StackPanel>
                     </DockPanel>
                 </Grid>
             </Border>
