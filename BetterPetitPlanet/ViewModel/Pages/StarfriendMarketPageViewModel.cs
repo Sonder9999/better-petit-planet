@@ -144,6 +144,18 @@ public partial class StarfriendMarketPageViewModel : ObservableObject
     }
 
     [RelayCommand]
+    private async Task OpenLoginDialogAsync()
+    {
+        if (IsLoading || _qrLoginLauncher is null || IsMockProvider) return;
+
+        bool loggedIn = await _qrLoginLauncher.ShowQrLoginDialogAsync();
+        if (loggedIn)
+        {
+            await RefreshHomeAndBoardInternalAsync(allowQrLoginPrompt: false);
+        }
+    }
+
+    [RelayCommand]
     private Task RefreshHomeAndBoardAsync()
     {
         return RefreshHomeAndBoardInternalAsync(allowQrLoginPrompt: true);
@@ -183,12 +195,12 @@ public partial class StarfriendMarketPageViewModel : ObservableObject
                     && _qrLoginLauncher is not null
                     && !IsMockProvider
                     && AuthState is MarketAuthState.MissingCookie or MarketAuthState.Expired;
-                NotifyStateFlags();
-                return;
             }
-
-            await LoadFiltersAsync();
-            await LoadBatchAsync();
+            else
+            {
+                await LoadFiltersAsync();
+                await LoadBatchAsync();
+            }
         }
         catch (Exception ex)
         {

@@ -163,9 +163,13 @@
                                Text="{Binding AuthHint}" />
                     <StackPanel HorizontalAlignment="Center" Orientation="Horizontal">
                         <ui:Button Margin="0,0,8,0"
+                                   Command="{Binding OpenLoginDialogCommand}"
+                                   Content="扫码 / 账号登录"
+                                   Style="{StaticResource PetitPrimaryPillButtonStyle}" />
+                        <ui:Button Margin="0,0,8,0"
                                    Command="{Binding RefreshHomeAndBoardCommand}"
                                    Content="刷新登录态"
-                                   Style="{StaticResource PetitPrimaryPillButtonStyle}" />
+                                   Style="{StaticResource PetitSecondaryPillButtonStyle}" />
                         <ui:Button Command="{Binding ToggleMockAuthStateCommand}"
                                    Content="使用模拟数据"
                                    Style="{StaticResource PetitSecondaryPillButtonStyle}"
