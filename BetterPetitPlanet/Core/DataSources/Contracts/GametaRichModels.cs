@@ -18,6 +18,37 @@ public sealed record GametaRecipeIngredient(
 {
     public string CountBadge => Count > 1 ? $"x{Count}" : string.Empty;
     public bool HasCountBadge => Count > 1;
+
+    /// <summary>
+    /// 食材品质等级：0=普通，1=特优（紫色），2=顶级（金色）。
+    /// </summary>
+    public int QualityTier
+    {
+        get
+        {
+            if (string.IsNullOrWhiteSpace(Name)) return 0;
+            if (Name.Contains("顶级", StringComparison.Ordinal)) return 2;
+            if (Name.Contains("特优", StringComparison.Ordinal)) return 1;
+            return 0;
+        }
+    }
+
+    /// <summary>
+    /// 去除“(特优)”/“(顶级)”括号标记后的紧凑展示名（品质通过字体颜色区分）。
+    /// </summary>
+    public string DisplayName
+    {
+        get
+        {
+            if (string.IsNullOrWhiteSpace(Name)) return string.Empty;
+            string cleaned = Name
+                .Replace("(特优)", "", StringComparison.Ordinal)
+                .Replace("（特优）", "", StringComparison.Ordinal)
+                .Replace("(顶级)", "", StringComparison.Ordinal)
+                .Replace("（顶级）", "", StringComparison.Ordinal);
+            return System.Text.RegularExpressions.Regex.Replace(cleaned, @"\s+", "").Trim();
+        }
+    }
 }
 
 public sealed record GametaRecipeSummary(
@@ -34,6 +65,29 @@ public sealed record GametaRecipeSummary(
 {
     public bool HasEffect => !string.IsNullOrWhiteSpace(EffectName) && EffectName != "无效果";
     public string DisplayEffect => HasEffect ? EffectName : "无效果";
+
+    /// <summary>
+    /// 菜谱品质等级（依据卡背图 rcard_X）：1=蓝色(rcard_2), 2=紫色(rcard_3), 3=金色(rcard_4), 4=更高阶。
+    /// </summary>
+    public int QualityRank
+    {
+        get
+        {
+            if (string.IsNullOrWhiteSpace(CardBgUrl)) return 1;
+            var m = System.Text.RegularExpressions.Regex.Match(CardBgUrl, @"rcard_(\d+)", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            if (m.Success && int.TryParse(m.Groups[1].Value, out int idx))
+            {
+                return idx switch
+                {
+                    <= 2 => 1, // 蓝
+                    3 => 2,    // 紫
+                    4 => 3,    // 金
+                    _ => 4
+                };
+            }
+            return 1;
+        }
+    }
 }
 
 public sealed record GametaRecipeFact(

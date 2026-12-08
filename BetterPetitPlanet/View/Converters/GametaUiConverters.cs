@@ -61,3 +61,37 @@ public sealed class StringNotEmptyToVisibilityConverter : IValueConverter
     public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture) =>
         Binding.DoNothing;
 }
+
+/// <summary>
+/// 食材品质等级转文字颜色：0=默认(浅灰白)，1=特优(紫色)，2=顶级(金色)。
+/// </summary>
+public sealed class IngredientQualityForegroundConverter : IValueConverter
+{
+    private static readonly SolidColorBrush NormalBrush = CreateFrozen("#C5BCB0");
+    private static readonly SolidColorBrush PurpleBrush = CreateFrozen("#C89BFF");
+    private static readonly SolidColorBrush GoldBrush = CreateFrozen("#F6C851");
+
+    public object Convert(object value, Type targetType, object parameter, CultureInfo culture)
+    {
+        if (value is int tier)
+        {
+            return tier switch
+            {
+                1 => PurpleBrush,
+                2 => GoldBrush,
+                _ => NormalBrush
+            };
+        }
+        return NormalBrush;
+    }
+
+    public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture) =>
+        Binding.DoNothing;
+
+    private static SolidColorBrush CreateFrozen(string hex)
+    {
+        var b = new SolidColorBrush((Color)ColorConverter.ConvertFromString(hex));
+        b.Freeze();
+        return b;
+    }
+}

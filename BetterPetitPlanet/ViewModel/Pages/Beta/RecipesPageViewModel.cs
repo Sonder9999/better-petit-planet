@@ -39,6 +39,7 @@ public partial class RecipeCardViewModel : ObservableObject
     public string EffectName => Summary.EffectName;
     public string EffectIconUrl => Summary.EffectIconUrl;
     public bool HasEffect => Summary.HasEffect;
+    public int QualityRank => Summary.QualityRank;
 
     [ObservableProperty]
     private bool _isUnlocked;
@@ -87,6 +88,12 @@ public partial class RecipesPageViewModel : ObservableObject
     [ObservableProperty]
     private string _unlockFilter = "All";
 
+    /// <summary>
+    /// 品质排序模式：Default / QualityAsc (蓝→紫→金) / QualityDesc (金→紫→蓝)
+    /// </summary>
+    [ObservableProperty]
+    private string _sortMode = "Default";
+
     [ObservableProperty]
     private string _searchKeyword = string.Empty;
 
@@ -120,6 +127,13 @@ public partial class RecipesPageViewModel : ObservableObject
     public bool IsFilterAll => UnlockFilter == "All";
     public bool IsFilterUnlocked => UnlockFilter == "Unlocked";
     public bool IsFilterLocked => UnlockFilter == "Locked";
+    public bool IsQualitySorted => SortMode != "Default";
+    public string SortModeLabel => SortMode switch
+    {
+        "QualityAsc" => "品质: 蓝→紫→金",
+        "QualityDesc" => "品质: 金→紫→蓝",
+        _ => "排序: 默认"
+    };
 
     // 代码级显隐开关（由 WikiDisplayConfig 控制，默认隐藏，全量数据已缓存）
     public bool ShowObtainWays => WikiDisplayConfig.ShowRecipeObtainWays && SelectedDetail?.ObtainWays is { Count: > 0 };
@@ -242,6 +256,20 @@ public partial class RecipesPageViewModel : ObservableObject
         ApplyFilter();
     }
 
+    [RelayCommand]
+    private void CycleSortMode()
+    {
+        SortMode = SortMode switch
+        {
+            "Default" => "QualityAsc",
+            "QualityAsc" => "QualityDesc",
+            _ => "Default"
+        };
+        OnPropertyChanged(nameof(IsQualitySorted));
+        OnPropertyChanged(nameof(SortModeLabel));
+        ApplyFilter();
+    }
+
     [RelayCommand(AllowConcurrentExecutions = true)]
     private async Task OpenDetailAsync(RecipeCardViewModel? card)
     {
@@ -335,6 +363,15 @@ public partial class RecipesPageViewModel : ObservableObject
                 || r.GroupName.Contains(kw, StringComparison.OrdinalIgnoreCase)
                 || r.EffectName.Contains(kw, StringComparison.OrdinalIgnoreCase)
                 || r.Ingredients.Any(i => i.Name.Contains(kw, StringComparison.OrdinalIgnoreCase)));
+        }
+
+        if (SortMode == "QualityAsc")
+        {
+            query = query.OrderBy(r => r.QualityRank);
+        }
+        else if (SortMode == "QualityDesc")
+        {
+            query = query.OrderByDescending(r => r.QualityRank);
         }
 
         FilteredRecipes.Clear();

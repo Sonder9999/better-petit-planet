@@ -13,6 +13,7 @@
       mc:Ignorable="d">
     <Page.Resources>
         <conv:StringNotEmptyToVisibilityConverter x:Key="StrVis" />
+        <conv:IngredientQualityForegroundConverter x:Key="IngQualityFg" />
 
         <Style x:Key="RecipeTabPillStyle" TargetType="Button">
             <Setter Property="Height" Value="32" />
@@ -177,6 +178,48 @@
                                 </Button>
                             </StackPanel>
                         </Border>
+
+                        <!-- 品质排序切换（默认 / 蓝→紫→金 / 金→紫→蓝） -->
+                        <Button Margin="0,0,10,0"
+                                Height="30"
+                                Padding="11,0"
+                                Cursor="Hand"
+                                Command="{Binding CycleSortModeCommand}"
+                                Content="{Binding SortModeLabel}"
+                                ToolTip="点击切换排序：默认 → 品质(蓝→紫→金) → 品质(金→紫→蓝)">
+                            <Button.Style>
+                                <Style TargetType="Button">
+                                    <Setter Property="FontSize" Value="11.5" />
+                                    <Setter Property="FontWeight" Value="SemiBold" />
+                                    <Setter Property="Background" Value="{DynamicResource PetitSubtleBrush}" />
+                                    <Setter Property="Foreground" Value="{DynamicResource PetitTextSecondaryBrush}" />
+                                    <Setter Property="Template">
+                                        <Setter.Value>
+                                            <ControlTemplate TargetType="Button">
+                                                <Border x:Name="Bd"
+                                                        Padding="{TemplateBinding Padding}"
+                                                        Background="{TemplateBinding Background}"
+                                                        BorderBrush="{DynamicResource PetitBorderBrush}"
+                                                        BorderThickness="1"
+                                                        CornerRadius="14">
+                                                    <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                                </Border>
+                                                <ControlTemplate.Triggers>
+                                                    <Trigger Property="IsMouseOver" Value="True">
+                                                        <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource PetitAccentYellowBrush}" />
+                                                    </Trigger>
+                                                    <DataTrigger Binding="{Binding IsQualitySorted}" Value="True">
+                                                        <Setter TargetName="Bd" Property="Background" Value="{DynamicResource PetitTintMarketBrush}" />
+                                                        <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource PetitAccentCaramelBrush}" />
+                                                        <Setter Property="Foreground" Value="{DynamicResource PetitAccentYellowBrush}" />
+                                                    </DataTrigger>
+                                                </ControlTemplate.Triggers>
+                                            </ControlTemplate>
+                                        </Setter.Value>
+                                    </Setter>
+                                </Style>
+                            </Button.Style>
+                        </Button>
 
                         <CheckBox Margin="0,0,12,0"
                                   VerticalAlignment="Center"
@@ -364,9 +407,11 @@
                                                                         </Border>
                                                                     </Grid>
                                                                     <TextBlock VerticalAlignment="Center"
-                                                                               FontSize="11.5"
-                                                                               Foreground="{DynamicResource PetitTextSecondaryBrush}"
-                                                                               Text="{Binding Name}"
+                                                                               FontSize="12"
+                                                                               FontWeight="SemiBold"
+                                                                               Foreground="{Binding QualityTier, Converter={StaticResource IngQualityFg}}"
+                                                                               Text="{Binding DisplayName}"
+                                                                               ToolTip="{Binding Name}"
                                                                                TextTrimming="CharacterEllipsis" />
                                                                 </StackPanel>
                                                             </DataTemplate>
@@ -594,8 +639,9 @@
                                                 <TextBlock VerticalAlignment="Center"
                                                            FontSize="13"
                                                            FontWeight="SemiBold"
-                                                           Foreground="{DynamicResource PetitTextPrimaryBrush}"
-                                                           Text="{Binding Name}" />
+                                                           Foreground="{Binding QualityTier, Converter={StaticResource IngQualityFg}}"
+                                                           Text="{Binding DisplayName}"
+                                                           ToolTip="{Binding Name}" />
                                                 <TextBlock Margin="5,0,0,0"
                                                            VerticalAlignment="Center"
                                                            FontSize="12"
