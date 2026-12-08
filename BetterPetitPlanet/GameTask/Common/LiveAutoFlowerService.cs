@@ -35,7 +35,7 @@ public sealed class LiveAutoFlowerService : IAutoFlowerService, IDisposable
     private int _budCount;
     private int _seedlingCount;
     private double _avgFrameLatencyMs;
-    private string _statusText = "就绪 · 已接入 flower_v1.onnx (960px · DirectML)，点击「启动实时预览」查看三阶段花卉画框";
+    private string _statusText = "就绪 · 点击「启动预览」查看三阶段花卉识别画框";
     private VisionPreviewSnapshot _previewSnapshot;
     private Mat? _lastFrameClone;
     private IReadOnlyList<VisionOverlayBox> _lastBoxes = Array.Empty<VisionOverlayBox>();
@@ -45,13 +45,13 @@ public sealed class LiveAutoFlowerService : IAutoFlowerService, IDisposable
         "auto-flower",
         "自动花田",
         "Beta · 日常自动化",
-        "已接入 · flower_v1 感知",
+        "已接入 · 花卉感知",
         "BetterPetitPlanet.GameTask.Common",
         true);
 
     public bool IsRunning => _isRunning;
     public string StatusText => Volatile.Read(ref _statusText);
-    public string ModelBadge => "flower_v1 · 960px · DirectML";
+    public string ModelBadge => IsRunning ? "运行中" : "待机";
     public int BloomCount => Volatile.Read(ref _bloomCount);
     public int BudCount => Volatile.Read(ref _budCount);
     public int SeedlingCount => Volatile.Read(ref _seedlingCount);
@@ -300,9 +300,9 @@ public sealed class LiveAutoFlowerService : IAutoFlowerService, IDisposable
     }
 
     private static VisionPreviewSnapshot BuildIdlePreview() => new(
-        "实时花卉识别画框预览 (flower_v1)",
-        "待机 · 点击左侧「启动实时预览」查看 flower_v1.onnx 三阶段花卉检测画框",
-        "区分盛开花卉（实线粉框）/ 花苞（虚线黄框）/ 花苗（虚线灰框），当前为只读视觉预览",
+        "实时花卉识别画框预览",
+        "待机 · 点击左侧「启动预览」查看三阶段花卉检测画框",
+        string.Empty,
         Array.Empty<VisionOverlayBox>());
 
     private void NotifyStateChanged() => StateChanged?.Invoke(this, EventArgs.Empty);

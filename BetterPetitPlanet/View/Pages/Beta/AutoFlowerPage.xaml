@@ -7,8 +7,7 @@
     <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
         <StackPanel Margin="{StaticResource PagePadding}">
             <controls:BetaBannerBar Message="{Binding StatusMessage}"
-                                    ContractHint="已接入 flower_v1.onnx (960px) 盛开 / 花苞 / 花苗三阶段视觉感知"
-                                    StatusBadge="{Binding ModelBadge}" />
+                                    ContractHint="盛开 / 花苞 / 花苗三阶段视觉感知" />
 
             <Grid>
                 <Grid.ColumnDefinitions>

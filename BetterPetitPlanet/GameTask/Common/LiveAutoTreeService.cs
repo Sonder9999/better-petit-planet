@@ -32,7 +32,7 @@ public sealed class LiveAutoTreeService : IAutoTreeService, IDisposable
     private volatile bool _showRoiOverlay = true;
     private int _detectedTreeCount;
     private double _avgFrameLatencyMs;
-    private string _statusText = "就绪 · 已接入 tree_v1.onnx (640px · DirectML)，点击「启动实时预览」查看树木识别画框";
+    private string _statusText = "就绪 · 点击「启动预览」查看树木识别画框";
     private VisionPreviewSnapshot _previewSnapshot;
     private Mat? _lastFrameClone;
     private IReadOnlyList<VisionOverlayBox> _lastBoxes = Array.Empty<VisionOverlayBox>();
@@ -42,13 +42,13 @@ public sealed class LiveAutoTreeService : IAutoTreeService, IDisposable
         "auto-tree",
         "自动砍树",
         "Beta · 日常自动化",
-        "已接入 · tree_v1 感知",
+        "已接入 · 树木感知",
         "BetterPetitPlanet.GameTask.Common",
         true);
 
     public bool IsRunning => _isRunning;
     public string StatusText => Volatile.Read(ref _statusText);
-    public string ModelBadge => "tree_v1 · 640px · DirectML";
+    public string ModelBadge => IsRunning ? "运行中" : "待机";
     public int DetectedTreeCount => Volatile.Read(ref _detectedTreeCount);
     public double AvgFrameLatencyMs => Volatile.Read(ref _avgFrameLatencyMs);
     public Task Completion => Volatile.Read(ref _completion);
@@ -280,9 +280,9 @@ public sealed class LiveAutoTreeService : IAutoTreeService, IDisposable
     }
 
     private static VisionPreviewSnapshot BuildIdlePreview() => new(
-        "实时树木识别画框预览 (tree_v1)",
-        "待机 · 点击左侧「启动实时预览」查看 tree_v1.onnx 实机树木检测画框",
-        "当前为只读视觉感知预览，确认识别效果后再接入后续砍树控制",
+        "实时树木识别画框预览",
+        "待机 · 点击左侧「启动预览」查看树木检测画框",
+        string.Empty,
         Array.Empty<VisionOverlayBox>());
 
     private void NotifyStateChanged() => StateChanged?.Invoke(this, EventArgs.Empty);
