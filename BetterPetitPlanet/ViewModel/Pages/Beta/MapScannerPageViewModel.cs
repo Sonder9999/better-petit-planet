@@ -222,7 +222,11 @@ public partial class MapScannerPageViewModel : ObservableObject
 
         ProgressDetailText = snap.IsRunning
             ? $"进度 {ProgressPercent:F0}%"
-            : snap.Stage == MapScannerStage.Completed ? "全部阶段已完成" : "等待启动任务";
+            : snap.Stage == MapScannerStage.Failed
+                ? (string.IsNullOrWhiteSpace(StatusMessage) ? "运行异常" : StatusMessage)
+                : snap.Stage == MapScannerStage.Completed
+                    ? "全部阶段已完成"
+                    : "等待启动任务";
 
         TileStatsText = snap.StitchedTiles > 0
             ? $"{snap.StitchedTiles} / {snap.CapturedTiles} 张"
@@ -383,6 +387,19 @@ public partial class MapScannerPageViewModel : ObservableObject
     private void OpenPetitMakerSave()
     {
         if (HasPetitMakerOutput) OpenShellPath(PetitMakerSavePath!, createIfDir: false);
+    }
+
+    [RelayCommand]
+    private void OpenPetitMakerWeb()
+    {
+        try
+        {
+            Process.Start(new ProcessStartInfo("https://petitmaker.com.cn/") { UseShellExecute = true });
+        }
+        catch (Exception ex)
+        {
+            ProgressDetailText = $"打开谷地工坊失败: {ex.Message}";
+        }
     }
 
     private void OpenShellPath(string path, bool createIfDir)

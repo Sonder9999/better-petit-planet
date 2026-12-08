@@ -61,7 +61,7 @@ public partial class HomePageViewModel : ObservableObject
     private bool _isGameRunning;
 
     [ObservableProperty]
-    private string _captureMode = "WindowsGraphicsCapture";
+    private string _captureMode = "WGC";
 
     [ObservableProperty]
     private int _triggerInterval = 50;
@@ -78,7 +78,7 @@ public partial class HomePageViewModel : ObservableObject
     [ObservableProperty]
     private bool _autoEnterGameEnabled;
 
-    public List<string> AvailableCaptureModes { get; } = ["WindowsGraphicsCapture", "PrintWindow"];
+    public List<string> AvailableCaptureModes { get; } = ["WGC", "PrintWindow"];
     public List<string> AvailableInferenceDevices { get; } = ["DirectML GPU", "CPU"];
 
     public HomePageViewModel(
@@ -100,12 +100,13 @@ public partial class HomePageViewModel : ObservableObject
         if (savedMode.StartsWith("PrintWindow", StringComparison.OrdinalIgnoreCase) || savedMode.StartsWith("BitBlt", StringComparison.OrdinalIgnoreCase))
         {
             _captureMode = "PrintWindow";
+            _configService.Config.General.CaptureMode = "PrintWindow";
         }
         else
         {
-            _captureMode = "WindowsGraphicsCapture";
+            _captureMode = "WGC";
+            _configService.Config.General.CaptureMode = "WindowsGraphicsCapture";
         }
-        _configService.Config.General.CaptureMode = _captureMode;
 
         _triggerInterval = _configService.Config.AutoPick.CooldownMs;
 
@@ -358,7 +359,8 @@ public partial class HomePageViewModel : ObservableObject
             return;
         }
 
-        var captureMode = CaptureMode.ToCaptureMode();
+        var resolvedMode = CaptureMode == "WGC" ? "WindowsGraphicsCapture" : CaptureMode;
+        var captureMode = resolvedMode.ToCaptureMode();
 
         var testWin = new BetterPetitPlanet.View.CaptureTestWindow();
         testWin.Owner = System.Windows.Application.Current?.MainWindow;
@@ -398,7 +400,7 @@ public partial class HomePageViewModel : ObservableObject
 
     partial void OnCaptureModeChanged(string value)
     {
-        _configService.Config.General.CaptureMode = value;
+        _configService.Config.General.CaptureMode = value == "WGC" ? "WindowsGraphicsCapture" : value;
         _configService.Save();
     }
 

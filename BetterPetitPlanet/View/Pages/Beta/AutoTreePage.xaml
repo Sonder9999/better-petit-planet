@@ -7,8 +7,7 @@
     <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
         <StackPanel Margin="{StaticResource PagePadding}">
             <controls:BetaBannerBar Message="{Binding StatusMessage}"
-                                    ContractHint="已接入 tree_v1.onnx (640px · mAP50 94.8%) 树木实时检测画框预览"
-                                    StatusBadge="{Binding ModelBadge}" />
+                                    ContractHint="树木实时检测画框预览" />
 
             <Grid>
                 <Grid.ColumnDefinitions>
@@ -50,25 +49,15 @@
                     </Border>
 
                     <Border Style="{StaticResource PetitCardStyle}">
-                        <UniformGrid Columns="2">
-                            <StackPanel>
-                                <TextBlock Style="{StaticResource PetitMutedLabelStyle}" Text="检测树木" />
-                                <TextBlock Margin="0,4,0,0"
-                                           FontSize="18"
-                                           FontWeight="Bold"
-                                           Foreground="{DynamicResource PetitAccentGreenBrush}">
-                                    <Run Text="{Binding DetectedTreeCount, Mode=OneWay}" /><Run Text=" 棵" />
-                                </TextBlock>
-                            </StackPanel>
-                            <StackPanel>
-                                <TextBlock Style="{StaticResource PetitMutedLabelStyle}" Text="单帧耗时" />
-                                <TextBlock Margin="0,4,0,0"
-                                           FontSize="18"
-                                           FontWeight="Bold"
-                                           Foreground="{DynamicResource PetitAccentTealBrush}"
-                                           Text="{Binding AvgLatencyText}" />
-                            </StackPanel>
-                        </UniformGrid>
+                        <StackPanel>
+                            <TextBlock Style="{StaticResource PetitMutedLabelStyle}" Text="检测树木" />
+                            <TextBlock Margin="0,4,0,0"
+                                       FontSize="18"
+                                       FontWeight="Bold"
+                                       Foreground="{DynamicResource PetitAccentGreenBrush}">
+                                <Run Text="{Binding DetectedTreeCount, Mode=OneWay}" /><Run Text=" 棵" />
+                            </TextBlock>
+                        </StackPanel>
                     </Border>
                 </StackPanel>
 

@@ -47,51 +47,6 @@
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
-                        <StackPanel VerticalAlignment="Center" ToolTip="07:00-19:00 自动浅色，其余时段切回深可可暗色">
-                            <TextBlock FontWeight="SemiBold" Text="昼夜切换" />
-                            <TextBlock Margin="0,2,0,0" Style="{StaticResource PetitSubtitleStyle}" Text="按时间段自动切换深浅色" />
-                        </StackPanel>
-                        <ui:ToggleSwitch Grid.Column="1" IsChecked="{Binding AutoSwitchThemeByTime, Mode=TwoWay}" />
-                    </Grid>
-
-                    <Rectangle Style="{StaticResource PetitDottedDividerStyle}" />
-
-                    <Grid Margin="0,6">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-                        <StackPanel VerticalAlignment="Center" ToolTip="缩至 960x600 并自动折叠侧边栏为 64px 图标栏">
-                            <TextBlock FontWeight="SemiBold" Text="紧凑小窗" />
-                            <TextBlock Margin="0,2,0,0" Style="{StaticResource PetitSubtitleStyle}" Text="缩至 960x600 自动折叠侧栏" />
-                        </StackPanel>
-                        <ui:ToggleSwitch Grid.Column="1" IsChecked="{Binding CompactWindowMode, Mode=TwoWay}" />
-                    </Grid>
-
-                    <Rectangle Style="{StaticResource PetitDottedDividerStyle}" />
-
-                    <Grid Margin="0,6">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-                        <StackPanel VerticalAlignment="Center" ToolTip="推荐 None 以保持纯正暖纸感底色，也支持 Mica / Acrylic">
-                            <TextBlock FontWeight="SemiBold" Text="窗口材质" />
-                            <TextBlock Margin="0,2,0,0" Style="{StaticResource PetitSubtitleStyle}" Text="默认纯色暖纸底，可选 Mica" />
-                        </StackPanel>
-                        <ComboBox Grid.Column="1"
-                                  Width="136"
-                                  ItemsSource="{Binding BackdropOptions}"
-                                  SelectedItem="{Binding SelectedBackdrop, Mode=TwoWay}" />
-                    </Grid>
-
-                    <Rectangle Style="{StaticResource PetitDottedDividerStyle}" />
-
-                    <Grid Margin="0,6">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
                         <StackPanel VerticalAlignment="Center"
                                     ToolTip="启用后在总览页播放 HoYoPlay 官方 1080p 动态背景，缓存于 data/cache/official-cover">
                             <TextBlock FontWeight="SemiBold" Text="动态封面" />
