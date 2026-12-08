@@ -3,35 +3,20 @@
       xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
       xmlns:wv2="clr-namespace:Microsoft.Web.WebView2.Wpf;assembly=Microsoft.Web.WebView2.Wpf"
       Title="ModelingPreviewPage"
-      Background="#FAF7EC"
+      Background="{DynamicResource PetitCanvasBrush}"
       FontFamily="Microsoft YaHei UI"
-      Foreground="#3B332D">
+      Foreground="{DynamicResource PetitTextPrimaryBrush}">
     <Page.Resources>
         <BooleanToVisibilityConverter x:Key="BoolToVis" />
-
-        <!-- Page-local warm cream & deep cocoa palette tokens (UI_v2/DESIGN_TOKENS.md) -->
-        <SolidColorBrush x:Key="LocalCanvasBrush" Color="#FAF7EC" />
-        <SolidColorBrush x:Key="LocalCardBrush" Color="#FFFDF6" />
-        <SolidColorBrush x:Key="LocalSubtleBrush" Color="#F1ECDC" />
-        <SolidColorBrush x:Key="LocalBorderBrush" Color="#E4DEC9" />
-        <SolidColorBrush x:Key="LocalTextPrimaryBrush" Color="#3B332D" />
-        <SolidColorBrush x:Key="LocalTextSecondaryBrush" Color="#756B62" />
-        <SolidColorBrush x:Key="LocalAccentYellowBrush" Color="#F4C85D" />
-        <SolidColorBrush x:Key="LocalAccentYellowHoverBrush" Color="#E8B949" />
-        <SolidColorBrush x:Key="LocalDarkPillBrush" Color="#4A433D" />
-        <SolidColorBrush x:Key="LocalPlantTintBrush" Color="#EAF3E3" />
-        <SolidColorBrush x:Key="LocalPlantAccentBrush" Color="#5A8A45" />
-        <SolidColorBrush x:Key="LocalMarketTintBrush" Color="#FBF1D4" />
-        <SolidColorBrush x:Key="LocalCaramelTextBrush" Color="#8C6223" />
 
         <Style x:Key="LocalPillButtonStyle" TargetType="Button">
             <Setter Property="Height" Value="30" />
             <Setter Property="Padding" Value="12,0" />
             <Setter Property="FontSize" Value="12" />
             <Setter Property="FontWeight" Value="SemiBold" />
-            <Setter Property="Foreground" Value="{StaticResource LocalTextPrimaryBrush}" />
-            <Setter Property="Background" Value="{StaticResource LocalCardBrush}" />
-            <Setter Property="BorderBrush" Value="{StaticResource LocalBorderBrush}" />
+            <Setter Property="Foreground" Value="{DynamicResource PetitTextPrimaryBrush}" />
+            <Setter Property="Background" Value="{DynamicResource PetitCardBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource PetitBorderBrush}" />
             <Setter Property="BorderThickness" Value="1" />
             <Setter Property="Cursor" Value="Hand" />
             <Setter Property="Template">
@@ -47,7 +32,7 @@
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="{StaticResource LocalSubtleBrush}" />
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource PetitSubtleBrush}" />
                             </Trigger>
                             <Trigger Property="IsPressed" Value="True">
                                 <Setter TargetName="Bd" Property="Opacity" Value="0.86" />
@@ -59,9 +44,9 @@
         </Style>
 
         <Style x:Key="LocalPrimaryPillButtonStyle" TargetType="Button" BasedOn="{StaticResource LocalPillButtonStyle}">
-            <Setter Property="Background" Value="{StaticResource LocalAccentYellowBrush}" />
-            <Setter Property="BorderBrush" Value="{StaticResource LocalAccentYellowBrush}" />
-            <Setter Property="Foreground" Value="{StaticResource LocalTextPrimaryBrush}" />
+            <Setter Property="Background" Value="{DynamicResource PetitAccentYellowBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource PetitAccentYellowBrush}" />
+            <Setter Property="Foreground" Value="{DynamicResource PetitTextPrimaryBrush}" />
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
@@ -75,8 +60,8 @@
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="{StaticResource LocalAccentYellowHoverBrush}" />
-                                <Setter TargetName="Bd" Property="BorderBrush" Value="{StaticResource LocalAccentYellowHoverBrush}" />
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource PetitAccentCaramelBrush}" />
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource PetitAccentCaramelBrush}" />
                             </Trigger>
                             <Trigger Property="IsPressed" Value="True">
                                 <Setter TargetName="Bd" Property="Opacity" Value="0.86" />
@@ -93,7 +78,7 @@
             <Setter Property="Padding" Value="10,0" />
             <Setter Property="FontSize" Value="12" />
             <Setter Property="FontWeight" Value="Bold" />
-            <Setter Property="Foreground" Value="{StaticResource LocalTextSecondaryBrush}" />
+            <Setter Property="Foreground" Value="{DynamicResource PetitTextSecondaryBrush}" />
             <Setter Property="Background" Value="Transparent" />
             <Setter Property="BorderThickness" Value="0" />
             <Setter Property="Cursor" Value="Hand" />
@@ -113,7 +98,7 @@
 
         <Style x:Key="LocalLayerCheckBoxStyle" TargetType="CheckBox">
             <Setter Property="FontSize" Value="12" />
-            <Setter Property="Foreground" Value="{StaticResource LocalTextPrimaryBrush}" />
+            <Setter Property="Foreground" Value="{DynamicResource PetitTextPrimaryBrush}" />
             <Setter Property="Margin" Value="0,0,14,0" />
             <Setter Property="VerticalAlignment" Value="Center" />
             <Setter Property="Cursor" Value="Hand" />
@@ -133,20 +118,20 @@
             <!-- Left: Title & Status Badge -->
             <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,10,0">
                 <TextBlock FontSize="17" FontWeight="Bold" VerticalAlignment="Center"
-                           Foreground="{StaticResource LocalTextPrimaryBrush}"
+                           Foreground="{DynamicResource PetitTextPrimaryBrush}"
                            Text="地图预览" />
                 <Border Margin="8,0,0,0" Padding="8,2" VerticalAlignment="Center"
-                        Background="{StaticResource LocalPlantTintBrush}" CornerRadius="10">
+                        Background="{DynamicResource PetitTintPlantBrush}" CornerRadius="10">
                     <TextBlock FontSize="11" FontWeight="SemiBold"
-                               Foreground="{StaticResource LocalPlantAccentBrush}"
+                               Foreground="{DynamicResource PetitAccentGreenBrush}"
                                Text="{Binding StatusBadgeText}" />
                 </Border>
                 <Border Margin="6,0,0,0" Width="20" Height="20" CornerRadius="10"
                         VerticalAlignment="Center"
-                        Background="{StaticResource LocalDarkPillBrush}"
+                        Background="{DynamicResource PetitDarkPillBrush}"
                         ToolTip="静态产物放置于 data/petitmaker-dist/，可选美术资源放置于 data/petitmaker-assets/；无资源时自动启用纯色降级渲染。">
                     <TextBlock HorizontalAlignment="Center" VerticalAlignment="Center"
-                               FontSize="11" FontWeight="Bold" Foreground="#FFFDF6" Text="?" />
+                               FontSize="11" FontWeight="Bold" Foreground="{DynamicResource PetitDarkPillTextBrush}" Text="?" />
                 </Border>
             </StackPanel>
 
@@ -164,16 +149,16 @@
 
                 <!-- 2D / 3D Segmented Capsule -->
                 <Border Margin="0,0,6,0" Padding="3" Height="30" CornerRadius="15"
-                        Background="{StaticResource LocalSubtleBrush}"
-                        BorderBrush="{StaticResource LocalBorderBrush}" BorderThickness="1">
+                        Background="{DynamicResource PetitSubtleBrush}"
+                        BorderBrush="{DynamicResource PetitBorderBrush}" BorderThickness="1">
                     <StackPanel Orientation="Horizontal">
                         <Button Command="{Binding SelectViewModeCommand}" CommandParameter="2d" Content="2D">
                             <Button.Style>
                                 <Style TargetType="Button" BasedOn="{StaticResource LocalSegmentButtonStyle}">
                                     <Style.Triggers>
                                         <DataTrigger Binding="{Binding Is3DMode}" Value="False">
-                                            <Setter Property="Background" Value="{StaticResource LocalAccentYellowBrush}" />
-                                            <Setter Property="Foreground" Value="{StaticResource LocalTextPrimaryBrush}" />
+                                            <Setter Property="Background" Value="{DynamicResource PetitAccentYellowBrush}" />
+                                            <Setter Property="Foreground" Value="{DynamicResource PetitTextPrimaryBrush}" />
                                         </DataTrigger>
                                     </Style.Triggers>
                                 </Style>
@@ -184,8 +169,8 @@
                                 <Style TargetType="Button" BasedOn="{StaticResource LocalSegmentButtonStyle}">
                                     <Style.Triggers>
                                         <DataTrigger Binding="{Binding Is3DMode}" Value="True">
-                                            <Setter Property="Background" Value="{StaticResource LocalAccentYellowBrush}" />
-                                            <Setter Property="Foreground" Value="{StaticResource LocalTextPrimaryBrush}" />
+                                            <Setter Property="Background" Value="{DynamicResource PetitAccentYellowBrush}" />
+                                            <Setter Property="Foreground" Value="{DynamicResource PetitTextPrimaryBrush}" />
                                         </DataTrigger>
                                     </Style.Triggers>
                                 </Style>
@@ -217,8 +202,8 @@
 
         <!-- Collapsible Compact Layer Strip (Hidden by default to maximize canvas area) -->
         <Border Grid.Row="1" Margin="0,0,0,8" Padding="12,6"
-                Background="{StaticResource LocalCardBrush}"
-                BorderBrush="{StaticResource LocalBorderBrush}" BorderThickness="1" CornerRadius="12"
+                Background="{DynamicResource PetitCardBrush}"
+                BorderBrush="{DynamicResource PetitBorderBrush}" BorderThickness="1" CornerRadius="12"
                 Visibility="{Binding IsLayerBarOpen, Converter={StaticResource BoolToVis}}">
             <DockPanel LastChildFill="False">
                 <WrapPanel DockPanel.Dock="Left" Orientation="Horizontal" VerticalAlignment="Center">
@@ -248,8 +233,8 @@
 
         <!-- Central PetitMaker WebView2 Canvas Card (>= 85% Viewport) -->
         <Border Grid.Row="2"
-                Background="{StaticResource LocalCardBrush}"
-                BorderBrush="{StaticResource LocalBorderBrush}"
+                Background="{DynamicResource PetitCardBrush}"
+                BorderBrush="{DynamicResource PetitBorderBrush}"
                 BorderThickness="1"
                 CornerRadius="14"
                 ClipToBounds="True">
@@ -264,14 +249,14 @@
 
                 <!-- Non-crashing Fallback Overlay (Only shown when Runtime or dist is missing) -->
                 <Border Grid.Row="0"
-                        Background="{StaticResource LocalCardBrush}"
+                        Background="{DynamicResource PetitCardBrush}"
                         Visibility="{Binding IsFallbackVisible, Converter={StaticResource BoolToVis}}">
                     <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="560" Margin="20">
                         <TextBlock HorizontalAlignment="Center" FontSize="15" FontWeight="Bold"
-                                   Foreground="{StaticResource LocalTextPrimaryBrush}"
+                                   Foreground="{DynamicResource PetitTextPrimaryBrush}"
                                    Text="PetitMaker 预览器未就绪" />
                         <TextBlock Margin="0,6,0,14" HorizontalAlignment="Center" FontSize="12"
-                                   Foreground="{StaticResource LocalTextSecondaryBrush}"
+                                   Foreground="{DynamicResource PetitTextSecondaryBrush}"
                                    Text="{Binding FallbackHintText}"
                                    TextAlignment="Center" TextWrapping="Wrap" />
                         <WrapPanel HorizontalAlignment="Center">
@@ -292,26 +277,26 @@
 
                 <!-- Slim Single-Line Footer Status Bar (26px) -->
                 <Border Grid.Row="1" Height="26" Padding="12,0"
-                        Background="{StaticResource LocalSubtleBrush}"
-                        BorderBrush="{StaticResource LocalBorderBrush}"
+                        Background="{DynamicResource PetitSubtleBrush}"
+                        BorderBrush="{DynamicResource PetitBorderBrush}"
                         BorderThickness="0,1,0,0">
                     <DockPanel LastChildFill="True">
                         <Border DockPanel.Dock="Right" Margin="8,0,0,0" Padding="8,1"
                                 VerticalAlignment="Center" CornerRadius="9"
-                                Background="{StaticResource LocalMarketTintBrush}"
+                                Background="{DynamicResource PetitTintMarketBrush}"
                                 Visibility="{Binding HasMissingAssetsBadge, Converter={StaticResource BoolToVis}}"
                                 ToolTip="将 PetitMaker 美术资源放入 data/petitmaker-assets/ 即可自动加载贴图与图标">
                             <TextBlock FontSize="11" FontWeight="SemiBold"
-                                       Foreground="{StaticResource LocalCaramelTextBrush}"
+                                       Foreground="{DynamicResource PetitAccentCaramelBrush}"
                                        Text="{Binding MissingAssetsBadgeText}" />
                         </Border>
 
                         <TextBlock DockPanel.Dock="Right" Margin="10,0,0,0" VerticalAlignment="Center"
-                                   FontSize="11" Foreground="{StaticResource LocalTextSecondaryBrush}"
+                                   FontSize="11" Foreground="{DynamicResource PetitTextSecondaryBrush}"
                                    Text="{Binding ActiveSaveLabel}" />
 
                         <TextBlock VerticalAlignment="Center" FontSize="11"
-                                   Foreground="{StaticResource LocalTextSecondaryBrush}"
+                                   Foreground="{DynamicResource PetitTextSecondaryBrush}"
                                    Text="{Binding StatusMessage}"
                                    TextTrimming="CharacterEllipsis" />
                     </DockPanel>

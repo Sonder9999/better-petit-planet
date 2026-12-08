@@ -119,16 +119,17 @@ public sealed class GametaDiskCache
         {
             Directory.CreateDirectory(_cacheDirectory);
             string path = GetCategoryCachePath(data.Category);
-            tempPath = $"{path}.{Guid.NewGuid():N}.tmp";
+            string tempFile = $"{path}.{Guid.NewGuid():N}.tmp";
+            tempPath = tempFile;
 
             string json = JsonSerializer.Serialize(data, JsonOptions);
-            await File.WriteAllTextAsync(tempPath, json, ct).ConfigureAwait(false);
+            await File.WriteAllTextAsync(tempFile, json, ct).ConfigureAwait(false);
 
             for (int attempt = 0; attempt < 5; attempt++)
             {
                 try
                 {
-                    File.Move(tempPath, path, overwrite: true);
+                    File.Move(tempFile, path, overwrite: true);
                     tempPath = null;
                     return;
                 }

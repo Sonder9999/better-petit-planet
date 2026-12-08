@@ -9,6 +9,7 @@ using BetterPetitPlanet.Core.Beta;
 using BetterPetitPlanet.Core.Config;
 using BetterPetitPlanet.Core.DataSources;
 using BetterPetitPlanet.Core.DataSources.Contracts;
+using BetterPetitPlanet.Core.DataSources.Mihoyo;
 using BetterPetitPlanet.Core.Market;
 using BetterPetitPlanet.Core.Process;
 using BetterPetitPlanet.Core.Services;
@@ -138,8 +139,8 @@ public partial class App : Application
             services.AddSingleton<BetterPetitPlanet.Core.Services.UpdateService>();
             services.AddSingleton<GameProcessDetector>();
             services.AddSingleton<BetterPetitPlanet.Core.Web.OfficialCoverService>();
-            services.AddSingleton<IMarketService, MarketApiClient>();
-            // Shared DataSource Contracts (live MihoyoMarketDataService + GametaWikiDataService adapters)
+            // Shared DataSource Contracts (live MihoyoMarketDataService + GametaWikiDataService adapters, wired to AppConfig.Market)
+            services.AddSingleton<IMihoyoCookieProvider, ConfigAwareMihoyoCookieProvider>();
             services.AddBppDataSources();
             services.AddSingleton<MarketImageCacheService>();
             services.AddSingleton<TaskTriggerDispatcher>();
