@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using BetterPetitPlanet.Core.Beta;
 using BetterPetitPlanet.GameTask.AutoFishing;
 using OpenCvSharp;
@@ -243,7 +244,31 @@ public sealed class CommonPerceptionPipeline : IDisposable
 
         if (mask.HasFlag(CommonPerceptionMask.CollectiblePopup))
         {
-            if (f.CollectiblePopup.HasPopup && f.CollectiblePopup.TextRect.Width > 0)
+            var activeSlots = f.CollectiblePopup.Slots?
+                .Where(s => s.HasPopup && s.TextRect.Width > 0)
+                .ToList();
+
+            if (activeSlots is { Count: > 0 })
+            {
+                foreach (var slot in activeSlots)
+                {
+                    var tr = slot.TextRect;
+                    string slotTag = activeSlots.Count > 1 ? $" #{slot.SlotIndex + 1}" : string.Empty;
+                    string label = string.IsNullOrWhiteSpace(lastCollectibleName)
+                        ? $"Collectible{slotTag} ({slot.BrightTextPixels1080p}px)"
+                        : $"Collectible{slotTag}: {lastCollectibleName}";
+                    boxes.Add(new VisionOverlayBox(
+                        $"collectible_text_{slot.SlotIndex}",
+                        label,
+                        tr.X / (double)f.Width,
+                        tr.Y / (double)f.Height,
+                        tr.Width / (double)f.Width,
+                        tr.Height / (double)f.Height,
+                        "#C084FC",
+                        IsDashed: false));
+                }
+            }
+            else if (f.CollectiblePopup.HasPopup && f.CollectiblePopup.TextRect.Width > 0)
             {
                 var tr = f.CollectiblePopup.TextRect;
                 string label = string.IsNullOrWhiteSpace(lastCollectibleName)
@@ -262,7 +287,7 @@ public sealed class CommonPerceptionPipeline : IDisposable
             else if (showIdleRois)
             {
                 string idleLabel = string.IsNullOrWhiteSpace(lastCollectibleName)
-                    ? "Collectible OCR ROI"
+                    ? "Collectible OCR ROI (2行)"
                     : $"Last OCR: {lastCollectibleName}";
                 boxes.Add(ToBox("collectible_roi", idleLabel, CollectiblePopupDetector.PopupRoi, "#64748B", isDashed: true));
             }

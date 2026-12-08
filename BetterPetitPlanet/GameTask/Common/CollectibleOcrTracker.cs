@@ -15,18 +15,33 @@ using Windows.Storage.Streams;
 
 namespace BetterPetitPlanet.GameTask.Common;
 
-public readonly record struct CollectiblePopupResult(
+public readonly record struct CollectiblePopupSlotResult(
+    int SlotIndex,
     bool HasPopup,
     double DarkRatio,
     int BrightTextPixels1080p,
     Rect TextRect);
 
+public readonly record struct CollectiblePopupResult(
+    bool HasPopup,
+    double DarkRatio,
+    int BrightTextPixels1080p,
+    Rect TextRect,
+    IReadOnlyList<CollectiblePopupSlotResult>? Slots = null);
+
 /// <summary>
-/// Left-side collectible acquisition popup detector (ported from lab SDD #07).
+/// Left-side collectible acquisition popup detector supporting stacked multi-row toasts (ported from lab SDD #07).
 /// </summary>
 public static class CollectiblePopupDetector
 {
-    public static readonly FishingNormalizedRect PopupRoi = new(0.015, 0.535, 0.190, 0.605);
+    public static readonly FishingNormalizedRect[] SlotRois =
+    [
+        new(0.015, 0.535, 0.190, 0.605),
+        new(0.015, 0.605, 0.190, 0.675),
+    ];
+
+    /// <summary>Union ROI covering all stacked collectible popup rows.</summary>
+    public static readonly FishingNormalizedRect PopupRoi = new(0.015, 0.535, 0.190, 0.675);
     private static readonly Size AnalysisSize = new(336, 75);
     private const int TextBandTop = 24;
 
@@ -35,7 +50,36 @@ public static class CollectiblePopupDetector
         if (frame is null || frame.Empty())
             return default;
 
-        var roiPx = PopupRoi.ToPixelRect(frame.Width, frame.Height);
+        var slots = new List<CollectiblePopupSlotResult>(SlotRois.Length);
+        double maxDarkRatio = 0.0;
+        int totalInk = 0;
+        Rect primaryRect = default;
+
+        for (int i = 0; i < SlotRois.Length; i++)
+        {
+            var slot = DetectSlot(frame, i, SlotRois[i]);
+            slots.Add(slot);
+            if (slot.DarkRatio > maxDarkRatio)
+                maxDarkRatio = slot.DarkRatio;
+            if (slot.HasPopup)
+            {
+                totalInk += slot.BrightTextPixels1080p;
+                if (primaryRect.Width <= 0)
+                    primaryRect = slot.TextRect;
+            }
+        }
+
+        return new CollectiblePopupResult(
+            primaryRect.Width > 0,
+            Math.Round(maxDarkRatio, 3),
+            totalInk,
+            primaryRect,
+            slots);
+    }
+
+    private static CollectiblePopupSlotResult DetectSlot(Mat frame, int slotIndex, FishingNormalizedRect slotRoi)
+    {
+        var roiPx = slotRoi.ToPixelRect(frame.Width, frame.Height);
         var roi = new Rect(roiPx.X, roiPx.Y, roiPx.Width, roiPx.Height);
         using var patch = new Mat(frame, roi);
         using var normalized = new Mat();
@@ -82,7 +126,7 @@ public static class CollectiblePopupDetector
         }
 
         if (darkRatio < 0.35 || bestInk == 0)
-            return new CollectiblePopupResult(false, Math.Round(darkRatio, 3), bestInk, default);
+            return new CollectiblePopupSlotResult(slotIndex, false, Math.Round(darkRatio, 3), bestInk, default);
 
         var textRoi = new FishingNormalizedRect(
             Math.Clamp((textBox.X - 3) / (double)AnalysisSize.Width, 0.0, 1.0),
@@ -90,7 +134,8 @@ public static class CollectiblePopupDetector
             Math.Clamp((textBox.Right + 3) / (double)AnalysisSize.Width, 0.0, 1.0),
             Math.Clamp((TextBandTop + textBox.Bottom + 3) / (double)AnalysisSize.Height, 0.0, 1.0));
         var crop = textRoi.ToPixelRect(roi.Width, roi.Height);
-        return new CollectiblePopupResult(
+        return new CollectiblePopupSlotResult(
+            slotIndex,
             true,
             Math.Round(darkRatio, 3),
             bestInk,
@@ -196,6 +241,27 @@ public sealed record CollectibleEntry(string Name, long ObservedAtMs);
 /// </summary>
 public sealed class CollectibleTracker
 {
+    private sealed class SlotState
+    {
+        public readonly HashSet<string> CountedThisAppearance = new(StringComparer.Ordinal);
+        public long? LastSeen;
+        public long? LastRead;
+        public bool AbsenceObserved;
+        public long Appearance;
+        public bool Recognizing;
+        public string? Candidate;
+
+        public void Reset()
+        {
+            CountedThisAppearance.Clear();
+            LastSeen = null;
+            LastRead = null;
+            AbsenceObserved = false;
+            Appearance++;
+            Candidate = null;
+        }
+    }
+
     private const int RecognitionIntervalMs = 150;
     private const int PopupGapMs = 300;
     private readonly WindowsOcrTextRecognizer _recognizer;
@@ -203,14 +269,8 @@ public sealed class CollectibleTracker
     private readonly object _gate = new();
     private readonly List<CollectibleEntry> _entries = [];
     private readonly Dictionary<string, long> _lastCounted = new(StringComparer.Ordinal);
-    private readonly HashSet<string> _countedThisAppearance = new(StringComparer.Ordinal);
     private readonly HashSet<string> _uniqueNames = new(StringComparer.Ordinal);
-    private long? _lastSeen;
-    private long? _lastRead;
-    private bool _absenceObserved;
-    private long _appearance;
-    private bool _recognizing;
-    private string? _candidate;
+    private readonly Dictionary<int, SlotState> _slotStates = new();
     private string _lastRecognizedName = "";
 
     public CollectibleTracker(WindowsOcrTextRecognizer? recognizer = null, int cooldownMs = 900)
@@ -242,19 +302,15 @@ public sealed class CollectibleTracker
         {
             _entries.Clear();
             _lastCounted.Clear();
-            _countedThisAppearance.Clear();
             _uniqueNames.Clear();
-            _lastSeen = null;
-            _lastRead = null;
-            _absenceObserved = false;
-            _appearance++;
-            _candidate = null;
+            foreach (var state in _slotStates.Values)
+                state.Reset();
             _lastRecognizedName = "";
         }
     }
 
     /// <summary>
-    /// Dispatches background OCR when a settled collectible popup is present. Never blocks the caller's frame loop.
+    /// Dispatches background OCR for every settled collectible popup row. Never blocks the caller's frame loop.
     /// </summary>
     public void ObserveNonBlocking(
         Mat frame,
@@ -266,36 +322,69 @@ public sealed class CollectibleTracker
         if (ct.IsCancellationRequested || frame is null || frame.Empty())
             return;
 
+        if (popup.Slots is { Count: > 0 } slots)
+        {
+            for (int i = 0; i < slots.Count; i++)
+                ObserveSlotNonBlocking(frame, slots[i], nowMs, ct, onCollected);
+            return;
+        }
+
+        ObserveSlotNonBlocking(
+            frame,
+            new CollectiblePopupSlotResult(0, popup.HasPopup, popup.DarkRatio, popup.BrightTextPixels1080p, popup.TextRect),
+            nowMs,
+            ct,
+            onCollected);
+    }
+
+    private void ObserveSlotNonBlocking(
+        Mat frame,
+        CollectiblePopupSlotResult slot,
+        long nowMs,
+        CancellationToken ct,
+        Action<CollectibleEntry>? onCollected)
+    {
         long appearance;
         Mat crop;
+        SlotState state;
+
         lock (_gate)
         {
-            if (!popup.HasPopup)
+            if (!_slotStates.TryGetValue(slot.SlotIndex, out state!))
             {
-                _absenceObserved = true;
+                state = new SlotState();
+                _slotStates[slot.SlotIndex] = state;
+            }
+
+            if (!slot.HasPopup)
+            {
+                state.AbsenceObserved = true;
                 return;
             }
 
-            if (_lastSeen is null || (_absenceObserved && nowMs - _lastSeen > PopupGapMs))
+            if (state.LastSeen is null || (state.AbsenceObserved && nowMs - state.LastSeen > PopupGapMs))
             {
-                _appearance++;
-                _lastRead = null;
-                _candidate = null;
-                _countedThisAppearance.Clear();
+                state.Appearance++;
+                state.LastRead = null;
+                state.Candidate = null;
+                state.CountedThisAppearance.Clear();
             }
-            _lastSeen = nowMs;
-            _absenceObserved = false;
+            state.LastSeen = nowMs;
+            state.AbsenceObserved = false;
 
-            int left = CollectiblePopupDetector.PopupRoi.ToPixelRect(frame.Width, frame.Height).X;
-            if (_recognizing || (_lastRead is long lastRead && nowMs - lastRead < RecognitionIntervalMs) ||
-                popup.TextRect.Width <= 0 || popup.TextRect.Height <= 0 || popup.TextRect.X <= left)
+            var slotRoi = slot.SlotIndex >= 0 && slot.SlotIndex < CollectiblePopupDetector.SlotRois.Length
+                ? CollectiblePopupDetector.SlotRois[slot.SlotIndex]
+                : CollectiblePopupDetector.PopupRoi;
+            int left = slotRoi.ToPixelRect(frame.Width, frame.Height).X;
+            if (state.Recognizing || (state.LastRead is long lastRead && nowMs - lastRead < RecognitionIntervalMs) ||
+                slot.TextRect.Width <= 0 || slot.TextRect.Height <= 0 || slot.TextRect.X <= left)
                 return;
 
-            using var textView = new Mat(frame, popup.TextRect);
+            using var textView = new Mat(frame, slot.TextRect);
             crop = textView.Clone();
-            _lastRead = nowMs;
-            _recognizing = true;
-            appearance = _appearance;
+            state.LastRead = nowMs;
+            state.Recognizing = true;
+            appearance = state.Appearance;
         }
 
         _ = Task.Run(async () =>
@@ -312,14 +401,14 @@ public sealed class CollectibleTracker
                     CollectibleEntry? confirmed = null;
                     lock (_gate)
                     {
-                        if (appearance != _appearance)
+                        if (appearance != state.Appearance)
                             return;
-                        if (!name.Any(char.IsLetter) || _candidate != name)
+                        if (!name.Any(char.IsLetter) || state.Candidate != name)
                         {
-                            _candidate = name;
+                            state.Candidate = name;
                             return;
                         }
-                        if (!_countedThisAppearance.Add(name) ||
+                        if (!state.CountedThisAppearance.Add(name) ||
                             (_lastCounted.TryGetValue(name, out long last) && nowMs - last < _cooldownMs))
                             return;
 
@@ -340,7 +429,7 @@ public sealed class CollectibleTracker
                 finally
                 {
                     lock (_gate)
-                        _recognizing = false;
+                        state.Recognizing = false;
                 }
             }
         }, CancellationToken.None);

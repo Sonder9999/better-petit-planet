@@ -27,7 +27,7 @@ public sealed class AutoDialogueAndCapturePolicyTest
     {
         var cfg = new AppConfig();
         Assert.False(cfg.AutoDialogue.Enabled);
-        Assert.True(cfg.AutoDialogue.SkipNewSpeciesPopup);
+        Assert.False(cfg.AutoDialogue.SkipNewSpeciesPopup);
         Assert.False(cfg.General.AutoStartCapture);
     }
 
@@ -90,6 +90,7 @@ public sealed class AutoDialogueAndCapturePolicyTest
         Assert.Equal(0, clickCount);
 
         // Enable -> clicks up to MaxConsecutiveClicks (3), then backs off
+        config.Config.AutoDialogue.SkipNewSpeciesPopup = true;
         trigger.IsEnabled = true;
         for (int i = 0; i < 6; i++)
         {
@@ -106,5 +107,35 @@ public sealed class AutoDialogueAndCapturePolicyTest
             trigger.OnCapture(content);
         }
         Assert.Equal(4, clickCount);
+    }
+
+    [Fact]
+    public void CollectiblePopupDetector_DetectsBothStackedLeftRows()
+    {
+        using var frame = new Mat(1080, 1920, MatType.CV_8UC3, new Scalar(220, 220, 220));
+        foreach (var slotRoi in CollectiblePopupDetector.SlotRois)
+        {
+            var r = slotRoi.ToPixelRect(1920, 1080);
+            // Dark translucent pill background
+            Cv2.Rectangle(frame, new Rect(r.X, r.Y, r.Width, r.Height), new Scalar(45, 50, 55), thickness: -1);
+            // Bright white text strokes inside the text band (y+24..y+58 in 336x75 normalized coords)
+            int textY = r.Y + (int)Math.Round(r.Height * 0.42);
+            int textX = r.X + (int)Math.Round(r.Width * 0.26);
+            for (int c = 0; c < 5; c++)
+            {
+                Cv2.Rectangle(frame, new Rect(textX + c * 22, textY, 16, 20), new Scalar(245, 245, 245), thickness: 2);
+                Cv2.Line(frame, new OpenCvSharp.Point(textX + c * 22 + 3, textY + 10),
+                    new OpenCvSharp.Point(textX + c * 22 + 13, textY + 10), new Scalar(245, 245, 245), 2);
+            }
+        }
+
+        var result = CollectiblePopupDetector.Detect(frame);
+
+        Assert.True(result.HasPopup);
+        Assert.NotNull(result.Slots);
+        Assert.Equal(2, result.Slots!.Count);
+        Assert.True(result.Slots[0].HasPopup);
+        Assert.True(result.Slots[1].HasPopup);
+        Assert.True(result.Slots[1].TextRect.Y > result.Slots[0].TextRect.Y);
     }
 }
