@@ -96,7 +96,7 @@ public sealed class LiveAutoFlowerService : IAutoFlowerService, IDisposable
 
             _cts = new CancellationTokenSource();
             _isRunning = true;
-            _statusText = "实时花卉检测运行中（flower_v1 · 纯只读画框，无键鼠输入）";
+            _statusText = "实时花卉检测运行中（flower_v2 · 纯只读画框，无键鼠输入）";
             NotifyStateChanged();
 
             var token = _cts.Token;
@@ -253,7 +253,7 @@ public sealed class LiveAutoFlowerService : IAutoFlowerService, IDisposable
                 var previewBmp = AutomationFrameHelper.ToPreviewBitmapSource(frame, maxWidth: 960);
                 string strip = detector.IsAvailable
                     ? $"LIVE · {frame.Width}×{frame.Height} · 盛开:{bloom} / 花苞:{bud} / 花苗:{seedling} · {emaMs:F1}ms ({provider})"
-                    : "未找到 Assets/Models/Yolo/flower_v1.onnx";
+                    : "未找到 Assets/Models/Yolo/flower_v2.onnx";
                 string asciiLine = $"Bloom={bloom} Bud={bud} Seedling={seedling} Provider={provider} {emaMs:F1}ms";
 
                 string sig = $"{bloom}|{bud}|{seedling}";
@@ -272,7 +272,7 @@ public sealed class LiveAutoFlowerService : IAutoFlowerService, IDisposable
                     _previewSnapshot = new VisionPreviewSnapshot(
                         $"实时花卉识别画框预览 ({frame.Width}×{frame.Height})",
                         strip,
-                        $"flower_v1.onnx (960px · 盛开/花苞/花苗) · 平均耗时 {emaMs:F1}ms",
+                        $"flower_v2.onnx (960px · 盛开/花苞/花苗 mAP50 80.7%) · 平均耗时 {emaMs:F1}ms",
                         boxes,
                         previewBmp);
                 }

@@ -14,7 +14,7 @@ namespace BetterPetitPlanet.GameTask.Common;
 
 /// <summary>
 /// Live YOLO perception service for Tree / Mining / Flower / Crop Farm page.
-/// Dynamically runs tree_v1.onnx, flower_v1.onnx, or general_v1.onnx (ore_node) based on the active sub-mode,
+/// Dynamically runs tree_v2.onnx, flower_v2.onnx, or general_v1.onnx (ore_node) based on the active sub-mode,
 /// rendering real-time DirectML bounding boxes in VisionPreviewPanel (read-only preview, zero input injection).
 /// </summary>
 public sealed class LiveTreeFlowerFarmService : ITreeFlowerFarmService, IDisposable
@@ -43,7 +43,7 @@ public sealed class LiveTreeFlowerFarmService : ITreeFlowerFarmService, IDisposa
     private bool _dedupAndEscUnstuckEnabled = true;
     private bool _flowerBatchWateringEnabled = true;
     private bool _cropHarvestWhitelistEnabled = true;
-    private string _statusText = "就绪 · 已接入 tree_v1 / flower_v1 / general_v1 DirectML 模型，点击「启动实时预览」查看实机画框";
+    private string _statusText = "就绪 · 已接入 tree_v2 / flower_v2 / general_v1 DirectML 模型，点击「启动实时预览」查看实机画框";
     private string _detectionSummaryText = "待机";
     private VisionPreviewSnapshot _previewSnapshot;
     private Mat? _lastFrameClone;
@@ -65,8 +65,8 @@ public sealed class LiveTreeFlowerFarmService : ITreeFlowerFarmService, IDisposa
 
     public string ActiveModelBadge => ResolveModelSpec(_activeSubMode) switch
     {
-        var spec when spec.Kind == YoloModelKind.Tree => "tree_v1 · 640px · DirectML",
-        var spec when spec.Kind == YoloModelKind.Flower => "flower_v1 · 960px · DirectML",
+        var spec when spec.Kind == YoloModelKind.Tree => "tree_v2 · 640px · DirectML",
+        var spec when spec.Kind == YoloModelKind.Flower => "flower_v2 · 960px · DirectML",
         _ => "general_v1 (矿石) · 640px · DirectML"
     };
 
@@ -389,7 +389,7 @@ public sealed class LiveTreeFlowerFarmService : ITreeFlowerFarmService, IDisposa
         return new VisionPreviewSnapshot(
             $"实时 YOLO 画框预览 ({_activeSubMode})",
             $"待机 · 当前绑定模型 {spec.FileName} ({spec.InputSize}px · DirectML)",
-            "切换上方模式芯片将自动切换对应 YOLO 模型（砍树→tree_v1，收花/农田→flower_v1，挖矿→general_v1）",
+            "切换上方模式芯片将自动切换对应 YOLO 模型（砍树→tree_v2，收花/农田→flower_v2，挖矿→general_v1）",
             Array.Empty<VisionOverlayBox>());
     }
 

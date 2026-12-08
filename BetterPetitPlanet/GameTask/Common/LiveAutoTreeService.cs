@@ -91,7 +91,7 @@ public sealed class LiveAutoTreeService : IAutoTreeService, IDisposable
 
             _cts = new CancellationTokenSource();
             _isRunning = true;
-            _statusText = "实时树木检测运行中（tree_v1 · 纯只读画框，无键鼠输入）";
+            _statusText = "实时树木检测运行中（tree_v2 · 纯只读画框，无键鼠输入）";
             NotifyStateChanged();
 
             var token = _cts.Token;
@@ -217,27 +217,35 @@ public sealed class LiveAutoTreeService : IAutoTreeService, IDisposable
 
                 var detector = _yoloModels.GetOrLoad(YoloModelKind.Tree);
                 var boxes = new List<VisionOverlayBox>();
-                int count = 0;
+                int mature = 0;
+                int medium = 0;
+                int bamboo = 0;
+                int cactus = 0;
                 string provider = detector.ExecutionProviderName;
 
                 if (detector.IsAvailable)
                 {
                     var dets = detector.Detect(frame);
-                    count = dets.Count;
                     for (int i = 0; i < dets.Count; i++)
                     {
-                        boxes.Add(dets[i].ToOverlayBox("tree", i + 1));
+                        var d = dets[i];
+                        if (d.Key == "tree_mature") mature++;
+                        else if (d.Key == "tree_medium") medium++;
+                        else if (d.Key == "bamboo") bamboo++;
+                        else if (d.Key == "cactus") cactus++;
+                        boxes.Add(d.ToOverlayBox("tree", i + 1));
                     }
                 }
 
+                int count = mature + bamboo + cactus;
                 double elapsedMs = Math.Max(0.1, sw.ElapsedMilliseconds - t0);
                 emaMs = emaMs <= 0 ? elapsedMs : emaMs * 0.8 + elapsedMs * 0.2;
 
                 var previewBmp = AutomationFrameHelper.ToPreviewBitmapSource(frame, maxWidth: 960);
                 string strip = detector.IsAvailable
-                    ? $"LIVE · {frame.Width}×{frame.Height} · 检测到树木: {count} 棵 · {emaMs:F1}ms ({provider})"
-                    : "未找到 Assets/Models/Yolo/tree_v1.onnx";
-                string asciiLine = $"TreeCount={count} Provider={provider} {emaMs:F1}ms";
+                    ? $"LIVE · {frame.Width}×{frame.Height} · 可砍:{count} (大树:{mature}/竹:{bamboo}/仙人掌:{cactus}) · 中树:{medium} · {emaMs:F1}ms ({provider})"
+                    : "未找到 Assets/Models/Yolo/tree_v2.onnx";
+                string asciiLine = $"Choppable={count} Mature={mature} Bamboo={bamboo} Cactus={cactus} Medium={medium} Provider={provider} {emaMs:F1}ms";
 
                 if (count != lastLoggedCount)
                 {
@@ -254,7 +262,7 @@ public sealed class LiveAutoTreeService : IAutoTreeService, IDisposable
                     _previewSnapshot = new VisionPreviewSnapshot(
                         $"实时树木识别画框预览 ({frame.Width}×{frame.Height})",
                         strip,
-                        $"tree_v1.onnx (640px · mAP50 94.8%) · 平均耗时 {emaMs:F1}ms",
+                        $"tree_v2.onnx (640px · 4类 mAP50 93.3%) · 平均耗时 {emaMs:F1}ms",
                         boxes,
                         previewBmp);
                 }

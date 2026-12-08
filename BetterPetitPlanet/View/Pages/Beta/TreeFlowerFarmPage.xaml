@@ -38,17 +38,17 @@
             <!-- Mode Selector Chips -->
             <WrapPanel Margin="0,0,0,12">
                 <ui:Button Margin="0,0,8,6" Command="{Binding SelectSubModeCommand}"
-                           CommandParameter="砍树 / 摇果" Content="砍树 / 摇果 (tree_v1)" />
+                           CommandParameter="砍树 / 摇果" Content="砍树 / 摇果 (tree_v2)" />
                 <ui:Button Margin="0,0,8,6" Command="{Binding SelectSubModeCommand}"
                            CommandParameter="挖矿 (T11)" Content="挖矿 (general_v1)" />
                 <ui:Button Margin="0,0,8,6" Command="{Binding SelectSubModeCommand}"
-                           CommandParameter="收花与浇水 (petit_tree_flower)" Content="收花与浇水 (flower_v1)" />
+                           CommandParameter="收花与浇水 (petit_tree_flower)" Content="收花与浇水 (flower_v2)" />
                 <ui:Button Margin="0,0,0,6" Command="{Binding SelectSubModeCommand}"
-                           CommandParameter="农田收菜 (3×3 丰硕/奇异)" Content="农田收菜 (flower_v1)" />
+                           CommandParameter="农田收菜 (3×3 丰硕/奇异)" Content="农田收菜 (flower_v2)" />
             </WrapPanel>
 
             <controls:BetaBannerBar Message="{Binding StatusMessage}"
-                                    ContractHint="当前为纯只读 YOLO 实时画框预览（砍树→tree_v1 / 花田与农田→flower_v1 / 挖矿→general_v1），自动化键鼠执行待实机复核后接入"
+                                    ContractHint="当前为纯只读 YOLO 实时画框预览（砍树→tree_v2 / 花田与农田→flower_v2 / 挖矿→general_v1），自动化键鼠执行待实机复核后接入"
                                     StatusBadge="{Binding ActiveSubMode}" />
 
             <Grid>

@@ -86,16 +86,19 @@ public static class YoloModelCatalog
 
     public static readonly YoloModelSpec Tree = new(
         YoloModelKind.Tree,
-        "tree_v1",
-        "tree_v1.onnx",
+        "tree_v2",
+        "tree_v2.onnx",
         "yolo_tree",
-        "YOLO · 树木检测 (tree_v1)",
-        "640px · 1类：树木目标定位，供自动砍树与路线规划测试（mAP50 94.8%）",
+        "YOLO · 树木/竹子/仙人掌 (tree_v2)",
+        "640px · 4类：成熟大树 / 二级中树 / 竹子 / 仙人掌（mAP50 93.3% · mAP50-95 76.5%）",
         640,
         0.45f,
         0.45f,
         [
-            new(0, "tree", "树木", "#22C55E")
+            new(0, "tree_mature", "成熟大树", "#22C55E"),
+            new(1, "tree_medium", "二级中树", "#F59E0B", IsDashed: true),
+            new(2, "bamboo", "竹子", "#10B981"),
+            new(3, "cactus", "仙人掌", "#84CC16")
         ]);
 
     public static readonly YoloModelSpec UiState = new(
@@ -119,11 +122,11 @@ public static class YoloModelCatalog
 
     public static readonly YoloModelSpec Flower = new(
         YoloModelKind.Flower,
-        "flower_v1",
-        "flower_v1.onnx",
+        "flower_v2",
+        "flower_v2.onnx",
         "yolo_flower",
-        "YOLO · 花卉与农作物 (flower_v1)",
-        "960px · 4类：花苗 / 花苞 / 盛开花卉 / 农作物，三阶段密集花田识别（mAP50 75.6%）",
+        "YOLO · 花卉与农作物 (flower_v2)",
+        "960px · 4类：花苗 / 花苞 / 盛开花卉 / 农作物，全时段花田识别（mAP50 80.7%）",
         960,
         0.35f,
         0.45f,
