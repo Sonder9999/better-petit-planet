@@ -70,73 +70,62 @@
                     </ItemsControl.ItemsPanel>
                     <ItemsControl.ItemTemplate>
                         <DataTemplate>
-                            <Button Height="264"
-                                    Padding="0"
-                                    Background="Transparent"
-                                    BorderThickness="0"
-                                    Cursor="Hand"
-                                    HorizontalContentAlignment="Stretch"
-                                    VerticalContentAlignment="Stretch"
+                            <Button Height="268"
+                                    Style="{StaticResource NeighborCardButtonStyle}"
                                     Command="{Binding DataContext.OpenDetailCommand, RelativeSource={RelativeSource AncestorType=Page}}"
                                     CommandParameter="{Binding}">
-                                <Border CornerRadius="18"
-                                        ClipToBounds="True"
-                                        Background="#4A463E"
-                                        BorderBrush="{DynamicResource PetitBorderBrush}"
-                                        BorderThickness="1">
-                                    <Grid>
-                                        <!-- 角色立绘 -->
-                                        <Image Margin="4,18,4,36"
-                                               Stretch="Uniform"
-                                               RenderOptions.BitmapScalingMode="HighQuality"
-                                               conv:RemoteImageHelper.SourceUrl="{Binding ArtUrl}" />
+                                <Grid>
+                                    <!-- 角色立绘 -->
+                                    <Image Margin="4,18,4,36"
+                                           Stretch="Uniform"
+                                           RenderOptions.BitmapScalingMode="HighQuality"
+                                           conv:RemoteImageHelper.SourceUrl="{Binding ArtUrl}" />
 
-                                        <!-- 底部渐变遮罩 -->
-                                        <Border VerticalAlignment="Bottom" Height="106" CornerRadius="0,0,17,17">
-                                            <Border.Background>
-                                                <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
-                                                    <GradientStop Color="#00231F1C" Offset="0" />
-                                                    <GradientStop Color="#CC26221D" Offset="0.55" />
-                                                    <GradientStop Color="#F2231F1C" Offset="1" />
-                                                </LinearGradientBrush>
-                                            </Border.Background>
-                                        </Border>
+                                    <!-- 底部渐变遮罩 -->
+                                    <Border VerticalAlignment="Bottom" Height="106" CornerRadius="0,0,17,17">
+                                        <Border.Background>
+                                            <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                                                <GradientStop Color="#00231F1C" Offset="0" />
+                                                <GradientStop Color="#CC26221D" Offset="0.55" />
+                                                <GradientStop Color="#F2231F1C" Offset="1" />
+                                            </LinearGradientBrush>
+                                        </Border.Background>
+                                    </Border>
 
-                                        <!-- 左上角金色生日胶囊 -->
-                                        <Border HorizontalAlignment="Left"
-                                                VerticalAlignment="Top"
-                                                Margin="10,10,0,0"
-                                                Padding="9,3.5"
-                                                Background="#F4C85D"
-                                                CornerRadius="12"
-                                                Visibility="{Binding Birthday, Converter={StaticResource StrVis}}">
-                                            <TextBlock FontSize="11"
-                                                       FontWeight="Bold"
-                                                       Foreground="#3B332D"
-                                                       Text="{Binding Birthday}" />
-                                        </Border>
+                                    <!-- 左上角金色生日胶囊 -->
+                                    <Border HorizontalAlignment="Left"
+                                            VerticalAlignment="Top"
+                                            Margin="10,10,0,0"
+                                            Padding="9,3.5"
+                                            Background="#F4C85D"
+                                            CornerRadius="12"
+                                            Visibility="{Binding Birthday, Converter={StaticResource StrVis}}">
+                                        <TextBlock FontSize="11"
+                                                   FontWeight="Bold"
+                                                   Foreground="#3B332D"
+                                                   Text="{Binding Birthday}" />
+                                    </Border>
 
-                                        <!-- 左下角名字/昵称/星球 -->
-                                        <StackPanel VerticalAlignment="Bottom" Margin="12,0,12,12">
-                                            <TextBlock FontSize="17"
-                                                       FontWeight="Bold"
-                                                       Foreground="#FAF7EC"
-                                                       Text="{Binding Name}" />
-                                            <TextBlock Margin="0,1,0,0"
-                                                       FontSize="11.5"
-                                                       FontWeight="SemiBold"
-                                                       Foreground="#F4C85D"
-                                                       Text="{Binding Nickname}"
-                                                       Visibility="{Binding Nickname, Converter={StaticResource StrVis}}" />
-                                            <TextBlock Margin="0,3,0,0"
-                                                       FontSize="11"
-                                                       Foreground="#D5CEC2"
-                                                       Text="{Binding Planet, StringFormat='● {0}'}"
-                                                       TextTrimming="CharacterEllipsis"
-                                                       Visibility="{Binding Planet, Converter={StaticResource StrVis}}" />
-                                        </StackPanel>
-                                    </Grid>
-                                </Border>
+                                    <!-- 左下角名字/昵称/星球 -->
+                                    <StackPanel VerticalAlignment="Bottom" Margin="12,0,12,12">
+                                        <TextBlock FontSize="17"
+                                                   FontWeight="Bold"
+                                                   Foreground="#FAF7EC"
+                                                   Text="{Binding Name}" />
+                                        <TextBlock Margin="0,1,0,0"
+                                                   FontSize="11.5"
+                                                   FontWeight="SemiBold"
+                                                   Foreground="#F4C85D"
+                                                   Text="{Binding Nickname}"
+                                                   Visibility="{Binding Nickname, Converter={StaticResource StrVis}}" />
+                                        <TextBlock Margin="0,3,0,0"
+                                                   FontSize="11"
+                                                   Foreground="#D5CEC2"
+                                                   Text="{Binding Planet, StringFormat='● {0}'}"
+                                                   TextTrimming="CharacterEllipsis"
+                                                   Visibility="{Binding Planet, Converter={StaticResource StrVis}}" />
+                                    </StackPanel>
+                                </Grid>
                             </Button>
                         </DataTemplate>
                     </ItemsControl.ItemTemplate>

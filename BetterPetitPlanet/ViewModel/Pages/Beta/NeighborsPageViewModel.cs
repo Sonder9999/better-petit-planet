@@ -77,14 +77,14 @@ public partial class NeighborsPageViewModel : ObservableObject
         }
     }
 
-    [RelayCommand]
+    [RelayCommand(AllowConcurrentExecutions = true)]
     private async Task OpenDetailAsync(GametaNeighborSummary? summary)
     {
         if (summary is null) return;
         await OpenDetailBySlugAsync(summary.Slug);
     }
 
-    [RelayCommand]
+    [RelayCommand(AllowConcurrentExecutions = true)]
     private async Task OpenDetailBySlugAsync(string? slug)
     {
         if (string.IsNullOrWhiteSpace(slug)) return;

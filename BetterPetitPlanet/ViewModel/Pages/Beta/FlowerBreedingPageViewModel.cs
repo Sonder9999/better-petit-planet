@@ -62,7 +62,11 @@ public partial class FlowerBreedingPageViewModel : ObservableObject
         try
         {
             var catalog = await _wikiService.GetFlowerBreedingAsync(forceRefresh);
-            _allGroups = catalog.Groups;
+            // 按花名字数升序排列（先 2 字、再 3 字、再多字），避免长短交错
+            _allGroups = catalog.Groups
+                .OrderBy(g => g.ShortName.Length)
+                .ThenBy(g => g.ShortName, StringComparer.CurrentCulture)
+                .ToList();
             if (!string.IsNullOrWhiteSpace(catalog.Subtitle))
             {
                 Subtitle = catalog.Subtitle;
@@ -72,11 +76,11 @@ public partial class FlowerBreedingPageViewModel : ObservableObject
             FilterTabs.Add(new FlowerFilterTabViewModel
             {
                 Slug = string.Empty,
-                Label = $"全部鲜花 ({catalog.Groups.Count})",
+                Label = $"全部鲜花 ({_allGroups.Count})",
                 IsSelected = string.IsNullOrEmpty(SelectedSlug)
             });
 
-            foreach (var g in catalog.Groups)
+            foreach (var g in _allGroups)
             {
                 FilterTabs.Add(new FlowerFilterTabViewModel
                 {

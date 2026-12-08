@@ -242,10 +242,10 @@ public partial class RecipesPageViewModel : ObservableObject
         ApplyFilter();
     }
 
-    [RelayCommand]
+    [RelayCommand(AllowConcurrentExecutions = true)]
     private async Task OpenDetailAsync(RecipeCardViewModel? card)
     {
-        if (card is null) return;
+        if (card is null || IsDetailLoading) return;
         await OpenDetailBySummaryAsync(card.Summary);
     }
 
