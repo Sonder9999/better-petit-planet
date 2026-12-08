@@ -156,6 +156,9 @@ public partial class StarfriendMarketPageViewModel : ObservableObject
     [ObservableProperty]
     private string _statusMessage = string.Empty;
 
+    public bool HasStatusMessage => !string.IsNullOrWhiteSpace(StatusMessage);
+    public bool IsStatusBannerVisible => !IsScanning && HasStatusMessage;
+
     [ObservableProperty]
     private bool _isLoading;
 
@@ -296,11 +299,7 @@ public partial class StarfriendMarketPageViewModel : ObservableObject
             }
             else
             {
-                PlayerSummary = "未连接账号";
-                PlayerTooltip = string.Empty;
-                PlayerInitial = "星";
-                MyVisitCode = string.Empty;
-                PlayerAvatar = null;
+                ResetPlayerState();
             }
 
             ApplyMyCrops(home.MyCrops);
@@ -355,6 +354,18 @@ public partial class StarfriendMarketPageViewModel : ObservableObject
         {
             int filterId = SelectedFilter?.ItemId ?? 0;
             var batch = await _marketService.GetMarketListAsync(SelectedBoard, filterId);
+
+            if (SyncAuthStateFromService(batch.ErrorMessage))
+            {
+                return;
+            }
+
+            if (!string.IsNullOrWhiteSpace(batch.ErrorMessage))
+            {
+                StatusMessage = $"刷新失败：{batch.ErrorMessage}";
+                return;
+            }
+
             if (batch.RefreshEndUnix > 0)
             {
                 _activeRefreshEndUnix = batch.RefreshEndUnix;
@@ -409,8 +420,28 @@ public partial class StarfriendMarketPageViewModel : ObservableObject
                 progress,
                 _scanCts.Token);
 
-            ApplyListings(ranked);
-            StatusMessage = string.Empty;
+            if (SyncAuthStateFromService(_marketService.LastErrorMessage))
+            {
+                return;
+            }
+
+            string? scanError = _marketService.LastErrorMessage;
+            if (ranked.Count > 0)
+            {
+                ApplyListings(ranked);
+                StatusMessage = string.IsNullOrWhiteSpace(scanError)
+                    ? string.Empty
+                    : $"扫描中途中断（已保留已扫结果）：{scanError}";
+            }
+            else if (!string.IsNullOrWhiteSpace(scanError))
+            {
+                StatusMessage = $"扫描失败：{scanError}";
+            }
+            else
+            {
+                ApplyListings(ranked);
+                StatusMessage = string.Empty;
+            }
         }
         catch (OperationCanceledException)
         {
@@ -552,6 +583,12 @@ public partial class StarfriendMarketPageViewModel : ObservableObject
         try
         {
             var outcome = await _marketService.PublishMyMarketAsync(MarketBoardType.Crop, ShareWithVisitCode);
+            if (SyncAuthStateFromService(outcome.Message))
+            {
+                ShareStatusMessage = string.Empty;
+                return;
+            }
+
             ShareStatusMessage = outcome.Message ?? (outcome.Success ? "已成功分享今日菜市" : "分享失败，请稍后重试");
             if (outcome.Success && _configService is not null && _activeRefreshEndUnix > 0)
             {
@@ -592,6 +629,11 @@ public partial class StarfriendMarketPageViewModel : ObservableObject
         try
         {
             var outcome = await _marketService.PublishMyMarketAsync(MarketBoardType.Crop, ShareWithVisitCode);
+            if (SyncAuthStateFromService(outcome.Message))
+            {
+                return;
+            }
+
             if (outcome.Success)
             {
                 if (_configService is not null)
@@ -658,6 +700,53 @@ public partial class StarfriendMarketPageViewModel : ObservableObject
     partial void OnShareStatusMessageChanged(string value)
     {
         OnPropertyChanged(nameof(HasShareStatus));
+    }
+
+    partial void OnStatusMessageChanged(string value)
+    {
+        OnPropertyChanged(nameof(HasStatusMessage));
+        OnPropertyChanged(nameof(IsStatusBannerVisible));
+    }
+
+    partial void OnIsScanningChanged(bool value)
+    {
+        OnPropertyChanged(nameof(IsStatusBannerVisible));
+    }
+
+    private void ResetPlayerState()
+    {
+        PlayerSummary = "未连接账号";
+        PlayerTooltip = string.Empty;
+        PlayerInitial = "星";
+        MyVisitCode = string.Empty;
+        PlayerAvatar = null;
+    }
+
+    private bool SyncAuthStateFromService(string? errorMessage = null)
+    {
+        var serviceAuthState = _marketService.AuthState;
+        if (serviceAuthState is not (MarketAuthState.Expired or MarketAuthState.MissingCookie))
+        {
+            return false;
+        }
+
+        AuthState = serviceAuthState;
+        ResetPlayerState();
+        Listings.Clear();
+        TopThreeListings.Clear();
+        MyCrops.Clear();
+
+        string? resolvedError = !string.IsNullOrWhiteSpace(errorMessage)
+            ? errorMessage
+            : _marketService.LastErrorMessage;
+        StatusMessage = !string.IsNullOrWhiteSpace(resolvedError)
+            ? resolvedError
+            : (serviceAuthState == MarketAuthState.Expired
+                ? "米游社登录态已过期，请重新扫码登录"
+                : "未配置登录态");
+
+        NotifyStateFlags();
+        return true;
     }
 
     partial void OnSelectedBoardChanged(MarketBoardType value)

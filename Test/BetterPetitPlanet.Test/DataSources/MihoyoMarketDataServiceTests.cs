@@ -7,6 +7,8 @@ using System.Net.Http;
 using System.Threading.Tasks;
 using BetterPetitPlanet.Core.DataSources.Contracts;
 using BetterPetitPlanet.Core.DataSources.Mihoyo;
+using BetterPetitPlanet.ViewModel.Pages;
+using Microsoft.Extensions.Logging;
 using Xunit;
 
 namespace BetterPetitPlanet.Test.DataSources;
@@ -265,10 +267,122 @@ public sealed class MihoyoMarketDataServiceTests
         }
     }
 
+    [Fact]
+    public async Task GetMarketListAsync_LogsWarningAndExposesError_WhenRetcodeIsAuthExpiredOrRateLimited()
+    {
+        var logger = new ListLogger<MihoyoMarketDataService>();
+        int callCount = 0;
+        var handler = new TestHttpMessageHandler(_ =>
+        {
+            callCount++;
+            return callCount == 1
+                ? TestHttpMessageHandler.JsonResponse("""{"retcode":-500001,"message":"请求过于频繁，请稍后再试","data":null}""")
+                : TestHttpMessageHandler.JsonResponse(SanitizedHarFixtures.MihoyoAuthExpired);
+        });
+
+        using var http = new HttpClient(handler);
+        var cookieProvider = new StaticMihoyoCookieProvider("cookie_token_v2=demo_token");
+        using var service = new MihoyoMarketDataService(cookieProvider, FastTestOptions(), http, logger);
+
+        var rateLimited = await service.GetMarketListAsync(MarketBoardType.Crop);
+        Assert.Empty(rateLimited.Entries);
+        Assert.Contains("-500001", rateLimited.ErrorMessage);
+        Assert.Equal(rateLimited.ErrorMessage, service.LastErrorMessage);
+        Assert.NotEqual(MarketAuthState.Expired, service.AuthState);
+        Assert.Contains(logger.Entries, e => e.Level == LogLevel.Warning && e.Message.Contains("-500001"));
+
+        var expired = await service.GetMarketListAsync(MarketBoardType.Crop);
+        Assert.Empty(expired.Entries);
+        Assert.Contains("-100", expired.ErrorMessage);
+        Assert.Equal(MarketAuthState.Expired, service.AuthState);
+        Assert.Contains(logger.Entries, e => e.Level == LogLevel.Warning && e.Message.Contains("-100"));
+    }
+
+    [Fact]
+    public async Task ScanTopPricesAsync_StopsEarlyOnNonAuthError_AndPreservesPreviousBatches()
+    {
+        int callCount = 0;
+        var handler = new TestHttpMessageHandler(_ =>
+        {
+            callCount++;
+            return callCount == 1
+                ? TestHttpMessageHandler.JsonResponse(SanitizedHarFixtures.MihoyoMarketListCropBatch1)
+                : TestHttpMessageHandler.JsonResponse("""{"retcode":-500001,"message":"触发限流","data":null}""");
+        });
+
+        using var http = new HttpClient(handler);
+        var cookieProvider = new StaticMihoyoCookieProvider("cookie_token_v2=demo_token");
+        using var service = new MihoyoMarketDataService(cookieProvider, FastTestOptions(), http);
+
+        var ranked = await service.ScanTopPricesAsync(MarketBoardType.Crop, 120082, maxBatches: 5);
+
+        Assert.Equal(2, callCount);
+        Assert.Single(ranked);
+        Assert.Contains("-500001", service.LastErrorMessage);
+    }
+
+    [Fact]
+    public async Task ViewModel_SyncsExpiredAuthStateAndClearsPlayerInfo_WhenScanHitsAuthExpired()
+    {
+        int listCalls = 0;
+        var handler = new TestHttpMessageHandler(req =>
+        {
+            string url = req.RequestUri!.ToString();
+            if (url.Contains("/common/badge/v1/login/info", StringComparison.Ordinal))
+            {
+                return TestHttpMessageHandler.JsonResponse(SanitizedHarFixtures.MihoyoLoginInfoOk);
+            }
+            if (url.Contains("/event/hyg_wet_market/shop/home", StringComparison.Ordinal))
+            {
+                return TestHttpMessageHandler.JsonResponse(SanitizedHarFixtures.MihoyoShopHomeOk);
+            }
+            if (url.Contains("/event/hyg_wet_market/market/filter_options", StringComparison.Ordinal))
+            {
+                return TestHttpMessageHandler.JsonResponse(SanitizedHarFixtures.MihoyoFilterOptionsCropPage2);
+            }
+
+            listCalls++;
+            return listCalls == 1
+                ? TestHttpMessageHandler.JsonResponse(SanitizedHarFixtures.MihoyoMarketListCropBatch1)
+                : TestHttpMessageHandler.JsonResponse(SanitizedHarFixtures.MihoyoAuthExpired);
+        });
+
+        using var http = new HttpClient(handler);
+        var cookieProvider = new StaticMihoyoCookieProvider("cookie_token_v2=demo_token");
+        using var service = new MihoyoMarketDataService(cookieProvider, FastTestOptions(), http);
+        var vm = new StarfriendMarketPageViewModel(service);
+
+        await vm.EnsureInitializedAsync();
+        Assert.Equal(MarketAuthState.Authenticated, vm.AuthState);
+        Assert.Contains("星友测试号", vm.PlayerSummary);
+        Assert.NotEmpty(vm.Listings);
+
+        await vm.ScanTopPricesCommand.ExecuteAsync(null);
+
+        Assert.Equal(MarketAuthState.Expired, vm.AuthState);
+        Assert.False(vm.IsAuthenticated);
+        Assert.True(vm.IsAuthRequired);
+        Assert.Equal("未连接账号", vm.PlayerSummary);
+        Assert.Empty(vm.Listings);
+        Assert.Contains("-100", vm.StatusMessage);
+        Assert.True(vm.IsStatusBannerVisible);
+    }
+
     private sealed class SyncProgress : IProgress<int>
     {
         private readonly Action<int> _callback;
         public SyncProgress(Action<int> callback) => _callback = callback;
         public void Report(int value) => _callback(value);
+    }
+
+    private sealed class ListLogger<T> : ILogger<T>
+    {
+        public List<(LogLevel Level, string Message)> Entries { get; } = [];
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public bool IsEnabled(LogLevel logLevel) => true;
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+        {
+            Entries.Add((logLevel, formatter(state, exception)));
+        }
     }
 }

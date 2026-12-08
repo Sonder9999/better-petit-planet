@@ -8,6 +8,7 @@ namespace BetterPetitPlanet.Core.DataSources.Contracts;
 public interface IMarketDataService
 {
     MarketAuthState AuthState { get; }
+    string? LastErrorMessage => null;
     Task<MarketHomeStatus> GetHomeStatusAsync(CancellationToken ct = default);
     Task<IReadOnlyList<MarketFilterOption>> GetFilterOptionsAsync(MarketBoardType boardType, CancellationToken ct = default);
     Task<MarketBatchResult> GetMarketListAsync(MarketBoardType boardType, int filterItemId = 0, CancellationToken ct = default);

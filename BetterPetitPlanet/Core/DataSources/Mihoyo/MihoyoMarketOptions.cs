@@ -24,8 +24,8 @@ public sealed class MihoyoMarketOptions
     public string? RawCookieHeader { get; set; }
 
     public int FilterPageLimit { get; set; } = 20;
-    public int MinScanDelayMs { get; set; } = 600;
-    public int MaxScanDelayMs { get; set; } = 1000;
+    public int MinScanDelayMs { get; set; } = 900;
+    public int MaxScanDelayMs { get; set; } = 1400;
     public int MaxRetryAttempts { get; set; } = 2;
     public int RetryBaseDelayMs { get; set; } = 500;
     public TimeSpan RequestTimeout { get; set; } = TimeSpan.FromSeconds(15);

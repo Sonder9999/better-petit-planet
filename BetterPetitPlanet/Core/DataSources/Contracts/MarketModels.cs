@@ -62,4 +62,5 @@ public sealed record MarketBatchResult(
     long CurrentBatchId,
     long PreviousBatchId,
     long RefreshEndUnix,
-    int PageSize);
+    int PageSize,
+    string? ErrorMessage = null);

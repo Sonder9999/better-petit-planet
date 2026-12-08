@@ -27,6 +27,7 @@ public sealed class MihoyoMarketDataService : IMarketDataService, IDisposable
     private readonly MihoyoMarketOptions _options;
     private readonly ILogger<MihoyoMarketDataService>? _logger;
     private int _authState = (int)MarketAuthState.Unknown;
+    private string? _lastErrorMessage;
 
     public MihoyoMarketDataService(
         IMihoyoCookieProvider cookieProvider,
@@ -64,18 +65,26 @@ public sealed class MihoyoMarketDataService : IMarketDataService, IDisposable
         private set => Volatile.Write(ref _authState, (int)value);
     }
 
+    public string? LastErrorMessage
+    {
+        get => Volatile.Read(ref _lastErrorMessage);
+        private set => Volatile.Write(ref _lastErrorMessage, value);
+    }
+
     public async Task<MarketHomeStatus> GetHomeStatusAsync(CancellationToken ct = default)
     {
         var cookieResult = await _cookieProvider.GetCookieHeaderAsync(ct).ConfigureAwait(false);
         if (!cookieResult.HasCookie)
         {
+            string err = cookieResult.ErrorMessage ?? "未配置有效的米哈游 Cookie。";
             AuthState = MarketAuthState.MissingCookie;
+            LastErrorMessage = err;
             return new MarketHomeStatus(
                 MarketAuthState.MissingCookie,
                 Player: null,
                 CropCountdown: null,
                 SeedCountdown: null,
-                ErrorMessage: cookieResult.ErrorMessage ?? "未配置有效的米哈游 Cookie。");
+                ErrorMessage: err);
         }
 
         string baseUrl = _options.ApiBaseUrl.TrimEnd('/');
@@ -103,6 +112,7 @@ public sealed class MihoyoMarketDataService : IMarketDataService, IDisposable
         }
 
         AuthState = MarketAuthState.Authenticated;
+        LastErrorMessage = null;
 
         var loginData = loginOutcome.Data;
         var homeData = homeOutcome.Data;
@@ -170,6 +180,7 @@ public sealed class MihoyoMarketDataService : IMarketDataService, IDisposable
 
             if (!outcome.IsSuccess || outcome.Data is null)
             {
+                LastErrorMessage = outcome.ErrorMessage;
                 if (outcome.IsAuthExpired)
                 {
                     AuthState = MarketAuthState.Expired;
@@ -179,6 +190,7 @@ public sealed class MihoyoMarketDataService : IMarketDataService, IDisposable
             }
 
             AuthState = MarketAuthState.Authenticated;
+            LastErrorMessage = null;
 
             foreach (var item in outcome.Data.Items)
             {
@@ -216,8 +228,10 @@ public sealed class MihoyoMarketDataService : IMarketDataService, IDisposable
         var cookieResult = await _cookieProvider.GetCookieHeaderAsync(ct).ConfigureAwait(false);
         if (!cookieResult.HasCookie)
         {
+            string err = cookieResult.ErrorMessage ?? "未配置有效的米哈游 Cookie。";
             AuthState = MarketAuthState.MissingCookie;
-            return EmptyBatchResult();
+            LastErrorMessage = err;
+            return EmptyBatchResult(err);
         }
 
         string typeParam = boardType == MarketBoardType.Crop ? "Crop" : "Seed";
@@ -230,15 +244,18 @@ public sealed class MihoyoMarketDataService : IMarketDataService, IDisposable
 
         if (!outcome.IsSuccess || outcome.Data is null)
         {
+            string err = outcome.ErrorMessage ?? "获取市集列表失败。";
+            LastErrorMessage = err;
             if (outcome.IsAuthExpired)
             {
                 AuthState = MarketAuthState.Expired;
             }
 
-            return EmptyBatchResult();
+            return EmptyBatchResult(err);
         }
 
         AuthState = MarketAuthState.Authenticated;
+        LastErrorMessage = null;
 
         var data = outcome.Data;
         var listings = new List<MarketListing>(data.Entries.Count);
@@ -264,6 +281,7 @@ public sealed class MihoyoMarketDataService : IMarketDataService, IDisposable
     {
         int batchLimit = Math.Max(1, maxBatches);
         var byPublishId = new Dictionary<string, MarketListing>(StringComparer.Ordinal);
+        LastErrorMessage = null;
 
         for (int i = 0; i < batchLimit; i++)
         {
@@ -274,6 +292,12 @@ public sealed class MihoyoMarketDataService : IMarketDataService, IDisposable
 
             if (AuthState is MarketAuthState.MissingCookie or MarketAuthState.Expired)
             {
+                break;
+            }
+
+            if (!string.IsNullOrWhiteSpace(batch.ErrorMessage))
+            {
+                // 遇到限流/风控或网络错误时提前中止后续批次，避免持续撞击接口
                 break;
             }
 
@@ -354,28 +378,52 @@ public sealed class MihoyoMarketDataService : IMarketDataService, IDisposable
             string body = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
             if (!response.IsSuccessStatusCode)
             {
-                return new MarketPublishOutcome(false, $"HTTP {(int)response.StatusCode} ({response.ReasonPhrase})");
+                string httpErr = $"HTTP {(int)response.StatusCode} ({response.ReasonPhrase})";
+                if (response.StatusCode == HttpStatusCode.Unauthorized)
+                {
+                    AuthState = MarketAuthState.Expired;
+                }
+
+                LastErrorMessage = httpErr;
+                _logger?.LogWarning(
+                    "好星友市集分享接口 HTTP 失败: status={StatusCode}, url={Url}, body={Body}",
+                    (int)response.StatusCode,
+                    url,
+                    TruncateForLog(body));
+                return new MarketPublishOutcome(false, httpErr);
             }
 
             var envelope = JsonSerializer.Deserialize<MihoyoApiEnvelope<JsonElement>>(body, JsonOptions);
             if (envelope is null)
             {
-                return new MarketPublishOutcome(false, "分享接口返回空响应。");
+                LastErrorMessage = "分享接口返回空响应。";
+                _logger?.LogWarning("好星友市集分享接口返回空响应体: url={Url}", url);
+                return new MarketPublishOutcome(false, LastErrorMessage);
             }
 
             if (envelope.Retcode != 0)
             {
-                if (IsAuthErrorRetcode(envelope.Retcode, envelope.Message))
+                bool isAuthExpired = IsAuthErrorRetcode(envelope.Retcode, envelope.Message);
+                if (isAuthExpired)
                 {
                     AuthState = MarketAuthState.Expired;
                 }
 
                 string msg = string.IsNullOrWhiteSpace(envelope.Message)
                     ? $"分享失败 (retcode={envelope.Retcode})"
-                    : envelope.Message;
+                    : $"{envelope.Message} (retcode={envelope.Retcode})";
+                LastErrorMessage = msg;
+                _logger?.LogWarning(
+                    "好星友市集分享接口返回错误: retcode={Retcode}, message={Message}, isAuthExpired={IsAuthExpired}, url={Url}",
+                    envelope.Retcode,
+                    envelope.Message,
+                    isAuthExpired,
+                    url);
                 return new MarketPublishOutcome(false, msg);
             }
 
+            AuthState = MarketAuthState.Authenticated;
+            LastErrorMessage = null;
             return new MarketPublishOutcome(true, "已成功分享今日菜市");
         }
         catch (OperationCanceledException)
@@ -384,7 +432,9 @@ public sealed class MihoyoMarketDataService : IMarketDataService, IDisposable
         }
         catch (Exception ex)
         {
-            return new MarketPublishOutcome(false, $"分享失败: {ex.Message}");
+            LastErrorMessage = $"分享失败: {ex.Message}";
+            _logger?.LogWarning(ex, "好星友市集分享接口请求异常: url={Url}", url);
+            return new MarketPublishOutcome(false, LastErrorMessage);
         }
     }
 
@@ -448,8 +498,15 @@ public sealed class MihoyoMarketDataService : IMarketDataService, IDisposable
                 string body = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
                 if (!response.IsSuccessStatusCode)
                 {
+                    bool isAuthExpired = response.StatusCode == HttpStatusCode.Unauthorized;
+                    _logger?.LogWarning(
+                        "好星友市集接口 HTTP 失败: status={StatusCode}, isAuthExpired={IsAuthExpired}, url={Url}, body={Body}",
+                        (int)response.StatusCode,
+                        isAuthExpired,
+                        url,
+                        TruncateForLog(body));
                     return ApiCallOutcome<T>.Failure(
-                        isAuthExpired: response.StatusCode == HttpStatusCode.Unauthorized,
+                        isAuthExpired: isAuthExpired,
                         retcode: (int)response.StatusCode,
                         errorMessage: $"HTTP {(int)response.StatusCode} ({response.ReasonPhrase})");
                 }
@@ -457,6 +514,7 @@ public sealed class MihoyoMarketDataService : IMarketDataService, IDisposable
                 var envelope = JsonSerializer.Deserialize<MihoyoApiEnvelope<T>>(body, JsonOptions);
                 if (envelope is null)
                 {
+                    _logger?.LogWarning("好星友市集接口返回空响应体: url={Url}", url);
                     return ApiCallOutcome<T>.Failure(false, -1, "接口返回空响应体。");
                 }
 
@@ -466,6 +524,13 @@ public sealed class MihoyoMarketDataService : IMarketDataService, IDisposable
                     string msg = string.IsNullOrWhiteSpace(envelope.Message)
                         ? $"接口返回错误码 {envelope.Retcode}"
                         : $"{envelope.Message} (retcode={envelope.Retcode})";
+
+                    _logger?.LogWarning(
+                        "好星友市集接口返回错误: retcode={Retcode}, message={Message}, isAuthExpired={IsAuthExpired}, url={Url}",
+                        envelope.Retcode,
+                        envelope.Message,
+                        isAuthExpired,
+                        url);
 
                     return ApiCallOutcome<T>.Failure(isAuthExpired, envelope.Retcode, msg);
                 }
@@ -515,10 +580,12 @@ public sealed class MihoyoMarketDataService : IMarketDataService, IDisposable
             }
             catch (JsonException ex)
             {
+                _logger?.LogWarning(ex, "好星友市集接口 JSON 解析失败: url={Url}", url);
                 return ApiCallOutcome<T>.Failure(false, -1, $"响应 JSON 解析失败: {ex.Message}");
             }
         }
 
+        _logger?.LogWarning(lastException, "好星友市集接口请求在重试后仍失败: url={Url}", url);
         return ApiCallOutcome<T>.Failure(
             isAuthExpired: false,
             retcode: -1,
@@ -529,6 +596,7 @@ public sealed class MihoyoMarketDataService : IMarketDataService, IDisposable
     {
         MarketAuthState state = outcome.IsAuthExpired ? MarketAuthState.Expired : MarketAuthState.Unknown;
         AuthState = state;
+        LastErrorMessage = outcome.ErrorMessage;
         return new MarketHomeStatus(
             state,
             Player: null,
@@ -611,9 +679,20 @@ public sealed class MihoyoMarketDataService : IMarketDataService, IDisposable
             IsStalePeriod: dto.StalePeriod);
     }
 
-    private static MarketBatchResult EmptyBatchResult()
+    private static MarketBatchResult EmptyBatchResult(string? errorMessage = null)
     {
-        return new MarketBatchResult(Array.Empty<MarketListing>(), 0, 0, 0, 0);
+        return new MarketBatchResult(Array.Empty<MarketListing>(), 0, 0, 0, 0, errorMessage);
+    }
+
+    private static string TruncateForLog(string? raw, int maxLength = 240)
+    {
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            return string.Empty;
+        }
+
+        string singleLine = raw.Replace("\r", " ").Replace("\n", " ").Trim();
+        return singleLine.Length <= maxLength ? singleLine : singleLine[..maxLength] + "...";
     }
 
     public void Dispose()
