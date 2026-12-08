@@ -66,6 +66,8 @@ public sealed class MusicGpuPlayfieldControl : HwndHost
     private nint _childHwnd;
     private System.Windows.Controls.ScrollViewer? _parentScrollViewer;
     private bool _isClippedToEmpty;
+    private bool _hasClipRgn;
+    private (int Left, int Top, int Right, int Bottom)? _lastClipRect;
 
     internal MusicGpuRenderer Renderer => _renderer;
     internal GpuOverlayHost? Host => _host;
@@ -77,6 +79,7 @@ public sealed class MusicGpuPlayfieldControl : HwndHost
         Loaded += OnLoaded;
         Unloaded += OnUnloaded;
         LayoutUpdated += OnLayoutUpdated;
+        SizeChanged += (_, _) => _host?.Wake();
     }
 
     private void OnLoaded(object sender, RoutedEventArgs e)
@@ -197,7 +200,12 @@ public sealed class MusicGpuPlayfieldControl : HwndHost
         HookScrollViewer();
         if (_parentScrollViewer == null)
         {
-            NativeWindow.SetWindowRgn(_childHwnd, 0, true);
+            if (_hasClipRgn)
+            {
+                NativeWindow.SetWindowRgn(_childHwnd, 0, true);
+                _hasClipRgn = false;
+                _lastClipRect = null;
+            }
             _isClippedToEmpty = false;
             return;
         }
@@ -224,6 +232,8 @@ public sealed class MusicGpuPlayfieldControl : HwndHost
                     NativeWindow.SetWindowRgn(_childHwnd, emptyRgn, true);
                     NativeWindow.ShowWindow(_childHwnd, 0); // SW_HIDE
                     _isClippedToEmpty = true;
+                    _hasClipRgn = true;
+                    _lastClipRect = (0, 0, 0, 0);
                 }
                 return;
             }
@@ -232,6 +242,8 @@ public sealed class MusicGpuPlayfieldControl : HwndHost
             {
                 NativeWindow.ShowWindow(_childHwnd, 4); // SW_SHOWNOACTIVATE
                 _isClippedToEmpty = false;
+                _lastClipRect = null;
+                _host?.Wake();
             }
 
             Point localTopLeft = _parentScrollViewer.TranslatePoint(controlRectInScrollViewer.TopLeft, this);
@@ -246,16 +258,16 @@ public sealed class MusicGpuPlayfieldControl : HwndHost
             int right = (int)Math.Min(actualWidth * dpiScale, Math.Ceiling(localBottomRight.X * dpiScale));
             int bottom = (int)Math.Min(actualHeight * dpiScale, Math.Ceiling(localBottomRight.Y * dpiScale));
 
-            if (right > left && bottom > top)
+            var nextRect = right > left && bottom > top ? (left, top, right, bottom) : (0, 0, 0, 0);
+            if (_hasClipRgn && _lastClipRect == nextRect)
             {
-                nint rgn = NativeWindow.CreateRectRgn(left, top, right, bottom);
-                NativeWindow.SetWindowRgn(_childHwnd, rgn, true);
+                return;
             }
-            else
-            {
-                nint emptyRgn = NativeWindow.CreateRectRgn(0, 0, 0, 0);
-                NativeWindow.SetWindowRgn(_childHwnd, emptyRgn, true);
-            }
+
+            nint rgn = NativeWindow.CreateRectRgn(nextRect.Item1, nextRect.Item2, nextRect.Item3, nextRect.Item4);
+            NativeWindow.SetWindowRgn(_childHwnd, rgn, true);
+            _hasClipRgn = true;
+            _lastClipRect = nextRect;
         }
         catch
         {
@@ -281,6 +293,9 @@ public sealed class MusicGpuPlayfieldControl : HwndHost
     {
         UnhookScrollViewer();
         _childHwnd = 0;
+        _hasClipRgn = false;
+        _lastClipRect = null;
+        _isClippedToEmpty = false;
         _host?.Dispose();
         _host = null;
         if (hwnd.Handle != 0)

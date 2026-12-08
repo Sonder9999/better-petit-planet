@@ -29,6 +29,11 @@ public interface IGpuOverlayContent : IDisposable
     void OnDeviceCreated(ID2D1DeviceContext context);
     void OnDeviceDestroyed();
     void Render(in GpuOverlayFrame frame);
+    /// <summary>
+    /// True while continuous vsync-paced rendering is required (active playback or fading effects).
+    /// When false and no dirty update is pending, the host sleeps on its wake handle with 0% GPU/CPU usage.
+    /// </summary>
+    bool NeedsContinuousRender => true;
 }
 
 /// <summary>Coordinates are DIPs; MonotonicMs uses the process-wide Stopwatch clock.</summary>

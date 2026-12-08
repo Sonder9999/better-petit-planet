@@ -23,6 +23,30 @@ internal sealed class MusicSpritePixels
         bitmap.CopyPixels(_pixels, _width * 4, 0);
     }
 
+    /// <summary>
+    /// Creates a pre-tinted frozen Pbgra32 BitmapSource once for zero-readback DrawingContext.DrawImage rendering.
+    /// </summary>
+    public BitmapSource CreateTintedBitmap(uint rgbColor)
+    {
+        double tr = ((rgbColor >> 16) & 255) / 255.0;
+        double tg = ((rgbColor >> 8) & 255) / 255.0;
+        double tb = (rgbColor & 255) / 255.0;
+
+        var tinted = new byte[_pixels.Length];
+        for (int i = 0; i < _pixels.Length; i += 4)
+        {
+            tinted[i] = (byte)Math.Clamp(Math.Round(_pixels[i] * tb), 0, 255);
+            tinted[i + 1] = (byte)Math.Clamp(Math.Round(_pixels[i + 1] * tg), 0, 255);
+            tinted[i + 2] = (byte)Math.Clamp(Math.Round(_pixels[i + 2] * tr), 0, 255);
+            tinted[i + 3] = _pixels[i + 3];
+        }
+
+        var wb = new WriteableBitmap(_width, _height, 96, 96, PixelFormats.Pbgra32, null);
+        wb.WritePixels(new System.Windows.Int32Rect(0, 0, _width, _height), tinted, _width * 4, 0);
+        wb.Freeze();
+        return wb;
+    }
+
     public void Blend(byte[] target, int side, HoldParticle particle, HoldParticleStyle style, double scale, double intensity)
     {
         double alpha = Math.Clamp(particle.Alpha * intensity, 0, 1);

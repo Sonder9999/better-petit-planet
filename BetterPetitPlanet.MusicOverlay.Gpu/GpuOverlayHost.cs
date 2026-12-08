@@ -17,6 +17,7 @@ public sealed class GpuOverlayHost : IDisposable
     private volatile bool _visible, _stopping;
     private bool _shown, _contentCreated;
     private int _recreate;
+    private int _dirty = 1;
     private nint _hwnd;
     private Exception? _failure;
     private CompositionDevice? _device;
@@ -51,6 +52,7 @@ public sealed class GpuOverlayHost : IDisposable
     public void RequestDeviceRecreation() { Interlocked.Exchange(ref _recreate, 1); Wake(); }
     public void Wake()
     {
+        Interlocked.Exchange(ref _dirty, 1);
         _wakeEvent.Set();
         if (_externalHwnd == 0)
         {
@@ -91,6 +93,8 @@ public sealed class GpuOverlayHost : IDisposable
             long recreations = 0;
             long lastRenderStartTimestamp = 0;
             long lastPresentReturnTimestamp = 0;
+            int lastRenderedWidth = 0, lastRenderedHeight = 0;
+            float lastRenderedDpi = 0;
             nint wakeHandle = _wakeEvent.SafeWaitHandle.DangerousGetHandle();
             nint[] frameWaitHandles = new nint[2];
             frameWaitHandles[1] = wakeHandle;
@@ -142,9 +146,24 @@ public sealed class GpuOverlayHost : IDisposable
                         _device = new CompositionDevice(hwnd, width, height, dpi);
                         _contentCreated = true;
                         _content.OnDeviceCreated(_device.Context);
+                        Interlocked.Exchange(ref _dirty, 1);
                         recreations++;
                     }
                     _device.Resize(width, height, dpi);
+
+                    if (width != lastRenderedWidth || height != lastRenderedHeight || Math.Abs(dpi - lastRenderedDpi) > 0.01f)
+                    {
+                        Interlocked.Exchange(ref _dirty, 1);
+                    }
+
+                    bool needsRender = _content.NeedsContinuousRender || Volatile.Read(ref _dirty) != 0;
+                    if (!needsRender)
+                    {
+                        lastRenderStartTimestamp = 0;
+                        lastPresentReturnTimestamp = 0;
+                        NativeWindow.WaitForMessages([wakeHandle], uint.MaxValue);
+                        continue;
+                    }
 
                     frameWaitHandles[0] = _device.FrameLatencyHandle;
                     frameWaitHandles[1] = wakeHandle;
@@ -166,6 +185,11 @@ public sealed class GpuOverlayHost : IDisposable
                         _statistics.RecordWaitOnly(nonFrameReason, waitDurationMs, waitEnd * 1000.0 / Stopwatch.Frequency);
                         continue;
                     }
+
+                    Interlocked.Exchange(ref _dirty, 0);
+                    lastRenderedWidth = width;
+                    lastRenderedHeight = height;
+                    lastRenderedDpi = dpi;
 
                     long renderStart = waitEnd;
                     double renderStartIntervalMs = lastRenderStartTimestamp != 0
@@ -273,8 +297,13 @@ public sealed class GpuOverlayHost : IDisposable
                 case 0x0021: return 3; // MA_NOACTIVATE
                 case 0x0014: return 1; // no GDI background erase
                 case 0x0010: _stopping = true; return 0;
-                case 0x007E: Interlocked.Exchange(ref _recreate, 1); return 0; // display change
+                case 0x0005: // WM_SIZE
+                    Interlocked.Exchange(ref _dirty, 1);
+                    return 0;
+                case 0x007E: Interlocked.Exchange(ref _recreate, 1); Interlocked.Exchange(ref _dirty, 1); return 0; // display change
                 case 0x02E0: // DPI changed; use actual current DPI on next frame. Bounds stay tracker-owned.
+                    Interlocked.Exchange(ref _dirty, 1);
+                    return 0;
                 case NativeWindow.WakeMessage: return 0;
             }
             return NativeWindow.DefWindowProc(hwnd, message, wparam, lparam);
