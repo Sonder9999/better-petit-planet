@@ -111,28 +111,36 @@
             </ItemsControl.ItemTemplate>
         </ItemsControl>
 
-        <!-- 杂交谱系卡片网格（复刻 gameta.gg 鲜花杂交卡片与谱系树） -->
+        <!-- 杂交谱系等宽等高 2 列网格（顶栏圆角 17,17,0,0 零尖角，内部 Viewbox 自适应居中不撑歪） -->
         <ScrollViewer Grid.Row="2"
                       HorizontalScrollBarVisibility="Disabled"
                       VerticalScrollBarVisibility="Auto">
-            <ItemsControl ItemsSource="{Binding VisibleGroups}">
+            <ItemsControl Margin="0,0,4,0" ItemsSource="{Binding VisibleGroups}">
                 <ItemsControl.ItemsPanel>
                     <ItemsPanelTemplate>
-                        <WrapPanel Orientation="Horizontal" />
+                        <controls:ResponsiveCardGrid MinItemWidth="440"
+                                                     HorizontalGap="14"
+                                                     VerticalGap="14"
+                                                     MaxColumns="2" />
                     </ItemsPanelTemplate>
                 </ItemsControl.ItemsPanel>
                 <ItemsControl.ItemTemplate>
                     <DataTemplate>
-                        <Border MinWidth="410"
-                                Margin="0,0,14,14"
-                                Background="{DynamicResource PetitCardBrush}"
+                        <Border Background="{DynamicResource PetitCardBrush}"
                                 BorderBrush="{DynamicResource PetitBorderBrush}"
                                 BorderThickness="1"
-                                CornerRadius="18"
-                                ClipToBounds="True">
-                            <StackPanel>
-                                <!-- 深色顶栏 -->
-                                <Border Padding="14,10" Background="{DynamicResource PetitDarkPillBrush}">
+                                CornerRadius="18">
+                            <Grid>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="*" />
+                                </Grid.RowDefinitions>
+
+                                <!-- 深色圆角顶栏（严丝合缝贴合外框） -->
+                                <Border Grid.Row="0"
+                                        Padding="14,10"
+                                        Background="{DynamicResource PetitDarkPillBrush}"
+                                        CornerRadius="17,17,0,0">
                                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                                         <Border Width="30"
                                                 Height="30"
@@ -153,20 +161,27 @@
                                     </StackPanel>
                                 </Border>
 
-                                <!-- 杂交谱系树容器 -->
-                                <ItemsControl Margin="14,14,14,12" ItemsSource="{Binding Trees}">
-                                    <ItemsControl.ItemsPanel>
-                                        <ItemsPanelTemplate>
-                                            <WrapPanel Orientation="Horizontal" HorizontalAlignment="Center" />
-                                        </ItemsPanelTemplate>
-                                    </ItemsControl.ItemsPanel>
-                                    <ItemsControl.ItemTemplate>
-                                        <DataTemplate>
-                                            <controls:BreedingTreeCanvas Margin="6,4" Tree="{Binding}" />
-                                        </DataTemplate>
-                                    </ItemsControl.ItemTemplate>
-                                </ItemsControl>
-                            </StackPanel>
+                                <!-- 杂交谱系树自适应居中容器 -->
+                                <Viewbox Grid.Row="1"
+                                         Margin="14,16"
+                                         Stretch="Uniform"
+                                         StretchDirection="DownOnly"
+                                         HorizontalAlignment="Center"
+                                         VerticalAlignment="Center">
+                                    <ItemsControl ItemsSource="{Binding Trees}">
+                                        <ItemsControl.ItemsPanel>
+                                            <ItemsPanelTemplate>
+                                                <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" />
+                                            </ItemsPanelTemplate>
+                                        </ItemsControl.ItemsPanel>
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <controls:BreedingTreeCanvas Margin="10,4" Tree="{Binding}" />
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </Viewbox>
+                            </Grid>
                         </Border>
                     </DataTemplate>
                 </ItemsControl.ItemTemplate>

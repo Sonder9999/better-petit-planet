@@ -5,6 +5,7 @@
       xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
       xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
       xmlns:conv="clr-namespace:BetterPetitPlanet.View.Converters"
+      xmlns:controls="clr-namespace:BetterPetitPlanet.View.Controls"
       xmlns:viewModel="clr-namespace:BetterPetitPlanet.ViewModel.Pages.Beta"
       Title="友邻图鉴"
       Loaded="OnPageLoaded"
@@ -54,21 +55,22 @@
                 </DockPanel>
             </Border>
 
-            <!-- 友邻卡片网格（复刻 gameta.gg 立绘大卡） -->
+            <!-- 友邻自适应等宽立绘卡片墙（消除右侧留白） -->
             <ScrollViewer Grid.Row="1"
                           HorizontalScrollBarVisibility="Disabled"
                           VerticalScrollBarVisibility="Auto">
-                <ItemsControl ItemsSource="{Binding FilteredNeighbors}">
+                <ItemsControl Margin="0,0,4,0" ItemsSource="{Binding FilteredNeighbors}">
                     <ItemsControl.ItemsPanel>
                         <ItemsPanelTemplate>
-                            <WrapPanel Orientation="Horizontal" />
+                            <controls:ResponsiveCardGrid MinItemWidth="182"
+                                                         HorizontalGap="12"
+                                                         VerticalGap="12"
+                                                         MaxColumns="6" />
                         </ItemsPanelTemplate>
                     </ItemsControl.ItemsPanel>
                     <ItemsControl.ItemTemplate>
                         <DataTemplate>
-                            <Button Width="188"
-                                    Height="264"
-                                    Margin="0,0,12,12"
+                            <Button Height="264"
                                     Padding="0"
                                     Background="Transparent"
                                     BorderThickness="0"
@@ -90,7 +92,7 @@
                                                conv:RemoteImageHelper.SourceUrl="{Binding ArtUrl}" />
 
                                         <!-- 底部渐变遮罩 -->
-                                        <Border VerticalAlignment="Bottom" Height="106">
+                                        <Border VerticalAlignment="Bottom" Height="106" CornerRadius="0,0,17,17">
                                             <Border.Background>
                                                 <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
                                                     <GradientStop Color="#00231F1C" Offset="0" />
@@ -142,11 +144,11 @@
             </ScrollViewer>
         </Grid>
 
-        <!-- ======================== 友邻详情视图（复刻 gameta.gg 友邻详情页） ======================== -->
+        <!-- ======================== 友邻详情视图（全部顶栏圆角统一，零尖角溢出） ======================== -->
         <ScrollViewer Visibility="{Binding HasDetail, Converter={StaticResource BooleanToVisibilityConverter}}"
                       HorizontalScrollBarVisibility="Disabled"
                       VerticalScrollBarVisibility="Auto">
-            <StackPanel MaxWidth="940">
+            <StackPanel MaxWidth="980" HorizontalAlignment="Stretch">
                 <!-- 返回条 -->
                 <DockPanel Margin="0,0,0,12">
                     <ui:Button DockPanel.Dock="Left"
@@ -218,7 +220,6 @@
                                        Text="{Binding SelectedDetail.Lead}"
                                        TextWrapping="Wrap" />
 
-                            <!-- 生日 / 日常作息 / 性格 / 好友 -->
                             <Border Padding="0,8" BorderBrush="{DynamicResource PetitBorderBrush}" BorderThickness="0,1,0,0">
                                 <Grid>
                                     <Grid.ColumnDefinitions>
@@ -295,25 +296,29 @@
                                         <ItemsControl.ItemTemplate>
                                             <DataTemplate>
                                                 <Button Margin="0,0,10,4"
-                                                        Padding="6,3"
-                                                        Background="{DynamicResource PetitSubtleBrush}"
+                                                        Padding="0"
+                                                        Background="Transparent"
                                                         BorderThickness="0"
                                                         Cursor="Hand"
                                                         Command="{Binding DataContext.OpenDetailBySlugCommand, RelativeSource={RelativeSource AncestorType=Page}}"
                                                         CommandParameter="{Binding Slug}">
-                                                    <StackPanel Orientation="Horizontal">
-                                                        <Image Width="22"
-                                                               Height="22"
-                                                               Margin="0,0,6,0"
-                                                               Stretch="Uniform"
-                                                               RenderOptions.BitmapScalingMode="HighQuality"
-                                                               conv:RemoteImageHelper.SourceUrl="{Binding HeadUrl}" />
-                                                        <TextBlock VerticalAlignment="Center"
-                                                                   FontSize="12"
-                                                                   FontWeight="SemiBold"
-                                                                   Foreground="{DynamicResource PetitTextPrimaryBrush}"
-                                                                   Text="{Binding Name}" />
-                                                    </StackPanel>
+                                                    <Border Padding="8,4"
+                                                            Background="{DynamicResource PetitSubtleBrush}"
+                                                            CornerRadius="14">
+                                                        <StackPanel Orientation="Horizontal">
+                                                            <Image Width="22"
+                                                                   Height="22"
+                                                                   Margin="0,0,6,0"
+                                                                   Stretch="Uniform"
+                                                                   RenderOptions.BitmapScalingMode="HighQuality"
+                                                                   conv:RemoteImageHelper.SourceUrl="{Binding HeadUrl}" />
+                                                            <TextBlock VerticalAlignment="Center"
+                                                                       FontSize="12"
+                                                                       FontWeight="SemiBold"
+                                                                       Foreground="{DynamicResource PetitTextPrimaryBrush}"
+                                                                       Text="{Binding Name}" />
+                                                        </StackPanel>
+                                                    </Border>
                                                 </Button>
                                             </DataTemplate>
                                         </ItemsControl.ItemTemplate>
@@ -324,15 +329,16 @@
                     </Grid>
                 </Border>
 
-                <!-- 亲密度等级与奖励表 -->
+                <!-- 亲密度等级与奖励表（顶栏圆角 15,15,0,0） -->
                 <Border Margin="0,14,0,0"
                         Background="{DynamicResource PetitCardBrush}"
                         BorderBrush="{DynamicResource PetitBorderBrush}"
                         BorderThickness="1"
-                        CornerRadius="16"
-                        ClipToBounds="True">
+                        CornerRadius="16">
                     <StackPanel>
-                        <Border Padding="16,10" Background="{DynamicResource PetitDarkPillBrush}">
+                        <Border Padding="16,10"
+                                Background="{DynamicResource PetitDarkPillBrush}"
+                                CornerRadius="15,15,0,0">
                             <StackPanel Orientation="Horizontal">
                                 <Image Width="22"
                                        Height="22"
@@ -349,7 +355,6 @@
                         </Border>
 
                         <StackPanel Margin="14,12">
-                            <!-- 金色表头 -->
                             <Border Padding="12,8" Background="#F4C85D" CornerRadius="10">
                                 <Grid>
                                     <Grid.ColumnDefinitions>
@@ -409,7 +414,7 @@
                     </StackPanel>
                 </Border>
 
-                <!-- 双列：最爱和喜欢 vs 送的礼物 -->
+                <!-- 双列：最爱和喜欢 vs 送的礼物（顶栏统一圆角 15,15,0,0） -->
                 <Grid Margin="0,14,0,10">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*" />
@@ -417,15 +422,15 @@
                         <ColumnDefinition Width="*" />
                     </Grid.ColumnDefinitions>
 
-                    <!-- 左列：最爱和喜欢的东西 -->
                     <Border Grid.Column="0"
                             Background="{DynamicResource PetitCardBrush}"
                             BorderBrush="{DynamicResource PetitBorderBrush}"
                             BorderThickness="1"
-                            CornerRadius="16"
-                            ClipToBounds="True">
+                            CornerRadius="16">
                         <StackPanel>
-                            <Border Padding="14,10" Background="{DynamicResource PetitDarkPillBrush}">
+                            <Border Padding="14,10"
+                                    Background="{DynamicResource PetitDarkPillBrush}"
+                                    CornerRadius="15,15,0,0">
                                 <TextBlock FontSize="14"
                                            FontWeight="Bold"
                                            Foreground="{DynamicResource PetitDarkPillTextBrush}"
@@ -516,16 +521,16 @@
                         </StackPanel>
                     </Border>
 
-                    <!-- 右列：送的礼物 -->
                     <Border Grid.Column="2"
                             VerticalAlignment="Top"
                             Background="{DynamicResource PetitCardBrush}"
                             BorderBrush="{DynamicResource PetitBorderBrush}"
                             BorderThickness="1"
-                            CornerRadius="16"
-                            ClipToBounds="True">
+                            CornerRadius="16">
                         <StackPanel>
-                            <Border Padding="14,10" Background="{DynamicResource PetitDarkPillBrush}">
+                            <Border Padding="14,10"
+                                    Background="{DynamicResource PetitDarkPillBrush}"
+                                    CornerRadius="15,15,0,0">
                                 <TextBlock FontSize="14"
                                            FontWeight="Bold"
                                            Foreground="{DynamicResource PetitDarkPillTextBrush}"
@@ -563,6 +568,38 @@
                         </StackPanel>
                     </Border>
                 </Grid>
+
+                <!-- 扩展板块（全量数据已缓存，由 WikiDisplayConfig 控制显隐，默认隐藏） -->
+                <Border Margin="0,6,0,10"
+                        Background="{DynamicResource PetitCardBrush}"
+                        BorderBrush="{DynamicResource PetitBorderBrush}"
+                        BorderThickness="1"
+                        CornerRadius="16"
+                        Visibility="{Binding ShowKeepsakes, Converter={StaticResource BooleanToVisibilityConverter}}">
+                    <StackPanel>
+                        <Border Padding="14,10"
+                                Background="{DynamicResource PetitDarkPillBrush}"
+                                CornerRadius="15,15,0,0">
+                            <TextBlock FontSize="14"
+                                       FontWeight="Bold"
+                                       Foreground="{DynamicResource PetitDarkPillTextBrush}"
+                                       Text="{Binding SelectedDetail.Name, StringFormat='{}{0}的友邻纪念礼'}" />
+                        </Border>
+                        <ItemsControl Margin="14,12" ItemsSource="{Binding SelectedDetail.Keepsakes}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Border Margin="0,0,0,6" Padding="10,7" Background="{DynamicResource PetitSubtleBrush}" CornerRadius="10">
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBlock Width="48" VerticalAlignment="Center" FontSize="12" FontWeight="Bold" Foreground="{DynamicResource PetitAccentYellowBrush}" Text="{Binding LevelLabel}" />
+                                            <Image Width="24" Height="24" Margin="0,0,8,0" Stretch="Uniform" conv:RemoteImageHelper.SourceUrl="{Binding IconUrl}" />
+                                            <TextBlock VerticalAlignment="Center" FontSize="12.5" Foreground="{DynamicResource PetitTextPrimaryBrush}" Text="{Binding Name}" />
+                                        </StackPanel>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+                </Border>
             </StackPanel>
         </ScrollViewer>
     </Grid>

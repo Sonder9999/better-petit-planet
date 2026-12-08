@@ -5,6 +5,7 @@
       xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
       xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
       xmlns:conv="clr-namespace:BetterPetitPlanet.View.Converters"
+      xmlns:controls="clr-namespace:BetterPetitPlanet.View.Controls"
       xmlns:viewModel="clr-namespace:BetterPetitPlanet.ViewModel.Pages.Beta"
       Title="菜谱图鉴"
       Loaded="OnPageLoaded"
@@ -12,6 +13,7 @@
       mc:Ignorable="d">
     <Page.Resources>
         <conv:StringNotEmptyToVisibilityConverter x:Key="StrVis" />
+
         <Style x:Key="RecipeTabPillStyle" TargetType="Button">
             <Setter Property="Height" Value="32" />
             <Setter Property="Margin" Value="0,0,6,6" />
@@ -45,6 +47,33 @@
                 </Setter.Value>
             </Setter>
         </Style>
+
+        <Style x:Key="UnlockFilterPillStyle" TargetType="Button">
+            <Setter Property="Height" Value="28" />
+            <Setter Property="Padding" Value="10,0" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="FontSize" Value="11.5" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="Foreground" Value="{DynamicResource PetitTextSecondaryBrush}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd"
+                                Padding="{TemplateBinding Padding}"
+                                Background="{TemplateBinding Background}"
+                                CornerRadius="12">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource PetitSubtleBrush}" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
     </Page.Resources>
 
     <Grid Margin="{StaticResource PagePadding}">
@@ -56,7 +85,7 @@
                 <RowDefinition Height="*" />
             </Grid.RowDefinitions>
 
-            <!-- 顶部搜索与筛选栏 -->
+            <!-- 顶部搜索、解锁筛选与同步栏 -->
             <Border Grid.Row="0"
                     Margin="0,0,0,10"
                     Padding="12,10"
@@ -66,6 +95,57 @@
                     CornerRadius="16">
                 <DockPanel>
                     <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                        <!-- 解锁状态三态筛选 -->
+                        <Border Margin="0,0,10,0"
+                                Padding="3"
+                                Background="{DynamicResource PetitSubtleBrush}"
+                                CornerRadius="14">
+                            <StackPanel Orientation="Horizontal">
+                                <Button Content="全部"
+                                        Command="{Binding SetUnlockFilterCommand}"
+                                        CommandParameter="All">
+                                    <Button.Style>
+                                        <Style TargetType="Button" BasedOn="{StaticResource UnlockFilterPillStyle}">
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding IsFilterAll}" Value="True">
+                                                    <Setter Property="Background" Value="{DynamicResource PetitAccentYellowBrush}" />
+                                                    <Setter Property="Foreground" Value="{DynamicResource PetitAccentYellowTextBrush}" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </Button.Style>
+                                </Button>
+                                <Button Content="已解锁"
+                                        Command="{Binding SetUnlockFilterCommand}"
+                                        CommandParameter="Unlocked">
+                                    <Button.Style>
+                                        <Style TargetType="Button" BasedOn="{StaticResource UnlockFilterPillStyle}">
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding IsFilterUnlocked}" Value="True">
+                                                    <Setter Property="Background" Value="{DynamicResource PetitAccentGreenBrush}" />
+                                                    <Setter Property="Foreground" Value="#1E261B" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </Button.Style>
+                                </Button>
+                                <Button Content="未解锁"
+                                        Command="{Binding SetUnlockFilterCommand}"
+                                        CommandParameter="Locked">
+                                    <Button.Style>
+                                        <Style TargetType="Button" BasedOn="{StaticResource UnlockFilterPillStyle}">
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding IsFilterLocked}" Value="True">
+                                                    <Setter Property="Background" Value="{DynamicResource PetitDarkPillBrush}" />
+                                                    <Setter Property="Foreground" Value="{DynamicResource PetitDarkPillTextBrush}" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </Button.Style>
+                                </Button>
+                            </StackPanel>
+                        </Border>
+
                         <CheckBox Margin="0,0,12,0"
                                   VerticalAlignment="Center"
                                   Content="仅看有效果"
@@ -75,18 +155,20 @@
                                    VerticalAlignment="Center"
                                    FontSize="12"
                                    FontWeight="SemiBold"
-                                   Foreground="{DynamicResource PetitTextPrimaryBrush}"
-                                   Text="{Binding CountLabel}" />
+                                   Foreground="{DynamicResource PetitAccentGreenBrush}"
+                                   Text="{Binding UnlockedSummaryLabel}" />
                         <TextBlock Margin="0,0,10,0"
                                    VerticalAlignment="Center"
-                                   Style="{StaticResource PetitMutedLabelStyle}"
-                                   Text="{Binding SyncSummary}" />
+                                   FontSize="12"
+                                   FontWeight="SemiBold"
+                                   Foreground="{DynamicResource PetitTextPrimaryBrush}"
+                                   Text="{Binding CountLabel}" />
                         <ui:Button Command="{Binding SyncCommand}"
                                    Content="同步数据"
                                    Style="{StaticResource PetitSecondaryPillButtonStyle}" />
                     </StackPanel>
 
-                    <ui:TextBox MaxWidth="340"
+                    <ui:TextBox MaxWidth="300"
                                 HorizontalAlignment="Left"
                                 PlaceholderText="搜索菜品、食材或食用效果..."
                                 Text="{Binding SearchKeyword, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
@@ -94,44 +176,51 @@
             </Border>
 
             <!-- 分类胶囊栏（首项“全部菜谱”默认高亮选中） -->
-            <ItemsControl Grid.Row="1" Margin="0,0,0,6" ItemsSource="{Binding GroupTabs}">
-                <ItemsControl.ItemsPanel>
-                    <ItemsPanelTemplate>
-                        <WrapPanel Orientation="Horizontal" />
-                    </ItemsPanelTemplate>
-                </ItemsControl.ItemsPanel>
-                <ItemsControl.ItemTemplate>
-                    <DataTemplate>
-                        <Button Style="{StaticResource RecipeTabPillStyle}"
-                                Command="{Binding DataContext.SelectGroupCommand, RelativeSource={RelativeSource AncestorType=Page}}"
-                                CommandParameter="{Binding}">
-                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                <Image Width="16"
-                                       Height="16"
-                                       Margin="0,0,5,0"
-                                       RenderOptions.BitmapScalingMode="HighQuality"
-                                       Visibility="{Binding HasIcon, Converter={StaticResource BooleanToVisibilityConverter}}"
-                                       conv:RemoteImageHelper.SourceUrl="{Binding IconUrl}" />
-                                <TextBlock VerticalAlignment="Center"
-                                           FontSize="12.5"
-                                           FontWeight="SemiBold"
-                                           Text="{Binding Name}" />
-                                <TextBlock Margin="5,0,0,0"
-                                           VerticalAlignment="Center"
-                                           FontSize="11"
-                                           Opacity="0.78"
-                                           Text="{Binding Count}" />
-                            </StackPanel>
-                        </Button>
-                    </DataTemplate>
-                </ItemsControl.ItemTemplate>
-            </ItemsControl>
+            <DockPanel Grid.Row="1" Margin="0,0,0,6">
+                <TextBlock DockPanel.Dock="Right"
+                           VerticalAlignment="Center"
+                           Margin="8,0,0,6"
+                           Style="{StaticResource PetitMutedLabelStyle}"
+                           Text="{Binding SyncSummary}" />
+                <ItemsControl ItemsSource="{Binding GroupTabs}">
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <WrapPanel Orientation="Horizontal" />
+                        </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <Button Style="{StaticResource RecipeTabPillStyle}"
+                                    Command="{Binding DataContext.SelectGroupCommand, RelativeSource={RelativeSource AncestorType=Page}}"
+                                    CommandParameter="{Binding}">
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                    <Image Width="16"
+                                           Height="16"
+                                           Margin="0,0,5,0"
+                                           RenderOptions.BitmapScalingMode="HighQuality"
+                                           Visibility="{Binding HasIcon, Converter={StaticResource BooleanToVisibilityConverter}}"
+                                           conv:RemoteImageHelper.SourceUrl="{Binding IconUrl}" />
+                                    <TextBlock VerticalAlignment="Center"
+                                               FontSize="12.5"
+                                               FontWeight="SemiBold"
+                                               Text="{Binding Name}" />
+                                    <TextBlock Margin="5,0,0,0"
+                                               VerticalAlignment="Center"
+                                               FontSize="11"
+                                               Opacity="0.78"
+                                               Text="{Binding Count}" />
+                                </StackPanel>
+                            </Button>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </DockPanel>
 
-            <!-- 菜谱卡片网格 -->
+            <!-- 菜谱自适应等宽卡片网格（消除右侧空白） -->
             <ScrollViewer Grid.Row="2"
                           HorizontalScrollBarVisibility="Disabled"
                           VerticalScrollBarVisibility="Auto">
-                <Grid>
+                <Grid Margin="0,0,4,0">
                     <Border MaxWidth="360"
                             Margin="0,40,0,0"
                             VerticalAlignment="Top"
@@ -146,151 +235,165 @@
                     <ItemsControl ItemsSource="{Binding FilteredRecipes}">
                         <ItemsControl.ItemsPanel>
                             <ItemsPanelTemplate>
-                                <WrapPanel Orientation="Horizontal" />
+                                <controls:ResponsiveCardGrid MinItemWidth="276"
+                                                             HorizontalGap="10"
+                                                             VerticalGap="10"
+                                                             MaxColumns="5" />
                             </ItemsPanelTemplate>
                         </ItemsControl.ItemsPanel>
                         <ItemsControl.ItemTemplate>
                             <DataTemplate>
-                                <Button Width="292"
-                                        Margin="0,0,10,10"
-                                        Padding="0"
-                                        Background="Transparent"
-                                        BorderThickness="0"
-                                        Cursor="Hand"
-                                        HorizontalContentAlignment="Stretch"
-                                        Command="{Binding DataContext.OpenDetailCommand, RelativeSource={RelativeSource AncestorType=Page}}"
-                                        CommandParameter="{Binding}">
-                                    <Border Padding="10"
-                                            Background="{DynamicResource PetitCardBrush}"
-                                            BorderBrush="{DynamicResource PetitBorderBrush}"
-                                            BorderThickness="1"
-                                            CornerRadius="16">
-                                        <Grid>
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="96" />
-                                                <ColumnDefinition Width="*" />
-                                            </Grid.ColumnDefinitions>
+                                <Border Background="{DynamicResource PetitCardBrush}"
+                                        BorderBrush="{DynamicResource PetitBorderBrush}"
+                                        BorderThickness="1"
+                                        CornerRadius="16">
+                                    <Grid>
+                                        <!-- 点击整张卡片进入详情 -->
+                                        <Button Padding="10"
+                                                Background="Transparent"
+                                                BorderThickness="0"
+                                                Cursor="Hand"
+                                                HorizontalContentAlignment="Stretch"
+                                                VerticalContentAlignment="Stretch"
+                                                Command="{Binding DataContext.OpenDetailCommand, RelativeSource={RelativeSource AncestorType=Page}}"
+                                                CommandParameter="{Binding}">
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="92" />
+                                                    <ColumnDefinition Width="*" />
+                                                </Grid.ColumnDefinitions>
 
-                                            <!-- 左侧菜品卡背 + 菜品远端图 + 类型标签 -->
-                                            <Border Grid.Column="0"
-                                                    Width="92"
-                                                    Height="108"
-                                                    CornerRadius="12"
-                                                    ClipToBounds="True"
-                                                    Background="{DynamicResource PetitSubtleBrush}">
-                                                <Grid>
-                                                    <Image Stretch="UniformToFill"
-                                                           RenderOptions.BitmapScalingMode="HighQuality"
-                                                           conv:RemoteImageHelper.SourceUrl="{Binding CardBgUrl}" />
-                                                    <Image Width="74"
-                                                           Height="74"
-                                                           Margin="0,0,0,12"
-                                                           HorizontalAlignment="Center"
-                                                           VerticalAlignment="Center"
-                                                           Stretch="Uniform"
-                                                           RenderOptions.BitmapScalingMode="HighQuality"
-                                                           conv:RemoteImageHelper.SourceUrl="{Binding DishImageUrl}" />
-                                                    <Border VerticalAlignment="Bottom"
-                                                            HorizontalAlignment="Center"
-                                                            Margin="0,0,0,6"
-                                                            Padding="8,1.5"
-                                                            Background="#A8231F1C"
-                                                            CornerRadius="8">
-                                                        <TextBlock FontSize="10.5"
-                                                                   FontWeight="SemiBold"
-                                                                   Foreground="#F4EFE6"
-                                                                   Text="{Binding TypeName}" />
-                                                    </Border>
-                                                </Grid>
-                                            </Border>
-
-                                            <!-- 右侧菜名 + 食材列表 + 食用效果 -->
-                                            <Grid Grid.Column="1" Margin="10,2,2,2">
-                                                <Grid.RowDefinitions>
-                                                    <RowDefinition Height="Auto" />
-                                                    <RowDefinition Height="*" />
-                                                    <RowDefinition Height="Auto" />
-                                                </Grid.RowDefinitions>
-
-                                                <TextBlock Grid.Row="0"
-                                                           FontSize="14"
-                                                           FontWeight="Bold"
-                                                           Foreground="{DynamicResource PetitTextPrimaryBrush}"
-                                                           Text="{Binding Name}"
-                                                           TextTrimming="CharacterEllipsis" />
-
-                                                <!-- 食材列表 -->
-                                                <ItemsControl Grid.Row="1" Margin="0,6,0,6" ItemsSource="{Binding Ingredients}">
-                                                    <ItemsControl.ItemTemplate>
-                                                        <DataTemplate>
-                                                            <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
-                                                                <Grid Width="24" Height="24" Margin="0,0,6,0">
-                                                                    <Border Background="{DynamicResource PetitSubtleBrush}"
-                                                                            CornerRadius="12">
-                                                                        <Image Width="18"
-                                                                               Height="18"
-                                                                               Stretch="Uniform"
-                                                                               RenderOptions.BitmapScalingMode="HighQuality"
-                                                                               conv:RemoteImageHelper.SourceUrl="{Binding IconUrl}" />
-                                                                    </Border>
-                                                                    <Border HorizontalAlignment="Right"
-                                                                            VerticalAlignment="Bottom"
-                                                                            Padding="3,0"
-                                                                            Background="{DynamicResource PetitAccentYellowBrush}"
-                                                                            CornerRadius="5"
-                                                                            Visibility="{Binding HasCountBadge, Converter={StaticResource BooleanToVisibilityConverter}}">
-                                                                        <TextBlock FontSize="9"
-                                                                                   FontWeight="Bold"
-                                                                                   Foreground="{DynamicResource PetitAccentYellowTextBrush}"
-                                                                                   Text="{Binding CountBadge}" />
-                                                                    </Border>
-                                                                </Grid>
-                                                                <TextBlock VerticalAlignment="Center"
-                                                                           FontSize="11.5"
-                                                                           Foreground="{DynamicResource PetitTextSecondaryBrush}"
-                                                                           Text="{Binding Name}"
-                                                                           TextTrimming="CharacterEllipsis" />
-                                                            </StackPanel>
-                                                        </DataTemplate>
-                                                    </ItemsControl.ItemTemplate>
-                                                </ItemsControl>
-
-                                                <!-- 底部效果胶囊 -->
-                                                <Border Grid.Row="2"
-                                                        Padding="0,5,0,0"
-                                                        BorderBrush="{DynamicResource PetitBorderBrush}"
-                                                        BorderThickness="0,1,0,0">
+                                                <!-- 左侧菜品卡背 + 菜品远端图 + 类型标签 -->
+                                                <Border Grid.Column="0"
+                                                        Width="88"
+                                                        Height="104"
+                                                        VerticalAlignment="Center"
+                                                        CornerRadius="12"
+                                                        ClipToBounds="True"
+                                                        Background="{DynamicResource PetitSubtleBrush}">
                                                     <Grid>
-                                                        <Border HorizontalAlignment="Left"
-                                                                Padding="7,2.5"
-                                                                Background="{DynamicResource PetitTintMarketBrush}"
-                                                                BorderBrush="{DynamicResource PetitAccentCaramelBrush}"
-                                                                BorderThickness="0.8"
-                                                                CornerRadius="10"
-                                                                Visibility="{Binding HasEffect, Converter={StaticResource BooleanToVisibilityConverter}}">
-                                                            <StackPanel Orientation="Horizontal">
-                                                                <Image Width="14"
-                                                                       Height="14"
-                                                                       Margin="0,0,4,0"
-                                                                       Stretch="Uniform"
-                                                                       RenderOptions.BitmapScalingMode="HighQuality"
-                                                                       conv:RemoteImageHelper.SourceUrl="{Binding EffectIconUrl}" />
-                                                                <TextBlock FontSize="10.5"
-                                                                           FontWeight="SemiBold"
-                                                                           Foreground="{DynamicResource PetitAccentYellowBrush}"
-                                                                           Text="{Binding EffectName}" />
-                                                            </StackPanel>
+                                                        <Image Stretch="UniformToFill"
+                                                               RenderOptions.BitmapScalingMode="HighQuality"
+                                                               conv:RemoteImageHelper.SourceUrl="{Binding CardBgUrl}" />
+                                                        <Image Width="70"
+                                                               Height="70"
+                                                               Margin="0,0,0,12"
+                                                               HorizontalAlignment="Center"
+                                                               VerticalAlignment="Center"
+                                                               Stretch="Uniform"
+                                                               RenderOptions.BitmapScalingMode="HighQuality"
+                                                               conv:RemoteImageHelper.SourceUrl="{Binding DishImageUrl}" />
+                                                        <Border VerticalAlignment="Bottom"
+                                                                HorizontalAlignment="Center"
+                                                                Margin="0,0,0,5"
+                                                                Padding="8,1.5"
+                                                                Background="#A8231F1C"
+                                                                CornerRadius="8">
+                                                            <TextBlock FontSize="10"
+                                                                       FontWeight="SemiBold"
+                                                                       Foreground="#F4EFE6"
+                                                                       Text="{Binding TypeName}" />
                                                         </Border>
-                                                        <TextBlock FontSize="11"
-                                                                   Foreground="{DynamicResource PetitTextMutedBrush}"
-                                                                   Text="无效果"
-                                                                   Visibility="{Binding HasEffect, Converter={StaticResource BooleanToVisibilityRevertConverter}}" />
                                                     </Grid>
                                                 </Border>
+
+                                                <!-- 右侧菜名 + 食材列表 + 食用效果 -->
+                                                <Grid Grid.Column="1" Margin="10,2,2,2">
+                                                    <Grid.RowDefinitions>
+                                                        <RowDefinition Height="Auto" />
+                                                        <RowDefinition Height="*" />
+                                                        <RowDefinition Height="Auto" />
+                                                    </Grid.RowDefinitions>
+
+                                                    <!-- 菜名（右侧为 CheckBox 预留 30px 空间） -->
+                                                    <TextBlock Grid.Row="0"
+                                                               Margin="0,0,28,0"
+                                                               FontSize="14"
+                                                               FontWeight="Bold"
+                                                               Foreground="{DynamicResource PetitTextPrimaryBrush}"
+                                                               Text="{Binding Name}"
+                                                               TextTrimming="CharacterEllipsis" />
+
+                                                    <!-- 食材列表 -->
+                                                    <ItemsControl Grid.Row="1" Margin="0,6,0,6" ItemsSource="{Binding Ingredients}">
+                                                        <ItemsControl.ItemTemplate>
+                                                            <DataTemplate>
+                                                                <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
+                                                                    <Grid Width="24" Height="24" Margin="0,0,6,0">
+                                                                        <Border Background="{DynamicResource PetitSubtleBrush}"
+                                                                                CornerRadius="12">
+                                                                            <Image Width="18"
+                                                                                   Height="18"
+                                                                                   Stretch="Uniform"
+                                                                                   RenderOptions.BitmapScalingMode="HighQuality"
+                                                                                   conv:RemoteImageHelper.SourceUrl="{Binding IconUrl}" />
+                                                                        </Border>
+                                                                        <Border HorizontalAlignment="Right"
+                                                                                VerticalAlignment="Bottom"
+                                                                                Padding="3,0"
+                                                                                Background="{DynamicResource PetitAccentYellowBrush}"
+                                                                                CornerRadius="5"
+                                                                                Visibility="{Binding HasCountBadge, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                                                            <TextBlock FontSize="9"
+                                                                                       FontWeight="Bold"
+                                                                                       Foreground="{DynamicResource PetitAccentYellowTextBrush}"
+                                                                                       Text="{Binding CountBadge}" />
+                                                                        </Border>
+                                                                    </Grid>
+                                                                    <TextBlock VerticalAlignment="Center"
+                                                                               FontSize="11.5"
+                                                                               Foreground="{DynamicResource PetitTextSecondaryBrush}"
+                                                                               Text="{Binding Name}"
+                                                                               TextTrimming="CharacterEllipsis" />
+                                                                </StackPanel>
+                                                            </DataTemplate>
+                                                        </ItemsControl.ItemTemplate>
+                                                    </ItemsControl>
+
+                                                    <!-- 底部效果胶囊 -->
+                                                    <Border Grid.Row="2"
+                                                            Padding="0,5,0,0"
+                                                            BorderBrush="{DynamicResource PetitBorderBrush}"
+                                                            BorderThickness="0,1,0,0">
+                                                        <Grid>
+                                                            <Border HorizontalAlignment="Left"
+                                                                    Padding="7,2.5"
+                                                                    Background="{DynamicResource PetitTintMarketBrush}"
+                                                                    BorderBrush="{DynamicResource PetitAccentCaramelBrush}"
+                                                                    BorderThickness="0.8"
+                                                                    CornerRadius="10"
+                                                                    Visibility="{Binding HasEffect, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                                                <StackPanel Orientation="Horizontal">
+                                                                    <Image Width="14"
+                                                                           Height="14"
+                                                                           Margin="0,0,4,0"
+                                                                           Stretch="Uniform"
+                                                                           RenderOptions.BitmapScalingMode="HighQuality"
+                                                                           conv:RemoteImageHelper.SourceUrl="{Binding EffectIconUrl}" />
+                                                                    <TextBlock FontSize="10.5"
+                                                                               FontWeight="SemiBold"
+                                                                               Foreground="{DynamicResource PetitAccentYellowBrush}"
+                                                                               Text="{Binding EffectName}" />
+                                                                </StackPanel>
+                                                            </Border>
+                                                            <TextBlock FontSize="11"
+                                                                       Foreground="{DynamicResource PetitTextMutedBrush}"
+                                                                       Text="无效果"
+                                                                       Visibility="{Binding HasEffect, Converter={StaticResource BooleanToVisibilityRevertConverter}}" />
+                                                        </Grid>
+                                                    </Border>
+                                                </Grid>
                                             </Grid>
-                                        </Grid>
-                                    </Border>
-                                </Button>
+                                        </Button>
+
+                                        <!-- 右上角独立「已解锁」CheckBox（不触发打开详情） -->
+                                        <CheckBox HorizontalAlignment="Right"
+                                                  VerticalAlignment="Top"
+                                                  Margin="0,8,8,0"
+                                                  IsChecked="{Binding IsUnlocked, Mode=TwoWay}"
+                                                  ToolTip="标记该菜谱是否已解锁" />
+                                    </Grid>
+                                </Border>
                             </DataTemplate>
                         </ItemsControl.ItemTemplate>
                     </ItemsControl>
@@ -302,13 +405,28 @@
         <ScrollViewer Visibility="{Binding HasDetail, Converter={StaticResource BooleanToVisibilityConverter}}"
                       HorizontalScrollBarVisibility="Disabled"
                       VerticalScrollBarVisibility="Auto">
-            <StackPanel MaxWidth="920">
-                <!-- 返回条 -->
+            <StackPanel MaxWidth="960" HorizontalAlignment="Stretch">
+                <!-- 返回条 + 同步「已解锁」CheckBox -->
                 <DockPanel Margin="0,0,0,12">
                     <ui:Button DockPanel.Dock="Left"
                                Command="{Binding CloseDetailCommand}"
                                Content="← 返回菜谱列表"
                                Style="{StaticResource PetitSecondaryPillButtonStyle}" />
+
+                    <Border DockPanel.Dock="Right"
+                            Padding="12,5"
+                            Background="{DynamicResource PetitCardBrush}"
+                            BorderBrush="{DynamicResource PetitBorderBrush}"
+                            BorderThickness="1"
+                            CornerRadius="14">
+                        <CheckBox VerticalAlignment="Center"
+                                  Content="已解锁此菜谱"
+                                  FontSize="12.5"
+                                  FontWeight="SemiBold"
+                                  Foreground="{DynamicResource PetitTextPrimaryBrush}"
+                                  IsChecked="{Binding IsSelectedRecipeUnlocked, Mode=TwoWay}" />
+                    </Border>
+
                     <TextBlock Margin="12,0,0,0"
                                VerticalAlignment="Center"
                                Style="{StaticResource PetitMutedLabelStyle}"
@@ -407,15 +525,16 @@
                     </Grid>
                 </Border>
 
-                <!-- 下半区：所需食材 -->
+                <!-- 下半区：所需食材（顶栏统一圆角 15,15,0,0 彻底消除尖角） -->
                 <Border Margin="0,14,0,0"
                         Background="{DynamicResource PetitCardBrush}"
                         BorderBrush="{DynamicResource PetitBorderBrush}"
                         BorderThickness="1"
-                        CornerRadius="16"
-                        ClipToBounds="True">
+                        CornerRadius="16">
                     <StackPanel>
-                        <Border Padding="16,10" Background="{DynamicResource PetitDarkPillBrush}">
+                        <Border Padding="16,10"
+                                Background="{DynamicResource PetitDarkPillBrush}"
+                                CornerRadius="15,15,0,0">
                             <StackPanel Orientation="Horizontal">
                                 <Image Width="22"
                                        Height="22"
@@ -517,6 +636,78 @@
                         </DataTemplate>
                     </ItemsControl.ItemTemplate>
                 </ItemsControl>
+
+                <!-- 扩展板块（全量数据已缓存，由 WikiDisplayConfig 控制显隐，默认隐藏） -->
+                <Border Margin="0,14,0,0"
+                        Background="{DynamicResource PetitCardBrush}"
+                        BorderBrush="{DynamicResource PetitBorderBrush}"
+                        BorderThickness="1"
+                        CornerRadius="16"
+                        Visibility="{Binding ShowObtainWays, Converter={StaticResource BooleanToVisibilityConverter}}">
+                    <StackPanel>
+                        <Border Padding="16,10"
+                                Background="{DynamicResource PetitDarkPillBrush}"
+                                CornerRadius="15,15,0,0">
+                            <TextBlock FontSize="14.5"
+                                       FontWeight="Bold"
+                                       Foreground="{DynamicResource PetitDarkPillTextBrush}"
+                                       Text="获取条件与途径" />
+                        </Border>
+                        <ItemsControl Margin="16,12" ItemsSource="{Binding SelectedDetail.ObtainWays}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Border Margin="0,0,0,8"
+                                            Padding="12,10"
+                                            Background="{DynamicResource PetitSubtleBrush}"
+                                            CornerRadius="12">
+                                        <StackPanel>
+                                            <TextBlock FontSize="13" FontWeight="Bold" Foreground="{DynamicResource PetitTextPrimaryBrush}" Text="{Binding Title}" />
+                                            <TextBlock Margin="0,4,0,0" FontSize="12" Foreground="{DynamicResource PetitTextSecondaryBrush}" Text="{Binding Description}" TextWrapping="Wrap" />
+                                        </StackPanel>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+                </Border>
+
+                <Border Margin="0,14,0,0"
+                        Background="{DynamicResource PetitCardBrush}"
+                        BorderBrush="{DynamicResource PetitBorderBrush}"
+                        BorderThickness="1"
+                        CornerRadius="16"
+                        Visibility="{Binding ShowMasteryLevels, Converter={StaticResource BooleanToVisibilityConverter}}">
+                    <StackPanel>
+                        <Border Padding="16,10"
+                                Background="{DynamicResource PetitDarkPillBrush}"
+                                CornerRadius="15,15,0,0">
+                            <TextBlock FontSize="14.5"
+                                       FontWeight="Bold"
+                                       Foreground="{DynamicResource PetitDarkPillTextBrush}"
+                                       Text="熟练度等级效果" />
+                        </Border>
+                        <ItemsControl Margin="16,12" ItemsSource="{Binding SelectedDetail.MasteryLevels}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Border Margin="0,0,0,6" Padding="10,7" Background="{DynamicResource PetitSubtleBrush}" CornerRadius="10">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="96" />
+                                                <ColumnDefinition Width="150" />
+                                                <ColumnDefinition Width="70" />
+                                                <ColumnDefinition Width="*" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock FontSize="12" FontWeight="Bold" Foreground="{DynamicResource PetitAccentYellowBrush}" Text="{Binding LevelLabel}" />
+                                            <TextBlock Grid.Column="1" FontSize="12" Foreground="{DynamicResource PetitTextPrimaryBrush}" Text="{Binding RateLabel}" />
+                                            <TextBlock Grid.Column="2" FontSize="12" Foreground="{DynamicResource PetitAccentGreenBrush}" Text="{Binding PriceBonusLabel}" />
+                                            <TextBlock Grid.Column="3" FontSize="12" Foreground="{DynamicResource PetitTextSecondaryBrush}" Text="{Binding Unlocks}" TextWrapping="Wrap" />
+                                        </Grid>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+                </Border>
             </StackPanel>
         </ScrollViewer>
     </Grid>

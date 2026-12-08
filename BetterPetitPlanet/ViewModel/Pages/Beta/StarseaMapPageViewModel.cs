@@ -45,7 +45,7 @@ public partial class StarseaIsletItemViewModel : ObservableObject
 
     public void SyncUnlockedSilent(bool value)
     {
-        if (_isUnlocked == value) return;
+        if (IsUnlocked == value) return;
         _suppressCallback = true;
         IsUnlocked = value;
         _suppressCallback = false;
