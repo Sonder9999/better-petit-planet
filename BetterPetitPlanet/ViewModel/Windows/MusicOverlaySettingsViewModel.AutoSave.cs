@@ -1,6 +1,7 @@
 using System;
 using System.Threading.Tasks;
 using System.Windows.Threading;
+using Serilog;
 
 namespace BetterPetitPlanet.ViewModel.Windows;
 
@@ -13,7 +14,11 @@ public partial class MusicOverlaySettingsViewModel
         if (_disposed || _dispatcher == null || _dispatcher.HasShutdownStarted) return;
         if (_autoSaveTimer == null)
         {
-            _autoSaveTimer = new DispatcherTimer(TimeSpan.FromMilliseconds(400), DispatcherPriority.Background, OnAutoSaveTick, _dispatcher);
+            _autoSaveTimer = new DispatcherTimer(
+                TimeSpan.FromMilliseconds(400),
+                DispatcherPriority.Background,
+                OnAutoSaveTick,
+                _dispatcher);
         }
         else
         {
@@ -34,37 +39,14 @@ public partial class MusicOverlaySettingsViewModel
         if (_disposed || _isApplying) return;
         if (IsDirty && !HasValidationError)
         {
-            _ = ApplyCoreAsync(isAutoSave: true);
+            FireAndForget(ApplyCoreAsync(isAutoSave: true), "自动保存");
         }
     }
 
-    public void FlushAutoSave()
-    {
-        if (_disposed || _isApplying) return;
-        if (_autoSaveTimer == null || !_autoSaveTimer.IsEnabled) return;
-        StopAutoSaveTimer();
-        if (!IsDirty || HasValidationError) return;
-
-        try
-        {
-            string? error = ValidateDraft();
-            if (error != null) return;
-
-            var snapshot = CreateSnapshot();
-            Task saveTask = _presenter != null
-                ? _presenter.ApplySettingsAsync(snapshot)
-                : _configService.SaveMusicOverlayAsync(snapshot);
-
-            ExecuteSynchronously(saveTask);
-            IsDirty = ComputeIsDirty();
-            StatusMessage = "谱面设置已自动保存并生效";
-        }
-        catch
-        {
-            // Suppress flush error on dispose to prevent crash during shutdown
-        }
-    }
-
+    /// <summary>
+    /// 异步落盘，建议由窗口 OnClosing 调用，确保在 UI 线程 async 上下文中执行。
+    /// 不要再在 UI 线程上同步等待。
+    /// </summary>
     public async Task FlushAutoSaveAsync()
     {
         if (_disposed) return;
@@ -85,24 +67,35 @@ public partial class MusicOverlaySettingsViewModel
         StatusMessage = "谱面设置已自动保存并生效";
     }
 
-    private void ExecuteSynchronously(Task task)
+    /// <summary>
+    /// 兼容入口：仅用于非 UI 线程的同步兜底场景。
+    /// UI 线程请改用 <see cref="FlushAutoSaveAsync"/>。
+    /// </summary>
+    [Obsolete("UI 线程请使用 FlushAutoSaveAsync，避免阻塞消息泵。")]
+    public void FlushAutoSave()
     {
-        if (task.IsCompleted)
-        {
-            task.GetAwaiter().GetResult();
-            return;
-        }
+        if (_disposed || _isApplying) return;
+        if (_autoSaveTimer == null || !_autoSaveTimer.IsEnabled) return;
+        StopAutoSaveTimer();
+        if (!IsDirty || HasValidationError) return;
 
-        if (_dispatcher != null && _dispatcher.CheckAccess() && !_dispatcher.HasShutdownStarted)
+        try
         {
-            var frame = new DispatcherFrame();
-            task.ContinueWith(_ => frame.Continue = false, TaskScheduler.Default);
-            Dispatcher.PushFrame(frame);
-            task.GetAwaiter().GetResult();
+            string? error = ValidateDraft();
+            if (error != null) return;
+
+            var snapshot = CreateSnapshot();
+            Task saveTask = _presenter != null
+                ? _presenter.ApplySettingsAsync(snapshot)
+                : _configService.SaveMusicOverlayAsync(snapshot);
+
+            saveTask.GetAwaiter().GetResult();
+            IsDirty = ComputeIsDirty();
+            StatusMessage = "谱面设置已自动保存并生效";
         }
-        else
+        catch (Exception ex)
         {
-            task.GetAwaiter().GetResult();
+            Log.Warning(ex, "FlushAutoSave 失败");
         }
     }
 }

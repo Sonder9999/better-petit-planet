@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -10,6 +11,7 @@ using BetterPetitPlanet.GameTask.Music.Rendering;
 using BetterPetitPlanet.GameTask.Music.Skins;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using Serilog;
 
 namespace BetterPetitPlanet.ViewModel.Windows;
 
@@ -18,9 +20,25 @@ public partial class MusicOverlaySettingsViewModel : ObservableObject, IDisposab
     private readonly IConfigService _configService;
     private readonly MusicOverlayPresenter? _presenter;
     private readonly Dispatcher? _dispatcher;
+
+    // 构造参数缓存：用于在 InitializeAsync 中延迟创建重对象
+    private readonly Func<MusicPreviewSource>? _previewSourceFactory;
+    private readonly MusicSkinRepository? _injectedSkinRepository;
+    private readonly Func<string, Task<MusicSkin>>? _injectedSkinLoader;
+
+    // 预览源：构造时立即创建，保证 PreviewSource 永不为 null（Dispose 后除外）
+    private MusicPreviewSource? _previewSource;
+
+    // 皮肤相关重对象：延迟到 InitializeAsync 创建
+    private MusicSkinRepository? _skinRepository;
+    private MusicSkinPackageImporter? _skinPackageImporter;
+    private Func<string, CancellationToken, Task<MusicSkinLoadResult>>? _loadSkin;
+
     private bool _isUpdatingInternally;
     private bool _isApplying;
     private bool _disposed;
+    private bool _initialized;
+    private CancellationTokenSource? _initCts;
 
     // --- Draft: Basic Overlay Settings ---
     [ObservableProperty] private bool _enabled;
@@ -78,47 +96,163 @@ public partial class MusicOverlaySettingsViewModel : ObservableObject, IDisposab
     {
         _configService = configService ?? throw new ArgumentNullException(nameof(configService));
         _presenter = presenter;
-        _dispatcher = dispatcher ?? Application.Current?.Dispatcher ?? Dispatcher.FromThread(Thread.CurrentThread) ?? Dispatcher.CurrentDispatcher;
-        _previewSource = previewSourceFactory != null ? previewSourceFactory() : new MusicPreviewSource();
-        _skinRepository = skinRepository ?? new MusicSkinRepository();
-        _skinPackageImporter = new MusicSkinPackageImporter(_skinRepository);
-        _loadSkin = skinLoader == null
-            ? (id, token) => _skinRepository.LoadSkinResultAsync(id, MusicSkinDecodeSize.Preview, token)
-            : async (id, _) => new MusicSkinLoadResult(id, await skinLoader(id));
-        if (_presenter != null) _presenter.Changed += OnPresenterChanged;
+        _dispatcher = dispatcher ?? Application.Current?.Dispatcher ?? Dispatcher.CurrentDispatcher;
 
-        LoadFromConfig();
-        _previewSource.Seek(3000.0);
+        _previewSourceFactory = previewSourceFactory;
+        _injectedSkinRepository = skinRepository;
+        _injectedSkinLoader = skinLoader;
+
+        // 立即创建预览源：保证 PreviewSource 在窗口生命周期内始终非空。
+        // 要求 MusicPreviewSource 构造轻量；重活（Seek、加载谱面）留到 InitializeAsync。
+        _previewSource = previewSourceFactory != null
+            ? previewSourceFactory()
+            : new MusicPreviewSource();
+
+        if (_presenter != null) _presenter.Changed += OnPresenterChanged;
+    }
+
+    // ------------------------------------------------------------------
+    // 初始化：由窗口 Loaded 后调用，所有重活在这里后台化
+    // ------------------------------------------------------------------
+    public async Task InitializeAsync(CancellationToken ct = default)
+    {
+        if (_initialized || _disposed) return;
+        _initialized = true;
+
+        _initCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        var token = _initCts.Token;
+
+        try
+        {
+            // 1. 后台创建皮肤重对象
+            await Task.Run(() =>
+            {
+                _skinRepository ??= _injectedSkinRepository ?? new MusicSkinRepository();
+                _skinPackageImporter ??= new MusicSkinPackageImporter(_skinRepository);
+                _loadSkin ??= _injectedSkinLoader == null
+                    ? (id, t) => _skinRepository.LoadSkinResultAsync(id, MusicSkinDecodeSize.Preview, t)
+                    : async (id, _) => new MusicSkinLoadResult(id, await _injectedSkinLoader(id));
+            }, token).ConfigureAwait(true);
+            if (_disposed) return;
+
+            // 2. 后台扫描皮肤
+            var skins = await Task.Run(() => ReloadAvailableSkinsCore(), token).ConfigureAwait(true);
+            if (_disposed) return;
+
+            // 3. UI：更新集合 + 轻量配置赋值
+            await RunOnUiAsync(() =>
+            {
+                _isUpdatingInternally = true;
+                try
+                {
+                    ApplySkinList(skins);
+                    LoadFromConfigCore();
+                    SelectedSkinInfo = FindSkinInfo(SelectedSkinId);
+                }
+                finally
+                {
+                    _isUpdatingInternally = false;
+                }
+            });
+            if (_disposed) return;
+
+            // 4. 加载当前皮肤
+            await LoadSelectedSkinAsync(SelectedSkinId).ConfigureAwait(true);
+            if (_disposed) return;
+
+            // 5. 后台 Seek 预览源（构造已在构造函数完成，PreviewSource 始终非空）
+            await Task.Run(() => _previewSource?.Seek(3000.0), token).ConfigureAwait(true);
+            if (_disposed) return;
+
+            // 6. UI：通知绑定属性 + 首帧快照
+            await RunOnUiAsync(() =>
+            {
+                OnPropertyChanged(nameof(PreviewSource));
+                if (_previewSource != null)
+                {
+                    SnapshotUpdated?.Invoke(_previewSource.CaptureSnapshot());
+                }
+                PreviewParamsChanged?.Invoke();
+            });
+        }
+        catch (OperationCanceledException)
+        {
+            // 窗口在初始化完成前关闭，正常退出
+        }
+        catch (Exception ex)
+        {
+            Log.Warning(ex, "Overlay 设置初始化失败");
+            await RunOnUiAsync(() => StatusMessage = "初始化失败：" + ex.Message);
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // 配置加载
+    // ------------------------------------------------------------------
+    private void LoadFromConfigCore()
+    {
+        var overlay = _configService.Config.MusicOverlay;
+        Enabled = overlay.Enabled;
+        UseGpuRenderer = overlay.Backend == MusicOverlayBackend.Gpu;
+        SelectedSkinId = overlay.SkinId ?? "default";
+        FallDurationMs = overlay.FallDurationMs;
+        VisualOffsetMs = overlay.VisualOffsetMs;
+        ApplyLayout(overlay.Layout ?? new());
+        ApplyEffects(overlay.Effects ?? new());
+        IsDirty = false;
+        HasValidationError = false;
+        ValidationError = null;
+        StopAutoSaveTimer();
+        StatusMessage = "当前设置已与配置同步";
     }
 
     public void LoadFromConfig()
     {
+        if (_disposed) return;
+
         _isUpdatingInternally = true;
+        try { LoadFromConfigCore(); }
+        finally { _isUpdatingInternally = false; }
+
+        FireAndForget(LoadFromConfigAsync(), "重载 Overlay 配置");
+    }
+
+    public async Task LoadFromConfigAsync(CancellationToken ct = default)
+    {
+        if (_disposed) return;
+
         try
         {
-            ReloadAvailableSkins();
-            var overlay = _configService.Config.MusicOverlay;
-            Enabled = overlay.Enabled;
-            UseGpuRenderer = overlay.Backend == MusicOverlayBackend.Gpu;
-            SelectedSkinId = overlay.SkinId ?? "default";
-            SelectedSkinInfo = FindSkinInfo(SelectedSkinId);
-            _ = LoadSelectedSkinAsync(SelectedSkinId);
-            FallDurationMs = overlay.FallDurationMs;
-            VisualOffsetMs = overlay.VisualOffsetMs;
-            ApplyLayout(overlay.Layout ?? new());
-            ApplyEffects(overlay.Effects ?? new());
-            IsDirty = false;
-            HasValidationError = false;
-            ValidationError = null;
-            StopAutoSaveTimer();
-            StatusMessage = "当前设置已与配置同步";
-        }
-        finally
-        {
-            _isUpdatingInternally = false;
-        }
+            var skins = await Task.Run(() => ReloadAvailableSkinsCore(), ct).ConfigureAwait(true);
+            if (_disposed) return;
 
-        PreviewParamsChanged?.Invoke();
+            await RunOnUiAsync(() =>
+            {
+                _isUpdatingInternally = true;
+                try
+                {
+                    ApplySkinList(skins);
+                    LoadFromConfigCore();
+                    SelectedSkinInfo = FindSkinInfo(SelectedSkinId);
+                }
+                finally
+                {
+                    _isUpdatingInternally = false;
+                }
+            });
+            if (_disposed) return;
+
+            await LoadSelectedSkinAsync(SelectedSkinId).ConfigureAwait(true);
+            if (_disposed) return;
+
+            await RunOnUiAsync(() => PreviewParamsChanged?.Invoke());
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception ex)
+        {
+            Log.Warning(ex, "重载 Overlay 配置失败");
+            await RunOnUiAsync(() => StatusMessage = "重载配置失败：" + ex.Message);
+        }
     }
 
     public void RefreshLayoutFromConfig()
@@ -143,6 +277,9 @@ public partial class MusicOverlaySettingsViewModel : ObservableObject, IDisposab
         ShowBackgroundDeco = effects.ShowBackgroundDeco; BackgroundOpacity = effects.BackgroundOpacity;
     }
 
+    // ------------------------------------------------------------------
+    // Draft 变更
+    // ------------------------------------------------------------------
     partial void OnEnabledChanged(bool value) => OnDraftChanged();
     partial void OnUseGpuRendererChanged(bool value)
     {
@@ -246,6 +383,9 @@ public partial class MusicOverlaySettingsViewModel : ObservableObject, IDisposab
         return snapshot;
     }
 
+    // ------------------------------------------------------------------
+    // 应用 / 重置
+    // ------------------------------------------------------------------
     [RelayCommand]
     public Task ApplyAsync() => ApplyCoreAsync(isAutoSave: false);
 
@@ -315,7 +455,6 @@ public partial class MusicOverlaySettingsViewModel : ObservableObject, IDisposab
             UseGpuRenderer = def.Backend == MusicOverlayBackend.Gpu;
             SelectedSkinId = def.SkinId;
             SelectedSkinInfo = FindSkinInfo(SelectedSkinId);
-            _ = LoadSelectedSkinAsync(SelectedSkinId);
             FallDurationMs = def.FallDurationMs;
             VisualOffsetMs = def.VisualOffsetMs;
             ApplyLayout(def.Layout);
@@ -326,6 +465,8 @@ public partial class MusicOverlaySettingsViewModel : ObservableObject, IDisposab
             UpdateResetStatus("已重置为默认值，即将自动保存…");
         }
         finally { _isUpdatingInternally = false; }
+
+        FireAndForget(LoadSelectedSkinAsync(SelectedSkinId), "加载默认皮肤");
         PreviewParamsChanged?.Invoke();
     }
 
@@ -370,28 +511,92 @@ public partial class MusicOverlaySettingsViewModel : ObservableObject, IDisposab
 
     public MusicOverlayLayoutConfig CreateCurrentLayoutConfig() => new()
     {
-        X = LayoutX, Y = LayoutY, Width = LayoutWidth, Height = LayoutHeight, Scale = LayoutScale, JudgementLine = JudgementLine
+        X = LayoutX,
+        Y = LayoutY,
+        Width = LayoutWidth,
+        Height = LayoutHeight,
+        Scale = LayoutScale,
+        JudgementLine = JudgementLine
     };
 
     public MusicOverlayEffectsConfig CreateCurrentEffectsConfig() => new()
     {
-        HitBursts = HitBursts, HoldGlow = HoldGlow, SyncLines = SyncLines, LaneGuides = LaneGuides,
-        ShowKeyLabels = ShowKeyLabels, Intensity = Intensity, ShowBackgroundDeco = ShowBackgroundDeco, BackgroundOpacity = BackgroundOpacity
+        HitBursts = HitBursts,
+        HoldGlow = HoldGlow,
+        SyncLines = SyncLines,
+        LaneGuides = LaneGuides,
+        ShowKeyLabels = ShowKeyLabels,
+        Intensity = Intensity,
+        ShowBackgroundDeco = ShowBackgroundDeco,
+        BackgroundOpacity = BackgroundOpacity
     };
 
+    // ------------------------------------------------------------------
+    // 线程 / 异步辅助
+    // ------------------------------------------------------------------
+    private async Task RunOnUiAsync(Action action)
+    {
+        if (_disposed) return;
+
+        var dispatcher = _dispatcher;
+        if (dispatcher == null || dispatcher.HasShutdownStarted) return;
+
+        if (dispatcher.CheckAccess())
+        {
+            try { action(); }
+            catch (Exception ex) { Log.Warning(ex, "Overlay 设置 UI 更新失败"); }
+            return;
+        }
+
+        try
+        {
+            await dispatcher.InvokeAsync(() =>
+            {
+                try { action(); }
+                catch (Exception ex) { Log.Warning(ex, "Overlay 设置 UI 更新失败"); }
+            });
+        }
+        catch (TaskCanceledException) { }
+    }
+
+    private static async void FireAndForget(Task task, string operation)
+    {
+        try { await task.ConfigureAwait(false); }
+        catch (OperationCanceledException) { }
+        catch (Exception ex) { Log.Warning(ex, "{Operation} 失败", operation); }
+    }
+
+    // ------------------------------------------------------------------
+    // 释放：不在这里同步 Flush，由窗口 OnClosing 负责
+    // ------------------------------------------------------------------
     public void Dispose()
     {
         if (_disposed) return;
-        FlushAutoSave();
+
+        try { _initCts?.Cancel(); }
+        catch (ObjectDisposedException) { }
+        _initCts?.Dispose();
+        _initCts = null;
+
         _disposed = true;
         StopAutoSaveTimer();
         _autoSaveTimer = null;
+
+        // 皮肤 partial 内会取消 _presenter.Changed
         DisposeSkinResources();
+
         PausePreviewCore();
-        _previewSource.Dispose();
+
+        _previewSource?.Dispose();
+        _previewSource = null;
+
         var previewDisposed = PreviewDisposed;
         PreviewDisposed = null;
         previewDisposed?.Invoke();
-        if (_presenter != null && _presenter.Adjusting) _ = _presenter.AdjustmentControl.CloseAsync();
+
+        if (_presenter != null && _presenter.Adjusting)
+        {
+            _ = _presenter.AdjustmentControl.CloseAsync();
+        }
     }
 }

@@ -10,15 +10,20 @@ namespace BetterPetitPlanet.ViewModel.Windows;
 
 public partial class MusicOverlaySettingsViewModel
 {
-    private readonly MusicPreviewSource _previewSource;
     private DispatcherTimer? _previewTimer;
     private bool _previewSuspended;
 
     [ObservableProperty] private bool _isPreviewPlaying;
 
     public string PreviewPlayButtonText => IsPreviewPlaying ? "暂停示例" : "播放示例";
-    public MusicPreviewSource PreviewSource => _previewSource;
+
+    /// <summary>初始化完成前为 null，绑定需处理空值。</summary>
+
+    public MusicPreviewSource PreviewSource =>
+        _previewSource ?? throw new ObjectDisposedException(nameof(MusicOverlaySettingsViewModel));
+
     private bool PreviewUsesGpuCapabilities => UseGpuRenderer && MusicOverlayPresenter.IsGpuSupportedSkin(SelectedSkinId);
+
     public string PreviewBackendStatus => PreviewUsesGpuCapabilities
         ? (string.Equals(SelectedSkinId, "default", StringComparison.OrdinalIgnoreCase)
             ? "GPU 外观预览：原生默认皮肤完整特效（含命中爆发、长按粒子及按键反馈）。"
@@ -27,32 +32,33 @@ public partial class MusicOverlaySettingsViewModel
                 : "GPU 外观预览：自定义皮肤完整特效（含命中爆发、长按粒子及按键反馈）。")
         : UseGpuRenderer ? "此皮肤暂由 WPF 呈现，预览使用 WPF 效果。" : "WPF 外观预览";
 
-    public MusicOverlayEffectsConfig CreatePreviewEffectsConfig()
-    {
-        return CreateCurrentEffectsConfig();
-    }
+    public MusicOverlayEffectsConfig CreatePreviewEffectsConfig() => CreateCurrentEffectsConfig();
+
     public event Action<MusicRenderSnapshot>? SnapshotUpdated;
     public event Action? PreviewParamsChanged;
     internal event Action? PreviewDisposed;
+
 
     [RelayCommand]
     public void TogglePreviewPlayback()
     {
         if (_disposed) return;
-        if (_previewSource.IsPlaying)
+
+        var source = _previewSource;
+        if (source == null) return;
+
+        if (source.IsPlaying)
         {
             PausePreview();
             return;
         }
-        else
-        {
-            _previewSource.Start();
-            IsPreviewPlaying = true;
-            StartPreviewTimer();
-        }
+
+        source.Start();
+        IsPreviewPlaying = true;
+        StartPreviewTimer();
 
         OnPropertyChanged(nameof(PreviewPlayButtonText));
-        SnapshotUpdated?.Invoke(_previewSource.CaptureSnapshot());
+        SnapshotUpdated?.Invoke(source.CaptureSnapshot());
     }
 
     public void PausePreview()
@@ -63,18 +69,25 @@ public partial class MusicOverlaySettingsViewModel
 
     private void PausePreviewCore()
     {
-        bool wasPlaying = _previewSource.IsPlaying || IsPreviewPlaying;
+        bool wasPlaying = (_previewSource?.IsPlaying ?? false) || IsPreviewPlaying;
         StopPreviewTimer();
-        _previewSource.Pause();
+
+        _previewSource?.Pause();
+
         IsPreviewPlaying = false;
         OnPropertyChanged(nameof(PreviewPlayButtonText));
-        if (!_disposed && wasPlaying)
+
+        if (!_disposed && wasPlaying && _previewSource != null)
+        {
             SnapshotUpdated?.Invoke(_previewSource.CaptureSnapshot());
+        }
     }
 
     private void StartPreviewTimer()
     {
         if (_disposed || _dispatcher == null || _dispatcher.HasShutdownStarted) return;
+        if (_previewSource == null) return;
+
         if (_previewTimer == null)
         {
             _previewTimer = new DispatcherTimer(DispatcherPriority.Render, _dispatcher)
@@ -96,11 +109,12 @@ public partial class MusicOverlaySettingsViewModel
 
     private void OnPreviewTick(object? sender, EventArgs e)
     {
-        if (_disposed || !_previewSource.IsPlaying)
+        var source = _previewSource;
+        if (_disposed || source == null || !source.IsPlaying)
         {
             StopPreviewTimer();
             return;
         }
-        SnapshotUpdated?.Invoke(_previewSource.CaptureSnapshot());
+        SnapshotUpdated?.Invoke(source.CaptureSnapshot());
     }
 }

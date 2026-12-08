@@ -1,19 +1,19 @@
 using System;
+using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using BetterPetitPlanet.GameTask.Music.Rendering;
 using BetterPetitPlanet.GameTask.Music.Skins;
 using CommunityToolkit.Mvvm.ComponentModel;
+using Serilog;
 
 namespace BetterPetitPlanet.ViewModel.Windows;
 
 public partial class MusicOverlaySettingsViewModel
 {
-    private readonly MusicSkinRepository _skinRepository;
-    private readonly MusicSkinPackageImporter _skinPackageImporter;
-    private readonly Func<string, CancellationToken, Task<MusicSkinLoadResult>> _loadSkin;
     private CancellationTokenSource? _skinLoadCancellation;
     private CancellationTokenSource? _importCancellation;
     private long _skinLoadRevision;
@@ -28,7 +28,9 @@ public partial class MusicOverlaySettingsViewModel
 
     public ObservableCollection<MusicSkinInfo> AvailableSkins { get; } = new();
     public ObservableCollection<MusicSkinInfo> FilteredSkins { get; } = new();
+
     public event Action<MusicSkin>? SkinChanged;
+
     public string? OverlaySkinDiagnostic => _presenter?.SkinDiagnostic;
     public string? OverlayBackendDiagnostic => _presenter?.BackendDiagnostic;
 
@@ -80,30 +82,96 @@ public partial class MusicOverlaySettingsViewModel
         }
     }
 
-    private void ReloadAvailableSkins()
+    // ------------------------------------------------------------------
+    // 皮肤扫描：后台核心 + UI 应用
+    // ------------------------------------------------------------------
+    private List<MusicSkinInfo> ReloadAvailableSkinsCore()
+    {
+        var list = new List<MusicSkinInfo>();
+        try
+        {
+            if (_skinRepository == null) return list;
+
+            foreach (var skin in _skinRepository.GetAvailableSkins())
+            {
+                if (skin != null) list.Add(skin);
+            }
+        }
+        catch (Exception ex)
+        {
+            Log.Warning(ex, "枚举皮肤失败");
+        }
+        return list;
+    }
+
+    private void ApplySkinList(List<MusicSkinInfo> skins)
     {
         AvailableSkins.Clear();
-        foreach (var skin in _skinRepository.GetAvailableSkins())
-        {
-            AvailableSkins.Add(skin);
-        }
+        foreach (var skin in skins) AvailableSkins.Add(skin);
         ApplySkinFilter();
     }
 
-    /// <summary>Imports a local skin ZIP into the repository and selects it as an unapplied settings draft.</summary>
+    /// <summary>兼容旧同步入口：内部改为后台重载。</summary>
+    private void ReloadAvailableSkins()
+    {
+        FireAndForget(ReloadAvailableSkinsAsync(), "重载皮肤列表");
+    }
+
+    private async Task ReloadAvailableSkinsAsync()
+    {
+        if (_disposed) return;
+
+        List<MusicSkinInfo> skins;
+        try
+        {
+            skins = await Task.Run(() => ReloadAvailableSkinsCore()).ConfigureAwait(true);
+        }
+        catch (Exception ex)
+        {
+            Log.Warning(ex, "后台重载皮肤失败");
+            return;
+        }
+
+        if (_disposed) return;
+
+        await RunOnUiAsync(() =>
+        {
+            _isUpdatingInternally = true;
+            try
+            {
+                ApplySkinList(skins);
+                SelectedSkinInfo = FindSkinInfo(SelectedSkinId);
+            }
+            finally
+            {
+                _isUpdatingInternally = false;
+            }
+        });
+    }
+
+    // ------------------------------------------------------------------
+    // 导入
+    // ------------------------------------------------------------------
     public async Task ImportSkinPackageAsync(string archivePath, CancellationToken cancellationToken = default)
     {
         if (_disposed || IsImporting) return;
         IsImporting = true;
         ImportStatusMessage = "正在验证并导入皮肤包…";
+
         using var importCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         _importCancellation = importCancellation;
+
         try
         {
-            MusicSkinPackageImportResult result = await _skinPackageImporter.ImportAsync(archivePath, importCancellation.Token);
+            if (_skinPackageImporter == null)
+                throw new InvalidOperationException("皮肤导入器尚未初始化");
+
+            MusicSkinPackageImportResult result = await _skinPackageImporter
+                .ImportAsync(archivePath, importCancellation.Token).ConfigureAwait(true);
             if (_disposed) return;
 
-            ReloadAvailableSkins();
+            await ReloadAvailableSkinsAsync().ConfigureAwait(true);
+            if (_disposed) return;
 
             MusicSkinInfo? importedSkin = FindSkinInfo(result.Id);
             if (importedSkin == null)
@@ -111,7 +179,8 @@ public partial class MusicOverlaySettingsViewModel
 
             SelectedSkinId = result.Id;
             SelectedSkinInfo = importedSkin;
-            await LoadSelectedSkinAsync(result.Id);
+
+            await LoadSelectedSkinAsync(result.Id).ConfigureAwait(true);
             if (_disposed) return;
 
             IsDirty = ComputeIsDirty();
@@ -139,13 +208,17 @@ public partial class MusicOverlaySettingsViewModel
         }
     }
 
+    // ------------------------------------------------------------------
+    // Presenter / 选择变更
+    // ------------------------------------------------------------------
     private void OnPresenterChanged()
     {
-        if (!_disposed)
+        if (_disposed) return;
+        RunOnUiAsync(() =>
         {
             OnPropertyChanged(nameof(OverlaySkinDiagnostic));
             OnPropertyChanged(nameof(OverlayBackendDiagnostic));
-        }
+        });
     }
 
     partial void OnSelectedSkinInfoChanged(MusicSkinInfo? value)
@@ -159,39 +232,54 @@ public partial class MusicOverlaySettingsViewModel
     partial void OnSelectedSkinIdChanged(string value)
     {
         OnPropertyChanged(nameof(PreviewBackendStatus));
+
         var match = FindSkinInfo(value);
         if (!Equals(SelectedSkinInfo, match))
         {
             SelectedSkinInfo = match;
         }
-        _ = LoadSelectedSkinAsync(value);
+
+        FireAndForget(LoadSelectedSkinAsync(value), "加载选中皮肤");
         OnDraftChanged();
     }
 
     public async Task LoadSelectedSkinAsync(string skinId)
     {
         if (_disposed || _previewSuspended) return;
+
+        var load = _loadSkin;
+        if (load == null) return; // InitializeAsync 尚未完成
+
         long revision = ++_skinLoadRevision;
         _skinLoadCancellation?.Cancel();
         _skinLoadCancellation?.Dispose();
         var cancellation = _skinLoadCancellation = new CancellationTokenSource();
+
         try
         {
-            var result = await _loadSkin(skinId, cancellation.Token);
+            var result = await load(skinId, cancellation.Token).ConfigureAwait(true);
             if (_disposed || _previewSuspended || revision != _skinLoadRevision) return;
-            SkinDiagnostic = result.Diagnostic;
-            ActiveSkin = result.Skin;
-            SkinChanged?.Invoke(result.Skin);
+
+            await RunOnUiAsync(() =>
+            {
+                if (_disposed || revision != _skinLoadRevision) return;
+                SkinDiagnostic = result.Diagnostic;
+                ActiveSkin = result.Skin;
+                SkinChanged?.Invoke(result.Skin);
+            });
         }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
         catch (Exception ex)
         {
-            if (!_disposed && !_previewSuspended && revision == _skinLoadRevision)
+            if (_disposed || _previewSuspended || revision != _skinLoadRevision) return;
+
+            await RunOnUiAsync(() =>
             {
+                if (_disposed || revision != _skinLoadRevision) return;
                 SkinDiagnostic = "加载皮肤失败：" + ex.Message;
                 ActiveSkin = MusicSkin.Default;
                 SkinChanged?.Invoke(ActiveSkin);
-            }
+            });
         }
     }
 
@@ -215,11 +303,18 @@ public partial class MusicOverlaySettingsViewModel
     private void DisposeSkinResources()
     {
         _importCancellation?.Cancel();
+        _importCancellation = null;
+
         _skinLoadRevision++;
         _skinLoadCancellation?.Cancel();
         _skinLoadCancellation?.Dispose();
         _skinLoadCancellation = null;
-        if (_presenter != null) _presenter.Changed -= OnPresenterChanged;
+
+        if (_presenter != null)
+        {
+            _presenter.Changed -= OnPresenterChanged;
+        }
+
         ActiveSkin = MusicSkin.Default;
     }
 }

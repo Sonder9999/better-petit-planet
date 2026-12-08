@@ -7,7 +7,9 @@
   <Project Path="BetterPetitPlanet/BetterPetitPlanet.csproj">
     <Platform Project="x64" />
   </Project>
-  <Project Path="BetterPetitPlanet.GameCapture/BetterPetitPlanet.GameCapture.csproj" />
+  <Project Path="BetterPetitPlanet.GameCapture/BetterPetitPlanet.GameCapture.csproj">
+    <Platform Project="x64" />
+  </Project>
   <Project Path="BetterPetitPlanet.MusicOverlay.Gpu/BetterPetitPlanet.MusicOverlay.Gpu.csproj">
     <Platform Project="x64" />
   </Project>
