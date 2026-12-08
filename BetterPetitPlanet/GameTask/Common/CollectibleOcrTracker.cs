@@ -4,8 +4,10 @@ using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
+using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
+using BetterPetitPlanet.Core.Config;
 using BetterPetitPlanet.GameTask.AutoFishing;
 using OpenCvSharp;
 using Windows.Globalization;
@@ -143,10 +145,16 @@ public static class CollectiblePopupDetector
     }
 }
 
+public interface ICollectibleTextRecognizer
+{
+    bool IsAvailable { get; }
+    Task<string?> RecognizeAsync(Mat textImage, CancellationToken cancellationToken = default);
+}
+
 /// <summary>
 /// Windows.Media.Ocr recognizer tuned for small 1080p collectible popup labels (ported from lab SDD #07).
 /// </summary>
-public sealed class WindowsOcrTextRecognizer
+public sealed class WindowsOcrTextRecognizer : ICollectibleTextRecognizer
 {
     private readonly Lazy<OcrEngine?> _engine;
 
@@ -236,47 +244,202 @@ public sealed class WindowsOcrTextRecognizer
 
 public sealed record CollectibleEntry(string Name, long ObservedAtMs);
 
+public sealed class CollectibleOcrCorrectionMap
+{
+    public static readonly CollectibleOcrCorrectionMap Empty = new(
+        new Dictionary<char, char>(),
+        new Dictionary<string, string>(StringComparer.Ordinal));
+
+    public IReadOnlyDictionary<char, char> CharReplacements { get; }
+    public IReadOnlyDictionary<string, string> ExactReplacements { get; }
+
+    public CollectibleOcrCorrectionMap(
+        IReadOnlyDictionary<char, char> charReplacements,
+        IReadOnlyDictionary<string, string> exactReplacements)
+    {
+        CharReplacements = charReplacements;
+        ExactReplacements = exactReplacements;
+    }
+
+    public string Normalize(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw))
+            return string.Empty;
+
+        Span<char> buffer = raw.Length <= 128 ? stackalloc char[raw.Length] : new char[raw.Length];
+        int length = 0;
+        for (int i = 0; i < raw.Length; i++)
+        {
+            char ch = raw[i];
+            if (char.IsWhiteSpace(ch))
+                continue;
+            if (CharReplacements.TryGetValue(ch, out char mapped))
+                ch = mapped;
+            buffer[length++] = ch;
+        }
+
+        if (length == 0)
+            return string.Empty;
+
+        string normalized = new string(buffer[..length]);
+        return ExactReplacements.TryGetValue(normalized, out string? exact) ? exact : normalized;
+    }
+
+    public static CollectibleOcrCorrectionMap LoadFromFiles(params string?[] filePaths)
+    {
+        var chars = new Dictionary<char, char>();
+        var exacts = new Dictionary<string, string>(StringComparer.Ordinal);
+
+        foreach (string? path in filePaths)
+        {
+            if (string.IsNullOrWhiteSpace(path) || !File.Exists(path))
+                continue;
+
+            try
+            {
+                using var stream = File.OpenRead(path);
+                using var doc = JsonDocument.Parse(stream);
+                var root = doc.RootElement;
+
+                if (root.TryGetProperty("charReplacements", out var charElem) && charElem.ValueKind == JsonValueKind.Object)
+                {
+                    foreach (var prop in charElem.EnumerateObject())
+                    {
+                        string? val = prop.Value.GetString();
+                        if (prop.Name.Length == 1 && val is { Length: 1 })
+                            chars[prop.Name[0]] = val[0];
+                    }
+                }
+
+                if (root.TryGetProperty("exactReplacements", out var exactElem) && exactElem.ValueKind == JsonValueKind.Object)
+                {
+                    foreach (var prop in exactElem.EnumerateObject())
+                    {
+                        string? val = prop.Value.GetString();
+                        if (!string.IsNullOrWhiteSpace(prop.Name) && !string.IsNullOrWhiteSpace(val))
+                            exacts[prop.Name.Trim()] = val.Trim();
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                Trace.TraceWarning("Failed to load collectible OCR corrections from {0}: {1}", path, ex.Message);
+            }
+        }
+
+        return chars.Count == 0 && exacts.Count == 0
+            ? Empty
+            : new CollectibleOcrCorrectionMap(chars, exacts);
+    }
+}
+
 /// <summary>
-/// Non-blocking asynchronous collectible OCR tracker with double-read confirmation and cooldown dedup.
+/// Loads collectible OCR typo mappings from Assets/Common/collectible_ocr_corrections.json
+/// with optional user override at config/collectible_ocr_corrections.json and mtime hot-reload.
+/// </summary>
+public static class CollectibleOcrNormalizer
+{
+    public const string FileName = "collectible_ocr_corrections.json";
+    private static readonly object CacheGate = new();
+    private static CollectibleOcrCorrectionMap _cachedMap = CollectibleOcrCorrectionMap.Empty;
+    private static string? _cachedAssetPath;
+    private static string? _cachedUserPath;
+    private static DateTime _cachedAssetMtimeUtc;
+    private static DateTime _cachedUserMtimeUtc;
+    private static bool _initialized;
+
+    public static CollectibleOcrCorrectionMap GetCurrentMap()
+    {
+        string? assetDir = AppPathResolver.FindDirectory(Path.Combine("Assets", "Common"), includeProjectSubdir: true);
+        string? assetPath = assetDir is not null ? Path.Combine(assetDir, FileName) : null;
+        string? configDir = AppPathResolver.FindDirectory("config");
+        string? userPath = configDir is not null ? Path.Combine(configDir, FileName) : null;
+
+        DateTime assetMtime = assetPath is not null && File.Exists(assetPath)
+            ? File.GetLastWriteTimeUtc(assetPath)
+            : DateTime.MinValue;
+        DateTime userMtime = userPath is not null && File.Exists(userPath)
+            ? File.GetLastWriteTimeUtc(userPath)
+            : DateTime.MinValue;
+
+        lock (CacheGate)
+        {
+            if (!_initialized ||
+                !string.Equals(_cachedAssetPath, assetPath, StringComparison.OrdinalIgnoreCase) ||
+                !string.Equals(_cachedUserPath, userPath, StringComparison.OrdinalIgnoreCase) ||
+                _cachedAssetMtimeUtc != assetMtime ||
+                _cachedUserMtimeUtc != userMtime)
+            {
+                _cachedMap = CollectibleOcrCorrectionMap.LoadFromFiles(assetPath, userPath);
+                _cachedAssetPath = assetPath;
+                _cachedUserPath = userPath;
+                _cachedAssetMtimeUtc = assetMtime;
+                _cachedUserMtimeUtc = userMtime;
+                _initialized = true;
+            }
+
+            return _cachedMap;
+        }
+    }
+
+    public static string Normalize(string? raw) => GetCurrentMap().Normalize(raw);
+}
+
+/// <summary>
+/// Non-blocking asynchronous collectible OCR tracker with double-read confirmation,
+/// per-instance counting lock, and Slot 1 -> Slot 0 shift-up promotion handover.
 /// </summary>
 public sealed class CollectibleTracker
 {
     private sealed class SlotState
     {
-        public readonly HashSet<string> CountedThisAppearance = new(StringComparer.Ordinal);
+        public bool IsCounted;
+        public string? CountedName;
         public long? LastSeen;
         public long? LastRead;
         public bool AbsenceObserved;
         public long Appearance;
         public bool Recognizing;
         public string? Candidate;
+        public int? LastTextX;
+        public int? LastTextY;
 
         public void Reset()
         {
-            CountedThisAppearance.Clear();
+            IsCounted = false;
+            CountedName = null;
             LastSeen = null;
             LastRead = null;
             AbsenceObserved = false;
             Appearance++;
             Candidate = null;
+            LastTextX = null;
+            LastTextY = null;
         }
     }
 
     private const int RecognitionIntervalMs = 150;
-    private const int PopupGapMs = 300;
-    private readonly WindowsOcrTextRecognizer _recognizer;
-    private readonly int _cooldownMs;
+    private const int PopupGapMs = 150;
+    private const int MaxSettledDeltaX = 6;
+    private const int MaxSettledDeltaY = 4;
+    private readonly ICollectibleTextRecognizer _recognizer;
+    private readonly CollectibleOcrCorrectionMap? _customCorrections;
     private readonly object _gate = new();
     private readonly List<CollectibleEntry> _entries = [];
-    private readonly Dictionary<string, long> _lastCounted = new(StringComparer.Ordinal);
     private readonly HashSet<string> _uniqueNames = new(StringComparer.Ordinal);
     private readonly Dictionary<int, SlotState> _slotStates = new();
+    private readonly List<Task> _inFlightTasks = [];
+    private bool _hadBothSlotsVisible;
     private string _lastRecognizedName = "";
 
-    public CollectibleTracker(WindowsOcrTextRecognizer? recognizer = null, int cooldownMs = 900)
+    public CollectibleTracker(
+        ICollectibleTextRecognizer? recognizer = null,
+        int cooldownMs = 900,
+        CollectibleOcrCorrectionMap? correctionMap = null)
     {
         _recognizer = recognizer ?? new WindowsOcrTextRecognizer();
-        _cooldownMs = Math.Max(0, cooldownMs);
+        _customCorrections = correctionMap;
+        _ = cooldownMs; // Retained for signature compatibility; dedup is now handled per popup instance + shift handover.
     }
 
     public bool IsOcrAvailable => _recognizer.IsAvailable;
@@ -296,17 +459,30 @@ public sealed class CollectibleTracker
         get { lock (_gate) return _lastRecognizedName; }
     }
 
+    public IReadOnlyList<CollectibleEntry> Entries
+    {
+        get { lock (_gate) return _entries.ToArray(); }
+    }
+
     public void Reset()
     {
         lock (_gate)
         {
             _entries.Clear();
-            _lastCounted.Clear();
             _uniqueNames.Clear();
             foreach (var state in _slotStates.Values)
                 state.Reset();
+            _hadBothSlotsVisible = false;
             _lastRecognizedName = "";
         }
+    }
+
+    public Task WaitForPendingRecognitionsAsync()
+    {
+        Task[] snapshot;
+        lock (_gate)
+            snapshot = _inFlightTasks.ToArray();
+        return snapshot.Length == 0 ? Task.CompletedTask : Task.WhenAll(snapshot);
     }
 
     /// <summary>
@@ -324,6 +500,7 @@ public sealed class CollectibleTracker
 
         if (popup.Slots is { Count: > 0 } slots)
         {
+            HandleSlotPromotion(slots, nowMs);
             for (int i = 0; i < slots.Count; i++)
                 ObserveSlotNonBlocking(frame, slots[i], nowMs, ct, onCollected);
             return;
@@ -335,6 +512,65 @@ public sealed class CollectibleTracker
             nowMs,
             ct,
             onCollected);
+    }
+
+    private void HandleSlotPromotion(IReadOnlyList<CollectiblePopupSlotResult> slots, long nowMs)
+    {
+        bool has0 = false;
+        bool has1 = false;
+        for (int i = 0; i < slots.Count; i++)
+        {
+            if (slots[i].SlotIndex == 0)
+                has0 = slots[i].HasPopup;
+            else if (slots[i].SlotIndex == 1)
+                has1 = slots[i].HasPopup;
+        }
+
+        lock (_gate)
+        {
+            if (!has0 && !has1)
+            {
+                // Both rows cleared together (e.g. long-press F batch exit): next row-0 toast is a new item.
+                _hadBothSlotsVisible = false;
+                return;
+            }
+
+            if (has0 && has1)
+            {
+                _hadBothSlotsVisible = true;
+                return;
+            }
+
+            if (_hadBothSlotsVisible && has0 && !has1)
+            {
+                // Row 0 expired while row 1 was still active: row 1 promoted upward into row 0.
+                var slot0 = GetOrCreateSlotStateLocked(0);
+                var slot1 = GetOrCreateSlotStateLocked(1);
+
+                slot0.IsCounted = slot1.IsCounted;
+                slot0.CountedName = slot1.CountedName;
+                slot0.Candidate = slot1.Candidate;
+                slot0.LastRead = null;
+                slot0.LastTextX = null;
+                slot0.LastTextY = null;
+                slot0.AbsenceObserved = false;
+                slot0.LastSeen = nowMs;
+                slot0.Appearance++;
+
+                slot1.Reset();
+                _hadBothSlotsVisible = false;
+            }
+        }
+    }
+
+    private SlotState GetOrCreateSlotStateLocked(int slotIndex)
+    {
+        if (!_slotStates.TryGetValue(slotIndex, out var state))
+        {
+            state = new SlotState();
+            _slotStates[slotIndex] = state;
+        }
+        return state;
     }
 
     private void ObserveSlotNonBlocking(
@@ -350,33 +586,41 @@ public sealed class CollectibleTracker
 
         lock (_gate)
         {
-            if (!_slotStates.TryGetValue(slot.SlotIndex, out state!))
-            {
-                state = new SlotState();
-                _slotStates[slot.SlotIndex] = state;
-            }
+            state = GetOrCreateSlotStateLocked(slot.SlotIndex);
 
             if (!slot.HasPopup)
             {
                 state.AbsenceObserved = true;
+                state.LastTextX = null;
+                state.LastTextY = null;
                 return;
             }
 
             if (state.LastSeen is null || (state.AbsenceObserved && nowMs - state.LastSeen > PopupGapMs))
             {
                 state.Appearance++;
+                state.IsCounted = false;
+                state.CountedName = null;
                 state.LastRead = null;
                 state.Candidate = null;
-                state.CountedThisAppearance.Clear();
+                state.LastTextX = null;
+                state.LastTextY = null;
             }
             state.LastSeen = nowMs;
             state.AbsenceObserved = false;
+
+            bool isMoving =
+                (state.LastTextX is int prevX && Math.Abs(slot.TextRect.X - prevX) > MaxSettledDeltaX) ||
+                (state.LastTextY is int prevY && Math.Abs(slot.TextRect.Y - prevY) > MaxSettledDeltaY);
+            state.LastTextX = slot.TextRect.X;
+            state.LastTextY = slot.TextRect.Y;
 
             var slotRoi = slot.SlotIndex >= 0 && slot.SlotIndex < CollectiblePopupDetector.SlotRois.Length
                 ? CollectiblePopupDetector.SlotRois[slot.SlotIndex]
                 : CollectiblePopupDetector.PopupRoi;
             int left = slotRoi.ToPixelRect(frame.Width, frame.Height).X;
-            if (state.Recognizing || (state.LastRead is long lastRead && nowMs - lastRead < RecognitionIntervalMs) ||
+            if (state.IsCounted || isMoving || state.Recognizing ||
+                (state.LastRead is long lastRead && nowMs - lastRead < RecognitionIntervalMs) ||
                 slot.TextRect.Width <= 0 || slot.TextRect.Height <= 0 || slot.TextRect.X <= left)
                 return;
 
@@ -387,7 +631,8 @@ public sealed class CollectibleTracker
             appearance = state.Appearance;
         }
 
-        _ = Task.Run(async () =>
+        Task? task = null;
+        task = Task.Run(async () =>
         {
             using (crop)
             {
@@ -397,23 +642,23 @@ public sealed class CollectibleTracker
                     if (ct.IsCancellationRequested)
                         return;
 
-                    string name = string.Concat((raw ?? string.Empty).Where(c => !char.IsWhiteSpace(c)));
+                    string name = _customCorrections is not null
+                        ? _customCorrections.Normalize(raw)
+                        : CollectibleOcrNormalizer.Normalize(raw);
                     CollectibleEntry? confirmed = null;
                     lock (_gate)
                     {
-                        if (appearance != state.Appearance)
+                        if (appearance != state.Appearance || state.IsCounted)
                             return;
                         if (!name.Any(char.IsLetter) || state.Candidate != name)
                         {
                             state.Candidate = name;
                             return;
                         }
-                        if (!state.CountedThisAppearance.Add(name) ||
-                            (_lastCounted.TryGetValue(name, out long last) && nowMs - last < _cooldownMs))
-                            return;
 
+                        state.IsCounted = true;
+                        state.CountedName = name;
                         confirmed = new CollectibleEntry(name, nowMs);
-                        _lastCounted[name] = nowMs;
                         _entries.Add(confirmed);
                         _uniqueNames.Add(name);
                         _lastRecognizedName = name;
@@ -429,9 +674,16 @@ public sealed class CollectibleTracker
                 finally
                 {
                     lock (_gate)
+                    {
                         state.Recognizing = false;
+                        if (task is not null)
+                            _inFlightTasks.Remove(task);
+                    }
                 }
             }
         }, CancellationToken.None);
+
+        lock (_gate)
+            _inFlightTasks.Add(task);
     }
 }
