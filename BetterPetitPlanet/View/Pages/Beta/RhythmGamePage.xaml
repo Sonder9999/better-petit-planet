@@ -89,7 +89,7 @@
                                 <StackPanel Margin="0,0,10,0">
                                     <TextBlock FontSize="13" FontWeight="Medium" Text="启用实际按键 (SendInput)" />
                                     <TextBlock FontSize="11" Foreground="{DynamicResource TextFillColorTertiaryBrush}"
-                                               Text="默认关闭（观察模式）；确认识别准确后再开启" TextWrapping="Wrap" />
+                                               Text="观察模式；确认识别准确后再开启" TextWrapping="Wrap" />
                                 </StackPanel>
                                 <ui:ToggleSwitch Grid.Column="1" VerticalAlignment="Center"
                                                  IsChecked="{Binding SendInputEnabled, Mode=TwoWay}" />

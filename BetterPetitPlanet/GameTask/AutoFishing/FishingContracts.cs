@@ -156,7 +156,7 @@ public sealed record FishingControlOptions
     public int RedHoldGraceMs { get; init; } = 150;
     public int ReelingTimeoutMs { get; init; } = 45000;
     public int SettlingTimeoutMs { get; init; } = 2500;
-    public bool AutoEquipRodEnabled { get; init; } = true;
+    public bool AutoEquipRodEnabled { get; init; } = false;
     public bool AutoHookOnBiteEnabled { get; init; } = true;
     public bool EnableLineRegionLock { get; init; } = true;
 }

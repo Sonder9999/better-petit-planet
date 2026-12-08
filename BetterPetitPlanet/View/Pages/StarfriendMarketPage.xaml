@@ -10,126 +10,6 @@
       d:DataContext="{d:DesignInstance Type=viewModel:StarfriendMarketPageViewModel}"
       mc:Ignorable="d">
     <Page.Resources>
-        <!-- Petit 主题定制下拉筛选框 -->
-        <Style x:Key="PetitMarketComboBoxItemStyle" TargetType="ComboBoxItem">
-            <Setter Property="Padding" Value="12,8" />
-            <Setter Property="Margin" Value="4,2" />
-            <Setter Property="Foreground" Value="{DynamicResource PetitTextPrimaryBrush}" />
-            <Setter Property="Background" Value="Transparent" />
-            <Setter Property="FontFamily" Value="{StaticResource PetitFontFamily}" />
-            <Setter Property="FontSize" Value="13" />
-            <Setter Property="Cursor" Value="Hand" />
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="ComboBoxItem">
-                        <Border x:Name="ItemBd"
-                                Padding="{TemplateBinding Padding}"
-                                Background="{TemplateBinding Background}"
-                                CornerRadius="10">
-                            <ContentPresenter VerticalAlignment="Center" />
-                        </Border>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="ItemBd" Property="Background" Value="{DynamicResource PetitSubtleBrush}" />
-                            </Trigger>
-                            <Trigger Property="IsSelected" Value="True">
-                                <Setter TargetName="ItemBd" Property="Background" Value="{DynamicResource PetitAccentYellowBrush}" />
-                                <Setter Property="Foreground" Value="#3B332D" />
-                                <Setter Property="FontWeight" Value="SemiBold" />
-                            </Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
-
-        <Style x:Key="PetitMarketComboBoxStyle" TargetType="ComboBox">
-            <Setter Property="Height" Value="34" />
-            <Setter Property="MinWidth" Value="126" />
-            <Setter Property="Padding" Value="14,0,30,0" />
-            <Setter Property="Foreground" Value="{DynamicResource PetitTextPrimaryBrush}" />
-            <Setter Property="Background" Value="{DynamicResource PetitSubtleBrush}" />
-            <Setter Property="BorderBrush" Value="{DynamicResource PetitBorderBrush}" />
-            <Setter Property="BorderThickness" Value="1" />
-            <Setter Property="FontFamily" Value="{StaticResource PetitFontFamily}" />
-            <Setter Property="FontSize" Value="13" />
-            <Setter Property="ItemContainerStyle" Value="{StaticResource PetitMarketComboBoxItemStyle}" />
-            <Setter Property="Cursor" Value="Hand" />
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="ComboBox">
-                        <Grid MinWidth="{TemplateBinding MinWidth}" Height="{TemplateBinding Height}">
-                            <ToggleButton x:Name="ToggleButton"
-                                          HorizontalAlignment="Stretch"
-                                          VerticalAlignment="Stretch"
-                                          Focusable="False"
-                                          IsChecked="{Binding IsDropDownOpen, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}"
-                                          ClickMode="Press">
-                                <ToggleButton.Template>
-                                    <ControlTemplate TargetType="ToggleButton">
-                                        <Border x:Name="Bd"
-                                                Background="{Binding Background, RelativeSource={RelativeSource AncestorType=ComboBox}}"
-                                                BorderBrush="{Binding BorderBrush, RelativeSource={RelativeSource AncestorType=ComboBox}}"
-                                                BorderThickness="{Binding BorderThickness, RelativeSource={RelativeSource AncestorType=ComboBox}}"
-                                                CornerRadius="17">
-                                            <Grid>
-                                                <Path x:Name="Arrow"
-                                                      HorizontalAlignment="Right"
-                                                      VerticalAlignment="Center"
-                                                      Margin="0,0,12,0"
-                                                      Data="M 0 0 L 4.5 4.5 L 9 0"
-                                                      Stroke="{DynamicResource PetitTextSecondaryBrush}"
-                                                      StrokeThickness="1.6"
-                                                      StrokeStartLineCap="Round"
-                                                      StrokeEndLineCap="Round" />
-                                            </Grid>
-                                        </Border>
-                                        <ControlTemplate.Triggers>
-                                            <Trigger Property="IsMouseOver" Value="True">
-                                                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource PetitAccentYellowBrush}" />
-                                            </Trigger>
-                                            <Trigger Property="IsChecked" Value="True">
-                                                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource PetitAccentYellowBrush}" />
-                                            </Trigger>
-                                        </ControlTemplate.Triggers>
-                                    </ControlTemplate>
-                                </ToggleButton.Template>
-                            </ToggleButton>
-
-                            <TextBlock Margin="{TemplateBinding Padding}"
-                                       VerticalAlignment="Center"
-                                       HorizontalAlignment="Left"
-                                       IsHitTestVisible="False"
-                                       FontFamily="{StaticResource PetitFontFamily}"
-                                       FontSize="13"
-                                       Foreground="{TemplateBinding Foreground}"
-                                       Text="{Binding SelectedItem.Name, RelativeSource={RelativeSource TemplatedParent}, FallbackValue='全部作物'}" />
-
-                            <Popup x:Name="Popup"
-                                   Placement="Bottom"
-                                   VerticalOffset="6"
-                                   IsOpen="{TemplateBinding IsDropDownOpen}"
-                                   AllowsTransparency="True"
-                                   Focusable="False"
-                                   PopupAnimation="Slide">
-                                <Border MinWidth="{TemplateBinding ActualWidth}"
-                                        MaxHeight="260"
-                                        Padding="4"
-                                        Background="{DynamicResource PetitCardBrush}"
-                                        BorderBrush="{DynamicResource PetitBorderBrush}"
-                                        BorderThickness="1"
-                                        CornerRadius="14">
-                                    <ScrollViewer VerticalScrollBarVisibility="Auto">
-                                        <StackPanel IsItemsHost="True" KeyboardNavigation.DirectionalNavigation="Contained" />
-                                    </ScrollViewer>
-                                </Border>
-                            </Popup>
-                        </Grid>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
-
         <!-- 深色/暖色主题友好的复制胶囊按钮（禁用态不发白） -->
         <Style x:Key="PetitMarketCopyButtonStyle"
                TargetType="{x:Type ui:Button}"
@@ -258,10 +138,10 @@
                     </Border>
 
                     <ComboBox Margin="12,0,0,0"
+                              MinWidth="126"
                               DisplayMemberPath="Name"
                               ItemsSource="{Binding FilterOptions}"
                               SelectedItem="{Binding SelectedFilter, Mode=TwoWay}"
-                              Style="{StaticResource PetitMarketComboBoxStyle}"
                               Visibility="{Binding IsBoardControlsVisible, Converter={StaticResource BooleanToVisibilityConverter}}" />
 
                     <Border Margin="12,0,0,0"

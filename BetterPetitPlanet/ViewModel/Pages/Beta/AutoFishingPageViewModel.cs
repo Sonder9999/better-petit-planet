@@ -22,7 +22,6 @@ public partial class AutoFishingPageViewModel : ObservableObject
 
     [ObservableProperty] private string _fishingMode;
     [ObservableProperty] private string _targetShadowFilter;
-    [ObservableProperty] private bool _autoEquipRodEnabled;
     [ObservableProperty] private bool _autoHookOnBiteEnabled;
     [ObservableProperty] private bool _enableLineRegionLock;
     [ObservableProperty] private bool _enableShadowDetection;
@@ -44,7 +43,6 @@ public partial class AutoFishingPageViewModel : ObservableObject
         _service = service;
         _fishingMode = service.FishingMode;
         _targetShadowFilter = service.TargetShadowFilter;
-        _autoEquipRodEnabled = service.AutoEquipRodEnabled;
         _autoHookOnBiteEnabled = service.AutoHookOnBiteEnabled;
         _enableLineRegionLock = service.EnableLineRegionLock;
         _enableShadowDetection = service.EnableShadowDetection;
@@ -82,7 +80,6 @@ public partial class AutoFishingPageViewModel : ObservableObject
 
     partial void OnFishingModeChanged(string value) => _service.FishingMode = value;
     partial void OnTargetShadowFilterChanged(string value) => _service.TargetShadowFilter = value;
-    partial void OnAutoEquipRodEnabledChanged(bool value) => _service.AutoEquipRodEnabled = value;
     partial void OnAutoHookOnBiteEnabledChanged(bool value) => _service.AutoHookOnBiteEnabled = value;
     partial void OnEnableLineRegionLockChanged(bool value) => _service.EnableLineRegionLock = value;
     partial void OnEnableShadowDetectionChanged(bool value) => _service.EnableShadowDetection = value;

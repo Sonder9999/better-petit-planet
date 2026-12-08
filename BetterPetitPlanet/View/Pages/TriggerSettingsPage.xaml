@@ -227,9 +227,9 @@
                     <DockPanel Margin="0,0,0,10">
                         <ui:ToggleSwitch DockPanel.Dock="Right"
                                          IsChecked="{Binding AutoDialogueEnabled, Mode=TwoWay}" />
-                        <StackPanel VerticalAlignment="Center" ToolTip="统一管理游戏内各类对话与结算弹窗的自动跳过，默认关闭">
+                        <StackPanel VerticalAlignment="Center" ToolTip="统一管理游戏内各类对话与结算弹窗的自动跳过">
                             <TextBlock Style="{StaticResource PetitSectionTitleStyle}" Text="自动对话" />
-                            <TextBlock Margin="0,2,0,0" Style="{StaticResource PetitSubtitleStyle}" Text="统一管理对话与弹窗自动跳过（默认关闭）" />
+                            <TextBlock Margin="0,2,0,0" Style="{StaticResource PetitSubtitleStyle}" Text="统一管理对话与弹窗自动跳过" />
                         </StackPanel>
                     </DockPanel>
 

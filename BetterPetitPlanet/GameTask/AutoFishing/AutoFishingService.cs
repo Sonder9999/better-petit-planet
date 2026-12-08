@@ -65,7 +65,6 @@ public sealed class AutoFishingService : IAutoFishingService, IDisposable
     private bool _redLineTapControlEnabled;
     private bool _landMaskStuckGuardEnabled;
     private bool _staminaGuardEnabled;
-    private bool _autoEquipRodEnabled;
     private bool _autoHookOnBiteEnabled;
     private bool _enableLineRegionLock;
     private bool _enableShadowDetection;
@@ -99,7 +98,11 @@ public sealed class AutoFishingService : IAutoFishingService, IDisposable
         _fishingMode = cfg.ReelMode == "FastBeta" ? ReelModeFastBetaLabel : ReelModeNormalLabel;
         _targetShadowFilter = cfg.ShadowFilter;
         _redLineTapControlEnabled = cfg.ReelMode == "FastBeta";
-        _autoEquipRodEnabled = cfg.AutoEquipRodEnabled;
+        if (cfg.AutoEquipRodEnabled)
+        {
+            cfg.AutoEquipRodEnabled = false;
+            _configService.Save();
+        }
         _autoHookOnBiteEnabled = cfg.AutoHookOnBiteEnabled;
         _enableLineRegionLock = cfg.EnableLineRegionLock;
         _enableShadowDetection = cfg.EnableShadowDetection;
@@ -153,14 +156,14 @@ public sealed class AutoFishingService : IAutoFishingService, IDisposable
 
     public bool AutoEquipRodEnabled
     {
-        get => _autoEquipRodEnabled;
+        get => false;
         set
         {
-            if (_autoEquipRodEnabled == value) return;
-            _autoEquipRodEnabled = value;
-            _configService.Config.AutoFishing.AutoEquipRodEnabled = value;
-            _configService.Save();
-            NotifyStateChanged();
+            if (_configService.Config.AutoFishing.AutoEquipRodEnabled)
+            {
+                _configService.Config.AutoFishing.AutoEquipRodEnabled = false;
+                _configService.Save();
+            }
         }
     }
 
@@ -460,7 +463,7 @@ public sealed class AutoFishingService : IAutoFishingService, IDisposable
     private FishingControlOptions BuildCurrentOptions() => new()
     {
         ReelMode = _fishingMode == ReelModeFastBetaLabel ? FishingReelMode.FastBeta : FishingReelMode.Normal,
-        AutoEquipRodEnabled = _autoEquipRodEnabled,
+        AutoEquipRodEnabled = false,
         AutoHookOnBiteEnabled = _autoHookOnBiteEnabled,
         EnableLineRegionLock = _enableLineRegionLock
     };

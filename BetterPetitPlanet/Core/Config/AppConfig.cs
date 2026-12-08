@@ -20,7 +20,7 @@ public sealed class AutoFishingConfig
 {
     /// <summary>收杆模式："Normal" (常规收杆) 或 "FastBeta" (快速收杆 Beta)。</summary>
     public string ReelMode { get; set; } = "Normal";
-    public bool AutoEquipRodEnabled { get; set; } = true;
+    public bool AutoEquipRodEnabled { get; set; } = false;
     public bool AutoHookOnBiteEnabled { get; set; } = true;
     public bool EnableLineRegionLock { get; set; } = true;
     public bool EnableShadowDetection { get; set; } = true;
