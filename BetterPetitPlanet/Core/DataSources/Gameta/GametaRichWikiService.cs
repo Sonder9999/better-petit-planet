@@ -239,7 +239,8 @@ public sealed class GametaRichWikiService : IGametaRichWikiService, IDisposable
         string cacheFile = $"recipe_{safeSlug}.json";
 
         var cached = await TryReadCacheAsync<GametaRecipeDetail>(cacheFile, ct).ConfigureAwait(false);
-        if (!forceRefresh && cached is not null)
+        // 若旧缓存缺少全量扩展字段（ObtainWays / MasteryLevels），自动触发重新拉取并升级缓存
+        if (!forceRefresh && cached is not null && cached.MasteryLevels is not null && cached.ObtainWays is not null)
         {
             return cached;
         }
@@ -473,7 +474,8 @@ public sealed class GametaRichWikiService : IGametaRichWikiService, IDisposable
         string cacheFile = $"neighbor_{safeSlug}.json";
 
         var cached = await TryReadCacheAsync<GametaNeighborDetail>(cacheFile, ct).ConfigureAwait(false);
-        if (!forceRefresh && cached is not null)
+        // 若旧缓存缺少全量扩展字段（Keepsakes / JourneyGroups / Houses），自动重新拉取升级缓存
+        if (!forceRefresh && cached is not null && cached.Keepsakes is not null && cached.JourneyGroups is not null && cached.Houses is not null)
         {
             return cached;
         }

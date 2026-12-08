@@ -4,18 +4,48 @@ using System.Collections.ObjectModel;
 using System.Linq;
 using System.Threading.Tasks;
 using BetterPetitPlanet.Core.DataSources.Contracts;
+using BetterPetitPlanet.Core.DataSources.Gameta;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 
 namespace BetterPetitPlanet.ViewModel.Pages.Beta;
 
+public sealed class NeighborCardItemViewModel
+{
+    public bool IsSettingsCard { get; }
+    public bool IsNeighborCard => !IsSettingsCard;
+
+    public GametaNeighborSummary? Summary { get; }
+    public string Slug => Summary?.Slug ?? string.Empty;
+    public string Name => Summary?.Name ?? "友邻展示设置";
+    public string Nickname => Summary?.Nickname ?? "自定义详情栏目";
+    public string Birthday => Summary?.Birthday ?? "设置";
+    public string Planet => Summary?.Planet ?? "点击预览并勾选显示内容";
+    public string ArtUrl => Summary?.ArtUrl ?? string.Empty;
+
+    public NeighborCardItemViewModel(GametaNeighborSummary summary)
+    {
+        IsSettingsCard = false;
+        Summary = summary;
+    }
+
+    private NeighborCardItemViewModel()
+    {
+        IsSettingsCard = true;
+    }
+
+    public static NeighborCardItemViewModel CreateSettingsCard() => new();
+}
+
 public partial class NeighborsPageViewModel : ObservableObject
 {
     private readonly IGametaRichWikiService _wikiService;
-    private IReadOnlyList<GametaNeighborSummary> _allNeighbors = [];
+    private readonly List<GametaNeighborSummary> _allNeighbors = [];
+    private readonly NeighborCardItemViewModel _settingsCard = NeighborCardItemViewModel.CreateSettingsCard();
     private bool _initialized;
 
-    public ObservableCollection<GametaNeighborSummary> FilteredNeighbors { get; } = [];
+    public WikiDisplaySettingsStore DisplaySettings { get; }
+    public ObservableCollection<NeighborCardItemViewModel> FilteredNeighbors { get; } = [];
 
     [ObservableProperty]
     private string _searchKeyword = string.Empty;
@@ -32,20 +62,45 @@ public partial class NeighborsPageViewModel : ObservableObject
     [ObservableProperty]
     private GametaNeighborDetail? _selectedDetail;
 
+    [ObservableProperty]
+    private bool _isConfigPreviewMode;
+
     public bool HasDetail => SelectedDetail is not null;
     public bool IsListVisible => SelectedDetail is null;
-    public bool IsEmpty => !IsLoading && FilteredNeighbors.Count == 0;
-    public string CountLabel => $"共 {FilteredNeighbors.Count} 位友邻";
+    public int ActualNeighborCount => FilteredNeighbors.Count(n => !n.IsSettingsCard);
+    public bool IsEmpty => !IsLoading && ActualNeighborCount == 0;
+    public string CountLabel => $"共 {ActualNeighborCount} 位友邻";
 
-    // 代码级显隐开关（由 WikiDisplayConfig 控制，默认隐藏，全量数据已拉取缓存）
-    public bool ShowKeepsakes => WikiDisplayConfig.ShowNeighborKeepsakes && SelectedDetail?.Keepsakes is { Count: > 0 };
-    public bool ShowJourney => WikiDisplayConfig.ShowNeighborJourney && SelectedDetail?.JourneyGroups is { Count: > 0 };
-    public bool ShowHouses => WikiDisplayConfig.ShowNeighborHouses && SelectedDetail?.Houses is { Count: > 0 };
-    public bool ShowDream => WikiDisplayConfig.ShowNeighborDream && !string.IsNullOrWhiteSpace(SelectedDetail?.Dream);
+    // 各栏目可见性（预览模式全部展示+勾选框，正常模式严格按用户勾选）
+    public bool IsBondSectionVisible => IsConfigPreviewMode || DisplaySettings.ShowNeighborBondLevels;
+    public bool IsLovesSectionVisible => IsConfigPreviewMode || DisplaySettings.ShowNeighborLovesAndLikes;
+    public bool IsGiftsSectionVisible => IsConfigPreviewMode || DisplaySettings.ShowNeighborGifts;
+    public bool IsLovesOrGiftsVisible => IsLovesSectionVisible || IsGiftsSectionVisible;
+    public bool IsKeepsakesSectionVisible => (IsConfigPreviewMode || DisplaySettings.ShowNeighborKeepsakes)
+                                             && SelectedDetail?.Keepsakes is { Count: > 0 };
+    public bool IsJourneySectionVisible => (IsConfigPreviewMode || DisplaySettings.ShowNeighborJourney)
+                                           && SelectedDetail?.JourneyGroups is { Count: > 0 };
+    public bool IsHousesSectionVisible => (IsConfigPreviewMode || DisplaySettings.ShowNeighborHouses)
+                                          && SelectedDetail?.Houses is { Count: > 0 };
 
-    public NeighborsPageViewModel(IGametaRichWikiService wikiService)
+    public NeighborsPageViewModel(
+        IGametaRichWikiService wikiService,
+        WikiDisplaySettingsStore displaySettings)
     {
         _wikiService = wikiService;
+        DisplaySettings = displaySettings;
+        DisplaySettings.PropertyChanged += (_, _) => NotifySectionVisibilityChanged();
+    }
+
+    private void NotifySectionVisibilityChanged()
+    {
+        OnPropertyChanged(nameof(IsBondSectionVisible));
+        OnPropertyChanged(nameof(IsLovesSectionVisible));
+        OnPropertyChanged(nameof(IsGiftsSectionVisible));
+        OnPropertyChanged(nameof(IsLovesOrGiftsVisible));
+        OnPropertyChanged(nameof(IsKeepsakesSectionVisible));
+        OnPropertyChanged(nameof(IsJourneySectionVisible));
+        OnPropertyChanged(nameof(IsHousesSectionVisible));
     }
 
     public async Task EnsureInitializedAsync()
@@ -62,7 +117,8 @@ public partial class NeighborsPageViewModel : ObservableObject
         try
         {
             var catalog = await _wikiService.GetNeighborsAsync(forceRefresh);
-            _allNeighbors = catalog.Neighbors;
+            _allNeighbors.Clear();
+            _allNeighbors.AddRange(catalog.Neighbors);
             SyncSummary = $"{(catalog.FromCache ? "本地缓存" : "已同步")} · {catalog.UpdatedAt.ToLocalTime():HH:mm}";
             ApplyFilter();
         }
@@ -78,10 +134,28 @@ public partial class NeighborsPageViewModel : ObservableObject
     }
 
     [RelayCommand(AllowConcurrentExecutions = true)]
-    private async Task OpenDetailAsync(GametaNeighborSummary? summary)
+    private async Task OpenDetailAsync(NeighborCardItemViewModel? card)
     {
-        if (summary is null) return;
-        await OpenDetailBySlugAsync(summary.Slug);
+        if (card is null) return;
+        if (card.IsSettingsCard)
+        {
+            await OpenDisplaySettingsAsync();
+            return;
+        }
+
+        IsConfigPreviewMode = false;
+        await OpenDetailBySlugAsync(card.Slug);
+    }
+
+    [RelayCommand(AllowConcurrentExecutions = true)]
+    private async Task OpenDisplaySettingsAsync()
+    {
+        IsConfigPreviewMode = true;
+        // 默认以字段最全的“云果”作为实时预览模板
+        string targetSlug = _allNeighbors.FirstOrDefault(n => string.Equals(n.Slug, "yunguo", StringComparison.OrdinalIgnoreCase))?.Slug
+                            ?? _allNeighbors.FirstOrDefault()?.Slug
+                            ?? "yunguo";
+        await OpenDetailBySlugAsync(targetSlug);
     }
 
     [RelayCommand(AllowConcurrentExecutions = true)]
@@ -98,6 +172,7 @@ public partial class NeighborsPageViewModel : ObservableObject
     [RelayCommand]
     private void CloseDetail()
     {
+        IsConfigPreviewMode = false;
         SelectedDetail = null;
     }
 
@@ -131,11 +206,14 @@ public partial class NeighborsPageViewModel : ObservableObject
         }
 
         FilteredNeighbors.Clear();
+        // 置顶第 1 张固定为“友邻展示设置”卡片
+        FilteredNeighbors.Add(_settingsCard);
         foreach (var item in query)
         {
-            FilteredNeighbors.Add(item);
+            FilteredNeighbors.Add(new NeighborCardItemViewModel(item));
         }
 
+        OnPropertyChanged(nameof(ActualNeighborCount));
         OnPropertyChanged(nameof(CountLabel));
         OnPropertyChanged(nameof(IsEmpty));
     }
@@ -145,13 +223,15 @@ public partial class NeighborsPageViewModel : ObservableObject
         if (_initialized) ApplyFilter();
     }
 
+    partial void OnIsConfigPreviewModeChanged(bool value)
+    {
+        NotifySectionVisibilityChanged();
+    }
+
     partial void OnSelectedDetailChanged(GametaNeighborDetail? value)
     {
         OnPropertyChanged(nameof(HasDetail));
         OnPropertyChanged(nameof(IsListVisible));
-        OnPropertyChanged(nameof(ShowKeepsakes));
-        OnPropertyChanged(nameof(ShowJourney));
-        OnPropertyChanged(nameof(ShowHouses));
-        OnPropertyChanged(nameof(ShowDream));
+        NotifySectionVisibilityChanged();
     }
 }

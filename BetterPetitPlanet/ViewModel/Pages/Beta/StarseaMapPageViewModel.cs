@@ -67,6 +67,7 @@ public partial class StarseaMapPageViewModel : ObservableObject
     private bool _initialized;
     private bool _suppressDetailUnlock;
 
+    public WikiDisplaySettingsStore DisplaySettings { get; }
     public ObservableCollection<StarseaZoneTabViewModel> ZoneTabs { get; } = [];
     public ObservableCollection<StarseaIsletItemViewModel> CurrentIslets { get; } = [];
 
@@ -78,6 +79,9 @@ public partial class StarseaMapPageViewModel : ObservableObject
 
     [ObservableProperty]
     private bool _isDetailOpen;
+
+    [ObservableProperty]
+    private bool _isConfigPreviewMode;
 
     [ObservableProperty]
     private bool _isSelectedIsletUnlocked;
@@ -94,10 +98,24 @@ public partial class StarseaMapPageViewModel : ObservableObject
     public bool IsMapVisible => !IsDetailOpen;
     public string ZoneUnlockedLabel => $"已解锁 {CurrentIslets.Count(i => i.IsUnlocked)}/{CurrentIslets.Count}";
 
-    public StarseaMapPageViewModel(IGametaRichWikiService wikiService, WikiUnlockStore unlockStore)
+    public bool IsSpecialtiesSectionVisible => IsConfigPreviewMode || DisplaySettings.ShowIsletSpecialties;
+    public bool IsCreaturesSectionVisible => IsConfigPreviewMode || DisplaySettings.ShowIsletCreatures;
+    public bool IsSkillsSectionVisible => IsConfigPreviewMode || DisplaySettings.ShowIsletSkills;
+
+    public StarseaMapPageViewModel(
+        IGametaRichWikiService wikiService,
+        WikiUnlockStore unlockStore,
+        WikiDisplaySettingsStore displaySettings)
     {
         _wikiService = wikiService;
         _unlockStore = unlockStore;
+        DisplaySettings = displaySettings;
+        DisplaySettings.PropertyChanged += (_, _) =>
+        {
+            OnPropertyChanged(nameof(IsSpecialtiesSectionVisible));
+            OnPropertyChanged(nameof(IsCreaturesSectionVisible));
+            OnPropertyChanged(nameof(IsSkillsSectionVisible));
+        };
     }
 
     public async Task EnsureInitializedAsync()
@@ -203,14 +221,32 @@ public partial class StarseaMapPageViewModel : ObservableObject
     {
         if (item is not null)
         {
+            IsConfigPreviewMode = false;
             SelectIslet(item.Islet);
         }
     }
 
     [RelayCommand]
+    private void OpenDisplaySettings()
+    {
+        var sample = SelectedIslet ?? CurrentIslets.FirstOrDefault()?.Islet;
+        if (sample is null) return;
+        IsConfigPreviewMode = true;
+        SelectIslet(sample);
+    }
+
+    [RelayCommand]
     private void CloseDetail()
     {
+        IsConfigPreviewMode = false;
         IsDetailOpen = false;
+    }
+
+    partial void OnIsConfigPreviewModeChanged(bool value)
+    {
+        OnPropertyChanged(nameof(IsSpecialtiesSectionVisible));
+        OnPropertyChanged(nameof(IsCreaturesSectionVisible));
+        OnPropertyChanged(nameof(IsSkillsSectionVisible));
     }
 
     [RelayCommand]

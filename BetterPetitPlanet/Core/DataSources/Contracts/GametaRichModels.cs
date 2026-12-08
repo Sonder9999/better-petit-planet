@@ -120,8 +120,11 @@ public sealed record GametaRecipeMasteryLevel(
     string Unlocks)
 {
     public string LevelLabel => $"Lv.{Level} {Name}";
-    public string RateLabel => Star2Rate > 0 ? $"1★ {Star1Rate}% / 2★ {Star2Rate}%" : $"1★ {Star1Rate}%";
-    public string PriceBonusLabel => ExtraPrice > 0 ? $"+{ExtraPrice}%" : "-";
+    public string ExpRangeLabel => FromExp <= 0 ? "初始" : $"从{FromExp}起";
+    public string Star1Label => Star1Rate > 0 ? $"{Star1Rate}%" : "—";
+    public string Star2Label => Star2Rate > 0 ? $"{Star2Rate}%" : "—";
+    public string PriceBonusLabel => ExtraPrice > 0 ? $"+{ExtraPrice}%" : "基础价格";
+    public string UnlocksLabel => string.IsNullOrWhiteSpace(Unlocks) ? "—" : Unlocks;
 }
 
 public sealed record GametaRecipeUpgradeHint(

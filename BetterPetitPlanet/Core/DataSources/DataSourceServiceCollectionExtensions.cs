@@ -58,6 +58,7 @@ public static class DataSourceServiceCollectionExtensions
 
         services.TryAddSingleton<GametaImageCacheService>();
         services.TryAddSingleton<WikiUnlockStore>();
+        services.TryAddSingleton<WikiDisplaySettingsStore>();
 
         return services;
     }

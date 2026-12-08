@@ -24,32 +24,43 @@ public partial class RecipeGroupTabViewModel : ObservableObject
 
 public partial class RecipeCardViewModel : ObservableObject
 {
-    private readonly Action<string, bool> _onUnlockToggled;
+    private readonly Action<string, bool>? _onUnlockToggled;
     private bool _suppressCallback;
 
-    public GametaRecipeSummary Summary { get; }
-    public string Slug => Summary.Slug;
-    public string Name => Summary.Name;
-    public string GroupSlug => Summary.GroupSlug;
-    public string GroupName => Summary.GroupName;
-    public string TypeName => Summary.TypeName;
-    public string CardBgUrl => Summary.CardBgUrl;
-    public string DishImageUrl => Summary.DishImageUrl;
-    public IReadOnlyList<GametaRecipeIngredient> Ingredients => Summary.Ingredients;
-    public string EffectName => Summary.EffectName;
-    public string EffectIconUrl => Summary.EffectIconUrl;
-    public bool HasEffect => Summary.HasEffect;
-    public int QualityRank => Summary.QualityRank;
+    public bool IsSettingsCard { get; }
+    public bool IsRecipeCard => !IsSettingsCard;
+
+    public GametaRecipeSummary? Summary { get; }
+    public string Slug => Summary?.Slug ?? string.Empty;
+    public string Name => Summary?.Name ?? "菜谱展示设置";
+    public string GroupSlug => Summary?.GroupSlug ?? string.Empty;
+    public string GroupName => Summary?.GroupName ?? string.Empty;
+    public string TypeName => Summary?.TypeName ?? string.Empty;
+    public string CardBgUrl => Summary?.CardBgUrl ?? string.Empty;
+    public string DishImageUrl => Summary?.DishImageUrl ?? string.Empty;
+    public IReadOnlyList<GametaRecipeIngredient> Ingredients => Summary?.Ingredients ?? [];
+    public string EffectName => Summary?.EffectName ?? string.Empty;
+    public string EffectIconUrl => Summary?.EffectIconUrl ?? string.Empty;
+    public bool HasEffect => Summary?.HasEffect ?? false;
+    public int QualityRank => Summary?.QualityRank ?? 0;
 
     [ObservableProperty]
     private bool _isUnlocked;
 
     public RecipeCardViewModel(GametaRecipeSummary summary, bool isUnlocked, Action<string, bool> onUnlockToggled)
     {
+        IsSettingsCard = false;
         Summary = summary;
         _isUnlocked = isUnlocked;
         _onUnlockToggled = onUnlockToggled;
     }
+
+    private RecipeCardViewModel()
+    {
+        IsSettingsCard = true;
+    }
+
+    public static RecipeCardViewModel CreateSettingsCard() => new();
 
     public void SyncUnlockedSilent(bool value)
     {
@@ -61,9 +72,9 @@ public partial class RecipeCardViewModel : ObservableObject
 
     partial void OnIsUnlockedChanged(bool value)
     {
-        if (!_suppressCallback)
+        if (!_suppressCallback && !IsSettingsCard)
         {
-            _onUnlockToggled(Slug, value);
+            _onUnlockToggled?.Invoke(Slug, value);
         }
     }
 }
@@ -73,24 +84,20 @@ public partial class RecipesPageViewModel : ObservableObject
     private readonly IGametaRichWikiService _wikiService;
     private readonly WikiUnlockStore _unlockStore;
     private readonly List<RecipeCardViewModel> _allCards = [];
+    private readonly RecipeCardViewModel _settingsCard = RecipeCardViewModel.CreateSettingsCard();
     private bool _initialized;
     private bool _suppressDetailUnlock;
 
+    public WikiDisplaySettingsStore DisplaySettings { get; }
     public ObservableCollection<RecipeGroupTabViewModel> GroupTabs { get; } = [];
     public ObservableCollection<RecipeCardViewModel> FilteredRecipes { get; } = [];
 
     [ObservableProperty]
     private string _selectedGroupSlug = string.Empty;
 
-    /// <summary>
-    /// 解锁筛选模式：All / Unlocked / Locked
-    /// </summary>
     [ObservableProperty]
     private string _unlockFilter = "All";
 
-    /// <summary>
-    /// 品质排序模式：Default / QualityAsc (蓝→紫→金) / QualityDesc (金→紫→蓝)
-    /// </summary>
     [ObservableProperty]
     private string _sortMode = "Default";
 
@@ -118,10 +125,17 @@ public partial class RecipesPageViewModel : ObservableObject
     [ObservableProperty]
     private bool _isSelectedRecipeUnlocked;
 
+    /// <summary>
+    /// 是否处于“卡片展示设置与实时预览”模式（从列表第 1 张设置卡进入）。
+    /// </summary>
+    [ObservableProperty]
+    private bool _isConfigPreviewMode;
+
     public bool HasDetail => SelectedDetail is not null;
     public bool IsListVisible => SelectedDetail is null;
-    public bool IsEmpty => !IsLoading && FilteredRecipes.Count == 0;
-    public string CountLabel => $"共 {FilteredRecipes.Count} 道菜谱";
+    public bool IsEmpty => !IsLoading && ActualRecipeCount == 0;
+    public int ActualRecipeCount => FilteredRecipes.Count(c => !c.IsSettingsCard);
+    public string CountLabel => $"共 {ActualRecipeCount} 道菜谱";
     public string UnlockedSummaryLabel => $"已解锁 {_allCards.Count(c => c.IsUnlocked)}/{_allCards.Count}";
 
     public bool IsFilterAll => UnlockFilter == "All";
@@ -135,15 +149,32 @@ public partial class RecipesPageViewModel : ObservableObject
         _ => "排序: 默认"
     };
 
-    // 代码级显隐开关（由 WikiDisplayConfig 控制，默认隐藏，全量数据已缓存）
-    public bool ShowObtainWays => WikiDisplayConfig.ShowRecipeObtainWays && SelectedDetail?.ObtainWays is { Count: > 0 };
-    public bool ShowMasteryLevels => WikiDisplayConfig.ShowRecipeMasteryLevels && SelectedDetail?.MasteryLevels is { Count: > 0 };
-    public bool ShowBetterUpgrade => WikiDisplayConfig.ShowRecipeBetterUpgrade && SelectedDetail?.BetterRecipe is not null;
+    // 各栏目最终可见性：设置预览模式下全部显示（配合勾选框实时预览），正常模式下按设置开关控制
+    public bool IsIngredientsSectionVisible => IsConfigPreviewMode || DisplaySettings.ShowRecipeIngredients;
+    public bool IsEffectsSectionVisible => (IsConfigPreviewMode || DisplaySettings.ShowRecipeEffects)
+                                           && SelectedDetail?.Effects is { Count: > 0 };
+    public bool IsMasterySectionVisible => (IsConfigPreviewMode || DisplaySettings.ShowRecipeMasteryLevels)
+                                           && SelectedDetail?.MasteryLevels is { Count: > 0 };
+    public bool IsObtainWaysSectionVisible => (IsConfigPreviewMode || DisplaySettings.ShowRecipeObtainWays)
+                                              && SelectedDetail?.ObtainWays is { Count: > 0 };
 
-    public RecipesPageViewModel(IGametaRichWikiService wikiService, WikiUnlockStore unlockStore)
+    public RecipesPageViewModel(
+        IGametaRichWikiService wikiService,
+        WikiUnlockStore unlockStore,
+        WikiDisplaySettingsStore displaySettings)
     {
         _wikiService = wikiService;
         _unlockStore = unlockStore;
+        DisplaySettings = displaySettings;
+        DisplaySettings.PropertyChanged += (_, _) => NotifySectionVisibilityChanged();
+    }
+
+    private void NotifySectionVisibilityChanged()
+    {
+        OnPropertyChanged(nameof(IsIngredientsSectionVisible));
+        OnPropertyChanged(nameof(IsEffectsSectionVisible));
+        OnPropertyChanged(nameof(IsMasterySectionVisible));
+        OnPropertyChanged(nameof(IsObtainWaysSectionVisible));
     }
 
     public async Task EnsureInitializedAsync()
@@ -241,6 +272,7 @@ public partial class RecipesPageViewModel : ObservableObject
         {
             t.IsSelected = string.Equals(t.Slug, tab.Slug, StringComparison.OrdinalIgnoreCase);
         }
+        IsConfigPreviewMode = false;
         SelectedDetail = null;
         ApplyFilter();
     }
@@ -274,7 +306,30 @@ public partial class RecipesPageViewModel : ObservableObject
     private async Task OpenDetailAsync(RecipeCardViewModel? card)
     {
         if (card is null || IsDetailLoading) return;
+        if (card.IsSettingsCard)
+        {
+            await OpenDisplaySettingsAsync();
+            return;
+        }
+
+        if (card.Summary is null) return;
+        IsConfigPreviewMode = false;
         await OpenDetailBySummaryAsync(card.Summary);
+    }
+
+    [RelayCommand(AllowConcurrentExecutions = true)]
+    private async Task OpenDisplaySettingsAsync()
+    {
+        if (IsDetailLoading) return;
+        IsConfigPreviewMode = true;
+        // 优先加载字段最全的“番茄龙虾汤”（同时含食材、食用效果、4 级烹饪品质、3 条获取途径）作为实时预览样本
+        var sampleCard = _allCards.FirstOrDefault(c => string.Equals(c.Slug, "tomato-lobster-bisque", StringComparison.OrdinalIgnoreCase))
+                         ?? _allCards.FirstOrDefault(c => c.HasEffect)
+                         ?? _allCards.FirstOrDefault();
+        if (sampleCard?.Summary is not null)
+        {
+            await OpenDetailBySummaryAsync(sampleCard.Summary);
+        }
     }
 
     private async Task OpenDetailBySummaryAsync(GametaRecipeSummary summary)
@@ -312,6 +367,7 @@ public partial class RecipesPageViewModel : ObservableObject
     [RelayCommand]
     private void CloseDetail()
     {
+        IsConfigPreviewMode = false;
         SelectedDetail = null;
     }
 
@@ -375,11 +431,14 @@ public partial class RecipesPageViewModel : ObservableObject
         }
 
         FilteredRecipes.Clear();
+        // 置顶第 1 张固定为“卡片展示设置”入口卡
+        FilteredRecipes.Add(_settingsCard);
         foreach (var item in query)
         {
             FilteredRecipes.Add(item);
         }
 
+        OnPropertyChanged(nameof(ActualRecipeCount));
         OnPropertyChanged(nameof(CountLabel));
         OnPropertyChanged(nameof(IsEmpty));
     }
@@ -394,12 +453,15 @@ public partial class RecipesPageViewModel : ObservableObject
         if (_initialized) ApplyFilter();
     }
 
+    partial void OnIsConfigPreviewModeChanged(bool value)
+    {
+        NotifySectionVisibilityChanged();
+    }
+
     partial void OnSelectedDetailChanged(GametaRecipeDetail? value)
     {
         OnPropertyChanged(nameof(HasDetail));
         OnPropertyChanged(nameof(IsListVisible));
-        OnPropertyChanged(nameof(ShowObtainWays));
-        OnPropertyChanged(nameof(ShowMasteryLevels));
-        OnPropertyChanged(nameof(ShowBetterUpgrade));
+        NotifySectionVisibilityChanged();
     }
 }

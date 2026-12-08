@@ -440,10 +440,16 @@ public partial class App : Application
         {
             string key = rawTarget;
             bool openDetail = false;
+            bool openSettings = false;
             if (rawTarget.EndsWith(":detail", StringComparison.OrdinalIgnoreCase))
             {
                 key = rawTarget[..^":detail".Length];
                 openDetail = true;
+            }
+            else if (rawTarget.EndsWith(":settings", StringComparison.OrdinalIgnoreCase))
+            {
+                key = rawTarget[..^":settings".Length];
+                openSettings = true;
             }
 
             if (!mainWindow.NavigateByKey(key))
@@ -452,14 +458,32 @@ public partial class App : Application
             }
 
             // 等待页面数据与远端 WebP 图片加载完成
-            await Task.Delay(3800);
+            await Task.Delay(3200);
 
-            if (openDetail)
+            if (openSettings)
+            {
+                if (key.Equals("Wiki", StringComparison.OrdinalIgnoreCase))
+                {
+                    await _host.Services.GetRequiredService<RecipesPageViewModel>().OpenDisplaySettingsCommand.ExecuteAsync(null);
+                    await Task.Delay(2600);
+                }
+                else if (key.Equals("Neighbors", StringComparison.OrdinalIgnoreCase))
+                {
+                    await _host.Services.GetRequiredService<NeighborsPageViewModel>().OpenDisplaySettingsCommand.ExecuteAsync(null);
+                    await Task.Delay(2600);
+                }
+                else if (key.Equals("StarseaMap", StringComparison.OrdinalIgnoreCase))
+                {
+                    _host.Services.GetRequiredService<StarseaMapPageViewModel>().OpenDisplaySettingsCommand.Execute(null);
+                    await Task.Delay(2000);
+                }
+            }
+            else if (openDetail)
             {
                 if (key.Equals("Wiki", StringComparison.OrdinalIgnoreCase))
                 {
                     var vm = _host.Services.GetRequiredService<RecipesPageViewModel>();
-                    var first = vm.FilteredRecipes.FirstOrDefault();
+                    var first = vm.FilteredRecipes.FirstOrDefault(r => !r.IsSettingsCard);
                     if (first is not null)
                     {
                         await vm.OpenDetailCommand.ExecuteAsync(first);
@@ -469,7 +493,7 @@ public partial class App : Application
                 else if (key.Equals("Neighbors", StringComparison.OrdinalIgnoreCase))
                 {
                     var vm = _host.Services.GetRequiredService<NeighborsPageViewModel>();
-                    var first = vm.FilteredNeighbors.FirstOrDefault();
+                    var first = vm.FilteredNeighbors.FirstOrDefault(n => !n.IsSettingsCard);
                     if (first is not null)
                     {
                         await vm.OpenDetailCommand.ExecuteAsync(first);
