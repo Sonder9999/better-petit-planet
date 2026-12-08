@@ -50,6 +50,16 @@ public static class DataSourceServiceCollectionExtensions
                 httpClient: null,
                 logger: sp.GetService<ILogger<GametaWikiDataService>>()));
 
+        services.RemoveAll<IGametaRichWikiService>();
+        services.AddSingleton<IGametaRichWikiService>(sp =>
+            new GametaRichWikiService(
+                sp.GetRequiredService<GametaWikiOptions>(),
+                logger: sp.GetService<ILogger<GametaRichWikiService>>()));
+
+        services.TryAddSingleton<GametaImageCacheService>();
+        services.TryAddSingleton<WikiUnlockStore>();
+        services.TryAddSingleton<WikiDisplaySettingsStore>();
+
         return services;
     }
 }

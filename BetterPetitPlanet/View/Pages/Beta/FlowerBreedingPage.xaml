@@ -1,0 +1,191 @@
+<Page x:Class="BetterPetitPlanet.View.Pages.Beta.FlowerBreedingPage"
+      xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+      xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+      xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+      xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+      xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
+      xmlns:conv="clr-namespace:BetterPetitPlanet.View.Converters"
+      xmlns:controls="clr-namespace:BetterPetitPlanet.View.Controls"
+      xmlns:viewModel="clr-namespace:BetterPetitPlanet.ViewModel.Pages.Beta"
+      Title="鲜花杂交"
+      Loaded="OnPageLoaded"
+      d:DataContext="{d:DesignInstance Type=viewModel:FlowerBreedingPageViewModel}"
+      mc:Ignorable="d">
+    <Page.Resources>
+        <Style x:Key="FlowerPillBtnStyle" TargetType="Button">
+            <Setter Property="Height" Value="32" />
+            <Setter Property="Margin" Value="0,0,6,6" />
+            <Setter Property="Padding" Value="11,0" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Background" Value="{DynamicResource PetitCardBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource PetitBorderBrush}" />
+            <Setter Property="Foreground" Value="{DynamicResource PetitTextPrimaryBrush}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd"
+                                Padding="{TemplateBinding Padding}"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="1"
+                                CornerRadius="16">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource PetitAccentYellowBrush}" />
+                            </Trigger>
+                            <DataTrigger Binding="{Binding IsSelected}" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource PetitAccentYellowBrush}" />
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource PetitAccentYellowBrush}" />
+                                <Setter Property="Foreground" Value="{DynamicResource PetitAccentYellowTextBrush}" />
+                            </DataTrigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Page.Resources>
+
+    <Grid Margin="{StaticResource PagePadding}">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <!-- 顶部说明与同步栏 -->
+        <Border Grid.Row="0"
+                Margin="0,0,0,10"
+                Padding="14,11"
+                Background="{DynamicResource PetitCardBrush}"
+                BorderBrush="{DynamicResource PetitBorderBrush}"
+                BorderThickness="1"
+                CornerRadius="16">
+            <DockPanel>
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                    <TextBlock Margin="0,0,10,0"
+                               VerticalAlignment="Center"
+                               Style="{StaticResource PetitMutedLabelStyle}"
+                               Text="{Binding SyncSummary}" />
+                    <ui:Button Command="{Binding SyncCommand}"
+                               Content="同步数据"
+                               Style="{StaticResource PetitSecondaryPillButtonStyle}" />
+                </StackPanel>
+
+                <TextBlock VerticalAlignment="Center"
+                           FontSize="12.5"
+                           Foreground="{DynamicResource PetitTextSecondaryBrush}"
+                           Text="{Binding Subtitle}"
+                           TextWrapping="Wrap" />
+            </DockPanel>
+        </Border>
+
+        <!-- 鲜花种类快速筛选胶囊 -->
+        <ItemsControl Grid.Row="1" Margin="0,0,0,8" ItemsSource="{Binding FilterTabs}">
+            <ItemsControl.ItemsPanel>
+                <ItemsPanelTemplate>
+                    <WrapPanel Orientation="Horizontal" />
+                </ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+                <DataTemplate>
+                    <Button Style="{StaticResource FlowerPillBtnStyle}"
+                            Command="{Binding DataContext.SelectFlowerCommand, RelativeSource={RelativeSource AncestorType=Page}}"
+                            CommandParameter="{Binding}">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <Image Width="18"
+                                   Height="18"
+                                   Margin="0,0,5,0"
+                                   Stretch="Uniform"
+                                   RenderOptions.BitmapScalingMode="HighQuality"
+                                   Visibility="{Binding HasIcon, Converter={StaticResource BooleanToVisibilityConverter}}"
+                                   conv:RemoteImageHelper.SourceUrl="{Binding IconUrl}" />
+                            <TextBlock VerticalAlignment="Center"
+                                       FontSize="12"
+                                       FontWeight="SemiBold"
+                                       Text="{Binding Label}" />
+                        </StackPanel>
+                    </Button>
+                </DataTemplate>
+            </ItemsControl.ItemTemplate>
+        </ItemsControl>
+
+        <!-- 杂交谱系等宽等高 2 列网格（顶栏圆角 17,17,0,0 零尖角，内部 Viewbox 自适应居中不撑歪） -->
+        <ScrollViewer Grid.Row="2"
+                      HorizontalScrollBarVisibility="Disabled"
+                      VerticalScrollBarVisibility="Auto">
+            <ItemsControl Margin="0,0,4,0" ItemsSource="{Binding VisibleGroups}">
+                <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate>
+                        <controls:ResponsiveCardGrid MinItemWidth="440"
+                                                     HorizontalGap="14"
+                                                     VerticalGap="14"
+                                                     MaxColumns="2" />
+                    </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                        <Border Background="{DynamicResource PetitCardBrush}"
+                                BorderBrush="{DynamicResource PetitBorderBrush}"
+                                BorderThickness="1"
+                                CornerRadius="18">
+                            <Grid>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="*" />
+                                </Grid.RowDefinitions>
+
+                                <!-- 深色圆角顶栏（严丝合缝贴合外框） -->
+                                <Border Grid.Row="0"
+                                        Padding="14,10"
+                                        Background="{DynamicResource PetitDarkPillBrush}"
+                                        CornerRadius="17,17,0,0">
+                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                        <Border Width="30"
+                                                Height="30"
+                                                Margin="0,0,10,0"
+                                                Background="#EAE3D6"
+                                                CornerRadius="15">
+                                            <Image Width="22"
+                                                   Height="22"
+                                                   Stretch="Uniform"
+                                                   RenderOptions.BitmapScalingMode="HighQuality"
+                                                   conv:RemoteImageHelper.SourceUrl="{Binding IconUrl}" />
+                                        </Border>
+                                        <TextBlock VerticalAlignment="Center"
+                                                   FontSize="15.5"
+                                                   FontWeight="Bold"
+                                                   Foreground="{DynamicResource PetitDarkPillTextBrush}"
+                                                   Text="{Binding Name}" />
+                                    </StackPanel>
+                                </Border>
+
+                                <!-- 杂交谱系树自适应居中容器 -->
+                                <Viewbox Grid.Row="1"
+                                         Margin="14,16"
+                                         Stretch="Uniform"
+                                         StretchDirection="DownOnly"
+                                         HorizontalAlignment="Center"
+                                         VerticalAlignment="Center">
+                                    <ItemsControl ItemsSource="{Binding Trees}">
+                                        <ItemsControl.ItemsPanel>
+                                            <ItemsPanelTemplate>
+                                                <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" />
+                                            </ItemsPanelTemplate>
+                                        </ItemsControl.ItemsPanel>
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <controls:BreedingTreeCanvas Margin="10,4" Tree="{Binding}" />
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </Viewbox>
+                            </Grid>
+                        </Border>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+        </ScrollViewer>
+    </Grid>
+</Page>
