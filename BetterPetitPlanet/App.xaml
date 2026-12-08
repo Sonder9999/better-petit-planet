@@ -7,46 +7,11 @@
     <Application.Resources>
         <ResourceDictionary>
             <ResourceDictionary.MergedDictionaries>
-                <ui:ThemesDictionary Theme="Dark" />
+                <ui:ThemesDictionary Theme="Light" />
                 <ui:ControlsDictionary />
+                <ResourceDictionary Source="pack://application:,,,/Resources/PetitWarmTheme.xaml" />
+                <ResourceDictionary Source="pack://application:,,,/Resources/PetitControls.xaml" />
             </ResourceDictionary.MergedDictionaries>
-
-            <!-- Design Tokens -->
-            <CornerRadius x:Key="ControlCornerRadius">6</CornerRadius>
-            <Thickness x:Key="PagePadding">32,16,32,24</Thickness>
-
-            <!-- Ensure every Page inherits theme-aware primary text foreground in both Dark and Light modes -->
-            <Style TargetType="{x:Type Page}">
-                <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}" />
-            </Style>
-
-            <!-- Adaptive Semantic Brushes (Updated dynamically by ThemeService on Light/Dark switch) -->
-            <SolidColorBrush x:Key="BppSurfaceCardBrush" Color="#161B22" />
-            <SolidColorBrush x:Key="BppSurfaceElevatedBrush" Color="#1F242C" />
-            <SolidColorBrush x:Key="BppBorderSubtleBrush" Color="#2D333B" />
-            <SolidColorBrush x:Key="BppPreviewBgBrush" Color="#0D1117" />
-
-            <SolidColorBrush x:Key="BppSkyBrush" Color="#60C5F7" />
-            <SolidColorBrush x:Key="BppSkyTintBrush" Color="#1E38BDF8" />
-            <SolidColorBrush x:Key="BppGoldBrush" Color="#EAB308" />
-            <SolidColorBrush x:Key="BppGoldTintBrush" Color="#1CEAB308" />
-            <SolidColorBrush x:Key="BppGreenBrush" Color="#4ADE80" />
-            <SolidColorBrush x:Key="BppGreenTintBrush" Color="#1C34D399" />
-            <SolidColorBrush x:Key="BppPurpleBrush" Color="#C084FC" />
-            <SolidColorBrush x:Key="BppPurpleTintBrush" Color="#1EC084FC" />
-            <SolidColorBrush x:Key="BppAmberBrush" Color="#FBBF24" />
-            <SolidColorBrush x:Key="BppAmberTintBrush" Color="#1CF59E0B" />
-            <SolidColorBrush x:Key="BppRedBrush" Color="#FB7185" />
-            <SolidColorBrush x:Key="BppRedTintBrush" Color="#1CF43F5E" />
-
-            <!-- Shared Card Style -->
-            <Style x:Key="BppCardStyle" TargetType="Border">
-                <Setter Property="Padding" Value="16" />
-                <Setter Property="Background" Value="{DynamicResource CardBackgroundFillColorDefaultBrush}" />
-                <Setter Property="BorderBrush" Value="{DynamicResource CardStrokeColorDefaultBrush}" />
-                <Setter Property="BorderThickness" Value="1" />
-                <Setter Property="CornerRadius" Value="8" />
-            </Style>
 
             <!-- Converters -->
             <BooleanToVisibilityConverter x:Key="BooleanToVisibilityConverter" />

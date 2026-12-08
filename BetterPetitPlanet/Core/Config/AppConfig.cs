@@ -70,13 +70,15 @@ public sealed class GeneralConfig
     /// <summary>Cooperative shutdown waiting budget; native calls cannot be forcibly canceled.</summary>
     public int ShutdownBudgetMs { get; set; } = 2000;
     /// <summary>UI theme mode: Auto, Dark, or Light.</summary>
-    public string ThemeMode { get; set; } = "Dark";
+    public string ThemeMode { get; set; } = "Light";
     /// <summary>Automatically switch Light (07:00-19:00) and Dark (19:00-07:00).</summary>
     public bool AutoSwitchThemeByTime { get; set; } = false;
     /// <summary>Window backdrop material: Mica, Acrylic, or None.</summary>
     public string WindowBackdrop { get; set; } = "Mica";
     /// <summary>Whether to display Beta experimental feature pages in navigation.</summary>
     public bool ShowBetaFeatures { get; set; } = true;
+    /// <summary>Compact Starward window mode (960x600 with 64px collapsed icon rail).</summary>
+    public bool CompactWindowMode { get; set; } = false;
     /// <summary>
     /// Whether to play the HoYoPlay launcher 1080p animated background video on HomePage
     /// via WinRT MediaPlayer + D3D11/D3D9Ex GPU pipeline.

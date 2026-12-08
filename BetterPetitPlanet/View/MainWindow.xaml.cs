@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.ComponentModel;
 using System.Threading.Tasks;
 using System.Windows;
@@ -9,6 +10,7 @@ using BetterPetitPlanet.Core.Config;
 using BetterPetitPlanet.Core.Services;
 using BetterPetitPlanet.UpdateCore;
 using BetterPetitPlanet.View.Pages;
+using BetterPetitPlanet.View.Pages.Beta;
 using BetterPetitPlanet.ViewModel;
 using Wpf.Ui;
 using Wpf.Ui.Abstractions;
@@ -16,10 +18,14 @@ using Wpf.Ui.Controls;
 
 namespace BetterPetitPlanet.View;
 
-public partial class MainWindow : FluentWindow, INavigationWindow
+public partial class MainWindow : FluentWindow
 {
     private readonly IConfigService _configService;
     private readonly UpdateService _updateService;
+    private readonly INavigationViewPageProvider _pageProvider;
+    private readonly Dictionary<string, (Type PageType, string Title, string Subtitle, RadioButton Button)> _navRoutes;
+    private readonly Dictionary<Type, string> _typeToKey = new();
+
     private bool _startupUpdateCheckTriggered;
     private ScrollViewer? _currentScrollViewer;
     private double _targetOffset;
@@ -48,19 +54,55 @@ public partial class MainWindow : FluentWindow, INavigationWindow
         ViewModel = viewModel;
         _configService = configService;
         _updateService = updateService;
+        _pageProvider = pageProvider;
         DataContext = ViewModel;
 
         InitializeComponent();
 
-        SetPageService(pageProvider);
-        navigationService.SetNavigationControl(RootNavigation);
+        _navRoutes = new Dictionary<string, (Type, string, string, RadioButton)>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["Home"] = (typeof(HomePage), "总览", "星布谷地桌面伴侣", NavHome),
+            ["Market"] = (typeof(StarfriendMarketPage), "好星友市集", "菜市与商店高价扫描", NavMarket),
+            ["Wiki"] = (typeof(RecipesPage), "百科图鉴", "菜肴、花卉、生物与友邻", NavWiki),
+            ["Trigger"] = (typeof(TriggerSettingsPage), "实时触发", "自动拾取与关键词过滤", NavTrigger),
+            ["Music"] = (typeof(MusicPage), "自动演奏", "曲谱管理与乐器演奏", NavMusic),
+            ["RhythmGame"] = (typeof(RhythmGamePage), "音游助手", "音频同步与节拍辅助", NavRhythm),
+            ["AutoFishing"] = (typeof(AutoFishingPage), "自动钓鱼", "咬钩识别与张力控制", NavFishing),
+            ["Beachcombing"] = (typeof(BeachcombingPage), "自动赶海", "海滩高亮点识别拾取", NavBeach),
+            ["BugCatching"] = (typeof(BugCatchingPage), "自动捉虫", "捕虫高亮快速触发", NavBug),
+            ["AutoTree"] = (typeof(AutoTreePage), "自动砍树", "单棵砍伐与周边拾取", NavTree),
+            ["AutoFlower"] = (typeof(AutoFlowerPage), "自动花田", "花田采摘与灌溉辅助", NavFlower),
+            ["MapScanner"] = (typeof(MapScannerPage), "地图扫描", "全景地图自动拼接", NavMap),
+            ["TreeFlowerFarm"] = (typeof(TreeFlowerFarmPage), "砍树与花田", "林木花田综合采集", NavTreeFlower),
+            ["DailyRoutine"] = (typeof(DailyRoutinePage), "全日常编排", "日常任务流程编排", NavDaily),
+            ["ModelingPreview"] = (typeof(ModelingPreviewPage), "建模预览", "岛屿地形预览", NavModeling),
+            ["MinimapNavigation"] = (typeof(MinimapNavigationPage), "小地图寻路", "路径规划与导航", NavMinimap),
+            ["VisionLab"] = (typeof(VisionLabPage), "视觉实验室", "模型推理与实时预览", NavVisionLab),
+            ["Hotkey"] = (typeof(HotkeyPage), "快捷键", "全局热键自定义", NavHotkey),
+            ["Settings"] = (typeof(SettingsPage), "设置", "主题、小窗与系统选项", NavSettings)
+        };
+
+        foreach (var kv in _navRoutes)
+        {
+            _typeToKey[kv.Value.PageType] = kv.Key;
+        }
+
+        ViewModel.CompactModeRequested += (_, isCompact) => ApplyWindowDimensions(isCompact);
+        ViewModel.NavigationRequested += (_, key) => NavigateByKey(key);
+
+        if (ViewModel.CompactWindowMode)
+        {
+            Width = 960;
+            Height = 600;
+        }
 
         Application.Current.MainWindow = this;
 
         AddHandler(PreviewMouseWheelEvent, new MouseWheelEventHandler(OnGlobalPreviewMouseWheel), true);
 
-        Loaded += (s, e) =>
+        Loaded += (_, _) =>
         {
+            ViewModel.UpdateAutoCollapseForWidth(ActualWidth);
             Navigate(typeof(HomePage));
             Activate();
             if (!_startupUpdateCheckTriggered)
@@ -70,6 +112,75 @@ public partial class MainWindow : FluentWindow, INavigationWindow
             }
         };
     }
+
+    private void MainWindow_SizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        if (e.WidthChanged)
+        {
+            ViewModel.UpdateAutoCollapseForWidth(e.NewSize.Width);
+        }
+    }
+
+    private void ApplyWindowDimensions(bool isCompact)
+    {
+        if (WindowState == WindowState.Maximized)
+        {
+            WindowState = WindowState.Normal;
+        }
+
+        Width = isCompact ? 960 : 1120;
+        Height = isCompact ? 600 : 680;
+    }
+
+    private void NavButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is RadioButton rb && rb.Tag is string key)
+        {
+            NavigateByKey(key);
+        }
+    }
+
+    public bool NavigateByKey(string key)
+    {
+        if (!_navRoutes.TryGetValue(key, out var route))
+        {
+            return false;
+        }
+
+        var page = _pageProvider.GetPage(route.PageType);
+        if (page == null)
+        {
+            return false;
+        }
+
+        ViewModel.ActiveNavKey = key;
+        ViewModel.CurrentPageTitle = route.Title;
+        ViewModel.CurrentPageSubtitle = route.Subtitle;
+        route.Button.IsChecked = true;
+        RootFrame.Navigate(page);
+        return true;
+    }
+
+    public bool Navigate(Type pageType)
+    {
+        if (_typeToKey.TryGetValue(pageType, out var key))
+        {
+            return NavigateByKey(key);
+        }
+
+        var page = _pageProvider.GetPage(pageType);
+        if (page == null)
+        {
+            return false;
+        }
+
+        RootFrame.Navigate(page);
+        return true;
+    }
+
+    public void ShowWindow() => Show();
+
+    public void CloseWindow() => Close();
 
     private async Task CheckStartupUpdatesAsync()
     {
@@ -81,7 +192,6 @@ public partial class MainWindow : FluentWindow, INavigationWindow
                 return;
             }
 
-            // Delay slightly so HomePage finishes initial render before any dialog appears.
             await Task.Delay(1200).ConfigureAwait(false);
             var result = await _updateService.CheckForUpdatesAsync().ConfigureAwait(false);
             if (result.Status != UpdateCheckStatus.UpdateAvailable || result.Manifest is null)
@@ -111,7 +221,7 @@ public partial class MainWindow : FluentWindow, INavigationWindow
                 var contentPanel = new StackPanel { MaxWidth = 440 };
                 contentPanel.Children.Add(new System.Windows.Controls.TextBlock
                 {
-                    Text = $"当前版本：v{currentVersion}  ->  最新版本：v{targetVersion}",
+                    Text = $"当前版本：v{currentVersion} -> 最新版本：v{targetVersion}",
                     FontWeight = FontWeights.SemiBold,
                     Margin = new Thickness(0, 0, 0, 8),
                     TextWrapping = TextWrapping.Wrap
@@ -124,7 +234,7 @@ public partial class MainWindow : FluentWindow, INavigationWindow
                 });
                 contentPanel.Children.Add(new System.Windows.Controls.TextBlock
                 {
-                    Text = "升级将自动保留 config 配置、个人曲谱与皮肤，无需手动卸载旧版。",
+                    Text = "升级自动保留本地配置、曲谱与皮肤。",
                     FontSize = 12,
                     Opacity = 0.72,
                     TextWrapping = TextWrapping.Wrap
@@ -167,7 +277,7 @@ public partial class MainWindow : FluentWindow, INavigationWindow
         }
         catch
         {
-            // Startup update check is best-effort and must never interrupt normal launch.
+            // Startup update check is best-effort.
         }
     }
 
@@ -340,27 +450,8 @@ public partial class MainWindow : FluentWindow, INavigationWindow
         return null;
     }
 
-    public INavigationView GetNavigation() => RootNavigation;
-
-    public bool Navigate(Type pageType) => RootNavigation.Navigate(pageType);
-
-    public void SetServiceProvider(IServiceProvider serviceProvider)
-    {
-    }
-
-    public void SetPageService(INavigationViewPageProvider navigationViewPageProvider)
-    {
-        RootNavigation.SetPageProviderService(navigationViewPageProvider);
-    }
-
-    public void ShowWindow() => Show();
-
-    public void CloseWindow() => Close();
-
     protected override void OnClosing(CancelEventArgs e)
     {
-        // App owns the admission barrier and saves configuration within its common
-        // asynchronous shutdown deadline while the dispatcher still pumps hook messages.
         base.OnClosing(e);
     }
 

@@ -8,90 +8,83 @@
       xmlns:viewModel="clr-namespace:BetterPetitPlanet.ViewModel.Pages"
       Title="HomePage"
       d:DataContext="{d:DesignInstance Type=viewModel:HomePageViewModel}"
-      mc:Ignorable="d"
-      Foreground="{DynamicResource TextFillColorPrimaryBrush}">
+      mc:Ignorable="d">
     <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
         <StackPanel Margin="{StaticResource PagePadding}">
-            <!-- 顶部官方视觉 Banner 卡片 (静态默认 200px，开启动态视频时按 HoYoPlay 1080p 原比例自适应高度) -->
-        <Border x:Name="BannerCard"
-                Height="200"
-                MinHeight="200"
-                Margin="0,0,0,16"
-                CornerRadius="10"
-                ClipToBounds="True"
-                Background="#0D1117"
-                SizeChanged="BannerCard_SizeChanged">
-            <Grid>
-                <!-- 1. 静态海报 / 回退图层（动态视频淡入完成后自动 Collapsed，避免每帧冗余重绘） -->
-                <Grid x:Name="StaticFallbackLayer">
-                    <Image Source="{Binding OfficialBackgroundUrl}"
-                           Stretch="UniformToFill"
-                           HorizontalAlignment="Center"
-                           VerticalAlignment="Center" />
+            <!-- 顶部官方视觉 Banner 卡片 (静态 188px，开启动态视频时自适应高度) -->
+            <Border x:Name="BannerCard"
+                    Height="188"
+                    MinHeight="188"
+                    Margin="0,0,0,14"
+                    CornerRadius="16"
+                    ClipToBounds="True"
+                    Background="#2A2E2C"
+                    BorderBrush="{DynamicResource PetitBorderBrush}"
+                    BorderThickness="1"
+                    SizeChanged="BannerCard_SizeChanged">
+                <Grid>
+                    <Grid x:Name="StaticFallbackLayer">
+                        <Image Source="{Binding OfficialBackgroundUrl}"
+                               Stretch="UniformToFill"
+                               HorizontalAlignment="Center"
+                               VerticalAlignment="Center" />
 
-                    <Image Source="{Binding OfficialStarrySkyUrl}"
-                           Stretch="UniformToFill"
-                           HorizontalAlignment="Center"
-                           VerticalAlignment="Center"
-                           Opacity="0.65"
-                           Visibility="{Binding IsHoYoPlayBackground, Converter={StaticResource BooleanToVisibilityRevertConverter}}" />
+                        <Image Source="{Binding OfficialStarrySkyUrl}"
+                               Stretch="UniformToFill"
+                               HorizontalAlignment="Center"
+                               VerticalAlignment="Center"
+                               Opacity="0.65"
+                               Visibility="{Binding IsHoYoPlayBackground, Converter={StaticResource BooleanToVisibilityRevertConverter}}" />
 
-                    <Image Source="{Binding OfficialForegroundUrl}"
-                           MaxHeight="420"
-                           HorizontalAlignment="Right"
-                           VerticalAlignment="Bottom"
-                           Margin="0,0,20,0"
-                           Stretch="Uniform"
-                           Visibility="{Binding IsHoYoPlayBackground, Converter={StaticResource BooleanToVisibilityRevertConverter}}" />
+                        <Image Source="{Binding OfficialForegroundUrl}"
+                               MaxHeight="380"
+                               HorizontalAlignment="Right"
+                               VerticalAlignment="Bottom"
+                               Margin="0,0,20,0"
+                               Stretch="Uniform"
+                               Visibility="{Binding IsHoYoPlayBackground, Converter={StaticResource BooleanToVisibilityRevertConverter}}" />
+                    </Grid>
+
+                    <controls:GpuVideoPlayerControl x:Name="OfficialCoverVideo"
+                                                    Opacity="0"
+                                                    IsHitTestVisible="False"
+                                                    MediaOpened="OfficialCoverVideo_MediaOpened"
+                                                    FirstFrameRendered="OfficialCoverVideo_FirstFrameRendered"
+                                                    MediaFailed="OfficialCoverVideo_MediaFailed" />
+
+                    <Border IsHitTestVisible="False">
+                        <Border.Background>
+                            <LinearGradientBrush StartPoint="0,0.88" EndPoint="0.58,0.25">
+                                <GradientStop Offset="0.0" Color="#D82B241E" />
+                                <GradientStop Offset="0.48" Color="#662B241E" />
+                                <GradientStop Offset="1.0" Color="Transparent" />
+                            </LinearGradientBrush>
+                        </Border.Background>
+                    </Border>
+
+                    <StackPanel Margin="28,0,0,20"
+                                HorizontalAlignment="Left"
+                                VerticalAlignment="Bottom">
+                        <TextBlock FontSize="24"
+                                   FontWeight="Bold"
+                                   Foreground="#FFFDF6"
+                                   Text="BetterPetitPlanet" />
+                        <TextBlock Margin="0,3,0,0"
+                                   FontSize="13"
+                                   Foreground="#EAE3D6"
+                                   Text="星布谷地桌面伴侣" />
+                        <TextBlock Margin="0,6,0,0" FontSize="12">
+                            <Hyperlink Command="{Binding GoToWikiUrlCommand}"
+                                       Foreground="#F4C85D"
+                                       TextDecorations="None">
+                                <Run Text="查看使用文档" />
+                            </Hyperlink>
+                        </TextBlock>
+                    </StackPanel>
                 </Grid>
+            </Border>
 
-                <!-- 2. HoYoPlay 1080p 动态背景视频层（WinRT MediaPlayer + D3D11->D3D9Ex D3DImage 零拷贝硬件解码） -->
-                <controls:GpuVideoPlayerControl x:Name="OfficialCoverVideo"
-                                                Opacity="0"
-                                                IsHitTestVisible="False"
-                                                MediaOpened="OfficialCoverVideo_MediaOpened"
-                                                FirstFrameRendered="OfficialCoverVideo_FirstFrameRendered"
-                                                MediaFailed="OfficialCoverVideo_MediaFailed" />
-
-                <!-- 4. 左下角轻柔渐变蒙版，保证文字可读同时保留右侧与主体完整亮度 -->
-                <Border IsHitTestVisible="False">
-                    <Border.Background>
-                        <LinearGradientBrush StartPoint="0,0.85" EndPoint="0.58,0.25">
-                            <GradientStop Offset="0.0" Color="#D80B0F19" />
-                            <GradientStop Offset="0.45" Color="#660B0F19" />
-                            <GradientStop Offset="1.0" Color="Transparent" />
-                        </LinearGradientBrush>
-                    </Border.Background>
-                </Border>
-
-                <!-- 5. 标题与说明文字 -->
-                <StackPanel Margin="36,0,0,24"
-                            HorizontalAlignment="Left"
-                            VerticalAlignment="Bottom">
-                    <TextBlock FontSize="28"
-                               FontWeight="Bold"
-                               Foreground="#FFFFFF"
-                               Text="BetterPetitPlanet" />
-                    <TextBlock Margin="0,4,0,0"
-                               FontSize="14"
-                               Opacity="0.9"
-                               Foreground="#E2E8F0"
-                               Text="更好的星布谷地，免费且开源" />
-                    <TextBlock Margin="0,8,0,0"
-                               FontSize="12"
-                               Opacity="0.85">
-                        <Hyperlink Command="{Binding GoToWikiUrlCommand}"
-                                   Foreground="#38BDF8"
-                                   TextDecorations="None">
-                            <Run Text="点击查看文档与教程" />
-                            <Run Text=" ›" />
-                        </Hyperlink>
-                    </TextBlock>
-                </StackPanel>
-            </Grid>
-        </Border>
-
-            <!-- 截图器启动卡片（按钮独立叠放于 Header 右侧，彻底避免触发 CardExpander 展开/折叠闪动） -->
+            <!-- 画面捕获控制卡 (按钮独立叠放于右侧，避免触发 CardExpander 折叠闪动) -->
             <Grid Margin="0,0,0,12">
                 <ui:CardExpander x:Name="CaptureCardExpander"
                                  ContentPadding="0"
@@ -100,310 +93,188 @@
                         <ui:SymbolIcon Symbol="{Binding CaptureButtonSymbol}" />
                     </ui:CardExpander.Icon>
                     <ui:CardExpander.Header>
-                        <Grid Margin="0,0,116,0">
+                        <Grid Margin="0,0,124,0">
                             <Grid.RowDefinitions>
                                 <RowDefinition Height="Auto" />
                                 <RowDefinition Height="Auto" />
                             </Grid.RowDefinitions>
                             <TextBlock Grid.Row="0"
                                        FontSize="14"
-                                       FontWeight="Medium"
-                                       Text="BetterPetitPlanet 截图器，启动！" />
+                                       FontWeight="Bold"
+                                       Foreground="{DynamicResource PetitTextPrimaryBrush}"
+                                       Text="画面捕获" />
                             <TextBlock Grid.Row="1"
-                                       Margin="0,3,0,0"
-                                       FontSize="12"
-                                       Foreground="{DynamicResource TextFillColorTertiaryBrush}"
+                                       Margin="0,2,0,0"
+                                       Style="{StaticResource PetitSubtitleStyle}"
                                        Text="{Binding CaptureStatusDescription}" />
                         </Grid>
                     </ui:CardExpander.Header>
 
-                <StackPanel>
-                    <Separator Margin="-18,0" BorderThickness="0,1,0,0" />
-                    <!-- 截图模式 -->
-                    <Grid Margin="16">
-                        <Grid.RowDefinitions>
-                            <RowDefinition Height="Auto" />
-                            <RowDefinition Height="Auto" />
-                        </Grid.RowDefinitions>
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-                        <TextBlock Grid.Row="0"
-                                   Grid.Column="0"
-                                   FontWeight="Medium"
-                                   Text="截图模式" />
-                        <TextBlock Grid.Row="1"
-                                   Grid.Column="0"
-                                   Margin="0,3,0,0"
-                                   FontSize="12"
-                                   Foreground="{DynamicResource TextFillColorTertiaryBrush}"
-                                   Text="推荐选择 WindowsGraphicsCapture；带*的模式在当前游戏环境下不可用" />
-                        <ComboBox Grid.Row="0"
-                                  Grid.RowSpan="2"
-                                  Grid.Column="1"
-                                  Width="230"
-                                  Margin="0,0,12,0"
-                                  ItemsSource="{Binding AvailableCaptureModes}"
-                                  SelectedItem="{Binding CaptureMode, Mode=TwoWay}" />
-                    </Grid>
+                    <StackPanel Margin="16,8,16,12">
+                        <Grid Margin="0,6">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel VerticalAlignment="Center"
+                                        ToolTip="推荐使用 WindowsGraphicsCapture；带星号模式在当前环境不可用">
+                                <TextBlock FontWeight="SemiBold" Text="捕获模式" />
+                                <TextBlock Margin="0,2,0,0" Style="{StaticResource PetitSubtitleStyle}" Text="优先使用 WGC 硬件捕获" />
+                            </StackPanel>
+                            <ComboBox Grid.Column="1"
+                                      Width="220"
+                                      ItemsSource="{Binding AvailableCaptureModes}"
+                                      SelectedItem="{Binding CaptureMode, Mode=TwoWay}" />
+                        </Grid>
 
-                    <Separator Margin="-18,0" BorderThickness="0,1,0,0" />
+                        <Rectangle Style="{StaticResource PetitDottedDividerStyle}" />
 
-                    <!-- 触发器间隔 -->
-                    <Grid Margin="16">
-                        <Grid.RowDefinitions>
-                            <RowDefinition Height="Auto" />
-                            <RowDefinition Height="Auto" />
-                        </Grid.RowDefinitions>
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-                        <TextBlock Grid.Row="0"
-                                   Grid.Column="0"
-                                   FontWeight="Medium"
-                                   Text="触发器间隔（毫秒）" />
-                        <TextBlock Grid.Row="1"
-                                   Grid.Column="0"
-                                   Margin="0,3,0,0"
-                                   FontSize="12"
-                                   Foreground="{DynamicResource TextFillColorTertiaryBrush}"
-                                   Text="默认 50ms，普通用户不建议调整这个值" />
-                        <ui:TextBox Grid.Row="0"
-                                    Grid.RowSpan="2"
-                                    Grid.Column="1"
-                                    MinWidth="90"
-                                    Margin="0,0,12,0"
-                                    Text="{Binding TriggerInterval, Mode=TwoWay}" />
-                    </Grid>
+                        <Grid Margin="0,6">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel VerticalAlignment="Center" ToolTip="默认 50ms，普通用户无需调整">
+                                <TextBlock FontWeight="SemiBold" Text="触发间隔" />
+                                <TextBlock Margin="0,2,0,0" Style="{StaticResource PetitSubtitleStyle}" Text="单位毫秒，默认 50" />
+                            </StackPanel>
+                            <ui:TextBox Grid.Column="1"
+                                        Width="96"
+                                        Text="{Binding TriggerInterval, Mode=TwoWay}" />
+                        </Grid>
 
-                    <Separator Margin="-18,0" BorderThickness="0,1,0,0" />
+                        <Rectangle Style="{StaticResource PetitDottedDividerStyle}" />
 
-                    <!-- AI推理设备设置 -->
-                    <Grid Margin="16">
-                        <Grid.RowDefinitions>
-                            <RowDefinition Height="Auto" />
-                            <RowDefinition Height="Auto" />
-                        </Grid.RowDefinitions>
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-                        <TextBlock Grid.Row="0"
-                                   Grid.Column="0"
-                                   FontWeight="Medium"
-                                   Text="AI推理设备设置" />
-                        <TextBlock Grid.Row="1"
-                                   Grid.Column="0"
-                                   Margin="0,3,0,0"
-                                   FontSize="12"
-                                   Foreground="{DynamicResource TextFillColorTertiaryBrush}"
-                                   Text="DirectML GPU 模式支持全品牌显卡硬件加速；修改后立即生效" />
-                        <ComboBox Grid.Row="0"
-                                  Grid.RowSpan="2"
-                                  Grid.Column="1"
-                                  Width="165"
-                                  Margin="0,0,8,0"
-                                  ItemsSource="{Binding AvailableInferenceDevices}"
-                                  SelectedItem="{Binding InferenceDevice, Mode=TwoWay}" />
-                        <ui:Button Grid.Row="0"
-                                   Grid.RowSpan="2"
-                                   Grid.Column="2"
-                                   Margin="0,0,12,0"
-                                   Content="更多..." />
-                    </Grid>
+                        <Grid Margin="0,6">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel VerticalAlignment="Center" ToolTip="DirectML GPU 支持全品牌显卡硬件加速，修改后立即生效">
+                                <TextBlock FontWeight="SemiBold" Text="推理设备" />
+                                <TextBlock Margin="0,2,0,0" Style="{StaticResource PetitSubtitleStyle}" Text="OCR 与视觉模型加速设备" />
+                            </StackPanel>
+                            <ComboBox Grid.Column="1"
+                                      Width="180"
+                                      ItemsSource="{Binding AvailableInferenceDevices}"
+                                      SelectedItem="{Binding InferenceDevice, Mode=TwoWay}" />
+                        </Grid>
 
-                    <Separator Margin="-18,0" BorderThickness="0,1,0,0" />
+                        <Rectangle Style="{StaticResource PetitDottedDividerStyle}" />
 
-                    <!-- 测试图像捕获 -->
-                    <Grid Margin="16">
-                        <Grid.RowDefinitions>
-                            <RowDefinition Height="Auto" />
-                            <RowDefinition Height="Auto" />
-                        </Grid.RowDefinitions>
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-                        <TextBlock Grid.Row="0"
-                                   Grid.Column="0"
-                                   FontWeight="Medium"
-                                   Text="测试图像捕获" />
-                        <TextBlock Grid.Row="1"
-                                   Grid.Column="0"
-                                   Margin="0,3,0,0"
-                                   FontSize="12"
-                                   Foreground="{DynamicResource TextFillColorTertiaryBrush}"
-                                   Text="测试功能，测试当前捕获模式与星布谷地游戏画面的连接情况" />
-                        <ui:Button Grid.Row="0"
-                                   Grid.RowSpan="2"
-                                   Grid.Column="1"
-                                   Margin="0,0,12,0"
-                                   Command="{Binding StartCaptureTestCommand}"
-                                   Content="测试图像捕获" />
-                    </Grid>
-                </StackPanel>
+                        <Grid Margin="0,6">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel VerticalAlignment="Center" ToolTip="打开预览窗口验证游戏画面连接情况">
+                                <TextBlock FontWeight="SemiBold" Text="捕获测试" />
+                                <TextBlock Margin="0,2,0,0" Style="{StaticResource PetitSubtitleStyle}" Text="验证游戏画面连接状态" />
+                            </StackPanel>
+                            <ui:Button Grid.Column="1"
+                                       Command="{Binding StartCaptureTestCommand}"
+                                       Content="开始测试"
+                                       Style="{StaticResource PetitSecondaryPillButtonStyle}" />
+                        </Grid>
+                    </StackPanel>
                 </ui:CardExpander>
 
                 <ui:Button x:Name="CaptureToggleButton"
-                           Height="34"
-                           MinWidth="88"
-                           Margin="0,17,52,0"
+                           MinWidth="96"
+                           Margin="0,15,52,0"
                            HorizontalAlignment="Right"
                            VerticalAlignment="Top"
-                           Appearance="Primary"
                            Command="{Binding ToggleCaptureCommand}"
-                           Content="{Binding CaptureButtonText}">
-                    <ui:Button.Icon>
-                        <ui:SymbolIcon Symbol="{Binding CaptureButtonSymbol}" />
-                    </ui:Button.Icon>
-                </ui:Button>
+                           Content="{Binding CaptureButtonText}"
+                           Style="{StaticResource PetitPrimaryPillButtonStyle}" />
             </Grid>
 
-            <!-- 同时启动星布谷地 -->
+            <!-- 启动联动卡 -->
             <ui:CardExpander Margin="0,0,0,12"
                              ContentPadding="0"
                              Icon="{ui:SymbolIcon LinkSquare24}">
                 <ui:CardExpander.Header>
                     <Grid>
-                        <Grid.RowDefinitions>
-                            <RowDefinition Height="Auto" />
-                            <RowDefinition Height="Auto" />
-                        </Grid.RowDefinitions>
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
-                        <TextBlock Grid.Row="0"
-                                   Grid.Column="0"
-                                   FontSize="14"
-                                   FontWeight="Medium"
-                                   Text="同时启动星布谷地" />
-                        <TextBlock Grid.Row="1"
-                                   Grid.Column="0"
-                                   Margin="0,3,0,0"
-                                   FontSize="12"
-                                   Foreground="{DynamicResource TextFillColorTertiaryBrush}"
-                                   Text="启动截图器时，如果星布谷地未启动，则自动启动星布谷地。" />
-                        <ui:ToggleSwitch Grid.Row="0"
-                                         Grid.RowSpan="2"
-                                         Grid.Column="1"
+                        <StackPanel VerticalAlignment="Center" ToolTip="开启捕获时若游戏未运行则自动拉起">
+                            <TextBlock FontSize="14" FontWeight="Bold" Text="联动启动" />
+                            <TextBlock Margin="0,2,0,0" Style="{StaticResource PetitSubtitleStyle}" Text="启动捕获时自动拉起游戏" />
+                        </StackPanel>
+                        <ui:ToggleSwitch Grid.Column="1"
                                          Margin="0,0,12,0"
                                          IsChecked="{Binding AutoStartGame, Mode=TwoWay}" />
                     </Grid>
                 </ui:CardExpander.Header>
 
-                <StackPanel>
-                    <Separator Margin="-18,0" BorderThickness="0,1,0,0" />
-                    <!-- 星布谷地安装位置 -->
-                    <Grid Margin="16">
-                        <Grid.RowDefinitions>
-                            <RowDefinition Height="Auto" />
-                            <RowDefinition Height="Auto" />
-                        </Grid.RowDefinitions>
+                <StackPanel Margin="16,8,16,12">
+                    <Grid Margin="0,6">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
-                        <TextBlock Grid.Row="0"
-                                   Grid.Column="0"
-                                   FontWeight="Medium"
-                                   Text="星布谷地安装位置" />
-                        <TextBlock Grid.Row="1"
-                                   Grid.Column="0"
-                                   Margin="0,3,0,0"
-                                   FontSize="12"
-                                   Foreground="{DynamicResource TextFillColorTertiaryBrush}"
-                                   Text="{Binding GameExecutablePath}"
-                                   TextWrapping="Wrap" />
-                        <ui:Button Grid.Row="0"
-                                   Grid.RowSpan="2"
-                                   Grid.Column="1"
-                                   Margin="0,0,12,0"
+                        <StackPanel VerticalAlignment="Center">
+                            <TextBlock FontWeight="SemiBold" Text="游戏路径" />
+                            <TextBlock Margin="0,2,12,0"
+                                       Style="{StaticResource PetitSubtitleStyle}"
+                                       Text="{Binding GameExecutablePath}"
+                                       ToolTip="{Binding GameExecutablePath}" />
+                        </StackPanel>
+                        <ui:Button Grid.Column="1"
                                    Command="{Binding BrowseGamePathCommand}"
-                                   Content="浏览" />
+                                   Content="浏览"
+                                   Style="{StaticResource PetitSecondaryPillButtonStyle}" />
                     </Grid>
 
-                    <Separator Margin="-18,0" BorderThickness="0,1,0,0" />
+                    <Rectangle Style="{StaticResource PetitDottedDividerStyle}" />
 
-                    <!-- 启动参数 -->
-                    <Grid Margin="16">
+                    <Grid Margin="0,6">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
-                        <StackPanel Grid.Column="0" VerticalAlignment="Center">
-                            <TextBlock FontWeight="Medium" Text="启动参数" />
-                            <TextBlock Margin="0,3,0,0"
-                                       FontSize="12"
-                                       Foreground="{DynamicResource TextFillColorTertiaryBrush}"
-                                       Text="如果你不知道什么是启动参数请不要填写。" />
+                        <StackPanel VerticalAlignment="Center" ToolTip="可选命令行启动参数，不确定时请留空">
+                            <TextBlock FontWeight="SemiBold" Text="启动参数" />
+                            <TextBlock Margin="0,2,0,0" Style="{StaticResource PetitSubtitleStyle}" Text="可选命令行参数" />
                         </StackPanel>
                         <ui:TextBox Grid.Column="1"
-                                    Width="260"
-                                    Margin="0,0,12,0"
+                                    Width="240"
                                     PlaceholderText="示例：-screen-width 1920"
                                     Text="{Binding GameStartArgs, Mode=TwoWay}" />
                     </Grid>
 
-                    <Separator Margin="-18,0" BorderThickness="0,1,0,0" />
+                    <Rectangle Style="{StaticResource PetitDottedDividerStyle}" />
 
-                    <!-- 自动进入游戏 -->
-                    <Grid Margin="16">
-                        <Grid.RowDefinitions>
-                            <RowDefinition Height="Auto" />
-                            <RowDefinition Height="Auto" />
-                        </Grid.RowDefinitions>
+                    <Grid Margin="0,6">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
-                        <TextBlock Grid.Row="0"
-                                   Grid.Column="0"
-                                   FontWeight="Medium"
-                                   Text="自动进入游戏" />
-                        <TextBlock Grid.Row="1"
-                                   Grid.Column="0"
-                                   Margin="0,3,0,0"
-                                   FontSize="12"
-                                   Foreground="{DynamicResource TextFillColorTertiaryBrush}"
-                                   Text="星布谷地启动后自动进入游戏主场景" />
-                        <ui:ToggleSwitch Grid.Row="0"
-                                         Grid.RowSpan="2"
-                                         Grid.Column="1"
-                                         Margin="0,0,12,0"
+                        <StackPanel VerticalAlignment="Center" ToolTip="游戏启动后自动跳过开屏进入主场景">
+                            <TextBlock FontWeight="SemiBold" Text="自动进游" />
+                            <TextBlock Margin="0,2,0,0" Style="{StaticResource PetitSubtitleStyle}" Text="启动后自动进入主场景" />
+                        </StackPanel>
+                        <ui:ToggleSwitch Grid.Column="1"
                                          IsChecked="{Binding AutoEnterGameEnabled, Mode=TwoWay}" />
                     </Grid>
                 </StackPanel>
             </ui:CardExpander>
 
-            <!-- BetterPetitPlanet 桌面分身 -->
-            <ui:CardControl Margin="0,0,0,12"
-                            Icon="{ui:SymbolIcon DesktopCursor24}">
-                <ui:CardControl.Header>
-                    <Grid>
-                        <Grid.RowDefinitions>
-                            <RowDefinition Height="Auto" />
-                            <RowDefinition Height="Auto" />
-                        </Grid.RowDefinitions>
-                        <TextBlock Grid.Row="0"
-                                   FontSize="14"
-                                   FontWeight="Medium"
-                                   Text="BetterPetitPlanet 桌面分身 / 后台运行" />
-                        <TextBlock Grid.Row="1"
-                                   Margin="0,3,0,0"
-                                   FontSize="12"
-                                   Foreground="{DynamicResource TextFillColorTertiaryBrush}"
-                                   Text="游戏在桌面分身或后台中运行时，可以不占用当前桌面鼠标。" />
-                    </Grid>
-                </ui:CardControl.Header>
-                <ui:Button Margin="0,0,12,0"
-                           Command="{Binding OpenChildSessionWindowCommand}"
-                           Content="打开"
-                           Icon="{ui:SymbolIcon Open24}" />
-            </ui:CardControl>
+            <!-- 后台分身卡 -->
+            <Border Padding="16,12" Style="{StaticResource PetitCardStyle}">
+                <DockPanel>
+                    <ui:Button DockPanel.Dock="Right"
+                               Command="{Binding OpenChildSessionWindowCommand}"
+                               Content="打开分身"
+                               Style="{StaticResource PetitSecondaryPillButtonStyle}" />
+                    <StackPanel VerticalAlignment="Center" ToolTip="在独立桌面分身中运行游戏，不占用当前键鼠">
+                        <TextBlock FontSize="14" FontWeight="Bold" Text="桌面分身" />
+                        <TextBlock Margin="0,2,0,0" Style="{StaticResource PetitSubtitleStyle}" Text="独立窗口后台运行不抢键鼠" />
+                    </StackPanel>
+                </DockPanel>
+            </Border>
         </StackPanel>
     </ScrollViewer>
 </Page>

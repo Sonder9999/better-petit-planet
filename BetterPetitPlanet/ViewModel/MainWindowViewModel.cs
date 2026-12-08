@@ -1,3 +1,4 @@
+using System;
 using System.Windows;
 using BetterPetitPlanet.Core.Beta;
 using BetterPetitPlanet.Core.Config;
@@ -11,9 +12,19 @@ public partial class MainWindowViewModel : ObservableObject
 {
     private readonly IConfigService _configService;
     private readonly IThemeService _themeService;
+    private bool _isInitializing;
 
     [ObservableProperty]
-    private string _windowTitle = "BetterPetitPlanet - 更好的星布谷地";
+    private string _windowTitle = "BetterPetitPlanet";
+
+    [ObservableProperty]
+    private string _currentPageTitle = "总览";
+
+    [ObservableProperty]
+    private string _currentPageSubtitle = "星布谷地桌面伴侣";
+
+    [ObservableProperty]
+    private string _activeNavKey = "Home";
 
     [ObservableProperty]
     private bool _isVisible = true;
@@ -24,7 +35,19 @@ public partial class MainWindowViewModel : ObservableObject
     [ObservableProperty]
     private bool _showBetaFeatures = true;
 
+    [ObservableProperty]
+    private bool _compactWindowMode;
+
+    [ObservableProperty]
+    private bool _isAutoCollapsed;
+
+    public bool IsSidebarCollapsed => CompactWindowMode || IsAutoCollapsed;
+    public double SidebarWidth => IsSidebarCollapsed ? 64.0 : 200.0;
+    public string WindowModeBadgeText => IsSidebarCollapsed ? "紧凑 960x600" : "标准 1120x680";
     public string ThemeBadgeText => _themeService.EffectiveThemeDisplayLabel;
+
+    public event EventHandler<bool>? CompactModeRequested;
+    public event EventHandler<string>? NavigationRequested;
 
     // Per-module visibility: requires both user Settings toggle AND code-level BetaFeatureFlags
     public bool ShowBetaPlayAndMapHeader => ShowBetaFeatures && BetaFeatureFlags.AnyPlayAndMapEnabled;
@@ -43,15 +66,59 @@ public partial class MainWindowViewModel : ObservableObject
     public bool ShowDailyRoutine => ShowBetaFeatures && BetaFeatureFlags.DailyRoutine;
 
     public bool ShowBetaLabHeader => ShowBetaFeatures && BetaFeatureFlags.AnyEncyclopediaAndLabEnabled;
-    public bool ShowRecipes => ShowBetaFeatures && BetaFeatureFlags.Recipes;
+    public bool ShowRecipes => BetaFeatureFlags.Recipes;
     public bool ShowVisionLab => ShowBetaFeatures && BetaFeatureFlags.VisionLab;
 
     public MainWindowViewModel(IConfigService configService, IThemeService themeService)
     {
         _configService = configService;
         _themeService = themeService;
+        _isInitializing = true;
         _showBetaFeatures = _configService.Config.General.ShowBetaFeatures;
+        _compactWindowMode = _configService.Config.General.CompactWindowMode;
+        _isInitializing = false;
         _themeService.ThemeChanged += (_, _) => OnPropertyChanged(nameof(ThemeBadgeText));
+    }
+
+    public void UpdateAutoCollapseForWidth(double windowWidth)
+    {
+        bool shouldCollapse = windowWidth > 0 && windowWidth < 1024;
+        if (IsAutoCollapsed != shouldCollapse)
+        {
+            IsAutoCollapsed = shouldCollapse;
+        }
+    }
+
+    [RelayCommand]
+    private void ToggleCompactMode()
+    {
+        CompactWindowMode = !CompactWindowMode;
+    }
+
+    [RelayCommand]
+    private void NavigateByKey(string? navKey)
+    {
+        if (string.IsNullOrWhiteSpace(navKey)) return;
+        ActiveNavKey = navKey;
+        NavigationRequested?.Invoke(this, navKey);
+    }
+
+    partial void OnCompactWindowModeChanged(bool value)
+    {
+        OnPropertyChanged(nameof(IsSidebarCollapsed));
+        OnPropertyChanged(nameof(SidebarWidth));
+        OnPropertyChanged(nameof(WindowModeBadgeText));
+        if (_isInitializing) return;
+        _configService.Config.General.CompactWindowMode = value;
+        _configService.Save();
+        CompactModeRequested?.Invoke(this, value);
+    }
+
+    partial void OnIsAutoCollapsedChanged(bool value)
+    {
+        OnPropertyChanged(nameof(IsSidebarCollapsed));
+        OnPropertyChanged(nameof(SidebarWidth));
+        OnPropertyChanged(nameof(WindowModeBadgeText));
     }
 
     partial void OnShowBetaFeaturesChanged(bool value)

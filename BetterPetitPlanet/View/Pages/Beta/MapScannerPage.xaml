@@ -138,7 +138,7 @@
                                 <StackPanel Margin="0,0,10,0">
                                     <TextBlock FontSize="13" FontWeight="Medium" Text="水平步进脉宽 (ms)" />
                                     <TextBlock FontSize="11" Foreground="{DynamicResource TextFillColorTertiaryBrush}"
-                                               Text="A / D 平移按住时长（2K 默认 55 ms）" TextWrapping="Wrap" />
+                                               Text="水平平移时长 (2K 默认 55ms)" TextWrapping="Wrap" />
                                 </StackPanel>
                                 <ui:TextBox Grid.Column="1" Width="80"
                                             IsEnabled="{Binding CanStart}"
@@ -153,7 +153,7 @@
                                 <StackPanel Margin="0,0,10,0">
                                     <TextBlock FontSize="13" FontWeight="Medium" Text="垂直步进脉宽 (ms)" />
                                     <TextBlock FontSize="11" Foreground="{DynamicResource TextFillColorTertiaryBrush}"
-                                               Text="换行向上 W 按住时长（2K 默认 50 ms）" TextWrapping="Wrap" />
+                                               Text="换行按住时长 (2K 默认 50ms)" TextWrapping="Wrap" />
                                 </StackPanel>
                                 <ui:TextBox Grid.Column="1" Width="80"
                                             IsEnabled="{Binding CanStart}"
@@ -168,7 +168,7 @@
                                 <StackPanel Margin="0,0,10,0">
                                     <TextBlock FontSize="13" FontWeight="Medium" Text="移动后稳定等待 (ms)" />
                                     <TextBlock FontSize="11" Foreground="{DynamicResource TextFillColorTertiaryBrush}"
-                                               Text="等待大地图惯性停稳再截帧（默认 400 ms）" TextWrapping="Wrap" />
+                                               Text="停稳截帧延迟 (默认 400ms)" TextWrapping="Wrap" />
                                 </StackPanel>
                                 <ui:TextBox Grid.Column="1" Width="80"
                                             IsEnabled="{Binding CanStart}"
@@ -198,7 +198,7 @@
                                 <StackPanel Margin="0,0,10,0">
                                     <TextBlock FontSize="13" FontWeight="Medium" Text="16×16 区块网格矫正与导出" />
                                     <TextBlock FontSize="11" Foreground="{DynamicResource TextFillColorTertiaryBrush}"
-                                               Text="检测区域加载绿线并生成正方形区块图、对比图与 PetitMaker v3 JSON" TextWrapping="Wrap" />
+                                               Text="生成区块图与 PetitMaker v3 存档" TextWrapping="Wrap" />
                                 </StackPanel>
                                 <ui:ToggleSwitch Grid.Column="1" VerticalAlignment="Center"
                                                  IsEnabled="{Binding CanStart}"
@@ -282,7 +282,7 @@
                                                Margin="20" TextAlignment="Center" TextWrapping="Wrap"
                                                FontSize="12" IsHitTestVisible="False"
                                                Foreground="{DynamicResource TextFillColorTertiaryBrush}"
-                                               Text="点击右上角「开始全岛扫描」或「离线重拼」选择已有瓦片目录后，此处显示实时采图与全岛拼接预览">
+                                               Text="启动扫描或离线重拼后显示预览">
                                         <TextBlock.Style>
                                             <Style TargetType="TextBlock">
                                                 <Setter Property="Visibility" Value="Visible" />
@@ -328,7 +328,7 @@
                         <TextBlock FontSize="13.5" FontWeight="SemiBold" Text="运行日志 (最近 12 条)" />
                         <TextBlock HorizontalAlignment="Right" FontSize="11"
                                    Foreground="{DynamicResource TextFillColorTertiaryBrush}"
-                                   Text="完整日志自动写入 data/logs/better_petit_planet.log" />
+                                   Text="日志写入 data/logs" />
                     </Grid>
                     <ItemsControl ItemsSource="{Binding RecentLogs}">
                         <ItemsControl.ItemTemplate>

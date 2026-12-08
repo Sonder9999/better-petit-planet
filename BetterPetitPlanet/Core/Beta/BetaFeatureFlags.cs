@@ -22,7 +22,7 @@ public static class BetaFeatureFlags
     public static bool DailyRoutine => false;
 
     // Beta · 百科与实验室
-    public static bool Recipes => false;
+    public static bool Recipes => true;
     public static bool VisionLab => true;
 
     public static bool AnyPlayAndMapEnabled =>

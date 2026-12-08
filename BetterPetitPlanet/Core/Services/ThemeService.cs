@@ -1,6 +1,6 @@
 using System;
+using System.Linq;
 using System.Windows;
-using System.Windows.Media;
 using System.Windows.Threading;
 using BetterPetitPlanet.Core.Config;
 using Microsoft.Win32;
@@ -11,21 +11,24 @@ namespace BetterPetitPlanet.Core.Services;
 
 public sealed class ThemeService : IThemeService
 {
+    private const string WarmThemeUri = "pack://application:,,,/Resources/PetitWarmTheme.xaml";
+    private const string DarkThemeUri = "pack://application:,,,/Resources/PetitDarkTheme.xaml";
+
     private readonly IConfigService _configService;
     private DispatcherTimer? _scheduleTimer;
     private bool _initialized;
 
-    public ApplicationTheme CurrentEffectiveTheme { get; private set; } = ApplicationTheme.Dark;
-    public string CurrentThemeMode { get; private set; } = "Dark";
+    public ApplicationTheme CurrentEffectiveTheme { get; private set; } = ApplicationTheme.Light;
+    public string CurrentThemeMode { get; private set; } = "Light";
     public bool AutoSwitchByTime { get; private set; }
-    public string CurrentBackdrop { get; private set; } = "Mica";
+    public string CurrentBackdrop { get; private set; } = "None";
 
     public string EffectiveThemeDisplayLabel => CurrentThemeMode switch
     {
-        "Auto" when AutoSwitchByTime => CurrentEffectiveTheme == ApplicationTheme.Dark ? "按时段自动 · 当前深色" : "按时段自动 · 当前浅色",
-        "Auto" => CurrentEffectiveTheme == ApplicationTheme.Dark ? "跟随系统 · 当前深色" : "跟随系统 · 当前浅色",
-        "Light" => "浅色 Fluent",
-        _ => "深色 Fluent"
+        "Auto" when AutoSwitchByTime => CurrentEffectiveTheme == ApplicationTheme.Dark ? "昼夜自动 · 深可可暗色" : "昼夜自动 · 暖色浅色",
+        "Auto" => CurrentEffectiveTheme == ApplicationTheme.Dark ? "跟随系统 · 深可可暗色" : "跟随系统 · 暖色浅色",
+        "Dark" => "深可可暗色",
+        _ => "暖色浅色"
     };
 
     public event EventHandler<ApplicationTheme>? ThemeChanged;
@@ -61,17 +64,17 @@ public sealed class ThemeService : IThemeService
 
     public void ApplyTheme(string themeMode, bool autoSwitchByTime, string backdrop)
     {
-        CurrentThemeMode = string.IsNullOrWhiteSpace(themeMode) ? "Dark" : themeMode;
+        CurrentThemeMode = string.IsNullOrWhiteSpace(themeMode) ? "Light" : themeMode;
         AutoSwitchByTime = autoSwitchByTime;
-        CurrentBackdrop = string.IsNullOrWhiteSpace(backdrop) ? "Mica" : backdrop;
+        CurrentBackdrop = string.IsNullOrWhiteSpace(backdrop) ? "None" : backdrop;
 
         var targetTheme = ResolveEffectiveTheme(CurrentThemeMode, AutoSwitchByTime);
         var targetBackdrop = ParseBackdrop(CurrentBackdrop);
 
         void ApplyOnUi()
         {
-            ApplicationThemeManager.Apply(targetTheme, targetBackdrop, updateAccent: true);
-            UpdateSemanticBrushes(targetTheme);
+            ApplicationThemeManager.Apply(targetTheme, targetBackdrop, updateAccent: false);
+            SwapPetitThemeDictionary(targetTheme);
 
             if (Application.Current?.MainWindow is FluentWindow fluentWindow)
             {
@@ -115,10 +118,10 @@ public sealed class ThemeService : IThemeService
 
         return mode switch
         {
-            "Light" => ApplicationTheme.Light,
             "Dark" => ApplicationTheme.Dark,
+            "Light" => ApplicationTheme.Light,
             "Auto" => IsSystemLightTheme() ? ApplicationTheme.Light : ApplicationTheme.Dark,
-            _ => ApplicationTheme.Dark
+            _ => ApplicationTheme.Light
         };
     }
 
@@ -132,59 +135,39 @@ public sealed class ThemeService : IThemeService
         }
         catch
         {
-            return false;
+            return true;
         }
     }
 
     private static WindowBackdropType ParseBackdrop(string backdrop) => backdrop switch
     {
         "Acrylic" => WindowBackdropType.Acrylic,
-        "None" => WindowBackdropType.None,
-        _ => WindowBackdropType.Mica
+        "Mica" => WindowBackdropType.Mica,
+        _ => WindowBackdropType.None
     };
 
-    private static void UpdateSemanticBrushes(ApplicationTheme theme)
+    private static void SwapPetitThemeDictionary(ApplicationTheme theme)
     {
-        var resources = Application.Current?.Resources;
-        if (resources == null) return;
+        var merged = Application.Current?.Resources?.MergedDictionaries;
+        if (merged == null) return;
 
-        bool isDark = theme == ApplicationTheme.Dark;
+        string targetUri = theme == ApplicationTheme.Dark ? DarkThemeUri : WarmThemeUri;
+        var existing = merged.FirstOrDefault(d =>
+            d.Source != null &&
+            (d.Source.OriginalString.EndsWith("PetitWarmTheme.xaml", StringComparison.OrdinalIgnoreCase)
+             || d.Source.OriginalString.EndsWith("PetitDarkTheme.xaml", StringComparison.OrdinalIgnoreCase)));
 
-        // Boost Light/Dark secondary & tertiary text contrast across the entire app
-        SetBrush(resources, "TextFillColorPrimaryBrush", isDark ? "#F8FAFC" : "#0F172A");
-        SetBrush(resources, "TextFillColorSecondaryBrush", isDark ? "#CBD5E1" : "#334155");
-        SetBrush(resources, "TextFillColorTertiaryBrush", isDark ? "#94A3B8" : "#475569");
+        var replacement = new ResourceDictionary { Source = new Uri(targetUri, UriKind.Absolute) };
 
-        SetBrush(resources, "BppSurfaceCardBrush", isDark ? "#161B22" : "#FFFFFF");
-        SetBrush(resources, "BppSurfaceElevatedBrush", isDark ? "#1F242C" : "#F5F7FA");
-        SetBrush(resources, "BppBorderSubtleBrush", isDark ? "#2D333B" : "#E2E8F0");
-        SetBrush(resources, "BppPreviewBgBrush", isDark ? "#0D1117" : "#111827");
-
-        SetBrush(resources, "BppSkyBrush", isDark ? "#60C5F7" : "#0369A1");
-        SetBrush(resources, "BppSkyTintBrush", isDark ? "#1E38BDF8" : "#140369A1");
-
-        SetBrush(resources, "BppGoldBrush", isDark ? "#EAB308" : "#A16207");
-        SetBrush(resources, "BppGoldTintBrush", isDark ? "#1CEAB308" : "#14A16207");
-
-        SetBrush(resources, "BppGreenBrush", isDark ? "#4ADE80" : "#15803D");
-        SetBrush(resources, "BppGreenTintBrush", isDark ? "#1C34D399" : "#1415803D");
-
-        SetBrush(resources, "BppPurpleBrush", isDark ? "#C084FC" : "#6D28D9");
-        SetBrush(resources, "BppPurpleTintBrush", isDark ? "#1EC084FC" : "#146D28D9");
-
-        SetBrush(resources, "BppAmberBrush", isDark ? "#FBBF24" : "#B45309");
-        SetBrush(resources, "BppAmberTintBrush", isDark ? "#1CF59E0B" : "#14B45309");
-
-        SetBrush(resources, "BppRedBrush", isDark ? "#FB7185" : "#BE123C");
-        SetBrush(resources, "BppRedTintBrush", isDark ? "#1CF43F5E" : "#14BE123C");
-    }
-
-    private static void SetBrush(ResourceDictionary resources, string key, string hex)
-    {
-        var color = (Color)ColorConverter.ConvertFromString(hex);
-        var brush = new SolidColorBrush(color);
-        brush.Freeze();
-        resources[key] = brush;
+        if (existing != null)
+        {
+            int index = merged.IndexOf(existing);
+            merged[index] = replacement;
+        }
+        else
+        {
+            merged.Add(replacement);
+        }
     }
 
     public void Dispose()

@@ -2,102 +2,188 @@ using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Linq;
-using BetterPetitPlanet.Core.Beta;
-using BetterPetitPlanet.Core.Services;
+using System.Threading.Tasks;
+using BetterPetitPlanet.Core.DataSources.Contracts;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 
 namespace BetterPetitPlanet.ViewModel.Pages.Beta;
 
+public sealed record WikiCategoryTab(WikiCategory Category, string Label);
+
+public sealed record WikiAttributeRow(string Label, string Value);
+
+public sealed class WikiCardItem
+{
+    public required WikiItemSummary Summary { get; init; }
+    public string Name => Summary.Name;
+    public string Slug => Summary.Slug;
+    public string Id => Summary.Id;
+    public string SubCategory => Summary.SubCategory;
+    public string RarityOrTag => string.IsNullOrWhiteSpace(Summary.RarityOrTag) ? Summary.SubCategory : Summary.RarityOrTag;
+    public string ShortNote => Summary.ShortNote;
+    public string Glyph => string.IsNullOrEmpty(Summary.Name) ? "图" : Summary.Name[..1];
+    public string PriceText => Summary.SellPrice.HasValue ? $"{Summary.SellPrice.Value} 星币" : Summary.SubCategory;
+}
+
 public partial class RecipesPageViewModel : ObservableObject
 {
-    private readonly IRecipeCatalogService _service;
-    private readonly IThemeService _themeService;
+    private readonly IWikiDataService _wikiService;
+    private bool _initialized;
 
-    public IReadOnlyList<string> CategoryFilters { get; } = ["全部食谱 (87)", "简易食谱 (44)", "招牌食谱 Lv.5 (43)", "星跃订单推荐"];
+    public IReadOnlyList<WikiCategoryTab> CategoryTabs { get; } =
+    [
+        new(WikiCategory.Recipes, "菜肴"),
+        new(WikiCategory.Flowers, "花卉"),
+        new(WikiCategory.Fish, "鱼类"),
+        new(WikiCategory.Crops, "作物"),
+        new(WikiCategory.Bugs, "昆虫"),
+        new(WikiCategory.ShoreCreatures, "海滨"),
+        new(WikiCategory.Neighbors, "友邻"),
+        new(WikiCategory.Materials, "材料")
+    ];
 
-    public ObservableCollection<RecipeItem> FilteredRecipes { get; } = [];
+    public ObservableCollection<WikiCardItem> Items { get; } = [];
+    public ObservableCollection<WikiAttributeRow> DetailAttributes { get; } = [];
+    public ObservableCollection<string> DetailSources { get; } = [];
 
-    [ObservableProperty] private string _selectedCategory = "全部食谱 (87)";
-    [ObservableProperty] private string _searchQuery = string.Empty;
-    [ObservableProperty] private RecipeItem? _selectedRecipe;
-    [ObservableProperty] private string _statusMessage = "已预留 IRecipeCatalogService 接口 · 支持深浅色自动同步";
+    [ObservableProperty]
+    private WikiCategory _selectedCategory = WikiCategory.Recipes;
 
-    public string CurrentThemeLabel => _themeService.EffectiveThemeDisplayLabel;
-    public string CookingPlanButtonText => SelectedRecipe != null && _service.IsInCookingPlan(SelectedRecipe.Id)
-        ? "已加入今日烹饪计划"
-        : "加入今日烹饪计划";
-    public string UnlockButtonText => SelectedRecipe is { IsUnlocked: true } ? "取消已解锁标记" : "标记已解锁";
+    [ObservableProperty]
+    private string _searchKeyword = string.Empty;
 
-    public RecipesPageViewModel(IRecipeCatalogService service, IThemeService themeService)
+    [ObservableProperty]
+    private bool _isLoading;
+
+    [ObservableProperty]
+    private bool _isSyncing;
+
+    [ObservableProperty]
+    private string _syncSummary = "本地缓存就绪";
+
+    [ObservableProperty]
+    private WikiItemDetail? _selectedDetail;
+
+    public bool HasDetail => SelectedDetail is not null;
+    public bool IsEmpty => !IsLoading && Items.Count == 0;
+    public string CountLabel => $"共 {Items.Count} 条";
+    public string DetailTitle => SelectedDetail?.Summary.Name ?? string.Empty;
+    public string DetailCode => SelectedDetail?.Summary.Id ?? string.Empty;
+    public string DetailTag => SelectedDetail?.Summary.RarityOrTag ?? string.Empty;
+    public string DetailGlyph => string.IsNullOrEmpty(DetailTitle) ? "图" : DetailTitle[..1];
+    public string DetailDescription => SelectedDetail?.Description ?? string.Empty;
+
+    public RecipesPageViewModel(IWikiDataService wikiService)
     {
-        _service = service;
-        _themeService = themeService;
-        _themeService.ThemeChanged += (_, _) => OnPropertyChanged(nameof(CurrentThemeLabel));
-        RefreshList();
+        _wikiService = wikiService;
     }
 
-    partial void OnSelectedCategoryChanged(string value) => RefreshList();
-    partial void OnSearchQueryChanged(string value) => RefreshList();
-
-    partial void OnSelectedRecipeChanged(RecipeItem? value)
+    public async Task EnsureInitializedAsync()
     {
-        OnPropertyChanged(nameof(CookingPlanButtonText));
-        OnPropertyChanged(nameof(UnlockButtonText));
+        if (_initialized) return;
+        _initialized = true;
+        await LoadItemsAsync();
     }
 
     [RelayCommand]
-    private void SelectCategory(string category) => SelectedCategory = category;
-
-    [RelayCommand]
-    private void ToggleCookingPlan()
+    private async Task SelectCategoryAsync(WikiCategory category)
     {
-        if (SelectedRecipe == null) return;
-        bool added = _service.ToggleCookingPlan(SelectedRecipe.Id);
-        StatusMessage = added
-            ? $"已将「{SelectedRecipe.Name}」加入今日烹饪计划"
-            : $"已将「{SelectedRecipe.Name}」移出今日烹饪计划";
-        OnPropertyChanged(nameof(CookingPlanButtonText));
+        if (SelectedCategory == category && Items.Count > 0) return;
+        SelectedCategory = category;
+        SelectedDetail = null;
+        await LoadItemsAsync();
     }
 
     [RelayCommand]
-    private void ToggleUnlocked()
+    private async Task LoadItemsAsync()
     {
-        if (SelectedRecipe == null) return;
-        var id = SelectedRecipe.Id;
-        _service.ToggleUnlocked(id);
-        RefreshList(id);
-        StatusMessage = SelectedRecipe is { IsUnlocked: true }
-            ? $"已标记「{SelectedRecipe.Name}」为已解锁 (+1 XP)"
-            : $"已标记「{SelectedRecipe?.Name}」为未解锁 (首次 +10 XP)";
-    }
-
-    private void RefreshList(string? keepSelectedId = null)
-    {
-        var previousId = keepSelectedId ?? SelectedRecipe?.Id;
-        var items = _service.GetRecipes().Where(r =>
+        IsLoading = true;
+        try
         {
-            bool catOk = SelectedCategory switch
+            var list = await _wikiService.GetItemsAsync(SelectedCategory, SearchKeyword);
+            Items.Clear();
+            foreach (var item in list)
             {
-                "简易食谱 (44)" => !r.IsSignature,
-                "招牌食谱 Lv.5 (43)" => r.IsSignature,
-                "星跃订单推荐" => r.IsStarDashRecommended,
-                _ => true
-            };
-            if (!catOk) return false;
+                Items.Add(new WikiCardItem { Summary = item });
+            }
 
-            if (string.IsNullOrWhiteSpace(SearchQuery)) return true;
-            return r.Name.Contains(SearchQuery, StringComparison.OrdinalIgnoreCase)
-                   || r.SummaryNote.Contains(SearchQuery, StringComparison.OrdinalIgnoreCase)
-                   || r.Slots.Any(s => s.SlotTitle.Contains(SearchQuery, StringComparison.OrdinalIgnoreCase));
-        }).ToList();
-
-        FilteredRecipes.Clear();
-        foreach (var item in items)
+            OnPropertyChanged(nameof(CountLabel));
+            OnPropertyChanged(nameof(IsEmpty));
+        }
+        finally
         {
-            FilteredRecipes.Add(item);
+            IsLoading = false;
+            OnPropertyChanged(nameof(IsEmpty));
+        }
+    }
+
+    [RelayCommand]
+    private async Task OpenDetailAsync(WikiCardItem? card)
+    {
+        if (card is null) return;
+        var detail = await _wikiService.GetItemDetailAsync(SelectedCategory, card.Slug);
+        SelectedDetail = detail;
+    }
+
+    [RelayCommand]
+    private void CloseDetail()
+    {
+        SelectedDetail = null;
+    }
+
+    [RelayCommand]
+    private async Task SyncCurrentCategoryAsync()
+    {
+        if (IsSyncing) return;
+        IsSyncing = true;
+        SyncSummary = "同步百科数据...";
+        try
+        {
+            var result = await _wikiService.SyncCategoryAsync(SelectedCategory, forceRefresh: true);
+            SyncSummary = $"{(result.FromCache ? "缓存" : "已同步")} {result.ItemCount} 条 · {result.UpdatedAt:HH:mm}";
+            await LoadItemsAsync();
+        }
+        catch (Exception ex)
+        {
+            SyncSummary = $"同步失败：{ex.Message}";
+        }
+        finally
+        {
+            IsSyncing = false;
+        }
+    }
+
+    partial void OnSearchKeywordChanged(string value)
+    {
+        if (_initialized)
+        {
+            _ = LoadItemsAsync();
+        }
+    }
+
+    partial void OnSelectedDetailChanged(WikiItemDetail? value)
+    {
+        DetailAttributes.Clear();
+        DetailSources.Clear();
+
+        if (value is not null)
+        {
+            foreach (var kv in value.Attributes)
+            {
+                DetailAttributes.Add(new WikiAttributeRow(kv.Key, kv.Value));
+            }
+            foreach (var src in value.IngredientsOrSources)
+            {
+                DetailSources.Add(src);
+            }
         }
 
-        SelectedRecipe = items.FirstOrDefault(r => r.Id == previousId) ?? items.FirstOrDefault();
+        OnPropertyChanged(nameof(HasDetail));
+        OnPropertyChanged(nameof(DetailTitle));
+        OnPropertyChanged(nameof(DetailCode));
+        OnPropertyChanged(nameof(DetailTag));
+        OnPropertyChanged(nameof(DetailGlyph));
+        OnPropertyChanged(nameof(DetailDescription));
     }
 }
