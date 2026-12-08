@@ -125,6 +125,12 @@ public sealed class MihoyoMarketDataService : IMarketDataService, IDisposable
             .Select(c => new MarketMyCropItem(c.ItemId, c.Name, c.IconUrl, c.Price))
             .ToList() ?? new List<MarketMyCropItem>();
 
+        _logger?.LogDebug(
+            "好星友市集 shop/home 同步完成: crops={CropCount}, hasAvatar={HasAvatar}, hasVisitCode={HasVisitCode}",
+            myCrops.Count,
+            !string.IsNullOrWhiteSpace(player?.AvatarUrl),
+            !string.IsNullOrWhiteSpace(player?.VisitCode));
+
         return new MarketHomeStatus(
             MarketAuthState.Authenticated,
             player,

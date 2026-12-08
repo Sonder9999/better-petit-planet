@@ -38,7 +38,10 @@ public sealed record MarketHomeStatus(
     string? ErrorMessage = null,
     IReadOnlyList<MarketMyCropItem>? MyCrops = null);
 
-public sealed record MarketFilterOption(int ItemId, string Name);
+public sealed record MarketFilterOption(int ItemId, string Name)
+{
+    public override string ToString() => Name;
+}
 
 public sealed record MarketListing(
     string PublishId,

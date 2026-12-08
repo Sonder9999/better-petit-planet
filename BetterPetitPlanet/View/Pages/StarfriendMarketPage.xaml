@@ -45,7 +45,7 @@
 
         <Style x:Key="PetitMarketComboBoxStyle" TargetType="ComboBox">
             <Setter Property="Height" Value="34" />
-            <Setter Property="MinWidth" Value="124" />
+            <Setter Property="MinWidth" Value="126" />
             <Setter Property="Padding" Value="14,0,30,0" />
             <Setter Property="Foreground" Value="{DynamicResource PetitTextPrimaryBrush}" />
             <Setter Property="Background" Value="{DynamicResource PetitSubtleBrush}" />
@@ -58,8 +58,10 @@
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="ComboBox">
-                        <Grid>
+                        <Grid MinWidth="{TemplateBinding MinWidth}" Height="{TemplateBinding Height}">
                             <ToggleButton x:Name="ToggleButton"
+                                          HorizontalAlignment="Stretch"
+                                          VerticalAlignment="Stretch"
                                           Focusable="False"
                                           IsChecked="{Binding IsDropDownOpen, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}"
                                           ClickMode="Press">
@@ -94,12 +96,14 @@
                                 </ToggleButton.Template>
                             </ToggleButton>
 
-                            <ContentPresenter Margin="{TemplateBinding Padding}"
-                                              VerticalAlignment="Center"
-                                              HorizontalAlignment="Left"
-                                              IsHitTestVisible="False"
-                                              Content="{TemplateBinding SelectionBoxItem}"
-                                              ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}" />
+                            <TextBlock Margin="{TemplateBinding Padding}"
+                                       VerticalAlignment="Center"
+                                       HorizontalAlignment="Left"
+                                       IsHitTestVisible="False"
+                                       FontFamily="{StaticResource PetitFontFamily}"
+                                       FontSize="13"
+                                       Foreground="{TemplateBinding Foreground}"
+                                       Text="{Binding SelectedItem.Name, RelativeSource={RelativeSource TemplatedParent}, FallbackValue='全部作物'}" />
 
                             <Popup x:Name="Popup"
                                    Placement="Bottom"
@@ -121,6 +125,65 @@
                                 </Border>
                             </Popup>
                         </Grid>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- 深色/暖色主题友好的复制胶囊按钮（禁用态不发白） -->
+        <Style x:Key="PetitMarketCopyButtonStyle"
+               TargetType="{x:Type ui:Button}"
+               BasedOn="{StaticResource PetitPrimaryPillButtonStyle}">
+            <Setter Property="Height" Value="30" />
+            <Setter Property="Padding" Value="12,0" />
+            <Setter Property="CornerRadius" Value="15" />
+            <Setter Property="FontSize" Value="12" />
+            <Style.Triggers>
+                <Trigger Property="IsEnabled" Value="False">
+                    <Setter Property="Opacity" Value="0.32" />
+                    <Setter Property="Background" Value="{DynamicResource PetitSubtleBrush}" />
+                    <Setter Property="BorderBrush" Value="{DynamicResource PetitBorderBrush}" />
+                    <Setter Property="Foreground" Value="{DynamicResource PetitTextMutedBrush}" />
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+
+        <!-- Petit 官方风格圆角勾选框（替代系统蓝勾） -->
+        <Style x:Key="PetitOliveCheckBoxStyle" TargetType="CheckBox">
+            <Setter Property="Foreground" Value="{DynamicResource PetitTextSecondaryBrush}" />
+            <Setter Property="FontFamily" Value="{StaticResource PetitFontFamily}" />
+            <Setter Property="FontSize" Value="13" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="CheckBox">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <Border x:Name="CheckBoxBorder"
+                                    Width="18"
+                                    Height="18"
+                                    CornerRadius="5"
+                                    Background="{DynamicResource PetitSubtleBrush}"
+                                    BorderBrush="{DynamicResource PetitAccentYellowBrush}"
+                                    BorderThickness="1.6"
+                                    VerticalAlignment="Center">
+                                <Path x:Name="CheckMark"
+                                      Data="M 3.5 9 L 7.2 12.5 L 14.5 5"
+                                      Stroke="#7EA656"
+                                      StrokeThickness="2.2"
+                                      StrokeStartLineCap="Round"
+                                      StrokeEndLineCap="Round"
+                                      StrokeLineJoin="Round"
+                                      Visibility="Collapsed" />
+                            </Border>
+                            <ContentPresenter Margin="8,0,0,0" VerticalAlignment="Center" />
+                        </StackPanel>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="CheckMark" Property="Visibility" Value="Visible" />
+                                <Setter TargetName="CheckBoxBorder" Property="Background" Value="{DynamicResource PetitTintMarketBrush}" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
                     </ControlTemplate>
                 </Setter.Value>
             </Setter>
@@ -259,12 +322,23 @@
                             BorderThickness="1.5"
                             Background="{DynamicResource PetitTintMarketBrush}"
                             ToolTip="{Binding PlayerTooltip}"
-                            Visibility="{Binding HasPlayerAvatar, Converter={StaticResource BooleanToVisibilityConverter}}">
-                        <Ellipse Width="30" Height="30">
-                            <Ellipse.Fill>
-                                <ImageBrush ImageSource="{Binding PlayerAvatar}" Stretch="UniformToFill" />
-                            </Ellipse.Fill>
-                        </Ellipse>
+                            Visibility="{Binding IsAuthenticated, Converter={StaticResource BooleanToVisibilityConverter}}">
+                        <Grid>
+                            <TextBlock HorizontalAlignment="Center"
+                                       VerticalAlignment="Center"
+                                       FontSize="13"
+                                       FontWeight="Bold"
+                                       Foreground="{DynamicResource PetitAccentCaramelBrush}"
+                                       Text="{Binding PlayerInitial}"
+                                       Visibility="{Binding HasPlayerAvatar, Converter={StaticResource BooleanToVisibilityRevertConverter}}" />
+                            <Ellipse Width="30"
+                                     Height="30"
+                                     Visibility="{Binding HasPlayerAvatar, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                <Ellipse.Fill>
+                                    <ImageBrush ImageSource="{Binding PlayerAvatar}" Stretch="UniformToFill" />
+                                </Ellipse.Fill>
+                            </Ellipse>
+                        </Grid>
                     </Border>
                 </StackPanel>
             </DockPanel>
@@ -390,11 +464,21 @@
                                 </StackPanel>
 
                                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
-                                    <CheckBox Margin="0,0,14,0"
+                                    <CheckBox Margin="0,0,8,0"
                                               VerticalAlignment="Center"
-                                              Content="公开星空码"
+                                              Content="同时分享「星空码」"
                                               IsChecked="{Binding ShareWithVisitCode, Mode=TwoWay}"
-                                              Foreground="{DynamicResource PetitTextSecondaryBrush}" />
+                                              Style="{StaticResource PetitOliveCheckBoxStyle}" />
+                                    <Border Margin="0,0,14,0"
+                                            Padding="10,3"
+                                            Background="{DynamicResource PetitTintMarketBrush}"
+                                            CornerRadius="10"
+                                            Visibility="{Binding HasMyVisitCode, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                        <TextBlock FontSize="12.5"
+                                                   FontWeight="Bold"
+                                                   Foreground="#8FB565"
+                                                   Text="{Binding MyVisitCode}" />
+                                    </Border>
                                     <ui:Button Command="{Binding ShareMyMarketCommand}"
                                                Content="分享"
                                                IsEnabled="{Binding IsSharing, Converter={StaticResource InverseBooleanConverter}}"
@@ -662,28 +746,20 @@
 
                                         <!-- 同样式复制 UID 按钮 -->
                                         <ui:Button Grid.Column="3"
-                                                   Height="30"
                                                    Margin="0,0,8,0"
-                                                   Padding="12,0"
-                                                   CornerRadius="15"
-                                                   FontSize="12"
                                                    IsEnabled="{Binding HasUid}"
                                                    Command="{Binding DataContext.CopyUidCommand, RelativeSource={RelativeSource AncestorType=Page}}"
                                                    CommandParameter="{Binding}"
                                                    Content="{Binding CopyUidButtonText}"
-                                                   Style="{StaticResource PetitPrimaryPillButtonStyle}" />
+                                                   Style="{StaticResource PetitMarketCopyButtonStyle}" />
 
                                         <!-- 一键复制星空码按钮 -->
                                         <ui:Button Grid.Column="4"
-                                                   Height="30"
-                                                   Padding="12,0"
-                                                   CornerRadius="15"
-                                                   FontSize="12"
                                                    IsEnabled="{Binding HasVisitCode}"
                                                    Command="{Binding DataContext.CopyVisitCodeCommand, RelativeSource={RelativeSource AncestorType=Page}}"
                                                    CommandParameter="{Binding}"
                                                    Content="{Binding CopyButtonText}"
-                                                   Style="{StaticResource PetitPrimaryPillButtonStyle}" />
+                                                   Style="{StaticResource PetitMarketCopyButtonStyle}" />
                                     </Grid>
                                 </Border>
                             </DataTemplate>

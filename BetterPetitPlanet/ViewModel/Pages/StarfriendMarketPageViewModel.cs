@@ -120,6 +120,14 @@ public partial class StarfriendMarketPageViewModel : ObservableObject
     private string _playerTooltip = string.Empty;
 
     [ObservableProperty]
+    private string _playerInitial = "星";
+
+    [ObservableProperty]
+    private string _myVisitCode = string.Empty;
+
+    public bool HasMyVisitCode => !string.IsNullOrWhiteSpace(MyVisitCode);
+
+    [ObservableProperty]
     private BitmapImage? _playerAvatar;
 
     public bool HasPlayerAvatar => PlayerAvatar is not null;
@@ -255,11 +263,27 @@ public partial class StarfriendMarketPageViewModel : ObservableObject
             {
                 string cleanPlayerName = MarketNicknameFormatter.StripColorTags(home.Player.Nickname);
                 PlayerSummary = $"{cleanPlayerName} · {home.Player.RegionName}";
+                PlayerTooltip = string.IsNullOrWhiteSpace(home.Player.Uid)
+                    ? cleanPlayerName
+                    : $"{cleanPlayerName} · UID {home.Player.Uid}";
+                PlayerInitial = string.IsNullOrWhiteSpace(cleanPlayerName) ? "星" : cleanPlayerName[..1];
+                MyVisitCode = home.Player.VisitCode ?? string.Empty;
+                PlayerAvatar = _imageCacheService?.TryGetCached(home.Player.AvatarUrl);
+                if (_imageCacheService is not null && !string.IsNullOrWhiteSpace(home.Player.AvatarUrl))
+                {
+                    _ = LoadPlayerAvatarAsync(home.Player.AvatarUrl);
+                }
             }
             else
             {
                 PlayerSummary = "未连接账号";
+                PlayerTooltip = string.Empty;
+                PlayerInitial = "星";
+                MyVisitCode = string.Empty;
+                PlayerAvatar = null;
             }
+
+            ApplyMyCrops(home.MyCrops);
 
             var countdown = SelectedBoard == MarketBoardType.Crop ? home.CropCountdown : home.SeedCountdown;
             _activeRefreshEndUnix = countdown?.RefreshEndUnix ?? 0;
@@ -529,6 +553,11 @@ public partial class StarfriendMarketPageViewModel : ObservableObject
     partial void OnPlayerAvatarChanged(BitmapImage? value)
     {
         OnPropertyChanged(nameof(HasPlayerAvatar));
+    }
+
+    partial void OnMyVisitCodeChanged(string value)
+    {
+        OnPropertyChanged(nameof(HasMyVisitCode));
     }
 
     partial void OnShareStatusMessageChanged(string value)
