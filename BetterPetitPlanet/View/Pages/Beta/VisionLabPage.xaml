@@ -3,74 +3,49 @@
       xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
       xmlns:controls="clr-namespace:BetterPetitPlanet.View.Controls"
       xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
-      Title="VisionLabPage"
-      Foreground="{DynamicResource TextFillColorPrimaryBrush}">
+      Title="VisionLabPage">
     <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
         <StackPanel Margin="{StaticResource PagePadding}">
-            <StackPanel Margin="0,0,0,12">
-                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                    <TextBlock FontSize="20" FontWeight="SemiBold"
-                               Foreground="{DynamicResource TextFillColorPrimaryBrush}"
-                               Text="视觉检测实验室 (Vision Detection Lab)" />
-                    <Border Margin="10,0,0,0" Padding="7,2" VerticalAlignment="Center"
-                            Background="{DynamicResource BppGreenTintBrush}" CornerRadius="4">
-                        <TextBlock FontSize="11" FontWeight="SemiBold"
-                                   Foreground="{DynamicResource BppGreenBrush}" Text="20/20 流水线通过" />
-                    </Border>
-                    <Border Margin="6,0,0,0" Padding="7,2" VerticalAlignment="Center"
-                            Background="{DynamicResource BppSkyTintBrush}" CornerRadius="4">
-                        <TextBlock FontSize="11" FontWeight="SemiBold"
-                                   Foreground="{DynamicResource BppSkyBrush}" Text="{Binding AvgFrameLatencyText}" />
-                    </Border>
-                </StackPanel>
-                <TextBlock Margin="0,4,0,0" FontSize="12"
-                           Foreground="{DynamicResource TextFillColorSecondaryBrush}"
-                           Text="统一调试 better-petit-planet/lab 全部 20 个视觉感知与守护模块，实时叠加彩色识别框" />
-            </StackPanel>
-
             <controls:BetaBannerBar Message="{Binding StatusMessage}"
-                                    ContractHint="只读实时基础检测（工具 / 轮盘 / 高亮标 / 力气食物 / 疾跑 / 跳跃 / 场景）· 状态变化写入 better_petit_planet.log"
-                                    StatusBadge="{Binding RegressionSummaryText}" />
+                                    ContractHint="只读实时检测实验室 · 支持 YOLO DirectML 与基础 ROI 模块叠加预览"
+                                    StatusBadge="{Binding AvgFrameLatencyText}" />
 
             <Grid>
                 <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="1*" MinWidth="310" MaxWidth="410" />
+                    <ColumnDefinition Width="1*" MinWidth="290" MaxWidth="380" />
                     <ColumnDefinition Width="14" />
-                    <ColumnDefinition Width="1.35*" MinWidth="340" />
+                    <ColumnDefinition Width="1.4*" MinWidth="320" />
                 </Grid.ColumnDefinitions>
 
                 <StackPanel Grid.Column="0">
-                    <Border Style="{StaticResource BppCardStyle}" Margin="0,0,0,12">
+                    <Border Style="{StaticResource PetitCardStyle}" Margin="0,0,0,12">
                         <StackPanel>
-                            <Grid Margin="0,0,0,10">
-                                <StackPanel Margin="0,0,86,0">
-                                    <TextBlock FontSize="14" FontWeight="SemiBold" Text="YOLO 深度学习检测模型" />
-                                    <TextBlock Margin="0,2,0,0" FontSize="11.5"
-                                               Foreground="{DynamicResource TextFillColorTertiaryBrush}"
-                                               Text="按需开启查看实机画框效果（首次勾选懒加载 DirectML ONNX）" TextWrapping="Wrap" />
-                                </StackPanel>
-                                <Border HorizontalAlignment="Right" VerticalAlignment="Top"
-                                        Padding="7,2" Background="{DynamicResource BppGreenTintBrush}" CornerRadius="4">
-                                    <TextBlock FontSize="11" FontWeight="SemiBold"
-                                               Foreground="{DynamicResource BppGreenBrush}" Text="3 模型 · DirectML" />
+                            <DockPanel Margin="0,0,0,8">
+                                <Border DockPanel.Dock="Right"
+                                        Background="{DynamicResource PetitTintPlantBrush}"
+                                        Style="{StaticResource PetitBadgeStyle}">
+                                    <TextBlock FontSize="10.5"
+                                               FontWeight="SemiBold"
+                                               Foreground="{DynamicResource PetitAccentGreenBrush}"
+                                               Text="DirectML" />
                                 </Border>
-                            </Grid>
+                                <TextBlock Style="{StaticResource PetitSectionTitleStyle}" Text="YOLO 模型" />
+                            </DockPanel>
 
                             <ItemsControl ItemsSource="{Binding YoloModules}">
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate>
-                                        <Grid Margin="0,6">
+                                        <Grid Margin="0,5" ToolTip="{Binding Description}">
                                             <Grid.ColumnDefinitions>
                                                 <ColumnDefinition Width="*" />
                                                 <ColumnDefinition Width="Auto" />
                                             </Grid.ColumnDefinitions>
-                                            <StackPanel Margin="0,0,8,0">
-                                                <TextBlock FontSize="13" FontWeight="Medium" Text="{Binding Title}" />
-                                                <TextBlock FontSize="11" Foreground="{DynamicResource TextFillColorTertiaryBrush}"
-                                                           Text="{Binding Description}" TextWrapping="Wrap" />
-                                            </StackPanel>
-                                            <ui:ToggleSwitch Grid.Column="1" VerticalAlignment="Center"
-                                                             IsChecked="{Binding IsEnabled, Mode=TwoWay}" />
+                                            <TextBlock VerticalAlignment="Center"
+                                                       FontSize="13"
+                                                       FontWeight="Medium"
+                                                       Text="{Binding Title}"
+                                                       TextTrimming="CharacterEllipsis" />
+                                            <ui:ToggleSwitch Grid.Column="1" IsChecked="{Binding IsEnabled, Mode=TwoWay}" />
                                         </Grid>
                                     </DataTemplate>
                                 </ItemsControl.ItemTemplate>
@@ -78,36 +53,23 @@
                         </StackPanel>
                     </Border>
 
-                    <Border Style="{StaticResource BppCardStyle}" Margin="0,0,0,12">
+                    <Border Style="{StaticResource PetitCardStyle}" Margin="0,0,0,12">
                         <StackPanel>
-                            <Grid Margin="0,0,0,10">
-                                <StackPanel>
-                                    <TextBlock FontSize="14" FontWeight="SemiBold" Text="实时叠加检测模块" />
-                                    <TextBlock Margin="0,2,0,0" FontSize="11.5"
-                                               Foreground="{DynamicResource TextFillColorTertiaryBrush}"
-                                               Text="勾选后在右侧实时画面中绘制对应 ROI 与检测框" TextWrapping="Wrap" />
-                                </StackPanel>
-                                <Border HorizontalAlignment="Right" VerticalAlignment="Top"
-                                        Padding="7,2" Background="{DynamicResource BppSkyTintBrush}" CornerRadius="4">
-                                    <TextBlock FontSize="11" Foreground="{DynamicResource BppSkyBrush}" Text="1080p 基准" />
-                                </Border>
-                            </Grid>
-
+                            <TextBlock Margin="0,0,0,8" Style="{StaticResource PetitSectionTitleStyle}" Text="基础检测模块" />
                             <ItemsControl ItemsSource="{Binding BaseModules}">
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate>
-                                        <Grid Margin="0,6">
+                                        <Grid Margin="0,5" ToolTip="{Binding Description}">
                                             <Grid.ColumnDefinitions>
                                                 <ColumnDefinition Width="*" />
                                                 <ColumnDefinition Width="Auto" />
                                             </Grid.ColumnDefinitions>
-                                            <StackPanel Margin="0,0,8,0">
-                                                <TextBlock FontSize="13" FontWeight="Medium" Text="{Binding Title}" />
-                                                <TextBlock FontSize="11" Foreground="{DynamicResource TextFillColorTertiaryBrush}"
-                                                           Text="{Binding Description}" TextWrapping="Wrap" />
-                                            </StackPanel>
-                                            <ui:ToggleSwitch Grid.Column="1" VerticalAlignment="Center"
-                                                             IsChecked="{Binding IsEnabled, Mode=TwoWay}" />
+                                            <TextBlock VerticalAlignment="Center"
+                                                       FontSize="13"
+                                                       FontWeight="Medium"
+                                                       Text="{Binding Title}"
+                                                       TextTrimming="CharacterEllipsis" />
+                                            <ui:ToggleSwitch Grid.Column="1" IsChecked="{Binding IsEnabled, Mode=TwoWay}" />
                                         </Grid>
                                     </DataTemplate>
                                 </ItemsControl.ItemTemplate>
@@ -115,44 +77,56 @@
                         </StackPanel>
                     </Border>
 
-                    <Border Style="{StaticResource BppCardStyle}">
+                    <Border Style="{StaticResource PetitCardStyle}">
                         <StackPanel>
-                            <Grid Margin="0,0,0,10">
-                                <TextBlock FontSize="14" FontWeight="SemiBold" Text="离线回归与异常帧快照" />
-                                <Border HorizontalAlignment="Right" Padding="7,2"
-                                        Background="{DynamicResource BppGreenTintBrush}" CornerRadius="4">
-                                    <TextBlock FontSize="11" FontWeight="SemiBold"
-                                               Foreground="{DynamicResource BppGreenBrush}"
-                                               Text="{Binding RegressionSummaryText}" />
-                                </Border>
-                            </Grid>
+                            <DockPanel Margin="0,0,0,10">
+                                <TextBlock DockPanel.Dock="Right"
+                                           VerticalAlignment="Center"
+                                           Style="{StaticResource PetitMutedLabelStyle}"
+                                           Text="{Binding RegressionSummaryText}" />
+                                <TextBlock Style="{StaticResource PetitSectionTitleStyle}" Text="预览控制" />
+                            </DockPanel>
 
                             <Grid Margin="0,4,0,12">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*" />
                                     <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
-                                <StackPanel Margin="0,0,8,0">
-                                    <TextBlock FontSize="13" FontWeight="Medium" Text="异常 / 超时帧自动留档" />
-                                    <TextBlock FontSize="11" Foreground="{DynamicResource TextFillColorTertiaryBrush}"
-                                               Text="保存带画框 PNG 至 lab/snapshots" />
-                                </StackPanel>
-                                <ui:ToggleSwitch Grid.Column="1" VerticalAlignment="Center"
-                                                 IsChecked="{Binding AutoSaveAnomalySnapshots, Mode=TwoWay}" />
+                                <TextBlock VerticalAlignment="Center"
+                                           FontWeight="Medium"
+                                           Text="异常帧留档"
+                                           ToolTip="自动保存带画框 PNG 至 lab/snapshots" />
+                                <ui:ToggleSwitch Grid.Column="1" IsChecked="{Binding AutoSaveAnomalySnapshots, Mode=TwoWay}" />
                             </Grid>
 
                             <UniformGrid Columns="2" Margin="0,0,0,8">
-                                <ui:Button Margin="0,0,6,0" HorizontalAlignment="Stretch" Appearance="Primary"
-                                           Command="{Binding StartLivePreviewCommand}" Content="启动实时预览" />
-                                <ui:Button Margin="6,0,0,0" HorizontalAlignment="Stretch" Appearance="Danger"
-                                           Command="{Binding StopLivePreviewCommand}" Content="停止预览" />
+                                <ui:Button Margin="0,0,6,0"
+                                           HorizontalAlignment="Stretch"
+                                           Command="{Binding StartLivePreviewCommand}"
+                                           Content="启动预览"
+                                           Style="{StaticResource PetitPrimaryPillButtonStyle}" />
+                                <ui:Button Margin="6,0,0,0"
+                                           HorizontalAlignment="Stretch"
+                                           Height="34"
+                                           CornerRadius="17"
+                                           FontWeight="SemiBold"
+                                           Background="{DynamicResource PetitAccentCoralBrush}"
+                                           Foreground="#FFFDF6"
+                                           Command="{Binding StopLivePreviewCommand}"
+                                           Content="停止预览" />
                             </UniformGrid>
 
                             <UniformGrid Columns="2">
-                                <ui:Button Margin="0,0,6,0" HorizontalAlignment="Stretch"
-                                           Command="{Binding CaptureSnapshotCommand}" Content="截图留档 (原图+画框)" />
-                                <ui:Button Margin="6,0,0,0" HorizontalAlignment="Stretch"
-                                           Command="{Binding LoadTestVideoCommand}" Content="离线回归说明" />
+                                <ui:Button Margin="0,0,6,0"
+                                           HorizontalAlignment="Stretch"
+                                           Command="{Binding CaptureSnapshotCommand}"
+                                           Content="截图留档"
+                                           Style="{StaticResource PetitSecondaryPillButtonStyle}" />
+                                <ui:Button Margin="6,0,0,0"
+                                           HorizontalAlignment="Stretch"
+                                           Command="{Binding LoadTestVideoCommand}"
+                                           Content="回归说明"
+                                           Style="{StaticResource PetitSecondaryPillButtonStyle}" />
                             </UniformGrid>
                         </StackPanel>
                     </Border>

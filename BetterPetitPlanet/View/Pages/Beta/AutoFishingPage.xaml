@@ -3,155 +3,150 @@
       xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
       xmlns:controls="clr-namespace:BetterPetitPlanet.View.Controls"
       xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
-      Title="AutoFishingPage"
-      Foreground="{DynamicResource TextFillColorPrimaryBrush}">
+      Title="AutoFishingPage">
     <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
         <StackPanel Margin="{StaticResource PagePadding}">
-            <StackPanel Margin="0,0,0,12">
-                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                    <TextBlock FontSize="20" FontWeight="SemiBold"
-                               Foreground="{DynamicResource TextFillColorPrimaryBrush}"
-                               Text="自动钓鱼 (鱼竿检测与张力收杆)" />
-                    <Border Margin="10,0,0,0" Padding="7,2" VerticalAlignment="Center"
-                            Background="{DynamicResource BppGreenTintBrush}" CornerRadius="4">
-                        <TextBlock FontSize="11" FontWeight="SemiBold"
-                                   Foreground="{DynamicResource BppGreenBrush}" Text="已接入 · 常规 / 快速收杆" />
-                    </Border>
-                </StackPanel>
-                <TextBlock Margin="0,4,0,0" FontSize="12"
-                           Foreground="{DynamicResource TextFillColorSecondaryBrush}"
-                           Text="实时识别鱼竿装备、双通道咬钩与四层几何张力线，支持常规收杆与快速收杆 (Beta) 两种控线策略" />
-            </StackPanel>
-
             <controls:BetaBannerBar Message="{Binding StatusMessage}"
-                                    ContractHint="前台焦点硬守护 · F12 全局急停自动释放键鼠"
+                                    ContractHint="前台焦点守护 · F12 全局急停自动释放键鼠"
                                     StatusBadge="{Binding StateMachineStage}" />
 
-            <Grid Margin="0,0,0,14">
+            <Grid Margin="0,0,0,12">
                 <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="1*" MinWidth="310" MaxWidth="410" />
+                    <ColumnDefinition Width="1*" MinWidth="290" MaxWidth="390" />
                     <ColumnDefinition Width="14" />
-                    <ColumnDefinition Width="1.35*" MinWidth="340" />
+                    <ColumnDefinition Width="1.35*" MinWidth="320" />
                 </Grid.ColumnDefinitions>
 
                 <StackPanel Grid.Column="0">
-                    <Border Style="{StaticResource BppCardStyle}" Margin="0,0,0,12">
+                    <Border Style="{StaticResource PetitCardStyle}" Margin="0,0,0,12">
                         <StackPanel>
-                            <TextBlock FontSize="14" FontWeight="SemiBold" Text="鱼竿与收杆控制" />
-                            <TextBlock Margin="0,2,0,10" FontSize="11.5"
-                                       Foreground="{DynamicResource TextFillColorTertiaryBrush}"
-                                       Text="已验证核心模块：鱼竿识别 + 咬钩提竿 + 常规/快速张力控线" />
+                            <DockPanel Margin="0,0,0,10">
+                                <Border DockPanel.Dock="Right"
+                                        Background="{DynamicResource PetitTintAutoBrush}"
+                                        Style="{StaticResource PetitBadgeStyle}">
+                                    <TextBlock FontSize="11"
+                                               FontWeight="SemiBold"
+                                               Foreground="{DynamicResource PetitAccentTealBrush}"
+                                               Text="{Binding TensionStatusText}" />
+                                </Border>
+                                <TextBlock Style="{StaticResource PetitSectionTitleStyle}" Text="钓鱼设置" />
+                            </DockPanel>
 
-                            <StackPanel Margin="0,4,0,10">
-                                <TextBlock FontSize="13" FontWeight="Medium" Text="收杆模式" />
-                                <TextBlock Margin="0,2,0,5" FontSize="11" Foreground="{DynamicResource TextFillColorTertiaryBrush}"
-                                           Text="常规：红线立即点放 + 2帧回白；快速(Beta)：红线前 150ms 强冲 + 首帧回白恢复" TextWrapping="Wrap" />
-                                <ComboBox HorizontalAlignment="Stretch"
+                            <Grid Margin="0,4,0,8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock VerticalAlignment="Center"
+                                           Margin="0,0,10,0"
+                                           FontWeight="SemiBold"
+                                           Text="收杆策略"
+                                           ToolTip="常规：红线点放回白；快速：红线前强冲加速收杆" />
+                                <ComboBox Grid.Column="1"
+                                          HorizontalAlignment="Stretch"
                                           ItemsSource="{Binding FishingModes}"
                                           SelectedItem="{Binding FishingMode, Mode=TwoWay}" />
-                            </StackPanel>
+                            </Grid>
 
-                            <Grid Margin="0,6">
+                            <Rectangle Style="{StaticResource PetitDottedDividerStyle}" />
+
+                            <Grid Margin="0,5">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*" />
                                     <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
-                                <StackPanel Margin="0,0,8,0">
-                                    <TextBlock FontSize="13" FontWeight="Medium" Text="自动 Tab 轮盘切鱼竿" />
-                                    <TextBlock FontSize="11" Foreground="{DynamicResource TextFillColorTertiaryBrush}"
-                                               Text="空手或手持其他工具时动态匹配 9 槽位轮盘装备鱼竿" TextWrapping="Wrap" />
+                                <StackPanel VerticalAlignment="Center" ToolTip="空手或手持其他工具时自动切换鱼竿">
+                                    <TextBlock FontWeight="SemiBold" Text="自动切竿" />
+                                    <TextBlock Margin="0,2,0,0" Style="{StaticResource PetitSubtitleStyle}" Text="自动通过轮盘装备鱼竿" />
                                 </StackPanel>
-                                <ui:ToggleSwitch Grid.Column="1" VerticalAlignment="Center"
-                                                 IsChecked="{Binding AutoEquipRodEnabled, Mode=TwoWay}" />
+                                <ui:ToggleSwitch Grid.Column="1" IsChecked="{Binding AutoEquipRodEnabled, Mode=TwoWay}" />
                             </Grid>
 
-                            <Grid Margin="0,6">
+                            <Grid Margin="0,5">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*" />
                                     <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
-                                <StackPanel Margin="0,0,8,0">
-                                    <TextBlock FontSize="13" FontWeight="Medium" Text="双通道咬钩自动提竿" />
-                                    <TextBlock FontSize="11" Foreground="{DynamicResource TextFillColorTertiaryBrush}"
-                                               Text="水面黄色鱼钩(主) + 右下角大黄光(副)，8ms 高频监测" TextWrapping="Wrap" />
+                                <StackPanel VerticalAlignment="Center" ToolTip="水面鱼钩与右下角黄光双通道 8ms 监测咬钩">
+                                    <TextBlock FontWeight="SemiBold" Text="咬钩提竿" />
+                                    <TextBlock Margin="0,2,0,0" Style="{StaticResource PetitSubtitleStyle}" Text="双通道高频监测咬钩" />
                                 </StackPanel>
-                                <ui:ToggleSwitch Grid.Column="1" VerticalAlignment="Center"
-                                                 IsChecked="{Binding AutoHookOnBiteEnabled, Mode=TwoWay}" />
+                                <ui:ToggleSwitch Grid.Column="1" IsChecked="{Binding AutoHookOnBiteEnabled, Mode=TwoWay}" />
                             </Grid>
 
-                            <Grid Margin="0,6">
+                            <Grid Margin="0,5">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*" />
                                     <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
-                                <StackPanel Margin="0,0,8,0">
-                                    <TextBlock FontSize="13" FontWeight="Medium" Text="单轮蓝框 ROI 锁定" />
-                                    <TextBlock FontSize="11" Foreground="{DynamicResource TextFillColorTertiaryBrush}"
-                                               Text="稳定追踪 4 帧后锁定鱼线区域，隔绝晚霞红岸与金色星标干扰" TextWrapping="Wrap" />
+                                <StackPanel VerticalAlignment="Center" ToolTip="稳定追踪 4 帧后锁定鱼线 ROI，屏蔽晚霞红岸干扰">
+                                    <TextBlock FontWeight="SemiBold" Text="鱼线锁定" />
+                                    <TextBlock Margin="0,2,0,0" Style="{StaticResource PetitSubtitleStyle}" Text="锁定鱼线区域防误判" />
                                 </StackPanel>
-                                <ui:ToggleSwitch Grid.Column="1" VerticalAlignment="Center"
-                                                 IsChecked="{Binding EnableLineRegionLock, Mode=TwoWay}" />
+                                <ui:ToggleSwitch Grid.Column="1" IsChecked="{Binding EnableLineRegionLock, Mode=TwoWay}" />
                             </Grid>
 
-                            <Grid Margin="0,6">
+                            <Grid Margin="0,5,0,12">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*" />
                                     <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
-                                <StackPanel Margin="0,0,8,0">
-                                    <TextBlock FontSize="13" FontWeight="Medium" Text="YOLO 钓鱼感知 (fishing_v1)" />
-                                    <TextBlock FontSize="11" Foreground="{DynamicResource TextFillColorTertiaryBrush}"
-                                               Text="DirectML 识别 6 类：单鱼影 / 五条鱼群 / 金色鱼影 / 浮漂 / 实虚落点圈" TextWrapping="Wrap" />
+                                <StackPanel VerticalAlignment="Center" ToolTip="fishing_v1.onnx (DirectML) 识别鱼影、鱼群、浮漂与落点圈，缺模型自动回退 OpenCV">
+                                    <TextBlock FontWeight="SemiBold" Text="鱼影识别" />
+                                    <TextBlock Margin="0,2,0,0" Style="{StaticResource PetitSubtitleStyle}" Text="YOLO 感知鱼影与落点圈" />
                                 </StackPanel>
-                                <ui:ToggleSwitch Grid.Column="1" VerticalAlignment="Center"
-                                                 IsChecked="{Binding EnableShadowDetection, Mode=TwoWay}" />
+                                <ui:ToggleSwitch Grid.Column="1" IsChecked="{Binding EnableShadowDetection, Mode=TwoWay}" />
                             </Grid>
-
-                            <Border Margin="0,2,0,12" Padding="8,6" CornerRadius="6"
-                                    Background="{DynamicResource BppGreenTintBrush}"
-                                    BorderBrush="{DynamicResource BppGreenBrush}" BorderThickness="1">
-                                <TextBlock FontSize="11" Foreground="{DynamicResource BppGreenBrush}" TextWrapping="Wrap"
-                                           Text="已接入 fishing_v1.onnx（960px · mAP50 95.1% · DirectML 加速），实时画框标注鱼影、鱼群、浮漂与抛竿落点圈；缺模型时自动回退 OpenCV。" />
-                            </Border>
 
                             <UniformGrid Columns="2">
-                                <ui:Button Margin="0,0,6,0" HorizontalAlignment="Stretch" Appearance="Primary"
-                                           Command="{Binding StartFishingCommand}" Content="启动钓鱼助手" />
-                                <ui:Button Margin="6,0,0,0" HorizontalAlignment="Stretch" Appearance="Danger"
-                                           Command="{Binding EmergencyStopCommand}" Content="急停 (F12)" />
+                                <ui:Button Margin="0,0,6,0"
+                                           HorizontalAlignment="Stretch"
+                                           Command="{Binding StartFishingCommand}"
+                                           Content="开始钓鱼"
+                                           Style="{StaticResource PetitPrimaryPillButtonStyle}" />
+                                <ui:Button Margin="6,0,0,0"
+                                           HorizontalAlignment="Stretch"
+                                           Height="34"
+                                           CornerRadius="17"
+                                           FontWeight="SemiBold"
+                                           Background="{DynamicResource PetitAccentCoralBrush}"
+                                           Foreground="#FFFDF6"
+                                           Command="{Binding EmergencyStopCommand}"
+                                           Content="急停 (F12)" />
                             </UniformGrid>
                         </StackPanel>
                     </Border>
 
-                    <Border Style="{StaticResource BppCardStyle}">
-                        <StackPanel>
-                            <Grid Margin="0,0,0,10">
-                                <TextBlock FontSize="14" FontWeight="SemiBold" Text="实时状态" />
-                                <TextBlock HorizontalAlignment="Right" FontSize="11.5"
-                                           Foreground="{DynamicResource BppSkyBrush}" Text="{Binding StateMachineStage}" />
-                            </Grid>
-                            <UniformGrid Columns="3">
-                                <StackPanel>
-                                    <TextBlock FontSize="11" Foreground="{DynamicResource TextFillColorTertiaryBrush}" Text="当前工具" />
-                                    <TextBlock Margin="0,3,0,0" FontSize="14" FontWeight="SemiBold"
-                                               Foreground="{DynamicResource TextFillColorPrimaryBrush}"
-                                               Text="{Binding DetectedToolText}" TextTrimming="CharacterEllipsis" />
-                                </StackPanel>
-                                <StackPanel>
-                                    <TextBlock FontSize="11" Foreground="{DynamicResource TextFillColorTertiaryBrush}" Text="鱼影状态" />
-                                    <TextBlock Margin="0,3,0,0" FontSize="14" FontWeight="SemiBold"
-                                               Foreground="{DynamicResource BppGoldBrush}"
-                                               Text="{Binding ShadowStatusText}" TextTrimming="CharacterEllipsis" />
-                                </StackPanel>
-                                <StackPanel>
-                                    <TextBlock FontSize="11" Foreground="{DynamicResource TextFillColorTertiaryBrush}" Text="完成轮数 / 耗时" />
-                                    <TextBlock Margin="0,3,0,0" FontSize="14" FontWeight="SemiBold"
-                                               Foreground="{DynamicResource BppGreenBrush}">
-                                        <Run Text="{Binding CaughtCount, Mode=OneWay}" /><Run Text=" 轮 · " /><Run Text="{Binding AvgLatencyText, Mode=OneWay}" />
-                                    </TextBlock>
-                                </StackPanel>
-                            </UniformGrid>
-                        </StackPanel>
+                    <Border Style="{StaticResource PetitCardStyle}">
+                        <UniformGrid Columns="3">
+                            <StackPanel>
+                                <TextBlock Style="{StaticResource PetitMutedLabelStyle}" Text="当前工具" />
+                                <TextBlock Margin="0,4,0,0"
+                                           FontSize="13.5"
+                                           FontWeight="Bold"
+                                           Foreground="{DynamicResource PetitTextPrimaryBrush}"
+                                           Text="{Binding DetectedToolText}"
+                                           TextTrimming="CharacterEllipsis" />
+                            </StackPanel>
+                            <StackPanel>
+                                <TextBlock Style="{StaticResource PetitMutedLabelStyle}" Text="鱼影状态" />
+                                <TextBlock Margin="0,4,0,0"
+                                           FontSize="13.5"
+                                           FontWeight="Bold"
+                                           Foreground="{DynamicResource PetitAccentCaramelBrush}"
+                                           Text="{Binding ShadowStatusText}"
+                                           TextTrimming="CharacterEllipsis" />
+                            </StackPanel>
+                            <StackPanel>
+                                <TextBlock Style="{StaticResource PetitMutedLabelStyle}" Text="渔获 / 耗时" />
+                                <TextBlock Margin="0,4,0,0"
+                                           FontSize="13.5"
+                                           FontWeight="Bold"
+                                           Foreground="{DynamicResource PetitAccentGreenBrush}">
+                                    <Run Text="{Binding CaughtCount, Mode=OneWay}" /><Run Text=" 轮 · " /><Run Text="{Binding AvgLatencyText, Mode=OneWay}" />
+                                </TextBlock>
+                            </StackPanel>
+                        </UniformGrid>
                     </Border>
                 </StackPanel>
 
@@ -164,28 +159,6 @@
                                              ShowRoiOverlay="{Binding ShowRoiOverlay, Mode=TwoWay}"
                                              CaptureSnapshotCommand="{Binding CaptureSnapshotCommand}" />
             </Grid>
-
-            <!-- Tension Pipeline Bar -->
-            <Border Style="{StaticResource BppCardStyle}">
-                <Grid>
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="Auto" />
-                    </Grid.ColumnDefinitions>
-                    <StackPanel>
-                        <TextBlock FontSize="13.5" FontWeight="SemiBold" Text="实时张力状态与收杆管线" />
-                        <TextBlock Margin="0,4,0,0" FontSize="12.5"
-                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}"
-                                   Text="鱼竿识别 ✓  →  双通道咬钩 (8ms) ✓  →  四层几何张力线 + 蓝框锁定 ✓  →  常规/快速控线收杆" />
-                    </StackPanel>
-                    <Border Grid.Column="1" Padding="10,4" VerticalAlignment="Center"
-                            Background="{DynamicResource BppGreenTintBrush}" CornerRadius="4">
-                        <TextBlock FontSize="12" FontWeight="SemiBold"
-                                   Foreground="{DynamicResource BppGreenBrush}"
-                                   Text="{Binding TensionStatusText}" />
-                    </Border>
-                </Grid>
-            </Border>
         </StackPanel>
     </ScrollViewer>
 </Page>

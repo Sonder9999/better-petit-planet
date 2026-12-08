@@ -7,334 +7,234 @@
       xmlns:viewModel="clr-namespace:BetterPetitPlanet.ViewModel.Pages"
       Title="SettingsPage"
       d:DataContext="{d:DesignInstance Type=viewModel:SettingsPageViewModel}"
-      mc:Ignorable="d"
-      Foreground="{DynamicResource TextFillColorPrimaryBrush}">
+      mc:Ignorable="d">
     <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
         <StackPanel Margin="{StaticResource PagePadding}">
-            <Grid Margin="0,0,0,16">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="Auto" />
-                </Grid.ColumnDefinitions>
-                <StackPanel Grid.Column="0">
-                    <TextBlock Margin="0,0,0,4"
-                               FontSize="20"
-                               FontWeight="SemiBold"
-                               Foreground="{DynamicResource TextFillColorPrimaryBrush}"
-                               Text="通用设置与主题接口" />
-                    <TextBlock FontSize="12"
-                               Foreground="{DynamicResource TextFillColorTertiaryBrush}"
-                               Text="配置星布谷地游戏环境、深浅色自动切换接口与 Beta 实验功能可见性" />
-                </StackPanel>
-                <Border Grid.Column="1"
-                        Padding="10,4"
-                        VerticalAlignment="Center"
-                        Background="{DynamicResource BppSkyTintBrush}"
-                        CornerRadius="6">
-                    <TextBlock FontSize="11.5"
-                               FontWeight="SemiBold"
-                               Foreground="{DynamicResource BppSkyBrush}"
-                               Text="{Binding CurrentThemePreviewLabel}" />
-                </Border>
-            </Grid>
-
-            <!-- 外观与深浅色主题切换 (ThemeService 统一接口) -->
-            <ui:CardExpander Margin="0,0,0,12"
-                             ContentPadding="0"
-                             Icon="{ui:SymbolIcon Color24}"
-                             IsExpanded="True">
-                <ui:CardExpander.Header>
-                    <Grid>
-                        <Grid.RowDefinitions>
-                            <RowDefinition Height="Auto" />
-                            <RowDefinition Height="Auto" />
-                        </Grid.RowDefinitions>
-                        <TextBlock Grid.Row="0"
-                                   FontSize="14"
-                                   FontWeight="Medium"
-                                   Text="外观与深浅色主题切换 (ThemeService)" />
-                        <TextBlock Grid.Row="1"
-                                   Margin="0,3,0,0"
-                                   FontSize="12"
-                                   Foreground="{DynamicResource TextFillColorTertiaryBrush}"
-                                   Text="支持全局深色 / 浅色 / 跟随系统实时热切换，食谱图鉴等模块自动同步" />
-                    </Grid>
-                </ui:CardExpander.Header>
-
+            <!-- 区块 1：主题与外观 -->
+            <Border Margin="0,0,0,12" Style="{StaticResource PetitCardStyle}">
                 <StackPanel>
-                    <Grid Margin="16">
+                    <DockPanel Margin="0,0,0,10">
+                        <Border DockPanel.Dock="Right"
+                                Background="{DynamicResource PetitTintMarketBrush}"
+                                Style="{StaticResource PetitBadgeStyle}">
+                            <TextBlock FontSize="11"
+                                       FontWeight="SemiBold"
+                                       Foreground="{DynamicResource PetitAccentCaramelBrush}"
+                                       Text="{Binding CurrentThemePreviewLabel}" />
+                        </Border>
+                        <TextBlock Style="{StaticResource PetitSectionTitleStyle}" Text="主题与外观" />
+                    </DockPanel>
+
+                    <Grid Margin="0,6">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
-                        <StackPanel>
-                            <TextBlock FontWeight="Medium" Text="主题模式" />
-                            <TextBlock Margin="0,3,0,0"
-                                       FontSize="12"
-                                       Foreground="{DynamicResource TextFillColorTertiaryBrush}"
-                                       Text="支持「跟随系统 (Auto)」「深色 Fluent」「浅色 Fluent」实时热切换" />
+                        <StackPanel VerticalAlignment="Center" ToolTip="支持暖色浅色、深可可暗色与跟随系统实时热切换">
+                            <TextBlock FontWeight="SemiBold" Text="主题风格" />
+                            <TextBlock Margin="0,2,0,0" Style="{StaticResource PetitSubtitleStyle}" Text="暖色浅色与深可可暗色热切换" />
                         </StackPanel>
                         <ComboBox Grid.Column="1"
-                                  Width="180"
-                                  Margin="0,0,8,0"
+                                  Width="168"
                                   ItemsSource="{Binding ThemeModeOptions}"
                                   SelectedItem="{Binding SelectedThemeMode, Mode=TwoWay}" />
                     </Grid>
 
-                    <Separator Margin="-18,0" BorderThickness="0,1,0,0" />
+                    <Rectangle Style="{StaticResource PetitDottedDividerStyle}" />
 
-                    <Grid Margin="16">
+                    <Grid Margin="0,6">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
-                        <StackPanel>
-                            <TextBlock FontWeight="Medium" Text="按时间段自动切换深浅色" />
-                            <TextBlock Margin="0,3,0,0"
-                                       FontSize="12"
-                                       Foreground="{DynamicResource TextFillColorTertiaryBrush}"
-                                       Text="日间 (07:00-19:00) 自动浅色，夜间自动切回深色护眼模式" />
+                        <StackPanel VerticalAlignment="Center" ToolTip="07:00-19:00 自动浅色，其余时段切回深可可暗色">
+                            <TextBlock FontWeight="SemiBold" Text="昼夜切换" />
+                            <TextBlock Margin="0,2,0,0" Style="{StaticResource PetitSubtitleStyle}" Text="按时间段自动切换深浅色" />
                         </StackPanel>
-                        <ui:ToggleSwitch Grid.Column="1"
-                                         Margin="0,0,8,0"
-                                         VerticalAlignment="Center"
-                                         IsChecked="{Binding AutoSwitchThemeByTime, Mode=TwoWay}" />
+                        <ui:ToggleSwitch Grid.Column="1" IsChecked="{Binding AutoSwitchThemeByTime, Mode=TwoWay}" />
                     </Grid>
 
-                    <Separator Margin="-18,0" BorderThickness="0,1,0,0" />
+                    <Rectangle Style="{StaticResource PetitDottedDividerStyle}" />
 
-                    <Grid Margin="16">
+                    <Grid Margin="0,6">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
-                        <StackPanel>
-                            <TextBlock FontWeight="Medium" Text="窗体背景材质" />
-                            <TextBlock Margin="0,3,0,0"
-                                       FontSize="12"
-                                       Foreground="{DynamicResource TextFillColorTertiaryBrush}"
-                                       Text="Windows 11 Mica / Acrylic 材质适配，低配机可降级为 None 纯色" />
+                        <StackPanel VerticalAlignment="Center" ToolTip="缩至 960x600 并自动折叠侧边栏为 64px 图标栏">
+                            <TextBlock FontWeight="SemiBold" Text="紧凑小窗" />
+                            <TextBlock Margin="0,2,0,0" Style="{StaticResource PetitSubtitleStyle}" Text="缩至 960x600 自动折叠侧栏" />
+                        </StackPanel>
+                        <ui:ToggleSwitch Grid.Column="1" IsChecked="{Binding CompactWindowMode, Mode=TwoWay}" />
+                    </Grid>
+
+                    <Rectangle Style="{StaticResource PetitDottedDividerStyle}" />
+
+                    <Grid Margin="0,6">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel VerticalAlignment="Center" ToolTip="推荐 None 以保持纯正暖纸感底色，也支持 Mica / Acrylic">
+                            <TextBlock FontWeight="SemiBold" Text="窗口材质" />
+                            <TextBlock Margin="0,2,0,0" Style="{StaticResource PetitSubtitleStyle}" Text="默认纯色暖纸底，可选 Mica" />
                         </StackPanel>
                         <ComboBox Grid.Column="1"
-                                  Width="140"
-                                  Margin="0,0,8,0"
+                                  Width="136"
                                   ItemsSource="{Binding BackdropOptions}"
                                   SelectedItem="{Binding SelectedBackdrop, Mode=TwoWay}" />
                     </Grid>
 
-                    <Separator Margin="-18,0" BorderThickness="0,1,0,0" />
+                    <Rectangle Style="{StaticResource PetitDottedDividerStyle}" />
 
-                    <Grid Margin="16">
+                    <Grid Margin="0,6">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
-                        <StackPanel>
-                            <TextBlock FontWeight="Medium" Text="首页动态背景视频" />
-                            <TextBlock Margin="0,3,0,0"
-                                       FontSize="12"
-                                       Foreground="{DynamicResource TextFillColorTertiaryBrush}"
-                                       Text="自动追随 HoYoPlay 启动器官方 1080p 动态背景（与 Starward 同源）并缓存在 data/cache/official-cover，采用 WinRT MediaPlayer + D3D11 GPU 零拷贝硬解渲染。"
-                                       TextWrapping="Wrap" />
+                        <StackPanel VerticalAlignment="Center"
+                                    ToolTip="启用后在总览页播放 HoYoPlay 官方 1080p 动态背景，缓存于 data/cache/official-cover">
+                            <TextBlock FontWeight="SemiBold" Text="动态封面" />
+                            <TextBlock Margin="0,2,0,0" Style="{StaticResource PetitSubtitleStyle}" Text="总览页播放官方动态背景" />
                         </StackPanel>
-                        <ui:ToggleSwitch Grid.Column="1"
-                                         Margin="0,0,8,0"
-                                         VerticalAlignment="Center"
-                                         IsChecked="{Binding EnableHomeDynamicBackground, Mode=TwoWay}" />
+                        <ui:ToggleSwitch Grid.Column="1" IsChecked="{Binding EnableHomeDynamicBackground, Mode=TwoWay}" />
                     </Grid>
                 </StackPanel>
-            </ui:CardExpander>
+            </Border>
 
-            <!-- Beta 实验功能导航开关 -->
-            <ui:CardControl Margin="0,0,0,12"
-                            Icon="{ui:SymbolIcon Beaker24}">
-                <ui:CardControl.Header>
-                    <Grid>
-                        <Grid.RowDefinitions>
-                            <RowDefinition Height="Auto" />
-                            <RowDefinition Height="Auto" />
-                        </Grid.RowDefinitions>
-                        <TextBlock Grid.Row="0"
-                                   FontSize="14"
-                                   FontWeight="Medium"
-                                   Text="显示 Beta 实验功能" />
-                        <TextBlock Grid.Row="1"
-                                   Margin="0,3,0,0"
-                                   FontSize="12"
-                                   Foreground="{DynamicResource TextFillColorTertiaryBrush}"
-                                   Text="开启后在左侧边栏显示当前已开放测试的 Beta 实验功能" />
-                    </Grid>
-                </ui:CardControl.Header>
-                <ui:ToggleSwitch Margin="0,0,12,0"
-                                 IsChecked="{Binding ShowBetaFeatures, Mode=TwoWay}" />
-            </ui:CardControl>
-
-            <!-- 目标进程名称 -->
-            <ui:CardControl Margin="0,0,0,12"
-                            Icon="{ui:SymbolIcon AppGeneric24}">
-                <ui:CardControl.Header>
-                    <Grid>
-                        <Grid.RowDefinitions>
-                            <RowDefinition Height="Auto" />
-                            <RowDefinition Height="Auto" />
-                        </Grid.RowDefinitions>
-                        <TextBlock Grid.Row="0"
-                                   FontSize="14"
-                                   FontWeight="Medium"
-                                   Text="目标游戏进程名称" />
-                        <TextBlock Grid.Row="1"
-                                   Margin="0,3,0,0"
-                                   FontSize="12"
-                                   Foreground="{DynamicResource TextFillColorTertiaryBrush}"
-                                   Text="监测与注入的目标进程文件名，默认为 PetitPlanet.exe" />
-                    </Grid>
-                </ui:CardControl.Header>
-                <ui:TextBox Width="200"
-                            Margin="0,0,12,0"
-                            Text="{Binding ProcessName, Mode=TwoWay}" />
-            </ui:CardControl>
-
-            <!-- 日志目录 -->
-            <ui:CardControl Margin="0,0,0,12"
-                            Icon="{ui:SymbolIcon DocumentBulletList24}">
-                <ui:CardControl.Header>
-                    <Grid>
-                        <Grid.RowDefinitions>
-                            <RowDefinition Height="Auto" />
-                            <RowDefinition Height="Auto" />
-                        </Grid.RowDefinitions>
-                        <TextBlock Grid.Row="0"
-                                   FontSize="14"
-                                   FontWeight="Medium"
-                                   Text="查看应用运行日志" />
-                        <TextBlock Grid.Row="1"
-                                   Margin="0,3,0,0"
-                                   FontSize="12"
-                                   Foreground="{DynamicResource TextFillColorTertiaryBrush}"
-                                   Text="打开存储滚动日志的本地目录（data/logs）" />
-                    </Grid>
-                </ui:CardControl.Header>
-                <ui:Button Margin="0,0,12,0"
-                           Command="{Binding OpenLogDirectoryCommand}"
-                           Content="打开日志文件夹"
-                           Icon="{ui:SymbolIcon FolderOpen24}" />
-            </ui:CardControl>
-
-            <!-- 应用更新 -->
-            <ui:CardExpander Margin="0,0,0,12"
-                             ContentPadding="0"
-                             Icon="{ui:SymbolIcon ArrowSync24}"
-                             IsExpanded="True">
-                <ui:CardExpander.Header>
-                    <Grid>
-                        <Grid.RowDefinitions>
-                            <RowDefinition Height="Auto" />
-                            <RowDefinition Height="Auto" />
-                        </Grid.RowDefinitions>
-                        <TextBlock Grid.Row="0"
-                                   FontSize="14"
-                                   FontWeight="Medium"
-                                   Text="应用更新与安装器" />
-                        <TextBlock Grid.Row="1"
-                                   Margin="0,3,0,0"
-                                   FontSize="12"
-                                   Foreground="{DynamicResource TextFillColorTertiaryBrush}"
-                                   Text="{Binding CurrentVersionLabel}" />
-                    </Grid>
-                </ui:CardExpander.Header>
-
+            <!-- 区块 2：常规与环境 -->
+            <Border Margin="0,0,0,12" Style="{StaticResource PetitCardStyle}">
                 <StackPanel>
-                    <Grid Margin="16">
+                    <TextBlock Margin="0,0,0,10" Style="{StaticResource PetitSectionTitleStyle}" Text="环境与功能" />
+
+                    <Grid Margin="0,6">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel VerticalAlignment="Center" ToolTip="开启后在侧边栏显示自动化与实验室模块">
+                            <TextBlock FontWeight="SemiBold" Text="实验功能" />
+                            <TextBlock Margin="0,2,0,0" Style="{StaticResource PetitSubtitleStyle}" Text="显示日常自动化与实验室" />
+                        </StackPanel>
+                        <ui:ToggleSwitch Grid.Column="1" IsChecked="{Binding ShowBetaFeatures, Mode=TwoWay}" />
+                    </Grid>
+
+                    <Rectangle Style="{StaticResource PetitDottedDividerStyle}" />
+
+                    <Grid Margin="0,6">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel VerticalAlignment="Center" ToolTip="监测的目标游戏进程名称，默认 PetitPlanet.exe">
+                            <TextBlock FontWeight="SemiBold" Text="游戏进程" />
+                            <TextBlock Margin="0,2,0,0" Style="{StaticResource PetitSubtitleStyle}" Text="默认 PetitPlanet.exe" />
+                        </StackPanel>
+                        <ui:TextBox Grid.Column="1"
+                                    Width="190"
+                                    Text="{Binding ProcessName, Mode=TwoWay}" />
+                    </Grid>
+
+                    <Rectangle Style="{StaticResource PetitDottedDividerStyle}" />
+
+                    <Grid Margin="0,6">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel VerticalAlignment="Center" ToolTip="打开 data/logs 本地运行日志文件夹">
+                            <TextBlock FontWeight="SemiBold" Text="运行日志" />
+                            <TextBlock Margin="0,2,0,0" Style="{StaticResource PetitSubtitleStyle}" Text="查看本地滚动日志文件" />
+                        </StackPanel>
+                        <ui:Button Grid.Column="1"
+                                   Command="{Binding OpenLogDirectoryCommand}"
+                                   Content="打开目录"
+                                   Style="{StaticResource PetitSecondaryPillButtonStyle}" />
+                    </Grid>
+                </StackPanel>
+            </Border>
+
+            <!-- 区块 3：应用更新 -->
+            <Border Style="{StaticResource PetitCardStyle}">
+                <StackPanel>
+                    <DockPanel Margin="0,0,0,10">
+                        <TextBlock DockPanel.Dock="Right"
+                                   VerticalAlignment="Center"
+                                   Style="{StaticResource PetitMutedLabelStyle}"
+                                   Text="{Binding CurrentVersionLabel}" />
+                        <TextBlock Style="{StaticResource PetitSectionTitleStyle}" Text="应用更新" />
+                    </DockPanel>
+
+                    <Grid Margin="0,6">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
                         <StackPanel VerticalAlignment="Center">
-                            <TextBlock FontWeight="Medium" Text="版本检查状态" />
-                            <TextBlock Margin="0,3,12,0"
-                                       FontSize="12"
-                                       Foreground="{DynamicResource TextFillColorTertiaryBrush}"
+                            <TextBlock FontWeight="SemiBold" Text="版本状态" />
+                            <TextBlock Margin="0,2,12,0"
+                                       Style="{StaticResource PetitSubtitleStyle}"
                                        Text="{Binding UpdateStatusText}"
-                                       TextWrapping="Wrap" />
+                                       ToolTip="{Binding UpdateStatusText}" />
                         </StackPanel>
-                        <StackPanel Grid.Column="1"
-                                    VerticalAlignment="Center"
-                                    Orientation="Horizontal">
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
                             <ui:Button Margin="0,0,8,0"
                                        Command="{Binding CheckForUpdatesCommand}"
                                        Content="检查更新"
-                                       Icon="{ui:SymbolIcon ArrowSync24}" />
-                            <ui:Button Appearance="Primary"
-                                       Command="{Binding LaunchUpdaterCommand}"
+                                       Style="{StaticResource PetitSecondaryPillButtonStyle}" />
+                            <ui:Button Command="{Binding LaunchUpdaterCommand}"
                                        Content="立即更新"
-                                       Icon="{ui:SymbolIcon ArrowDownload24}"
-                                       IsEnabled="{Binding CanApplyUpdate}" />
+                                       IsEnabled="{Binding CanApplyUpdate}"
+                                       Style="{StaticResource PetitPrimaryPillButtonStyle}" />
                         </StackPanel>
                     </Grid>
 
-                    <Separator Margin="-18,0" BorderThickness="0,1,0,0" />
+                    <Rectangle Style="{StaticResource PetitDottedDividerStyle}" />
 
-                    <Grid Margin="16">
+                    <Grid Margin="0,6">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
-                        <StackPanel>
-                            <TextBlock FontWeight="Medium" Text="启动时自动检查更新" />
-                            <TextBlock Margin="0,3,0,0"
-                                       FontSize="12"
-                                       Foreground="{DynamicResource TextFillColorTertiaryBrush}"
-                                       Text="开启后每次启动自动在后台检测新版本，发现新版时弹窗提醒" />
+                        <StackPanel VerticalAlignment="Center" ToolTip="启动时后台检查新版本并弹窗提醒">
+                            <TextBlock FontWeight="SemiBold" Text="自动查更" />
+                            <TextBlock Margin="0,2,0,0" Style="{StaticResource PetitSubtitleStyle}" Text="启动时自动检查新版本" />
                         </StackPanel>
-                        <ui:ToggleSwitch Grid.Column="1"
-                                         Margin="0,0,8,0"
-                                         VerticalAlignment="Center"
-                                         IsChecked="{Binding AutoCheckUpdates, Mode=TwoWay}" />
+                        <ui:ToggleSwitch Grid.Column="1" IsChecked="{Binding AutoCheckUpdates, Mode=TwoWay}" />
                     </Grid>
 
-                    <Separator Margin="-18,0" BorderThickness="0,1,0,0" />
+                    <Rectangle Style="{StaticResource PetitDottedDividerStyle}" />
 
-                    <Grid Margin="16">
+                    <Grid Margin="0,6">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
-                        <StackPanel>
-                            <TextBlock FontWeight="Medium" Text="启用国内镜像加速" />
-                            <TextBlock Margin="0,3,0,0"
-                                       FontSize="12"
-                                       Foreground="{DynamicResource TextFillColorTertiaryBrush}"
-                                       Text="优先通过国内镜像拉取 GitHub Release 资源，失败时自动回退官方直连" />
+                        <StackPanel VerticalAlignment="Center" ToolTip="优先走国内镜像拉取 GitHub Release，失败自动回退直连">
+                            <TextBlock FontWeight="SemiBold" Text="镜像加速" />
+                            <TextBlock Margin="0,2,0,0" Style="{StaticResource PetitSubtitleStyle}" Text="优先国内镜像，失败自动回退" />
                         </StackPanel>
-                        <ui:ToggleSwitch Grid.Column="1"
-                                         Margin="0,0,8,0"
-                                         VerticalAlignment="Center"
-                                         IsChecked="{Binding UseUpdateMirror, Mode=TwoWay}" />
+                        <ui:ToggleSwitch Grid.Column="1" IsChecked="{Binding UseUpdateMirror, Mode=TwoWay}" />
                     </Grid>
 
-                    <Separator Margin="-18,0" BorderThickness="0,1,0,0" />
+                    <Rectangle Style="{StaticResource PetitDottedDividerStyle}" />
 
-                    <Grid Margin="16">
+                    <Grid Margin="0,6">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
-                        <StackPanel>
-                            <TextBlock FontWeight="Medium" Text="自定义更新清单地址（可选）" />
-                            <TextBlock Margin="0,3,12,0"
-                                       FontSize="12"
-                                       Foreground="{DynamicResource TextFillColorTertiaryBrush}"
-                                       Text="留空默认使用 GitHub 最新 Release；发版前可填入本地 manifest.json 路径进行预览测试"
-                                       TextWrapping="Wrap" />
+                        <StackPanel VerticalAlignment="Center" ToolTip="留空使用默认 GitHub Release，可填本地 manifest.json 路径">
+                            <TextBlock FontWeight="SemiBold" Text="清单地址" />
+                            <TextBlock Margin="0,2,0,0" Style="{StaticResource PetitSubtitleStyle}" Text="可选自定义更新清单" />
                         </StackPanel>
                         <ui:TextBox Grid.Column="1"
-                                    Width="240"
-                                    Margin="0,0,8,0"
-                                    PlaceholderText="留空使用默认 Release"
+                                    Width="220"
+                                    PlaceholderText="留空使用默认地址"
                                     Text="{Binding CustomManifestUrl, Mode=TwoWay}" />
                     </Grid>
                 </StackPanel>
-            </ui:CardExpander>
+            </Border>
         </StackPanel>
     </ScrollViewer>
 </Page>

@@ -21,20 +21,23 @@ public partial class SettingsPageViewModel : ObservableObject
     private readonly HomePageViewModel _homePageViewModel;
     private readonly bool _isInitializing;
 
-    public IReadOnlyList<string> ThemeModeOptions { get; } = ["跟随系统 (Auto)", "深色 Fluent", "浅色 Fluent"];
-    public IReadOnlyList<string> BackdropOptions { get; } = ["Mica", "Acrylic", "None"];
+    public IReadOnlyList<string> ThemeModeOptions { get; } = ["暖色浅色", "深可可暗色", "跟随系统 (Auto)"];
+    public IReadOnlyList<string> BackdropOptions { get; } = ["None", "Mica", "Acrylic"];
 
     [ObservableProperty]
     private string _processName = "PetitPlanet.exe";
 
     [ObservableProperty]
-    private string _selectedThemeMode = "深色 Fluent";
+    private string _selectedThemeMode = "暖色浅色";
 
     [ObservableProperty]
     private bool _autoSwitchThemeByTime;
 
     [ObservableProperty]
-    private string _selectedBackdrop = "Mica";
+    private string _selectedBackdrop = "None";
+
+    [ObservableProperty]
+    private bool _compactWindowMode;
 
     [ObservableProperty]
     private bool _showBetaFeatures = true;
@@ -52,7 +55,7 @@ public partial class SettingsPageViewModel : ObservableObject
     private string _customManifestUrl = string.Empty;
 
     [ObservableProperty]
-    private string _updateStatusText = "点击「检查更新」获取最新版本信息";
+    private string _updateStatusText = "点击检查更新获取最新版本";
 
     [ObservableProperty]
     private bool _isCheckingUpdate;
@@ -60,9 +63,9 @@ public partial class SettingsPageViewModel : ObservableObject
     [ObservableProperty]
     private bool _canApplyUpdate;
 
-    public string CurrentVersionLabel => $"当前版本：v{_updateService.CurrentVersion.TrimStart('v', 'V')}";
+    public string CurrentVersionLabel => $"当前版本 v{_updateService.CurrentVersion.TrimStart('v', 'V')}";
 
-    public string CurrentThemePreviewLabel => $"当前生效：{_themeService.EffectiveThemeDisplayLabel}";
+    public string CurrentThemePreviewLabel => _themeService.EffectiveThemeDisplayLabel;
 
     public SettingsPageViewModel(
         IConfigService configService,
@@ -82,7 +85,8 @@ public partial class SettingsPageViewModel : ObservableObject
         _processName = general.ProcessName;
         _selectedThemeMode = MapConfigToDisplayTheme(general.ThemeMode);
         _autoSwitchThemeByTime = general.AutoSwitchThemeByTime;
-        _selectedBackdrop = string.IsNullOrWhiteSpace(general.WindowBackdrop) ? "Mica" : general.WindowBackdrop;
+        _selectedBackdrop = string.IsNullOrWhiteSpace(general.WindowBackdrop) ? "None" : general.WindowBackdrop;
+        _compactWindowMode = general.CompactWindowMode;
         _showBetaFeatures = general.ShowBetaFeatures;
         _enableHomeDynamicBackground = general.EnableHomeDynamicBackground;
         _autoCheckUpdates = general.AutoCheckUpdates;
@@ -166,6 +170,12 @@ public partial class SettingsPageViewModel : ObservableObject
         ApplyAndSaveTheme();
     }
 
+    partial void OnCompactWindowModeChanged(bool value)
+    {
+        if (_isInitializing) return;
+        _mainWindowViewModel.CompactWindowMode = value;
+    }
+
     partial void OnShowBetaFeaturesChanged(bool value)
     {
         if (_isInitializing) return;
@@ -218,14 +228,14 @@ public partial class SettingsPageViewModel : ObservableObject
     private static string MapConfigToDisplayTheme(string? mode) => mode switch
     {
         "Auto" => "跟随系统 (Auto)",
-        "Light" => "浅色 Fluent",
-        _ => "深色 Fluent"
+        "Dark" => "深可可暗色",
+        _ => "暖色浅色"
     };
 
     private static string MapDisplayToConfigTheme(string? display) => display switch
     {
         "跟随系统 (Auto)" => "Auto",
-        "浅色 Fluent" => "Light",
-        _ => "Dark"
+        "深可可暗色" => "Dark",
+        _ => "Light"
     };
 }

@@ -3,81 +3,79 @@
       xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
       xmlns:controls="clr-namespace:BetterPetitPlanet.View.Controls"
       xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
-      Title="AutoFlowerPage"
-      Foreground="{DynamicResource TextFillColorPrimaryBrush}">
+      Title="AutoFlowerPage">
     <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
         <StackPanel Margin="{StaticResource PagePadding}">
-            <StackPanel Margin="0,0,0,12">
-                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                    <TextBlock FontSize="20" FontWeight="SemiBold"
-                               Foreground="{DynamicResource TextFillColorPrimaryBrush}"
-                               Text="自动花田" />
-                    <Border Margin="10,0,0,0" Padding="7,2" VerticalAlignment="Center"
-                            Background="{DynamicResource BppGreenTintBrush}" CornerRadius="4">
-                        <TextBlock FontSize="11" FontWeight="SemiBold"
-                                   Foreground="{DynamicResource BppGreenBrush}" Text="{Binding ModelBadge}" />
-                    </Border>
-                </StackPanel>
-                <TextBlock Margin="0,4,0,0" FontSize="12"
-                           Foreground="{DynamicResource TextFillColorSecondaryBrush}"
-                           Text="已接入 flower_v1.onnx (960px · 盛开花卉 / 花苞 / 花苗三阶段识别)，当前为纯只读画框预览" />
-            </StackPanel>
-
             <controls:BetaBannerBar Message="{Binding StatusMessage}"
-                                    ContractHint="当前仅接入 flower_v1.onnx 花卉三阶段视觉感知预览（无键鼠注入）"
-                                    StatusBadge="{Binding AvgLatencyText}" />
+                                    ContractHint="已接入 flower_v1.onnx (960px) 盛开 / 花苞 / 花苗三阶段视觉感知"
+                                    StatusBadge="{Binding ModelBadge}" />
 
             <Grid>
                 <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="1*" MinWidth="290" MaxWidth="380" />
+                    <ColumnDefinition Width="1*" MinWidth="280" MaxWidth="370" />
                     <ColumnDefinition Width="14" />
-                    <ColumnDefinition Width="1.45*" MinWidth="340" />
+                    <ColumnDefinition Width="1.45*" MinWidth="320" />
                 </Grid.ColumnDefinitions>
 
                 <StackPanel Grid.Column="0">
-                    <Border Style="{StaticResource BppCardStyle}" Margin="0,0,0,12">
+                    <Border Style="{StaticResource PetitCardStyle}" Margin="0,0,0,12">
                         <StackPanel>
-                            <TextBlock FontSize="14" FontWeight="SemiBold" Text="花卉感知控制" />
-                            <TextBlock Margin="0,2,0,12" FontSize="11.5"
-                                       Foreground="{DynamicResource TextFillColorTertiaryBrush}"
-                                       Text="实线粉框标记可采摘盛开花卉，虚线框区分花苞与花苗" TextWrapping="Wrap" />
+                            <TextBlock Style="{StaticResource PetitSectionTitleStyle}" Text="花卉感知" />
+                            <TextBlock Margin="0,3,0,12"
+                                       Style="{StaticResource PetitSubtitleStyle}"
+                                       Text="区分盛开花卉、花苞与花苗" />
 
                             <UniformGrid Columns="2" Margin="0,0,0,8">
-                                <ui:Button Margin="0,0,6,0" HorizontalAlignment="Stretch" Appearance="Primary"
-                                           Command="{Binding StartPreviewCommand}" Content="启动实时预览" />
-                                <ui:Button Margin="6,0,0,0" HorizontalAlignment="Stretch" Appearance="Danger"
-                                           Command="{Binding StopPreviewCommand}" Content="停止预览" />
+                                <ui:Button Margin="0,0,6,0"
+                                           HorizontalAlignment="Stretch"
+                                           Command="{Binding StartPreviewCommand}"
+                                           Content="启动预览"
+                                           Style="{StaticResource PetitPrimaryPillButtonStyle}" />
+                                <ui:Button Margin="6,0,0,0"
+                                           HorizontalAlignment="Stretch"
+                                           Height="34"
+                                           CornerRadius="17"
+                                           FontWeight="SemiBold"
+                                           Background="{DynamicResource PetitAccentCoralBrush}"
+                                           Foreground="#FFFDF6"
+                                           Command="{Binding StopPreviewCommand}"
+                                           Content="停止预览" />
                             </UniformGrid>
 
                             <ui:Button HorizontalAlignment="Stretch"
-                                       Command="{Binding CaptureSnapshotCommand}" Content="截图留档 (原图+画框)" />
+                                       Command="{Binding CaptureSnapshotCommand}"
+                                       Content="截图留档"
+                                       Style="{StaticResource PetitSecondaryPillButtonStyle}" />
                         </StackPanel>
                     </Border>
 
-                    <Border Style="{StaticResource BppCardStyle}">
-                        <StackPanel>
-                            <TextBlock Margin="0,0,0,10" FontSize="14" FontWeight="SemiBold" Text="三阶段实时统计" />
-                            <UniformGrid Columns="3">
-                                <StackPanel>
-                                    <TextBlock FontSize="11" Foreground="{DynamicResource TextFillColorTertiaryBrush}" Text="盛开花卉" />
-                                    <TextBlock Margin="0,3,0,0" FontSize="18" FontWeight="SemiBold"
-                                               Foreground="#EC4899"
-                                               Text="{Binding BloomCount}" />
-                                </StackPanel>
-                                <StackPanel>
-                                    <TextBlock FontSize="11" Foreground="{DynamicResource TextFillColorTertiaryBrush}" Text="花苞" />
-                                    <TextBlock Margin="0,3,0,0" FontSize="18" FontWeight="SemiBold"
-                                               Foreground="#FBBF24"
-                                               Text="{Binding BudCount}" />
-                                </StackPanel>
-                                <StackPanel>
-                                    <TextBlock FontSize="11" Foreground="{DynamicResource TextFillColorTertiaryBrush}" Text="花苗" />
-                                    <TextBlock Margin="0,3,0,0" FontSize="18" FontWeight="SemiBold"
-                                               Foreground="#94A3B8"
-                                               Text="{Binding SeedlingCount}" />
-                                </StackPanel>
-                            </UniformGrid>
-                        </StackPanel>
+                    <Border Style="{StaticResource PetitCardStyle}">
+                        <UniformGrid Columns="3">
+                            <StackPanel>
+                                <TextBlock Style="{StaticResource PetitMutedLabelStyle}" Text="盛开花卉" />
+                                <TextBlock Margin="0,4,0,0"
+                                           FontSize="18"
+                                           FontWeight="Bold"
+                                           Foreground="{DynamicResource PetitAccentCoralBrush}"
+                                           Text="{Binding BloomCount}" />
+                            </StackPanel>
+                            <StackPanel>
+                                <TextBlock Style="{StaticResource PetitMutedLabelStyle}" Text="花苞" />
+                                <TextBlock Margin="0,4,0,0"
+                                           FontSize="18"
+                                           FontWeight="Bold"
+                                           Foreground="{DynamicResource PetitAccentCaramelBrush}"
+                                           Text="{Binding BudCount}" />
+                            </StackPanel>
+                            <StackPanel>
+                                <TextBlock Style="{StaticResource PetitMutedLabelStyle}" Text="花苗" />
+                                <TextBlock Margin="0,4,0,0"
+                                           FontSize="18"
+                                           FontWeight="Bold"
+                                           Foreground="{DynamicResource PetitAccentGreenBrush}"
+                                           Text="{Binding SeedlingCount}" />
+                            </StackPanel>
+                        </UniformGrid>
                     </Border>
                 </StackPanel>
 

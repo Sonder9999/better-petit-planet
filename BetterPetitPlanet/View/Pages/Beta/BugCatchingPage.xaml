@@ -3,125 +3,79 @@
       xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
       xmlns:controls="clr-namespace:BetterPetitPlanet.View.Controls"
       xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
-      Title="BugCatchingPage"
-      Foreground="{DynamicResource TextFillColorPrimaryBrush}">
+      Title="BugCatchingPage">
     <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
         <StackPanel Margin="{StaticResource PagePadding}">
-            <StackPanel Margin="0,0,0,12">
-                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                    <TextBlock FontSize="20" FontWeight="SemiBold"
-                               Foreground="{DynamicResource TextFillColorPrimaryBrush}"
-                               Text="自动捉虫 (半自动高亮标瞬发)" />
-                    <Border Margin="10,0,0,0" Padding="7,2" VerticalAlignment="Center"
-                            Background="{DynamicResource BppGreenTintBrush}" CornerRadius="4">
-                        <TextBlock FontSize="11" FontWeight="SemiBold"
-                                   Foreground="{DynamicResource BppGreenBrush}" Text="已接入 · 一期" />
-                    </Border>
-                </StackPanel>
-                <TextBlock Margin="0,4,0,0" FontSize="12"
-                           Foreground="{DynamicResource TextFillColorSecondaryBrush}"
-                           Text="识别手持捕虫网与昆虫黄色高亮标，毫秒级自动挥网；右侧实时画框预览工具 / 高亮标 / 力气 / 疾跑 / 跳跃状态" />
-            </StackPanel>
-
             <controls:BetaBannerBar Message="{Binding StatusMessage}"
-                                    ContractHint="前台焦点硬守护 · F12 急停 · 触发日志写入 data/logs/better_petit_planet.log"
-                                    StatusBadge="Beta · 半自动瞬发" />
+                                    ContractHint="前台焦点守护 · F12 急停 · 手持捕虫网检出黄色高亮标自动挥网"
+                                    StatusBadge="半自动瞬发" />
 
             <Grid>
                 <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="1*" MinWidth="310" MaxWidth="410" />
+                    <ColumnDefinition Width="1*" MinWidth="280" MaxWidth="370" />
                     <ColumnDefinition Width="14" />
-                    <ColumnDefinition Width="1.35*" MinWidth="340" />
+                    <ColumnDefinition Width="1.4*" MinWidth="320" />
                 </Grid.ColumnDefinitions>
 
                 <StackPanel Grid.Column="0">
-                    <Border Style="{StaticResource BppCardStyle}" Margin="0,0,0,12">
+                    <Border Style="{StaticResource PetitCardStyle}" Margin="0,0,0,12">
                         <StackPanel>
-                            <TextBlock FontSize="14" FontWeight="SemiBold" Text="半自动捉虫配置" />
-                            <TextBlock Margin="0,2,0,10" FontSize="11.5"
-                                       Foreground="{DynamicResource TextFillColorTertiaryBrush}"
-                                       Text="手持捕虫网跑图，检出昆虫黄色高亮标自动挥网（力气归零按 Z 补食，10 秒冷却防连吃）"
-                                       TextWrapping="Wrap" />
-
-                            <!-- 未实装/待测试选项已隐藏，后续按阶段逐步开放 -->
-                            <Grid Margin="0,6" Visibility="Collapsed">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-                                <StackPanel Margin="0,0,8,0">
-                                    <TextBlock FontSize="13" FontWeight="Medium" Text="自动切捕虫网 (Tab 9槽动态匹配)" />
-                                    <TextBlock FontSize="11" Foreground="{DynamicResource TextFillColorTertiaryBrush}"
-                                               Text="不写死槽位序号，按捕虫网图标模板自动切换" TextWrapping="Wrap" />
-                                </StackPanel>
-                                <ui:ToggleSwitch Grid.Column="1" VerticalAlignment="Center"
-                                                 IsChecked="{Binding AutoSwitchNetEnabled, Mode=TwoWay}" />
-                            </Grid>
-
-                            <Grid Margin="0,6" Visibility="Collapsed">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-                                <StackPanel Margin="0,0,8,0">
-                                    <TextBlock FontSize="13" FontWeight="Medium" Text="强制切回步行防惊跑 (暂不启用)" />
-                                    <TextBlock FontSize="11" Foreground="{DynamicResource TextFillColorTertiaryBrush}"
-                                               Text="当前仅在右侧预览与日志中显示疾跑状态，暂不自动切换步行" TextWrapping="Wrap" />
-                                </StackPanel>
-                                <ui:ToggleSwitch Grid.Column="1" VerticalAlignment="Center"
-                                                 IsEnabled="False"
-                                                 IsChecked="{Binding ForceWalkEnabled, Mode=TwoWay}" />
-                            </Grid>
-
-                            <StackPanel Margin="0,4,0,8" Visibility="Collapsed">
-                                <TextBlock FontSize="13" FontWeight="Medium" Text="昆虫类型与挥网时机建模" />
-                                <TextBlock Margin="0,2,0,5" FontSize="11" Foreground="{DynamicResource TextFillColorTertiaryBrush}"
-                                           Text="适配树干静止虫 / 地面虫 / 空中飞虫提前量" />
-                                <ComboBox HorizontalAlignment="Stretch"
-                                          ItemsSource="{Binding TimingProfiles}"
-                                          SelectedItem="{Binding BugTimingProfile, Mode=TwoWay}" />
-                            </StackPanel>
+                            <TextBlock Style="{StaticResource PetitSectionTitleStyle}" Text="捉虫控制" />
+                            <TextBlock Margin="0,3,0,10"
+                                       Style="{StaticResource PetitSubtitleStyle}"
+                                       Text="手持捕虫网自动瞬发挥网"
+                                       ToolTip="检出昆虫黄色高亮标自动挥网，力气归零按 Z 补食" />
 
                             <Grid Margin="0,6,0,12">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*" />
                                     <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
-                                <StackPanel Margin="0,0,8,0">
-                                    <TextBlock FontSize="13" FontWeight="Medium" Text="新品种首捕结算弹窗跳过" />
-                                    <TextBlock FontSize="11" Foreground="{DynamicResource TextFillColorTertiaryBrush}"
-                                               Text="非世界态自动点击跳过直至 Tab HUD 恢复" TextWrapping="Wrap" />
+                                <StackPanel VerticalAlignment="Center" ToolTip="非世界态自动点击跳过新图鉴结算弹窗">
+                                    <TextBlock FontWeight="SemiBold" Text="跳过新种弹窗" />
+                                    <TextBlock Margin="0,2,0,0" Style="{StaticResource PetitSubtitleStyle}" Text="自动跳过首捕结算画面" />
                                 </StackPanel>
-                                <ui:ToggleSwitch Grid.Column="1" VerticalAlignment="Center"
-                                                 IsChecked="{Binding AutoSkipNewSpeciesPopup, Mode=TwoWay}" />
+                                <ui:ToggleSwitch Grid.Column="1" IsChecked="{Binding AutoSkipNewSpeciesPopup, Mode=TwoWay}" />
                             </Grid>
 
                             <UniformGrid Columns="2">
-                                <ui:Button Margin="0,0,6,0" HorizontalAlignment="Stretch" Appearance="Primary"
-                                           Command="{Binding StartBugCatchingCommand}" Content="启动捉虫助手" />
-                                <ui:Button Margin="6,0,0,0" HorizontalAlignment="Stretch" Appearance="Danger"
-                                           Command="{Binding SemiAutoSwingCommand}" Content="停止 (F12)" />
+                                <ui:Button Margin="0,0,6,0"
+                                           HorizontalAlignment="Stretch"
+                                           Command="{Binding StartBugCatchingCommand}"
+                                           Content="启动捉虫"
+                                           Style="{StaticResource PetitPrimaryPillButtonStyle}" />
+                                <ui:Button Margin="6,0,0,0"
+                                           HorizontalAlignment="Stretch"
+                                           Height="34"
+                                           CornerRadius="17"
+                                           FontWeight="SemiBold"
+                                           Background="{DynamicResource PetitAccentCoralBrush}"
+                                           Foreground="#FFFDF6"
+                                           Command="{Binding SemiAutoSwingCommand}"
+                                           Content="停止 (F12)" />
                             </UniformGrid>
                         </StackPanel>
                     </Border>
 
-                    <Border Style="{StaticResource BppCardStyle}">
-                        <StackPanel>
-                            <TextBlock Margin="0,0,0,10" FontSize="14" FontWeight="SemiBold" Text="捉虫触发统计" />
-                            <UniformGrid Columns="2">
-                                <StackPanel>
-                                    <TextBlock FontSize="11" Foreground="{DynamicResource TextFillColorTertiaryBrush}" Text="本次触发挥网" />
-                                    <TextBlock Margin="0,3,0,0" FontSize="20" FontWeight="Bold"
-                                               Foreground="{DynamicResource BppGreenBrush}"
-                                               Text="{Binding CaughtCount, StringFormat={}{0} 次}" />
-                                </StackPanel>
-                                <StackPanel>
-                                    <TextBlock FontSize="11" Foreground="{DynamicResource TextFillColorTertiaryBrush}" Text="单次体力" />
-                                    <TextBlock Margin="0,3,0,0" FontSize="20" FontWeight="Bold"
-                                               Foreground="{DynamicResource BppSkyBrush}" Text="~2 点" />
-                                </StackPanel>
-                            </UniformGrid>
-                        </StackPanel>
+                    <Border Style="{StaticResource PetitCardStyle}">
+                        <UniformGrid Columns="2">
+                            <StackPanel>
+                                <TextBlock Style="{StaticResource PetitMutedLabelStyle}" Text="触发挥网" />
+                                <TextBlock Margin="0,4,0,0"
+                                           FontSize="20"
+                                           FontWeight="Bold"
+                                           Foreground="{DynamicResource PetitAccentGreenBrush}"
+                                           Text="{Binding CaughtCount, StringFormat={}{0} 次}" />
+                            </StackPanel>
+                            <StackPanel>
+                                <TextBlock Style="{StaticResource PetitMutedLabelStyle}" Text="单次体力" />
+                                <TextBlock Margin="0,4,0,0"
+                                           FontSize="20"
+                                           FontWeight="Bold"
+                                           Foreground="{DynamicResource PetitAccentTealBrush}"
+                                           Text="2 点" />
+                            </StackPanel>
+                        </UniformGrid>
                     </Border>
                 </StackPanel>
 

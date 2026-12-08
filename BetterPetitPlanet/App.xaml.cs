@@ -7,6 +7,8 @@ using System.Windows.Threading;
 using System.Threading.Tasks;
 using BetterPetitPlanet.Core.Beta;
 using BetterPetitPlanet.Core.Config;
+using BetterPetitPlanet.Core.DataSources.Contracts;
+using BetterPetitPlanet.Core.DataSources.Mocks;
 using BetterPetitPlanet.Core.Market;
 using BetterPetitPlanet.Core.Process;
 using BetterPetitPlanet.Core.Services;
@@ -137,6 +139,9 @@ public partial class App : Application
             services.AddSingleton<GameProcessDetector>();
             services.AddSingleton<BetterPetitPlanet.Core.Web.OfficialCoverService>();
             services.AddSingleton<IMarketService, MarketApiClient>();
+            // Shared DataSource Contracts (UI branch defaults to Mocks; merge feat/data-source-adapters and call services.AddBppDataSources() to switch to live adapters)
+            services.AddSingleton<IMarketDataService, MockMarketDataService>();
+            services.AddSingleton<IWikiDataService, MockWikiDataService>();
             services.AddSingleton<MarketImageCacheService>();
             services.AddSingleton<TaskTriggerDispatcher>();
             services.AddSingleton<GameTaskManager>();

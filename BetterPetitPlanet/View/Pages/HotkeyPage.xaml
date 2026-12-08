@@ -1,107 +1,78 @@
 <Page x:Class="BetterPetitPlanet.View.Pages.HotkeyPage"
       xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
       xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+      xmlns:controls="clr-namespace:BetterPetitPlanet.View.Controls"
       xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
       xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
       xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
-      xmlns:controls="clr-namespace:BetterPetitPlanet.View.Controls"
       xmlns:viewModel="clr-namespace:BetterPetitPlanet.ViewModel.Pages"
       Title="HotkeyPage"
       d:DataContext="{d:DesignInstance Type=viewModel:HotkeyPageViewModel}"
-      mc:Ignorable="d"
-      Foreground="{DynamicResource TextFillColorPrimaryBrush}">
+      mc:Ignorable="d">
     <ScrollViewer HorizontalScrollBarVisibility="Disabled"
                   VerticalScrollBarVisibility="Auto">
         <StackPanel Margin="{StaticResource PagePadding}">
-            <TextBlock Margin="0,0,0,4"
-                       FontSize="18"
-                       FontWeight="SemiBold"
-                       Foreground="{DynamicResource TextFillColorPrimaryBrush}"
-                       Text="快捷键设置" />
-            <TextBlock Margin="0,0,0,16"
-                       FontSize="12"
-                       Foreground="{DynamicResource TextFillColorSecondaryBrush}"
-                       Text="全局热键：支持单功能键 (F1–F12) 或与 Ctrl、Alt、Shift、Win 的修饰组合。修改后点击“应用快捷键”以原子事务注册到系统。"
-                       TextWrapping="Wrap" />
-
-            <!-- 1. 自动拾取总开关 (F8) -->
             <controls:HotkeySettingRow Symbol="Flash24"
-                                       Title="自动拾取总开关"
-                                       Subtitle="按下快捷键随时开启或暂停物品自动拾取功能，默认 F8"
+                                       Title="自动拾取"
+                                       Subtitle="启停自动拾取，默认 F8"
                                        Hotkey="{Binding ToggleAutoPickHotkey, Mode=TwoWay}" />
 
-            <!-- 2. 自动演奏启动/暂停 (F9) -->
             <controls:HotkeySettingRow Symbol="Play24"
-                                       Title="自动演奏启动/暂停"
-                                       Subtitle="启动或暂停全自动按键模拟演奏，默认 F9"
+                                       Title="自动演奏"
+                                       Subtitle="启停自动演奏，默认 F9"
                                        Hotkey="{Binding ToggleMusicHotkey, Mode=TwoWay}" />
 
-            <!-- 3. 上一首乐曲 (F10) -->
             <controls:HotkeySettingRow Symbol="Previous24"
                                        Title="上一首曲目"
-                                       Subtitle="切换到曲库中的上一首乐曲，默认 F10"
+                                       Subtitle="切换至上一首，默认 F10"
                                        Hotkey="{Binding PreviousSongHotkey, Mode=TwoWay}" />
 
-            <!-- 4. 下一首乐曲 (F11) -->
             <controls:HotkeySettingRow Symbol="Next24"
                                        Title="下一首曲目"
-                                       Subtitle="切换到曲库中的下一首乐曲，默认 F11"
+                                       Subtitle="切换至下一首，默认 F11"
                                        Hotkey="{Binding NextSongHotkey, Mode=TwoWay}" />
 
-            <!-- 5. 谱面时间轴启动/暂停 (Ctrl+F9) -->
             <controls:HotkeySettingRow Symbol="Timer24"
-                                       Title="谱面时间轴启动/暂停"
-                                       Subtitle="启动或暂停瀑布流谱面与节拍推进，手动跟弹练习使用，默认 Ctrl+F9"
+                                       Title="谱面时间轴"
+                                       Subtitle="跟弹练习启停，默认 Ctrl+F9"
                                        Hotkey="{Binding ToggleMusicTimelineHotkey, Mode=TwoWay}" />
 
-            <!-- 6. 悬浮谱面显示开关 (Ctrl+F12) -->
             <controls:HotkeySettingRow Symbol="Eye24"
-                                       Title="悬浮谱面显示开关"
-                                       Subtitle="仅控制桌面悬浮谱面窗口的显隐，不影响实际演奏与输入状态，默认 Ctrl+F12"
+                                       Title="演奏浮层"
+                                       Subtitle="切换浮层显隐，默认 Ctrl+F12"
                                        Hotkey="{Binding ToggleMusicOverlayHotkey, Mode=TwoWay}" />
 
-            <!-- 底部操作与状态卡片 -->
-            <Border Margin="0,4,0,12"
-                    Padding="16"
-                    Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
-                    BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
-                    BorderThickness="1"
-                    CornerRadius="8">
-                <Grid>
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="Auto" />
-                    </Grid.ColumnDefinitions>
+            <Border Margin="0,6,0,12" Style="{StaticResource PetitCardStyle}">
+                <DockPanel>
+                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                        <ui:Button Margin="0,0,8,0"
+                                   Command="{Binding ResetToDefaultCommand}"
+                                   Content="恢复默认"
+                                   Style="{StaticResource PetitSecondaryPillButtonStyle}" />
+                        <ui:Button Command="{Binding ApplyHotkeysCommand}"
+                                   Content="应用热键"
+                                   Style="{StaticResource PetitPrimaryPillButtonStyle}" />
+                    </StackPanel>
 
-                    <!-- 状态与回滚错误信息 -->
                     <TextBlock VerticalAlignment="Center"
-                               Margin="0,0,16,0"
-                               FontSize="13"
+                               Margin="0,0,14,0"
+                               FontSize="12.5"
                                Text="{Binding StatusText}"
-                               TextWrapping="Wrap">
+                               TextTrimming="CharacterEllipsis"
+                               ToolTip="{Binding StatusText}">
                         <TextBlock.Style>
                             <Style TargetType="TextBlock">
-                                <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
+                                <Setter Property="Foreground" Value="{DynamicResource PetitTextSecondaryBrush}" />
                                 <Style.Triggers>
                                     <DataTrigger Binding="{Binding HasError}" Value="True">
-                                        <Setter Property="Foreground" Value="{DynamicResource SystemFillColorCriticalBrush}" />
+                                        <Setter Property="Foreground" Value="{DynamicResource PetitAccentCoralBrush}" />
                                         <Setter Property="FontWeight" Value="SemiBold" />
                                     </DataTrigger>
                                 </Style.Triggers>
                             </Style>
                         </TextBlock.Style>
                     </TextBlock>
-
-                    <!-- 操作按钮 -->
-                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-                        <ui:Button Margin="0,0,8,0"
-                                   Command="{Binding ResetToDefaultCommand}"
-                                   Content="恢复默认" />
-                        <ui:Button Appearance="Primary"
-                                   Command="{Binding ApplyHotkeysCommand}"
-                                   Content="应用快捷键" />
-                    </StackPanel>
-                </Grid>
+                </DockPanel>
             </Border>
         </StackPanel>
     </ScrollViewer>

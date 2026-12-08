@@ -25,7 +25,7 @@
                     </StackPanel>
                     <TextBlock Margin="0,4,0,0" FontSize="12"
                                Foreground="{DynamicResource TextFillColorSecondaryBrush}"
-                               Text="统一串联所有日常模块，按体力最优策略一键挂机运行" />
+                               Text="按体力最优策略串联日常任务" />
                 </StackPanel>
                 <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
                     <ui:Button Margin="0,0,8,0" Appearance="Primary"
@@ -41,10 +41,10 @@
             <!-- Ordered Task Queue -->
             <Border Style="{StaticResource BppCardStyle}" Margin="0,0,0,14">
                 <StackPanel>
-                    <TextBlock FontSize="15" FontWeight="SemiBold" Text="全日常智能编排队列 (体力最优执行顺序 · 预留)" />
+                    <TextBlock FontSize="15" FontWeight="SemiBold" Text="日常智能编排队列" />
                     <TextBlock Margin="0,3,0,14" FontSize="12"
                                Foreground="{DynamicResource TextFillColorTertiaryBrush}"
-                               Text="遵循「先 0 体力任务 → 后耗体力任务」策略，自动与小地图及饱食度熔断器联动" />
+                               Text="优先零体力任务并联动体力守护" />
 
                     <ItemsControl ItemsSource="{Binding Tasks}">
                         <ItemsControl.ItemTemplate>

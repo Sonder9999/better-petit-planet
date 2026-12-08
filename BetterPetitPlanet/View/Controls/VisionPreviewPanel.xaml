@@ -8,7 +8,7 @@
             Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
             BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
             BorderThickness="1"
-            CornerRadius="8">
+            CornerRadius="14">
         <Grid>
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto" />
@@ -53,7 +53,7 @@
                     Background="{DynamicResource BppSurfaceElevatedBrush}"
                     BorderBrush="{DynamicResource BppBorderSubtleBrush}"
                     BorderThickness="1"
-                    CornerRadius="6">
+                    CornerRadius="12">
                 <Grid>
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto" />
@@ -93,7 +93,7 @@
                     BorderBrush="{DynamicResource BppBorderSubtleBrush}"
                     BorderThickness="1"
                     ClipToBounds="True"
-                    CornerRadius="8">
+                    CornerRadius="14">
                 <Grid>
                     <!-- Live Captured Frame -->
                     <Image x:Name="PreviewImageControl"

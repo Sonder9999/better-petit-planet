@@ -20,7 +20,7 @@
                 </StackPanel>
                 <TextBlock Margin="0,4,0,0" FontSize="12"
                            Foreground="{DynamicResource TextFillColorSecondaryBrush}"
-                           Text="融合地图扫描成果，为所有自动日常玩法提供定位与自动导航底座" />
+                           Text="定位与分层寻路导航底座" />
             </StackPanel>
 
             <controls:BetaBannerBar Message="{Binding StatusMessage}"
@@ -29,10 +29,10 @@
 
             <Border Style="{StaticResource BppCardStyle}" Margin="0,0,0,14">
                 <StackPanel>
-                    <TextBlock FontSize="15" FontWeight="SemiBold" Text="圆形小地图 Overlay 与分层 A* 寻路 (功能预留)" />
+                    <TextBlock FontSize="15" FontWeight="SemiBold" Text="小地图浮层与分层寻路" />
                     <TextBlock Margin="0,3,0,14" FontSize="12"
                                Foreground="{DynamicResource TextFillColorTertiaryBrush}"
-                               Text="T06 规划：M 地图锚定 + 3D 航位推算融合定位 + 3 层高程分层寻路" />
+                               Text="地图锚定与三层高程寻路" />
 
                     <Grid Margin="0,8">
                         <Grid.ColumnDefinitions>
@@ -42,7 +42,7 @@
                         <StackPanel>
                             <TextBlock FontSize="13.5" FontWeight="Medium" Text="开启游戏内圆形小地图悬浮窗" />
                             <TextBlock Margin="0,2,0,0" FontSize="12" Foreground="{DynamicResource TextFillColorTertiaryBrush}"
-                                       Text="右上角透明叠加，实时显示角色朝向、海岸线与目标航线" />
+                                       Text="实时叠加朝向与目标航线" />
                         </StackPanel>
                         <ui:ToggleSwitch Grid.Column="1" VerticalAlignment="Center"
                                          IsChecked="{Binding MinimapOverlayEnabled, Mode=TwoWay}" />
@@ -58,7 +58,7 @@
                         <StackPanel>
                             <TextBlock FontSize="13.5" FontWeight="Medium" Text="跨河跳跃与悬崖分层 A* 寻路" />
                             <TextBlock Margin="0,2,0,0" FontSize="12" Foreground="{DynamicResource TextFillColorTertiaryBrush}"
-                                       Text="自动结合 Space 跨河跳跃提示与 3 层高程坡道规划路径" />
+                                       Text="支持跨河跳跃与高程坡道规划" />
                         </StackPanel>
                         <ui:ToggleSwitch Grid.Column="1" VerticalAlignment="Center"
                                          IsChecked="{Binding LayeredAStarEnabled, Mode=TwoWay}" />
@@ -89,7 +89,7 @@
                     <TextBlock FontSize="15" FontWeight="SemiBold" Text="全岛 POI 航点数据库联动 (预留)" />
                     <TextBlock Margin="0,3,0,14" FontSize="12"
                                Foreground="{DynamicResource TextFillColorTertiaryBrush}"
-                               Text="供自动钓鱼、赶海、砍树、收花、收菜自动导航调用" />
+                               Text="供日常自动化模块调用" />
                     <UniformGrid Columns="4">
                         <Border Margin="0,0,8,0" Padding="14" Background="{DynamicResource BppSurfaceElevatedBrush}" CornerRadius="8">
                             <StackPanel>

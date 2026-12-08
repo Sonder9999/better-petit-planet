@@ -7,360 +7,219 @@
       xmlns:viewModel="clr-namespace:BetterPetitPlanet.ViewModel.Pages"
       Title="TriggerSettingsPage"
       d:DataContext="{d:DesignInstance Type=viewModel:TriggerSettingsPageViewModel}"
-      mc:Ignorable="d"
-      Foreground="{DynamicResource TextFillColorPrimaryBrush}">
-
-    <Page.Resources />
-
+      mc:Ignorable="d">
     <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
         <StackPanel Margin="{StaticResource PagePadding}">
-            <TextBlock Margin="0,0,0,4"
-                       FontSize="20"
-                       FontWeight="SemiBold"
-                       Foreground="{DynamicResource TextFillColorPrimaryBrush}"
-                       Text="实时触发的自动化任务设置" />
-            <TextBlock Margin="0,0,0,16"
-                       FontSize="12"
-                       Foreground="{DynamicResource TextFillColorTertiaryBrush}"
-                       Text="配置自动拾取识别引擎、触发按键与黑白名单过滤策略" />
-
-            <!-- 自动拾取主卡片 -->
-            <ui:CardExpander Margin="0,0,0,12"
-                             ContentPadding="0"
-                             Icon="{ui:SymbolIcon HandWave24}"
-                             IsExpanded="True">
-                <ui:CardExpander.Header>
-                    <Grid>
-                        <Grid.RowDefinitions>
-                            <RowDefinition Height="Auto" />
-                            <RowDefinition Height="Auto" />
-                        </Grid.RowDefinitions>
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-                        <TextBlock Grid.Row="0"
-                                   Grid.Column="0"
-                                   FontSize="14"
-                                   FontWeight="Medium"
-                                   Text="自动拾取" />
-                        <TextBlock Grid.Row="1"
-                                   Grid.Column="0"
-                                   Margin="0,3,0,0"
-                                   FontSize="12"
-                                   Foreground="{DynamicResource TextFillColorTertiaryBrush}"
-                                   Text="识别星布谷地游戏画面中的“拾取”提示，自动按下拾取键" />
-                        <ui:ToggleSwitch Grid.Row="0"
-                                         Grid.RowSpan="2"
-                                         Grid.Column="1"
-                                         Margin="0,0,12,0"
-                                         IsChecked="{Binding AutoPickEnabled, Mode=TwoWay}" />
-                    </Grid>
-                </ui:CardExpander.Header>
-
+            <!-- 区块 1：自动拾取核心开关与参数 -->
+            <Border Margin="0,0,0,12" Style="{StaticResource PetitCardStyle}">
                 <StackPanel>
-                    <Grid Margin="16">
+                    <DockPanel Margin="0,0,0,10">
+                        <ui:ToggleSwitch DockPanel.Dock="Right"
+                                         IsChecked="{Binding AutoPickEnabled, Mode=TwoWay}" />
+                        <StackPanel VerticalAlignment="Center" ToolTip="识别游戏画面中的拾取提示并自动触发按键">
+                            <TextBlock Style="{StaticResource PetitSectionTitleStyle}" Text="自动拾取" />
+                            <TextBlock Margin="0,2,0,0" Style="{StaticResource PetitSubtitleStyle}" Text="靠近掉落物自动交互拾取" />
+                        </StackPanel>
+                    </DockPanel>
+
+                    <Rectangle Style="{StaticResource PetitDottedDividerStyle}" />
+
+                    <Grid Margin="0,6">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
-                        <StackPanel Margin="0,0,16,0">
-                            <TextBlock FontWeight="Medium" Text="识别物品名称并记录日志" />
-                            <TextBlock Margin="0,3,0,0" FontSize="12" TextWrapping="Wrap"
-                                       Foreground="{DynamicResource TextFillColorTertiaryBrush}"
-                                       Text="默认关闭。拾取时后台识别附近的物品名称，仅用于日志；未识别到名称时仍正常拾取。" />
+                        <StackPanel VerticalAlignment="Center" ToolTip="拾取时后台识别物品名称并写入日志，不影响拾取速度">
+                            <TextBlock FontWeight="SemiBold" Text="物品名称日志" />
+                            <TextBlock Margin="0,2,0,0" Style="{StaticResource PetitSubtitleStyle}" Text="后台识别物品名并记录" />
                         </StackPanel>
-                        <ui:ToggleSwitch Grid.Column="1" Margin="0,0,8,0" VerticalAlignment="Center"
-                                         AutomationProperties.Name="识别物品名称并记录日志"
-                                         IsChecked="{Binding ItemNameRecognitionEnabled, Mode=TwoWay}" />
+                        <ui:ToggleSwitch Grid.Column="1" IsChecked="{Binding ItemNameRecognitionEnabled, Mode=TwoWay}" />
                     </Grid>
 
-                    <Grid Margin="16">
+                    <Rectangle Style="{StaticResource PetitDottedDividerStyle}" />
+
+                    <Grid Margin="0,6">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
-                        <StackPanel Margin="0,0,16,0">
-                            <TextBlock FontWeight="Medium" Text="视觉极速预筛选 (跳过空帧)" />
-                            <TextBlock Margin="0,3,0,0" FontSize="12" TextWrapping="Wrap"
-                                       Foreground="{DynamicResource TextFillColorTertiaryBrush}"
-                                       Text="默认开启。在进行重量级识别前快速检测画面中是否存在交互提示；若遇特殊复杂场景可关闭以直通 OCR 识别。" />
+                        <StackPanel VerticalAlignment="Center" ToolTip="先快速跳过无交互提示的空帧，特殊场景可关闭以直通 OCR">
+                            <TextBlock FontWeight="SemiBold" Text="极速预筛选" />
+                            <TextBlock Margin="0,2,0,0" Style="{StaticResource PetitSubtitleStyle}" Text="跳过空帧降低 CPU 占用" />
                         </StackPanel>
-                        <ui:ToggleSwitch Grid.Column="1" Margin="0,0,8,0" VerticalAlignment="Center"
-                                         AutomationProperties.Name="视觉极速预筛选"
-                                         IsChecked="{Binding FastPrescreenEnabled, Mode=TwoWay}" />
+                        <ui:ToggleSwitch Grid.Column="1" IsChecked="{Binding FastPrescreenEnabled, Mode=TwoWay}" />
                     </Grid>
 
-                    <Separator Margin="-18,0" BorderThickness="0,1,0,0" />
+                    <Rectangle Style="{StaticResource PetitDottedDividerStyle}" />
 
-                    <!-- 文字识别引擎选择 -->
-                    <Grid Margin="16">
-                        <Grid.RowDefinitions>
-                            <RowDefinition Height="Auto" />
-                            <RowDefinition Height="Auto" />
-                        </Grid.RowDefinitions>
+                    <Grid Margin="0,6">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
-                        <TextBlock Grid.Row="0"
-                                   Grid.Column="0"
-                                   FontWeight="Medium"
-                                   Text="选择自动拾取文字识别引擎" />
-                        <TextBlock Grid.Row="1"
-                                   Grid.Column="0"
-                                   Margin="0,3,0,0"
-                                   FontSize="12"
-                                   Foreground="{DynamicResource TextFillColorTertiaryBrush}"
-                                   Text="DirectML 支持硬件 GPU 加速，推荐使用；带*的引擎在当前环境下不可用" />
-                        <ComboBox Grid.Row="0"
-                                  Grid.RowSpan="2"
-                                  Grid.Column="1"
-                                  Width="130"
-                                  Margin="0,0,8,0"
+                        <StackPanel VerticalAlignment="Center" ToolTip="推荐 DirectML GPU 加速，带星号引擎当前不可用">
+                            <TextBlock FontWeight="SemiBold" Text="识别引擎" />
+                            <TextBlock Margin="0,2,0,0" Style="{StaticResource PetitSubtitleStyle}" Text="推荐使用 DirectML 加速" />
+                        </StackPanel>
+                        <ComboBox Grid.Column="1"
+                                  Width="140"
                                   ItemsSource="{Binding AvailableOcrEngines}"
                                   SelectedItem="{Binding SelectedOcrEngine, Mode=TwoWay}" />
                     </Grid>
 
-                    <Separator Margin="-18,0" BorderThickness="0,1,0,0" />
+                    <Rectangle Style="{StaticResource PetitDottedDividerStyle}" />
 
-                    <!-- 拾取冷却与间隔 -->
-                    <Grid Margin="16">
-                        <Grid.RowDefinitions>
-                            <RowDefinition Height="Auto" />
-                            <RowDefinition Height="Auto" />
-                        </Grid.RowDefinitions>
+                    <Grid Margin="0,6">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
-                        <TextBlock Grid.Row="0"
-                                   Grid.Column="0"
-                                   FontWeight="Medium"
-                                   Text="拾取冷却间隔 (毫秒)" />
-                        <TextBlock Grid.Row="1"
-                                   Grid.Column="0"
-                                   Margin="0,3,0,0"
-                                   FontSize="12"
-                                   Foreground="{DynamicResource TextFillColorTertiaryBrush}"
-                                   Text="两次自动拾取触发之间的最小时间间隔，推荐 30~80 毫秒" />
-                        <ui:TextBox Grid.Row="0"
-                                    Grid.RowSpan="2"
-                                    Grid.Column="1"
-                                    Width="100"
-                                    Margin="0,0,8,0"
+                        <StackPanel VerticalAlignment="Center" ToolTip="两次拾取之间的最小间隔，推荐 30-80ms">
+                            <TextBlock FontWeight="SemiBold" Text="触发冷却" />
+                            <TextBlock Margin="0,2,0,0" Style="{StaticResource PetitSubtitleStyle}" Text="单位毫秒，推荐 30-80" />
+                        </StackPanel>
+                        <ui:TextBox Grid.Column="1"
+                                    Width="96"
                                     Text="{Binding CooldownMs, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
                     </Grid>
 
-                    <Separator Margin="-18,0" BorderThickness="0,1,0,0" />
+                    <Rectangle Style="{StaticResource PetitDottedDividerStyle}" />
 
-                    <!-- 按键按下持续时长 -->
-                    <Grid Margin="16">
-                        <Grid.RowDefinitions>
-                            <RowDefinition Height="Auto" />
-                            <RowDefinition Height="Auto" />
-                        </Grid.RowDefinitions>
+                    <Grid Margin="0,6">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
-                        <TextBlock Grid.Row="0"
-                                   Grid.Column="0"
-                                   FontWeight="Medium"
-                                   Text="按键按下持续时长 (毫秒)" />
-                        <TextBlock Grid.Row="1"
-                                   Grid.Column="0"
-                                   Margin="0,3,0,0"
-                                   FontSize="12"
-                                   Foreground="{DynamicResource TextFillColorTertiaryBrush}"
-                                   Text="模拟硬件按键按下到松开的保持时长，推荐 30~50 毫秒" />
-                        <ui:TextBox Grid.Row="0"
-                                    Grid.RowSpan="2"
-                                    Grid.Column="1"
-                                    Width="100"
-                                    Margin="0,0,8,0"
+                        <StackPanel VerticalAlignment="Center" ToolTip="模拟硬件按键按下保持时长，推荐 30-50ms">
+                            <TextBlock FontWeight="SemiBold" Text="按键时长" />
+                            <TextBlock Margin="0,2,0,0" Style="{StaticResource PetitSubtitleStyle}" Text="单位毫秒，推荐 30-50" />
+                        </StackPanel>
+                        <ui:TextBox Grid.Column="1"
+                                    Width="96"
                                     Text="{Binding PressDurationMs, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
                     </Grid>
 
-                    <Separator Margin="-18,0" BorderThickness="0,1,0,0" />
+                    <Rectangle Style="{StaticResource PetitDottedDividerStyle}" />
 
-                    <!-- 自定义拾取按键 -->
-                    <Grid Margin="16">
-                        <Grid.RowDefinitions>
-                            <RowDefinition Height="Auto" />
-                            <RowDefinition Height="Auto" />
-                        </Grid.RowDefinitions>
+                    <Grid Margin="0,6">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
-                        <TextBlock Grid.Row="0"
-                                   Grid.Column="0"
-                                   FontWeight="Medium"
-                                   Text="自定义拾取按键" />
-                        <TextBlock Grid.Row="1"
-                                   Grid.Column="0"
-                                   Margin="0,3,0,0"
-                                   FontSize="12"
-                                   Foreground="{DynamicResource TextFillColorTertiaryBrush}"
-                                   Text="默认为 F，自带了 E 和 G 按键，需要改成其他键的请阅读文档" />
-                        <ComboBox Grid.Row="0"
-                                  Grid.RowSpan="2"
-                                  Grid.Column="1"
-                                  Width="88"
-                                  Margin="0,0,8,0"
+                        <StackPanel VerticalAlignment="Center" ToolTip="游戏内交互拾取按键，默认 F">
+                            <TextBlock FontWeight="SemiBold" Text="拾取按键" />
+                            <TextBlock Margin="0,2,0,0" Style="{StaticResource PetitSubtitleStyle}" Text="默认 F，可选 E / G" />
+                        </StackPanel>
+                        <ComboBox Grid.Column="1"
+                                  Width="96"
                                   ItemsSource="{Binding AvailablePickKeys}"
                                   SelectedItem="{Binding SelectedPickKey, Mode=TwoWay}" />
                     </Grid>
+                </StackPanel>
+            </Border>
 
-                    <Separator Margin="-18,0" BorderThickness="0,1,0,0" />
+            <!-- 区块 2：黑白名单过滤 -->
+            <Border Style="{StaticResource PetitCardStyle}">
+                <StackPanel>
+                    <TextBlock Margin="0,0,0,10" Style="{StaticResource PetitSectionTitleStyle}" Text="关键词过滤" />
 
-                    <!-- OCR 识别白名单 (触发词) -->
-                    <Grid Margin="16">
-                        <Grid.RowDefinitions>
-                            <RowDefinition Height="Auto" />
-                            <RowDefinition Height="Auto" />
-                            <RowDefinition Height="Auto" />
-                        </Grid.RowDefinitions>
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-                        <TextBlock Grid.Row="0"
-                                   Grid.Column="0"
-                                   FontWeight="Medium"
-                                   Text="OCR 识别白名单 (触发词)" />
-                        <TextBlock Grid.Row="1"
-                                   Grid.Column="0"
-                                   Margin="0,3,0,0"
-                                   FontSize="12"
-                                   Foreground="{DynamicResource TextFillColorTertiaryBrush}"
-                                   Text="画面识别到的文本包含白名单关键词时触发拾取，默认为：拾取" />
-                        <StackPanel Grid.Row="0"
-                                    Grid.RowSpan="2"
-                                    Grid.Column="1"
-                                    Margin="0,0,8,0"
-                                    Orientation="Horizontal"
-                                    VerticalAlignment="Center">
-                            <ui:TextBox Width="140"
-                                        PlaceholderText="添加白名单关键词..."
+                    <!-- 白名单 -->
+                    <DockPanel Margin="0,4,0,8">
+                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                            <ui:TextBox Width="150"
+                                        PlaceholderText="添加触发词"
                                         Text="{Binding NewWhitelistKeyword, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
                             <ui:Button Margin="8,0,0,0"
+                                       Command="{Binding AddWhitelistKeywordCommand}"
                                        Content="添加"
-                                       Command="{Binding AddWhitelistKeywordCommand}" />
+                                       Style="{StaticResource PetitPrimaryPillButtonStyle}" />
                         </StackPanel>
-                        <ItemsControl Grid.Row="2"
-                                      Grid.Column="0"
-                                      Grid.ColumnSpan="2"
-                                      Margin="0,12,0,0"
-                                      ItemsSource="{Binding WhitelistKeywords}">
-                            <ItemsControl.ItemsPanel>
-                                <ItemsPanelTemplate>
-                                    <WrapPanel Orientation="Horizontal" />
-                                </ItemsPanelTemplate>
-                            </ItemsControl.ItemsPanel>
-                            <ItemsControl.ItemTemplate>
-                                <DataTemplate>
-                                    <Border Margin="0,0,8,8"
-                                            Background="{DynamicResource ControlFillColorDefaultBrush}"
-                                            BorderBrush="{DynamicResource ControlElevationBorderBrush}"
-                                            BorderThickness="1"
-                                            CornerRadius="4"
-                                            Padding="8,3,4,3">
-                                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                            <TextBlock VerticalAlignment="Center"
-                                                       FontSize="12"
-                                                       Text="{Binding}" />
-                                            <ui:Button Margin="6,0,0,0"
-                                                       Padding="2"
-                                                       Appearance="Transparent"
-                                                       BorderThickness="0"
-                                                       Command="{Binding DataContext.RemoveWhitelistKeywordCommand, RelativeSource={RelativeSource AncestorType=Page}}"
-                                                       CommandParameter="{Binding}">
-                                                <ui:SymbolIcon Symbol="Dismiss16" FontSize="11" />
-                                            </ui:Button>
-                                        </StackPanel>
-                                    </Border>
-                                </DataTemplate>
-                            </ItemsControl.ItemTemplate>
-                        </ItemsControl>
-                    </Grid>
+                        <StackPanel VerticalAlignment="Center" ToolTip="画面包含白名单关键词时触发拾取">
+                            <TextBlock FontWeight="SemiBold" Text="触发白名单" />
+                            <TextBlock Margin="0,2,0,0" Style="{StaticResource PetitSubtitleStyle}" Text="命中以下词条自动拾取" />
+                        </StackPanel>
+                    </DockPanel>
 
-                    <Separator Margin="-18,0" BorderThickness="0,1,0,0" />
+                    <ItemsControl Margin="0,0,0,8" ItemsSource="{Binding WhitelistKeywords}">
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <WrapPanel Orientation="Horizontal" />
+                            </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Border Margin="0,0,8,6"
+                                        Padding="10,4,6,4"
+                                        Background="{DynamicResource PetitTintPlantBrush}"
+                                        BorderBrush="{DynamicResource PetitBorderBrush}"
+                                        BorderThickness="1"
+                                        CornerRadius="12">
+                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                        <TextBlock VerticalAlignment="Center" FontSize="12" Text="{Binding}" />
+                                        <ui:Button Margin="6,0,0,0"
+                                                   Padding="2"
+                                                   Appearance="Transparent"
+                                                   BorderThickness="0"
+                                                   Command="{Binding DataContext.RemoveWhitelistKeywordCommand, RelativeSource={RelativeSource AncestorType=Page}}"
+                                                   CommandParameter="{Binding}">
+                                            <ui:SymbolIcon FontSize="11" Symbol="Dismiss16" />
+                                        </ui:Button>
+                                    </StackPanel>
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
 
-                    <!-- OCR 识别黑名单 (忽略词) -->
-                    <Grid Margin="16">
-                        <Grid.RowDefinitions>
-                            <RowDefinition Height="Auto" />
-                            <RowDefinition Height="Auto" />
-                            <RowDefinition Height="Auto" />
-                        </Grid.RowDefinitions>
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-                        <TextBlock Grid.Row="0"
-                                   Grid.Column="0"
-                                   FontWeight="Medium"
-                                   Text="OCR 识别黑名单 (忽略词)" />
-                        <TextBlock Grid.Row="1"
-                                   Grid.Column="0"
-                                   Margin="0,3,0,0"
-                                   FontSize="12"
-                                   Foreground="{DynamicResource TextFillColorTertiaryBrush}"
-                                   Text="画面识别到的文本包含黑名单关键词时将直接忽略不拾取，默认为：拾取雪球" />
-                        <StackPanel Grid.Row="0"
-                                    Grid.RowSpan="2"
-                                    Grid.Column="1"
-                                    Margin="0,0,8,0"
-                                    Orientation="Horizontal"
-                                    VerticalAlignment="Center">
-                            <ui:TextBox Width="140"
-                                        PlaceholderText="添加黑名单关键词..."
+                    <Rectangle Style="{StaticResource PetitDottedDividerStyle}" />
+
+                    <!-- 黑名单 -->
+                    <DockPanel Margin="0,4,0,8">
+                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                            <ui:TextBox Width="150"
+                                        PlaceholderText="添加忽略词"
                                         Text="{Binding NewBlacklistKeyword, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
                             <ui:Button Margin="8,0,0,0"
+                                       Command="{Binding AddBlacklistKeywordCommand}"
                                        Content="添加"
-                                       Command="{Binding AddBlacklistKeywordCommand}" />
+                                       Style="{StaticResource PetitSecondaryPillButtonStyle}" />
                         </StackPanel>
-                        <ItemsControl Grid.Row="2"
-                                      Grid.Column="0"
-                                      Grid.ColumnSpan="2"
-                                      Margin="0,12,0,0"
-                                      ItemsSource="{Binding BlacklistKeywords}">
-                            <ItemsControl.ItemsPanel>
-                                <ItemsPanelTemplate>
-                                    <WrapPanel Orientation="Horizontal" />
-                                </ItemsPanelTemplate>
-                            </ItemsControl.ItemsPanel>
-                            <ItemsControl.ItemTemplate>
-                                <DataTemplate>
-                                    <Border Margin="0,0,8,8"
-                                            Background="{DynamicResource ControlFillColorDefaultBrush}"
-                                            BorderBrush="{DynamicResource ControlElevationBorderBrush}"
-                                            BorderThickness="1"
-                                            CornerRadius="4"
-                                            Padding="8,3,4,3">
-                                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                            <TextBlock VerticalAlignment="Center"
-                                                       FontSize="12"
-                                                       Text="{Binding}" />
-                                            <ui:Button Margin="6,0,0,0"
-                                                       Padding="2"
-                                                       Appearance="Transparent"
-                                                       BorderThickness="0"
-                                                       Command="{Binding DataContext.RemoveBlacklistKeywordCommand, RelativeSource={RelativeSource AncestorType=Page}}"
-                                                       CommandParameter="{Binding}">
-                                                <ui:SymbolIcon Symbol="Dismiss16" FontSize="11" />
-                                            </ui:Button>
-                                        </StackPanel>
-                                    </Border>
-                                </DataTemplate>
-                            </ItemsControl.ItemTemplate>
-                        </ItemsControl>
-                    </Grid>
-                </StackPanel>
-            </ui:CardExpander>
+                        <StackPanel VerticalAlignment="Center" ToolTip="画面包含黑名单关键词时直接忽略不拾取">
+                            <TextBlock FontWeight="SemiBold" Text="忽略黑名单" />
+                            <TextBlock Margin="0,2,0,0" Style="{StaticResource PetitSubtitleStyle}" Text="命中以下词条跳过拾取" />
+                        </StackPanel>
+                    </DockPanel>
 
+                    <ItemsControl ItemsSource="{Binding BlacklistKeywords}">
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <WrapPanel Orientation="Horizontal" />
+                            </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Border Margin="0,0,8,6"
+                                        Padding="10,4,6,4"
+                                        Background="{DynamicResource PetitTintCoralBrush}"
+                                        BorderBrush="{DynamicResource PetitBorderBrush}"
+                                        BorderThickness="1"
+                                        CornerRadius="12">
+                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                        <TextBlock VerticalAlignment="Center" FontSize="12" Text="{Binding}" />
+                                        <ui:Button Margin="6,0,0,0"
+                                                   Padding="2"
+                                                   Appearance="Transparent"
+                                                   BorderThickness="0"
+                                                   Command="{Binding DataContext.RemoveBlacklistKeywordCommand, RelativeSource={RelativeSource AncestorType=Page}}"
+                                                   CommandParameter="{Binding}">
+                                            <ui:SymbolIcon FontSize="11" Symbol="Dismiss16" />
+                                        </ui:Button>
+                                    </StackPanel>
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </StackPanel>
+            </Border>
         </StackPanel>
     </ScrollViewer>
 </Page>

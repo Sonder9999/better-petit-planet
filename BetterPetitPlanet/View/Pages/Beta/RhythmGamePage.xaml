@@ -130,7 +130,7 @@
                                 <StackPanel Margin="0,0,10,0">
                                     <TextBlock FontSize="13" FontWeight="Medium" Text="进程级音频隔离" />
                                     <TextBlock FontSize="11" Foreground="{DynamicResource TextFillColorTertiaryBrush}"
-                                               Text="仅采集游戏进程音频，屏蔽其他软件声音；不支持时自动降级系统回环" TextWrapping="Wrap" />
+                                               Text="仅采集游戏音频，自动降级系统回环" ToolTip="仅采集游戏进程音频，屏蔽其他软件声音；不支持时自动降级系统回环" TextWrapping="Wrap" />
                                 </StackPanel>
                                 <ui:ToggleSwitch Grid.Column="1" VerticalAlignment="Center"
                                                  IsEnabled="{Binding CanStart}"
@@ -145,7 +145,7 @@
                                 <StackPanel Margin="0,0,10,0">
                                     <TextBlock FontSize="13" FontWeight="Medium" Text="首拍回放补救" />
                                     <TextBlock FontSize="11" Foreground="{DynamicResource TextFillColorTertiaryBrush}"
-                                               Text="从起始锚点回扫姿态缓存，补回横幅淡入期漏检的首拍" TextWrapping="Wrap" />
+                                               Text="自动回扫补回淡入期首拍" ToolTip="从起始锚点回扫姿态缓存，补回横幅淡入期漏检的首拍" TextWrapping="Wrap" />
                                 </StackPanel>
                                 <ui:ToggleSwitch Grid.Column="1" VerticalAlignment="Center"
                                                  IsChecked="{Binding FirstBeatRecoveryEnabled, Mode=TwoWay}" />
@@ -180,10 +180,10 @@
                             </Grid>
                             <TextBlock Margin="0,0,0,6" FontSize="12" TextWrapping="Wrap"
                                        Foreground="{DynamicResource TextFillColorSecondaryBrush}"
-                                       Text="已知限制：简单/普通难度表现较稳；困难等高难度密集连拍（如短间隔连续同键）的识别与判定精度目前支持仍不够理想。" />
+                                       Text="简单与普通难度稳定，高难密集连拍持续优化" />
                             <TextBlock FontSize="12" TextWrapping="Wrap"
                                        Foreground="{DynamicResource TextFillColorTertiaryBrush}"
-                                       Text="后续待办：单曲识别（基于前几个音节与旋律特征自动识别曲目及难度，匹配专属节奏参数）。" />
+                                       Text="后续支持单曲自动识别与参数匹配" />
                         </StackPanel>
                     </Border>
                 </StackPanel>
@@ -196,7 +196,7 @@
                                 <TextBlock FontSize="13.5" FontWeight="SemiBold" Text="场景 ROI 实时采样" />
                                 <TextBlock HorizontalAlignment="Right" FontSize="11"
                                            Foreground="{DynamicResource TextFillColorTertiaryBrush}"
-                                           Text="底部按钮区域匹配 + 领舞横幅 / Sobel 姿态" />
+                                           Text="按钮匹配与姿态识别" />
                             </Grid>
                             <Border Height="88" CornerRadius="6"
                                     Background="{DynamicResource ControlFillColorSecondaryBrush}"
@@ -207,7 +207,7 @@
                                     <TextBlock HorizontalAlignment="Center" VerticalAlignment="Center"
                                                FontSize="12"
                                                Foreground="{DynamicResource TextFillColorTertiaryBrush}"
-                                               Text="开始监听并切回游戏窗口后，此处显示实时按钮区 ROI 画面">
+                                               Text="启动监听后显示实时按钮区画面">
                                         <TextBlock.Style>
                                             <Style TargetType="TextBlock">
                                                 <Setter Property="Visibility" Value="Visible" />
@@ -295,7 +295,7 @@
                         <TextBlock FontSize="13.5" FontWeight="SemiBold" Text="运行日志 (最近 12 条)" />
                         <TextBlock HorizontalAlignment="Right" FontSize="11"
                                    Foreground="{DynamicResource TextFillColorTertiaryBrush}"
-                                   Text="完整日志自动写入 data/logs/better_petit_planet.log" />
+                                   Text="日志写入 data/logs" />
                     </Grid>
                     <ItemsControl ItemsSource="{Binding RecentLogs}">
                         <ItemsControl.ItemTemplate>

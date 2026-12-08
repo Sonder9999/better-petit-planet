@@ -25,7 +25,7 @@
                     </StackPanel>
                     <TextBlock Margin="0,4,0,0" FontSize="12"
                                Foreground="{DynamicResource TextFillColorSecondaryBrush}"
-                               Text="已接入 tree_v1 / flower_v1 / general_v1 DirectML 模型，实时画框定位树木、矿石、三阶段花卉与农作物" />
+                               Text="实时定位树木、矿石、花卉与农作物" />
                 </StackPanel>
                 <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
                     <ui:Button Margin="0,0,8,0" Appearance="Primary"
@@ -66,7 +66,7 @@
                                     <TextBlock FontSize="14" FontWeight="SemiBold" Text="树木 / 摇果 / 挖矿控制" />
                                     <TextBlock Margin="0,2,0,0" FontSize="11.5"
                                                Foreground="{DynamicResource TextFillColorTertiaryBrush}"
-                                               Text="1 体力/挥 · 8 邻域十字步拾取 · 已砍去重表" />
+                                               Text="1 体力/挥 · 自动拾取去重" />
                                 </StackPanel>
                                 <Border HorizontalAlignment="Right" VerticalAlignment="Top"
                                         Padding="7,2" Background="{DynamicResource BppSkyTintBrush}" CornerRadius="4">
@@ -142,7 +142,7 @@
                                 <StackPanel Margin="0,0,8,0">
                                     <TextBlock FontSize="13" FontWeight="Medium" Text="农田 3×3 块 (丰硕纯种 / 奇异混种)" />
                                     <TextBlock FontSize="11" Foreground="{DynamicResource TextFillColorTertiaryBrush}"
-                                               Text="启用 F 采摘专属白名单，预留稻草人位 (4 块 35 格)" TextWrapping="Wrap" />
+                                               Text="专属白名单采摘与农田分区" TextWrapping="Wrap" />
                                 </StackPanel>
                                 <ui:ToggleSwitch Grid.Column="1" VerticalAlignment="Center"
                                                  IsChecked="{Binding CropHarvestWhitelistEnabled, Mode=TwoWay}" />

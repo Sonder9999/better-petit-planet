@@ -20,7 +20,7 @@
                 </WrapPanel>
                 <TextBlock Margin="0,4,0,0" FontSize="12"
                            Foreground="{DynamicResource TextFillColorSecondaryBrush}"
-                           Text="扫描后自动执行悬崖高程重建、海岸对齐与 PetitMaker 3D 岛屿预览"
+                           Text="高程重建与 PetitMaker 预览"
                            TextWrapping="Wrap" />
             </StackPanel>
 
@@ -99,7 +99,7 @@
                                        Text="高程图例 (Poisson 定向悬崖重建)" />
                             <TextBlock Margin="0,4,0,0" FontSize="11.5"
                                        Foreground="{DynamicResource TextFillColorSecondaryBrush}"
-                                       Text="■ Layer 3 顶层高地   ■ Layer 2 中层悬崖   ■ Layer 1 平原/海滩   ■ 42格农田   ■ 障碍/木码头空气墙"
+                                       Text="高地 / 悬崖 / 平原 / 农田 / 障碍图例"
                                        TextWrapping="Wrap" />
                         </StackPanel>
                     </Grid>
@@ -178,7 +178,7 @@
                             <TextBlock FontSize="14" FontWeight="SemiBold" Text="建模重建与 PetitMaker 导出" />
                             <TextBlock Margin="0,2,0,10" FontSize="11.5"
                                        Foreground="{DynamicResource TextFillColorTertiaryBrush}"
-                                       Text="输出 PetitMaker v3 存档并桥接本地预览" TextWrapping="Wrap" />
+                                       Text="输出 PetitMaker v3 存档" TextWrapping="Wrap" />
                             <StackPanel Margin="0,4,0,12">
                                 <TextBlock FontSize="12.5" FontWeight="Medium" Text="目标岛屿模板" />
                                 <ComboBox Margin="0,6,0,0" HorizontalAlignment="Stretch"
