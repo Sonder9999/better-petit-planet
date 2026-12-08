@@ -170,9 +170,9 @@
                                     <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
                                 <StackPanel Margin="0,0,10,0">
-                                    <TextBlock FontSize="13" FontWeight="Medium" Text="16×16 区块网格矫正与导出" />
+                                    <TextBlock FontSize="13" FontWeight="Medium" Text="{Binding ChunkGridOptionTitle}" />
                                     <TextBlock FontSize="11" Foreground="{DynamicResource TextFillColorTertiaryBrush}"
-                                               Text="生成区块图与 PetitMaker v3 存档" TextWrapping="Wrap" />
+                                               Text="{Binding ChunkGridOptionDescription}" TextWrapping="Wrap" />
                                 </StackPanel>
                                 <ui:ToggleSwitch Grid.Column="1" VerticalAlignment="Center"
                                                  IsEnabled="{Binding CanStart}"
@@ -197,15 +197,17 @@
                                                IsEnabled="{Binding HasSquareOutput}"
                                                Command="{Binding SelectPreviewCommand}" CommandParameter="square"
                                                Content="正方形矫正" />
-                                    <ui:Button Margin="0,0,6,0" Padding="8,4" FontSize="11.5"
+                                    <ui:Button Padding="8,4" FontSize="11.5"
                                                IsEnabled="{Binding HasStitchedOutput}"
                                                Command="{Binding SelectPreviewCommand}" CommandParameter="stitched"
                                                Content="拼接原图" />
-                                    <ui:Button Margin="0,0,6,0" Padding="8,4" FontSize="11.5"
+                                    <ui:Button Margin="6,0,0,0" Padding="8,4" FontSize="11.5"
+                                               Visibility="{Binding IsDevTerrainExportEnabled, Converter={StaticResource BooleanToVisibilityConverter}}"
                                                IsEnabled="{Binding HasTerrainOutput}"
                                                Command="{Binding SelectPreviewCommand}" CommandParameter="terrain"
                                                Content="2.5D 地形" />
-                                    <ui:Button Padding="8,4" FontSize="11.5"
+                                    <ui:Button Margin="6,0,0,0" Padding="8,4" FontSize="11.5"
+                                               Visibility="{Binding IsDevTerrainExportEnabled, Converter={StaticResource BooleanToVisibilityConverter}}"
                                                IsEnabled="{Binding HasComparisonOutput}"
                                                Command="{Binding SelectPreviewCommand}" CommandParameter="comparison"
                                                Content="网格对比" />
@@ -289,15 +291,17 @@
                             </Border>
 
                             <StackPanel Margin="0,10,0,0" HorizontalAlignment="Right" Orientation="Horizontal">
-                                <ui:Button Margin="0,0,6,0" Padding="10,4" FontSize="11.5"
+                                <ui:Button Padding="10,4" FontSize="11.5"
                                            IsEnabled="{Binding HasStitchedOutput}"
                                            Command="{Binding OpenStitchedImageCommand}"
                                            Content="打开原图" />
-                                <ui:Button Margin="0,0,6,0" Padding="10,4" FontSize="11.5"
+                                <ui:Button Margin="6,0,0,0" Padding="10,4" FontSize="11.5"
+                                           Visibility="{Binding IsDevTerrainExportEnabled, Converter={StaticResource BooleanToVisibilityConverter}}"
                                            IsEnabled="{Binding HasPetitMakerOutput}"
                                            Command="{Binding OpenPetitMakerSaveCommand}"
                                            Content="PetitMaker JSON" />
-                                <ui:Button Padding="10,4" FontSize="11.5"
+                                <ui:Button Margin="6,0,0,0" Padding="10,4" FontSize="11.5"
+                                           Visibility="{Binding IsDevTerrainExportEnabled, Converter={StaticResource BooleanToVisibilityConverter}}"
                                            Command="{Binding OpenPetitMakerWebCommand}"
                                            Content="谷地工坊预览"
                                            Icon="{ui:SymbolIcon Open24}"

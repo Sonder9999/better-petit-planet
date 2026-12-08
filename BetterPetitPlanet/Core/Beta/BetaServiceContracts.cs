@@ -19,7 +19,7 @@ public interface IRhythmGameService : IBetaModuleService
     void RequestStop(long deadlineMs);
 }
 
-// 2. 全岛地图扫描 (M-大地图 S 型采集、2D 全局平差拼接、16×16 区块网格与 PetitMaker v3 导出)
+// 2. 全岛地图扫描 (M-大地图 S 型采集、2D 全局平差拼接、16×16 区块正方形矫正)
 public interface IMapScannerService : IBetaModuleService
 {
     string ResolutionPreset { get; set; }
@@ -28,6 +28,7 @@ public interface IMapScannerService : IBetaModuleService
     int PostMoveSettleMs { get; set; }
     int TargetZoomClicks { get; set; }
     bool EnableChunkGridRectification { get; set; }
+    bool IsDevTerrainExportEnabled { get; }
     string OutputDirectoryPath { get; }
     string CapturesDirectoryPath { get; }
     MapScannerSnapshot CurrentSnapshot { get; }

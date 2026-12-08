@@ -131,7 +131,7 @@ public sealed class MapScannerIntegrationTest(ITestOutputHelper output)
 
         try
         {
-            var pipeline = new MapScannerPipeline(new MapScannerOptions());
+            var pipeline = new MapScannerPipeline(new MapScannerOptions { ExportTerrainAndPetitMaker = true });
             var stagesSeen = new List<MapScannerStage>();
             var report = await pipeline.StitchCapturesAsync(
                 Real2KCapturesDir,
@@ -200,6 +200,14 @@ public sealed class MapScannerIntegrationTest(ITestOutputHelper output)
             Assert.True(report.MedianResidualPx < 2.0, $"Median residual too high: {report.MedianResidualPx}");
             Assert.NotNull(report.ChunkGrid);
             Assert.True(File.Exists(report.SquareStitchedPath!));
+            Assert.Null(report.TerrainPreviewPath);
+            Assert.Null(report.TerrainJsonPath);
+            Assert.Null(report.GridComparisonPath);
+            Assert.Null(report.PetitMakerSavePath);
+            Assert.False(File.Exists(Path.Combine(outDir, "live_petitmaker_save.json")));
+            Assert.False(File.Exists(Path.Combine(outDir, "live_terrain_preview.png")));
+            Assert.False(File.Exists(Path.Combine(outDir, "live_terrain_model.json")));
+            Assert.False(File.Exists(Path.Combine(outDir, "live_grid_comparison.png")));
         }
         finally
         {

@@ -185,9 +185,12 @@ public sealed class MapScannerService : IMapScannerService
             if (_configService.Config.MapScanner.EnableChunkGridRectification == value) return;
             _configService.Config.MapScanner.EnableChunkGridRectification = value;
             _configService.Save();
-            RecordLog("Info", $"16×16 区块网格矫正与 PetitMaker 导出: {(value ? "已开启" : "已关闭")}");
+            string label = IsDevTerrainExportEnabled ? "16×16 区块网格矫正与 PetitMaker 导出" : "16×16 区块正方形矫正";
+            RecordLog("Info", $"{label}: {(value ? "已开启" : "已关闭")}");
         }
     }
+
+    public bool IsDevTerrainExportEnabled => IsDevCacheFusionEnabled();
 
     private static bool IsDevCacheFusionEnabled() =>
         string.Equals(Environment.GetEnvironmentVariable("BPP_DEV_CACHE_FUSION"), "1", StringComparison.Ordinal);
@@ -415,6 +418,7 @@ public sealed class MapScannerService : IMapScannerService
         GridCellPx = cfg.GridCellPx,
         EnableChunkGridRectification = cfg.EnableChunkGridRectification,
         UseGameCacheTerrainFusion = IsDevCacheFusionEnabled(),
+        ExportTerrainAndPetitMaker = IsDevCacheFusionEnabled(),
         GameExecutablePath = _configService.Config.General.GameExecutablePath,
         CacheSnapshotDirectory = Path.Combine(AppContext.BaseDirectory, "data", "map_scanner", "cache_snapshot"),
     };
@@ -440,6 +444,7 @@ public sealed class MapScannerService : IMapScannerService
 
     private MapScannerSnapshot CreateIdleSnapshot()
     {
+        bool devExport = IsDevTerrainExportEnabled;
         string stitched = Path.Combine(OutputDirectoryPath, "live_stitched.png");
         string square = Path.Combine(OutputDirectoryPath, "live_stitched_square.png");
         string preview = Path.Combine(OutputDirectoryPath, "live_terrain_preview.png");
@@ -463,9 +468,9 @@ public sealed class MapScannerService : IMapScannerService
             ActiveCapturesDirectory: Directory.Exists(CapturesDirectoryPath) ? CapturesDirectoryPath : null,
             StitchedImagePath: File.Exists(stitched) ? stitched : null,
             SquareStitchedPath: File.Exists(square) ? square : null,
-            TerrainPreviewPath: File.Exists(preview) ? preview : null,
-            GridComparisonPath: File.Exists(comparison) ? comparison : null,
-            PetitMakerSavePath: File.Exists(pmSave) ? pmSave : null,
+            TerrainPreviewPath: devExport && File.Exists(preview) ? preview : null,
+            GridComparisonPath: devExport && File.Exists(comparison) ? comparison : null,
+            PetitMakerSavePath: devExport && File.Exists(pmSave) ? pmSave : null,
             LivePreviewPng: null,
             RecentLogs: ["日志将同步写入 data/logs/better_petit_planet.log"]);
     }

@@ -60,12 +60,17 @@ public partial class MapScannerPageViewModel : ObservableObject
     public string RunningBadgeText => IsRunning ? StageText : "已就绪";
     public bool CanStart => !IsRunning;
     public bool CanStop => IsRunning;
+    public bool IsDevTerrainExportEnabled => _service.IsDevTerrainExportEnabled;
+    public string ChunkGridOptionTitle => IsDevTerrainExportEnabled ? "16×16 区块网格矫正与导出" : "16×16 区块正方形矫正";
+    public string ChunkGridOptionDescription => IsDevTerrainExportEnabled
+        ? "生成正方形矫正图与 PetitMaker v3 存档"
+        : "按 16×16 区域负荷网格将拼接图矫正为标准正方形";
     public bool HasPreviewImage => PreviewImage is not null;
     public bool HasStitchedOutput => !string.IsNullOrEmpty(StitchedImagePath) && File.Exists(StitchedImagePath);
     public bool HasSquareOutput => !string.IsNullOrEmpty(SquareStitchedPath) && File.Exists(SquareStitchedPath);
-    public bool HasTerrainOutput => !string.IsNullOrEmpty(TerrainPreviewPath) && File.Exists(TerrainPreviewPath);
-    public bool HasComparisonOutput => !string.IsNullOrEmpty(GridComparisonPath) && File.Exists(GridComparisonPath);
-    public bool HasPetitMakerOutput => !string.IsNullOrEmpty(PetitMakerSavePath) && File.Exists(PetitMakerSavePath);
+    public bool HasTerrainOutput => IsDevTerrainExportEnabled && !string.IsNullOrEmpty(TerrainPreviewPath) && File.Exists(TerrainPreviewPath);
+    public bool HasComparisonOutput => IsDevTerrainExportEnabled && !string.IsNullOrEmpty(GridComparisonPath) && File.Exists(GridComparisonPath);
+    public bool HasPetitMakerOutput => IsDevTerrainExportEnabled && !string.IsNullOrEmpty(PetitMakerSavePath) && File.Exists(PetitMakerSavePath);
 
     public MapScannerPageViewModel(IMapScannerService service)
     {

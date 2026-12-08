@@ -267,11 +267,14 @@ public sealed partial class MapScannerPipeline
                 chunkGrid = MapChunkGridDetector.DetectChunkGrid(stitched, logger: _logger);
             }
 
-            TerrainModel model;
-            Mat preview;
+            bool exportTerrainAndPetitMaker = _options.ExportTerrainAndPetitMaker || _options.UseGameCacheTerrainFusion;
+            TerrainModel? model = null;
+            Mat? preview = null;
             string? squarePath = null;
             string? comparisonPath = null;
             string? petitmakerPath = null;
+            string? previewPath = null;
+            string? modelPath = null;
             var notes = new List<string>
             {
                 "anchor=bottom-left",
@@ -285,8 +288,10 @@ public sealed partial class MapScannerPipeline
             {
                 const int rectCellPx = 32;
                 onProgress?.Invoke(new MapScannerProgressUpdate(
-                    MapScannerStage.ModelingTerrain, 88,
-                    $"已识别 {chunkGrid.ChunksX}×{chunkGrid.ChunksY} 区块网格，正在构建 2.5D 高程模型...",
+                    exportTerrainAndPetitMaker ? MapScannerStage.ModelingTerrain : MapScannerStage.RectifyingGrid, 88,
+                    exportTerrainAndPetitMaker
+                        ? $"已识别 {chunkGrid.ChunksX}×{chunkGrid.ChunksY} 区块网格，正在构建 2.5D 高程模型..."
+                        : $"已识别 {chunkGrid.ChunksX}×{chunkGrid.ChunksY} 区块网格，正在生成正方形矫正图...",
                     CapturedTiles: tileCount));
 
                 var (squareBgr, squareValid, gridLineMask) = MapChunkGridDetector.RectifyToSquareChunks(
@@ -295,35 +300,45 @@ public sealed partial class MapScannerPipeline
                 using (squareValid)
                 using (gridLineMask)
                 {
-                    TerrainModel? fusedModel = TryBuildGameCacheTerrainModel(rectCellPx, onProgress, tileCount, notes);
-                    model = fusedModel ?? MapTerrainModeler.BuildTerrainModel(
-                        squareBgr, cellPx: rectCellPx, validMask: squareValid,
-                        excludeMask: gridLineMask, smoothIsolated: true);
-                    preview = MapTerrainModeler.RenderModelPreview(model, scale: 8, chunkSize: MapChunkGridDetector.ChunkSize);
-                    using var comparison = PetitMakerExporter.RenderGridComparison(
-                        squareBgr, model, chunkSize: MapChunkGridDetector.ChunkSize, previewScale: 6);
-                    var pmSave = PetitMakerExporter.ExportPetitMakerSave(model, chunkGrid: chunkGrid);
-
-                    onProgress?.Invoke(new MapScannerProgressUpdate(
-                        MapScannerStage.Exporting, 94, "正在写出拼接图、2.5D 地形图与 PetitMaker v3 JSON...",
-                        CapturedTiles: tileCount));
-
                     squarePath = Path.Combine(outputDir, "live_stitched_square.png");
-                    comparisonPath = Path.Combine(outputDir, "live_grid_comparison.png");
-                    petitmakerPath = Path.Combine(outputDir, "live_petitmaker_save.json");
-
                     if (!Cv2.ImWrite(squarePath, squareBgr))
                         throw new IOException($"无法保存输出图像: {squarePath}");
-                    if (!Cv2.ImWrite(comparisonPath, comparison))
-                        throw new IOException($"无法保存输出图像: {comparisonPath}");
-                    File.WriteAllText(petitmakerPath, JsonConvert.SerializeObject(pmSave, Formatting.Indented));
+
+                    if (exportTerrainAndPetitMaker)
+                    {
+                        TerrainModel? fusedModel = TryBuildGameCacheTerrainModel(rectCellPx, onProgress, tileCount, notes);
+                        model = fusedModel ?? MapTerrainModeler.BuildTerrainModel(
+                            squareBgr, cellPx: rectCellPx, validMask: squareValid,
+                            excludeMask: gridLineMask, smoothIsolated: true);
+                        preview = MapTerrainModeler.RenderModelPreview(model, scale: 8, chunkSize: MapChunkGridDetector.ChunkSize);
+                        using var comparison = PetitMakerExporter.RenderGridComparison(
+                            squareBgr, model, chunkSize: MapChunkGridDetector.ChunkSize, previewScale: 6);
+                        var pmSave = PetitMakerExporter.ExportPetitMakerSave(model, chunkGrid: chunkGrid);
+
+                        onProgress?.Invoke(new MapScannerProgressUpdate(
+                            MapScannerStage.Exporting, 94, "正在写出拼接图、2.5D 地形图与 PetitMaker v3 JSON...",
+                            CapturedTiles: tileCount));
+
+                        comparisonPath = Path.Combine(outputDir, "live_grid_comparison.png");
+                        petitmakerPath = Path.Combine(outputDir, "live_petitmaker_save.json");
+
+                        if (!Cv2.ImWrite(comparisonPath, comparison))
+                            throw new IOException($"无法保存输出图像: {comparisonPath}");
+                        File.WriteAllText(petitmakerPath, JsonConvert.SerializeObject(pmSave, Formatting.Indented));
+                    }
+                    else
+                    {
+                        onProgress?.Invoke(new MapScannerProgressUpdate(
+                            MapScannerStage.Exporting, 94, "正在写出拼接原图与正方形矫正图...",
+                            CapturedTiles: tileCount));
+                    }
 
                     regSummary = regSummary with { ChunkGrid = chunkGrid };
                     notes.Add($"chunk_grid={chunkGrid.ChunksX}x{chunkGrid.ChunksY}_chunks_{MapChunkGridDetector.ChunkSize}x{MapChunkGridDetector.ChunkSize}");
                     notes.Add($"chunk_pitch_px=({chunkGrid.ChunkWidthPx:F1}, {chunkGrid.ChunkHeightPx:F1})");
                 }
             }
-            else
+            else if (exportTerrainAndPetitMaker)
             {
                 onProgress?.Invoke(new MapScannerProgressUpdate(
                     MapScannerStage.ModelingTerrain, 88, "未检测到完整区块网格，正在基于拼接画布构建 2.5D 地形模型...",
@@ -331,19 +346,30 @@ public sealed partial class MapScannerPipeline
                 model = MapTerrainModeler.BuildTerrainModel(stitched, cellPx: _options.GridCellPx, validMask: validMask);
                 preview = MapTerrainModeler.RenderModelPreview(model, scale: 12);
             }
+            else
+            {
+                onProgress?.Invoke(new MapScannerProgressUpdate(
+                    MapScannerStage.Exporting, 94, "正在写出全岛拼接原图...",
+                    CapturedTiles: tileCount));
+            }
 
             using (preview)
             {
                 string stitchedPath = Path.Combine(outputDir, "live_stitched.png");
-                string previewPath = Path.Combine(outputDir, "live_terrain_preview.png");
-                string modelPath = Path.Combine(outputDir, "live_terrain_model.json");
                 string regPath = Path.Combine(outputDir, "live_registration.json");
 
                 if (!Cv2.ImWrite(stitchedPath, stitched))
                     throw new IOException($"无法保存输出图像: {stitchedPath}");
-                if (!Cv2.ImWrite(previewPath, preview))
-                    throw new IOException($"无法保存输出图像: {previewPath}");
-                File.WriteAllText(modelPath, JsonConvert.SerializeObject(model.ToSerializableDict(), Formatting.Indented));
+
+                if (exportTerrainAndPetitMaker && preview is not null && model is not null)
+                {
+                    previewPath = Path.Combine(outputDir, "live_terrain_preview.png");
+                    modelPath = Path.Combine(outputDir, "live_terrain_model.json");
+                    if (!Cv2.ImWrite(previewPath, preview))
+                        throw new IOException($"无法保存输出图像: {previewPath}");
+                    File.WriteAllText(modelPath, JsonConvert.SerializeObject(model.ToSerializableDict(), Formatting.Indented));
+                }
+
                 File.WriteAllText(regPath, JsonConvert.SerializeObject(regSummary, Formatting.Indented));
 
                 onProgress?.Invoke(new MapScannerProgressUpdate(

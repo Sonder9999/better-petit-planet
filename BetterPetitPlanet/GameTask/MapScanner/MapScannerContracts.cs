@@ -50,6 +50,7 @@ public sealed record MapScannerOptions
     public int GridCellPx { get; init; } = 24;
     public bool EnableChunkGridRectification { get; init; } = true;
     public bool UseGameCacheTerrainFusion { get; init; } = false;
+    public bool ExportTerrainAndPetitMaker { get; init; } = false;
     public string? GameExecutablePath { get; init; }
     public string? CacheSnapshotDirectory { get; init; }
     public MapUiConfig Ui { get; init; } = new();
@@ -181,8 +182,8 @@ public sealed record MapScanReport(
     string CapturesDirectory,
     string OutputDirectory,
     string StitchedImagePath,
-    string TerrainPreviewPath,
-    string TerrainJsonPath,
+    string? TerrainPreviewPath,
+    string? TerrainJsonPath,
     string RegistrationJsonPath,
     string? SquareStitchedPath,
     string? GridComparisonPath,
