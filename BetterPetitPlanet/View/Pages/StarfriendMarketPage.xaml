@@ -464,6 +464,12 @@
                                 </StackPanel>
 
                                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                                    <CheckBox Margin="0,0,14,0"
+                                              VerticalAlignment="Center"
+                                              Content="每日自动分享"
+                                              IsChecked="{Binding AutoShareDaily, Mode=TwoWay}"
+                                              ToolTip="开启后，每个新刷新时段（12:00 / 20:00）进入市集时自动分享今日菜市"
+                                              Style="{StaticResource PetitOliveCheckBoxStyle}" />
                                     <CheckBox Margin="0,0,8,0"
                                               VerticalAlignment="Center"
                                               Content="同时分享「星空码」"

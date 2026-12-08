@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
+using BetterPetitPlanet.Core.Config;
 using BetterPetitPlanet.Core.DataSources.Contracts;
 using BetterPetitPlanet.Core.DataSources.Mihoyo;
 using BetterPetitPlanet.Core.DataSources.Mocks;
@@ -92,10 +93,12 @@ public partial class StarfriendMarketPageViewModel : ObservableObject
     private readonly IMihoyoQrLoginLauncher? _qrLoginLauncher;
     private readonly MarketImageCacheService? _imageCacheService;
     private readonly MarketBestPriceCacheStore? _bestPriceCache;
+    private readonly IConfigService? _configService;
     private readonly DispatcherTimer _countdownTimer;
     private CancellationTokenSource? _scanCts;
     private long _activeRefreshEndUnix;
     private bool _initialized;
+    private bool _suppressConfigPersist;
 
     public ObservableCollection<MarketFilterOption> FilterOptions { get; } = [];
     public ObservableCollection<MarketListingCardItem> Listings { get; } = [];
@@ -135,6 +138,9 @@ public partial class StarfriendMarketPageViewModel : ObservableObject
 
     [ObservableProperty]
     private bool _shareWithVisitCode = true;
+
+    [ObservableProperty]
+    private bool _autoShareDaily;
 
     [ObservableProperty]
     private bool _isSharing;
@@ -214,12 +220,23 @@ public partial class StarfriendMarketPageViewModel : ObservableObject
         IMarketDataService marketService,
         IMihoyoQrLoginLauncher? qrLoginLauncher = null,
         MarketImageCacheService? imageCacheService = null,
-        MarketBestPriceCacheStore? bestPriceCache = null)
+        MarketBestPriceCacheStore? bestPriceCache = null,
+        IConfigService? configService = null)
     {
         _marketService = marketService;
         _qrLoginLauncher = qrLoginLauncher;
         _imageCacheService = imageCacheService;
         _bestPriceCache = bestPriceCache;
+        _configService = configService;
+
+        if (_configService is not null)
+        {
+            _suppressConfigPersist = true;
+            ShareWithVisitCode = _configService.Config.Market.ShareWithVisitCode;
+            AutoShareDaily = _configService.Config.Market.AutoShareDaily;
+            _suppressConfigPersist = false;
+        }
+
         _countdownTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
         _countdownTimer.Tick += (_, _) => UpdateCountdownDisplay();
     }
@@ -306,6 +323,7 @@ public partial class StarfriendMarketPageViewModel : ObservableObject
             {
                 await LoadFiltersAsync();
                 await LoadBatchAsync();
+                await TryAutoShareForCurrentSlotAsync();
             }
         }
         catch (Exception ex)
@@ -535,6 +553,11 @@ public partial class StarfriendMarketPageViewModel : ObservableObject
         {
             var outcome = await _marketService.PublishMyMarketAsync(MarketBoardType.Crop, ShareWithVisitCode);
             ShareStatusMessage = outcome.Message ?? (outcome.Success ? "已成功分享今日菜市" : "分享失败，请稍后重试");
+            if (outcome.Success && _configService is not null && _activeRefreshEndUnix > 0)
+            {
+                _configService.Config.Market.LastAutoShareRefreshEndUnix = _activeRefreshEndUnix;
+                _configService.Save();
+            }
         }
         catch (Exception ex)
         {
@@ -543,6 +566,75 @@ public partial class StarfriendMarketPageViewModel : ObservableObject
         finally
         {
             IsSharing = false;
+        }
+    }
+
+    private async Task TryAutoShareForCurrentSlotAsync()
+    {
+        if (!IsAuthenticated || !AutoShareDaily || IsSharing || _activeRefreshEndUnix <= 0)
+        {
+            return;
+        }
+
+        long nowUnix = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+        if (nowUnix >= _activeRefreshEndUnix)
+        {
+            return;
+        }
+
+        long lastSharedSlot = _configService?.Config.Market.LastAutoShareRefreshEndUnix ?? 0;
+        if (lastSharedSlot == _activeRefreshEndUnix)
+        {
+            return;
+        }
+
+        IsSharing = true;
+        try
+        {
+            var outcome = await _marketService.PublishMyMarketAsync(MarketBoardType.Crop, ShareWithVisitCode);
+            if (outcome.Success)
+            {
+                if (_configService is not null)
+                {
+                    _configService.Config.Market.LastAutoShareRefreshEndUnix = _activeRefreshEndUnix;
+                    _configService.Save();
+                }
+
+                ShareStatusMessage = "已自动分享本时段今日菜市";
+            }
+            else if (!string.IsNullOrWhiteSpace(outcome.Message))
+            {
+                ShareStatusMessage = $"自动分享提示：{outcome.Message}";
+            }
+        }
+        catch (Exception ex)
+        {
+            ShareStatusMessage = $"自动分享异常：{ex.Message}";
+        }
+        finally
+        {
+            IsSharing = false;
+        }
+    }
+
+    partial void OnShareWithVisitCodeChanged(bool value)
+    {
+        if (_suppressConfigPersist || _configService is null) return;
+        _configService.Config.Market.ShareWithVisitCode = value;
+        _configService.Save();
+    }
+
+    partial void OnAutoShareDailyChanged(bool value)
+    {
+        if (!_suppressConfigPersist && _configService is not null)
+        {
+            _configService.Config.Market.AutoShareDaily = value;
+            _configService.Save();
+        }
+
+        if (value && _initialized && IsAuthenticated)
+        {
+            _ = TryAutoShareForCurrentSlotAsync();
         }
     }
 
