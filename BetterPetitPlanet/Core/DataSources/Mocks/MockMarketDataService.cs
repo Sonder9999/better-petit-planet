@@ -85,11 +85,33 @@ public sealed class MockMarketDataService : IMarketDataService
             RemainSeconds: _seedRemainSeconds,
             LoggedInCurrentSlot: true);
 
+        IReadOnlyList<MarketMyCropItem> myCrops =
+        [
+            new MarketMyCropItem(30215, "小麦", "https://act-webstatic.mihoyo.com/darkmatter/hyg/prod_gf_cn/item_icon_7e4daf/0674d851607ebeed6f574b60e9c8c80f.png", 7),
+            new MarketMyCropItem(120027, "水稻", "https://act-webstatic.mihoyo.com/darkmatter/hyg/prod_gf_cn/item_icon_7e4daf/bf4677a06eea957349eb8c3da20a4116.png", 14),
+            new MarketMyCropItem(120082, "辣椒", "https://act-webstatic.mihoyo.com/darkmatter/hyg/prod_gf_cn/item_icon_7e4daf/993306e378f21275f56b8502e129ecc6.png", 17)
+        ];
+
         return Task.FromResult(new MarketHomeStatus(
             MarketAuthState.Authenticated,
             _player,
             cropCountdown,
-            seedCountdown));
+            seedCountdown,
+            MyCrops: myCrops));
+    }
+
+    public Task<MarketPublishOutcome> PublishMyMarketAsync(
+        MarketBoardType boardType,
+        bool withVisitCode = true,
+        CancellationToken ct = default)
+    {
+        ct.ThrowIfCancellationRequested();
+        if (AuthState != MarketAuthState.Authenticated)
+        {
+            return Task.FromResult(new MarketPublishOutcome(false, "未登录，无法分享"));
+        }
+
+        return Task.FromResult(new MarketPublishOutcome(true, "已成功分享今日菜市（模拟）"));
     }
 
     public Task<IReadOnlyList<MarketFilterOption>> GetFilterOptionsAsync(

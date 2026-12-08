@@ -46,6 +46,8 @@ public sealed class DataSourceServiceCollectionExtensionsTests
             Task.FromResult(new MarketBatchResult(Array.Empty<MarketListing>(), 0, 0, 0, 0));
         public Task<IReadOnlyList<MarketListing>> ScanTopPricesAsync(MarketBoardType boardType, int filterItemId = 0, int maxBatches = 5, IProgress<int>? progress = null, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<MarketListing>>(Array.Empty<MarketListing>());
+        public Task<MarketPublishOutcome> PublishMyMarketAsync(MarketBoardType boardType, bool withVisitCode = true, CancellationToken ct = default) =>
+            Task.FromResult(new MarketPublishOutcome(true));
     }
 
     private sealed class DummyWikiService : IWikiDataService

@@ -177,6 +177,10 @@
                             CornerRadius="18">
                         <StackPanel Orientation="Horizontal">
                             <RadioButton GroupName="MarketBoardSwitch"
+                                         Content="市集助手"
+                                         IsChecked="{Binding IsAssistantTab, Mode=TwoWay}"
+                                         Style="{StaticResource PetitSegmentTabStyle}" />
+                            <RadioButton GroupName="MarketBoardSwitch"
                                          Content="菜市看板"
                                          IsChecked="{Binding IsCropBoard, Mode=TwoWay}"
                                          Style="{StaticResource PetitSegmentTabStyle}" />
@@ -195,12 +199,13 @@
                               ItemsSource="{Binding FilterOptions}"
                               SelectedItem="{Binding SelectedFilter, Mode=TwoWay}"
                               Style="{StaticResource PetitMarketComboBoxStyle}"
-                              Visibility="{Binding IsAuthenticated, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                              Visibility="{Binding IsBoardControlsVisible, Converter={StaticResource BooleanToVisibilityConverter}}" />
 
                     <Border Margin="12,0,0,0"
                             Background="{DynamicResource PetitTintMarketBrush}"
                             Style="{StaticResource PetitBadgeStyle}"
-                            ToolTip="当前轮次刷新倒计时">
+                            ToolTip="当前轮次刷新倒计时"
+                            Visibility="{Binding IsBoardControlsVisible, Converter={StaticResource BooleanToVisibilityConverter}}">
                         <StackPanel Orientation="Horizontal">
                             <TextBlock FontSize="11"
                                        Foreground="{DynamicResource PetitTextSecondaryBrush}"
@@ -213,7 +218,7 @@
                     </Border>
                 </StackPanel>
 
-                <!-- 右侧：换一批 + 扫描最高价 -->
+                <!-- 右侧：换一批 + 扫描最高价 + 玩家头像 -->
                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
                     <ui:Button Margin="0,0,8,0"
                                Command="{Binding ToggleMockAuthStateCommand}"
@@ -227,14 +232,15 @@
                                Content="换一批"
                                IsEnabled="{Binding IsScanning, Converter={StaticResource InverseBooleanConverter}}"
                                Style="{StaticResource PetitSecondaryPillButtonStyle}"
-                               Visibility="{Binding IsAuthenticated, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                               Visibility="{Binding IsBoardControlsVisible, Converter={StaticResource BooleanToVisibilityConverter}}" />
 
                     <ui:Button Command="{Binding ScanTopPricesCommand}"
                                Content="扫描最高价"
                                Style="{StaticResource PetitPrimaryPillButtonStyle}"
-                               Visibility="{Binding IsScanning, Converter={StaticResource BooleanToVisibilityRevertConverter}}" />
+                               Visibility="{Binding IsBoardControlsVisible, Converter={StaticResource BooleanToVisibilityConverter}}" />
 
-                    <ui:Button Command="{Binding StopScanCommand}"
+                    <ui:Button Margin="8,0,0,0"
+                               Command="{Binding StopScanCommand}"
                                Content="停止扫描"
                                Background="{DynamicResource PetitAccentCoralBrush}"
                                Foreground="#FFFDF6"
@@ -243,6 +249,23 @@
                                CornerRadius="17"
                                FontWeight="SemiBold"
                                Visibility="{Binding IsScanning, Converter={StaticResource BooleanToVisibilityConverter}}" />
+
+                    <!-- 玩家圆形头像 -->
+                    <Border Width="34"
+                            Height="34"
+                            Margin="10,0,0,0"
+                            CornerRadius="17"
+                            BorderBrush="{DynamicResource PetitAccentYellowBrush}"
+                            BorderThickness="1.5"
+                            Background="{DynamicResource PetitTintMarketBrush}"
+                            ToolTip="{Binding PlayerTooltip}"
+                            Visibility="{Binding HasPlayerAvatar, Converter={StaticResource BooleanToVisibilityConverter}}">
+                        <Ellipse Width="30" Height="30">
+                            <Ellipse.Fill>
+                                <ImageBrush ImageSource="{Binding PlayerAvatar}" Stretch="UniformToFill" />
+                            </Ellipse.Fill>
+                        </Ellipse>
+                    </Border>
                 </StackPanel>
             </DockPanel>
         </Border>
@@ -328,7 +351,128 @@
                 </StackPanel>
             </Border>
 
-            <!-- 状态 2：空数据态 -->
+            <!-- 状态 2：市集助手（我的今日菜市与分享） -->
+            <ScrollViewer HorizontalScrollBarVisibility="Disabled"
+                          VerticalScrollBarVisibility="Auto"
+                          Visibility="{Binding IsAssistantViewVisible, Converter={StaticResource BooleanToVisibilityConverter}}">
+                <StackPanel>
+                    <Border Padding="20,18" Style="{StaticResource PetitCardStyle}">
+                        <StackPanel>
+                            <!-- 标题栏：今日菜市 + 倒计时 + 规则提示 + 公开星空码 + 分享 -->
+                            <DockPanel Margin="0,0,0,18" LastChildFill="False">
+                                <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" VerticalAlignment="Center">
+                                    <TextBlock Style="{StaticResource PetitPageTitleStyle}" Text="今日菜市" />
+
+                                    <Border Margin="14,0,0,0"
+                                            Background="{DynamicResource PetitTintMarketBrush}"
+                                            Style="{StaticResource PetitBadgeStyle}">
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBlock FontSize="11.5"
+                                                       Foreground="{DynamicResource PetitTextSecondaryBrush}"
+                                                       Text="下次刷新时间 " />
+                                            <TextBlock FontSize="12.5"
+                                                       FontWeight="Bold"
+                                                       Foreground="{DynamicResource PetitAccentCaramelBrush}"
+                                                       Text="{Binding CountdownText}" />
+                                        </StackPanel>
+                                    </Border>
+
+                                    <Border Margin="8,0,0,0"
+                                            Style="{StaticResource PetitHelpDotStyle}"
+                                            ToolTip="每隔一段时间会更换「今日菜市」收购的作物，周期内每日12:00和20:00将根据最新产量更新最新的收购价格。">
+                                        <TextBlock HorizontalAlignment="Center"
+                                                   VerticalAlignment="Center"
+                                                   FontSize="11"
+                                                   FontWeight="Bold"
+                                                   Foreground="#FFFDF6"
+                                                   Text="?" />
+                                    </Border>
+                                </StackPanel>
+
+                                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                                    <CheckBox Margin="0,0,14,0"
+                                              VerticalAlignment="Center"
+                                              Content="公开星空码"
+                                              IsChecked="{Binding ShareWithVisitCode, Mode=TwoWay}"
+                                              Foreground="{DynamicResource PetitTextSecondaryBrush}" />
+                                    <ui:Button Command="{Binding ShareMyMarketCommand}"
+                                               Content="分享"
+                                               IsEnabled="{Binding IsSharing, Converter={StaticResource InverseBooleanConverter}}"
+                                               Style="{StaticResource PetitPrimaryPillButtonStyle}" />
+                                </StackPanel>
+                            </DockPanel>
+
+                            <!-- 我的今日菜市作物卡片（3 列） -->
+                            <ItemsControl ItemsSource="{Binding MyCrops}"
+                                          Visibility="{Binding HasMyCrops, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                <ItemsControl.ItemsPanel>
+                                    <ItemsPanelTemplate>
+                                        <UniformGrid Columns="3" />
+                                    </ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Border Margin="0,0,12,0"
+                                                Padding="16,14"
+                                                Style="{StaticResource PetitSubCardStyle}">
+                                            <DockPanel>
+                                                <StackPanel DockPanel.Dock="Right"
+                                                            VerticalAlignment="Center"
+                                                            Orientation="Horizontal">
+                                                    <ContentPresenter ContentTemplate="{StaticResource StarCoinIconTemplate}" />
+                                                    <TextBlock Margin="5,0,0,0"
+                                                               VerticalAlignment="Center"
+                                                               FontSize="20"
+                                                               FontWeight="Bold"
+                                                               Foreground="{DynamicResource PetitAccentCaramelBrush}"
+                                                               Text="{Binding PriceText}" />
+                                                </StackPanel>
+
+                                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                    <Border Width="44"
+                                                            Height="44"
+                                                            Margin="0,0,12,0"
+                                                            Background="{DynamicResource PetitTintMarketBrush}"
+                                                            CornerRadius="22">
+                                                        <Grid>
+                                                            <TextBlock HorizontalAlignment="Center"
+                                                                       VerticalAlignment="Center"
+                                                                       FontSize="15"
+                                                                       FontWeight="Bold"
+                                                                       Foreground="{DynamicResource PetitAccentCaramelBrush}"
+                                                                       Text="{Binding Glyph}"
+                                                                       Visibility="{Binding HasIcon, Converter={StaticResource BooleanToVisibilityRevertConverter}}" />
+                                                            <Image Width="34"
+                                                                   Height="34"
+                                                                   Source="{Binding Icon}"
+                                                                   Stretch="Uniform"
+                                                                   RenderOptions.BitmapScalingMode="HighQuality"
+                                                                   Visibility="{Binding HasIcon, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                                                        </Grid>
+                                                    </Border>
+                                                    <TextBlock VerticalAlignment="Center"
+                                                               FontSize="15"
+                                                               FontWeight="Bold"
+                                                               Foreground="{DynamicResource PetitTextPrimaryBrush}"
+                                                               Text="{Binding Name}" />
+                                                </StackPanel>
+                                            </DockPanel>
+                                        </Border>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+
+                            <!-- 分享结果反馈 -->
+                            <TextBlock Margin="2,14,0,0"
+                                       Style="{StaticResource PetitSubtitleStyle}"
+                                       Text="{Binding ShareStatusMessage}"
+                                       Visibility="{Binding HasShareStatus, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+            </ScrollViewer>
+
+            <!-- 状态 3：空数据态 -->
             <Border MaxWidth="420"
                     VerticalAlignment="Center"
                     HorizontalAlignment="Center"

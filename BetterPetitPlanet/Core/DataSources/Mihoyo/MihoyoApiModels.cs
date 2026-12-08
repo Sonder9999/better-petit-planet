@@ -57,6 +57,9 @@ public sealed class MihoyoShopHomeData
     [JsonPropertyName("seed_countdown")]
     public MihoyoCountdownDto? SeedCountdown { get; set; }
 
+    [JsonPropertyName("crops")]
+    public List<MihoyoMarketItemDto>? Crops { get; set; }
+
     [JsonPropertyName("visit_code")]
     public JsonElement? VisitCodeRaw { get; set; }
 

@@ -17,4 +17,8 @@ public interface IMarketDataService
         int maxBatches = 5,
         IProgress<int>? progress = null,
         CancellationToken ct = default);
+    Task<MarketPublishOutcome> PublishMyMarketAsync(
+        MarketBoardType boardType,
+        bool withVisitCode = true,
+        CancellationToken ct = default);
 }

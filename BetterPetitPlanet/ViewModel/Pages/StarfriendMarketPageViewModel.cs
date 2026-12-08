@@ -66,6 +66,26 @@ public sealed partial class MarketListingCardItem : ObservableObject
     }
 }
 
+public sealed partial class MarketMyCropCardItem : ObservableObject
+{
+    public int ItemId { get; init; }
+    public string Name { get; init; } = string.Empty;
+    public string Glyph => string.IsNullOrEmpty(Name) ? "市" : Name[..1];
+    public string IconUrl { get; init; } = string.Empty;
+    public int Price { get; init; }
+    public string PriceText => $"{Price}";
+
+    [ObservableProperty]
+    private BitmapImage? _icon;
+
+    public bool HasIcon => Icon is not null;
+
+    partial void OnIconChanged(BitmapImage? value)
+    {
+        OnPropertyChanged(nameof(HasIcon));
+    }
+}
+
 public partial class StarfriendMarketPageViewModel : ObservableObject
 {
     private readonly IMarketDataService _marketService;
@@ -79,9 +99,13 @@ public partial class StarfriendMarketPageViewModel : ObservableObject
     public ObservableCollection<MarketFilterOption> FilterOptions { get; } = [];
     public ObservableCollection<MarketListingCardItem> Listings { get; } = [];
     public ObservableCollection<MarketListingCardItem> TopThreeListings { get; } = [];
+    public ObservableCollection<MarketMyCropCardItem> MyCrops { get; } = [];
 
     [ObservableProperty]
     private MarketBoardType _selectedBoard = MarketBoardType.Crop;
+
+    [ObservableProperty]
+    private bool _isAssistantTab;
 
     [ObservableProperty]
     private MarketFilterOption? _selectedFilter;
@@ -91,6 +115,25 @@ public partial class StarfriendMarketPageViewModel : ObservableObject
 
     [ObservableProperty]
     private string _playerSummary = "未连接账号";
+
+    [ObservableProperty]
+    private string _playerTooltip = string.Empty;
+
+    [ObservableProperty]
+    private BitmapImage? _playerAvatar;
+
+    public bool HasPlayerAvatar => PlayerAvatar is not null;
+
+    [ObservableProperty]
+    private bool _shareWithVisitCode = true;
+
+    [ObservableProperty]
+    private bool _isSharing;
+
+    [ObservableProperty]
+    private string _shareStatusMessage = string.Empty;
+
+    public bool HasShareStatus => !string.IsNullOrWhiteSpace(ShareStatusMessage);
 
     [ObservableProperty]
     private string _countdownText = "--:--:--";
@@ -112,23 +155,31 @@ public partial class StarfriendMarketPageViewModel : ObservableObject
 
     public bool IsCropBoard
     {
-        get => SelectedBoard == MarketBoardType.Crop;
+        get => !IsAssistantTab && SelectedBoard == MarketBoardType.Crop;
         set
         {
-            if (value && SelectedBoard != MarketBoardType.Crop)
+            if (value)
             {
-                SelectedBoard = MarketBoardType.Crop;
+                if (IsAssistantTab)
+                {
+                    IsAssistantTab = false;
+                }
+                if (SelectedBoard != MarketBoardType.Crop)
+                {
+                    SelectedBoard = MarketBoardType.Crop;
+                }
             }
         }
     }
 
     public bool IsSeedBoard
     {
-        get => SelectedBoard == MarketBoardType.Seed;
+        get => !IsAssistantTab && SelectedBoard == MarketBoardType.Seed;
         set
         {
             if (value && SelectedBoard != MarketBoardType.Seed)
             {
+                IsAssistantTab = false;
                 SelectedBoard = MarketBoardType.Seed;
             }
         }
@@ -136,9 +187,12 @@ public partial class StarfriendMarketPageViewModel : ObservableObject
 
     public bool IsAuthenticated => AuthState == MarketAuthState.Authenticated;
     public bool IsAuthRequired => AuthState is MarketAuthState.MissingCookie or MarketAuthState.Expired;
-    public bool IsEmptyState => IsAuthenticated && !IsLoading && !IsScanning && Listings.Count == 0;
-    public bool HasListings => IsAuthenticated && Listings.Count > 0;
-    public bool HasTopThree => IsAuthenticated && TopThreeListings.Count > 0;
+    public bool IsAssistantViewVisible => IsAuthenticated && IsAssistantTab;
+    public bool IsBoardControlsVisible => IsAuthenticated && !IsAssistantTab;
+    public bool IsEmptyState => IsAuthenticated && !IsAssistantTab && !IsLoading && !IsScanning && Listings.Count == 0;
+    public bool HasListings => IsAuthenticated && !IsAssistantTab && Listings.Count > 0;
+    public bool HasTopThree => IsAuthenticated && !IsAssistantTab && TopThreeListings.Count > 0;
+    public bool HasMyCrops => MyCrops.Count > 0;
     public bool IsMockProvider => _marketService is MockMarketDataService;
 
     public string AuthTitle => AuthState == MarketAuthState.Expired ? "米游社登录态已过期" : "连接好星友市集";
@@ -443,6 +497,45 @@ public partial class StarfriendMarketPageViewModel : ObservableObject
         await RefreshHomeAndBoardInternalAsync(allowQrLoginPrompt: false);
     }
 
+    [RelayCommand]
+    private async Task ShareMyMarketAsync()
+    {
+        if (!IsAuthenticated || IsSharing) return;
+
+        IsSharing = true;
+        ShareStatusMessage = "正在分享今日菜市...";
+        try
+        {
+            var outcome = await _marketService.PublishMyMarketAsync(MarketBoardType.Crop, ShareWithVisitCode);
+            ShareStatusMessage = outcome.Message ?? (outcome.Success ? "已成功分享今日菜市" : "分享失败，请稍后重试");
+        }
+        catch (Exception ex)
+        {
+            ShareStatusMessage = $"分享失败：{ex.Message}";
+        }
+        finally
+        {
+            IsSharing = false;
+        }
+    }
+
+    partial void OnIsAssistantTabChanged(bool value)
+    {
+        OnPropertyChanged(nameof(IsCropBoard));
+        OnPropertyChanged(nameof(IsSeedBoard));
+        NotifyStateFlags();
+    }
+
+    partial void OnPlayerAvatarChanged(BitmapImage? value)
+    {
+        OnPropertyChanged(nameof(HasPlayerAvatar));
+    }
+
+    partial void OnShareStatusMessageChanged(string value)
+    {
+        OnPropertyChanged(nameof(HasShareStatus));
+    }
+
     partial void OnSelectedBoardChanged(MarketBoardType value)
     {
         OnPropertyChanged(nameof(IsCropBoard));
@@ -618,13 +711,86 @@ public partial class StarfriendMarketPageViewModel : ObservableObject
         CountdownText = $"{(int)ts.TotalHours:D2}:{ts.Minutes:D2}:{ts.Seconds:D2}";
     }
 
+    private void ApplyMyCrops(IReadOnlyList<MarketMyCropItem>? crops)
+    {
+        MyCrops.Clear();
+        if (crops is null || crops.Count == 0)
+        {
+            OnPropertyChanged(nameof(HasMyCrops));
+            return;
+        }
+
+        var cards = new List<MarketMyCropCardItem>(crops.Count);
+        foreach (var c in crops)
+        {
+            var item = new MarketMyCropCardItem
+            {
+                ItemId = c.ItemId,
+                Name = string.IsNullOrWhiteSpace(c.Name) ? "未知作物" : c.Name,
+                IconUrl = c.IconUrl,
+                Icon = _imageCacheService?.TryGetCached(c.IconUrl),
+                Price = c.Price
+            };
+            cards.Add(item);
+            MyCrops.Add(item);
+        }
+
+        OnPropertyChanged(nameof(HasMyCrops));
+        if (_imageCacheService is not null)
+        {
+            _ = LoadMyCropIconsAsync(cards);
+        }
+    }
+
+    private async Task LoadMyCropIconsAsync(IReadOnlyList<MarketMyCropCardItem> cards)
+    {
+        if (_imageCacheService is null) return;
+
+        foreach (var card in cards)
+        {
+            if (string.IsNullOrWhiteSpace(card.IconUrl)) continue;
+            var bmp = await _imageCacheService.GetImageAsync(card.IconUrl, decodePixelWidth: 64);
+            if (bmp is null) continue;
+
+            var dispatcher = Application.Current?.Dispatcher;
+            if (dispatcher is null || dispatcher.CheckAccess())
+            {
+                card.Icon = bmp;
+            }
+            else
+            {
+                await dispatcher.InvokeAsync(() => card.Icon = bmp);
+            }
+        }
+    }
+
+    private async Task LoadPlayerAvatarAsync(string avatarUrl)
+    {
+        if (_imageCacheService is null) return;
+        var bmp = await _imageCacheService.GetImageAsync(avatarUrl, decodePixelWidth: 72);
+        if (bmp is null) return;
+
+        var dispatcher = Application.Current?.Dispatcher;
+        if (dispatcher is null || dispatcher.CheckAccess())
+        {
+            PlayerAvatar = bmp;
+        }
+        else
+        {
+            await dispatcher.InvokeAsync(() => PlayerAvatar = bmp);
+        }
+    }
+
     private void NotifyStateFlags()
     {
         OnPropertyChanged(nameof(IsAuthenticated));
         OnPropertyChanged(nameof(IsAuthRequired));
+        OnPropertyChanged(nameof(IsAssistantViewVisible));
+        OnPropertyChanged(nameof(IsBoardControlsVisible));
         OnPropertyChanged(nameof(IsEmptyState));
         OnPropertyChanged(nameof(HasListings));
         OnPropertyChanged(nameof(HasTopThree));
+        OnPropertyChanged(nameof(HasMyCrops));
         OnPropertyChanged(nameof(AuthTitle));
         OnPropertyChanged(nameof(AuthHint));
         OnPropertyChanged(nameof(ScanProgressText));
