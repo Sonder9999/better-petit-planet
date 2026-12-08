@@ -386,7 +386,9 @@
             <Frame x:Name="RootFrame"
                    Grid.Row="1"
                    NavigationUIVisibility="Hidden"
-                   Background="{DynamicResource PetitCanvasBrush}" />
+                   Background="{DynamicResource PetitCanvasBrush}"
+                   Foreground="{DynamicResource PetitTextPrimaryBrush}"
+                   TextElement.Foreground="{DynamicResource PetitTextPrimaryBrush}" />
         </Grid>
 
         <!-- 对话框宿主 -->

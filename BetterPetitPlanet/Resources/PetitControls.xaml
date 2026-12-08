@@ -49,6 +49,7 @@
         <Setter Property="BorderBrush" Value="{DynamicResource PetitBorderBrush}" />
         <Setter Property="BorderThickness" Value="1" />
         <Setter Property="CornerRadius" Value="16" />
+        <Setter Property="TextElement.Foreground" Value="{DynamicResource PetitTextPrimaryBrush}" />
     </Style>
 
     <Style x:Key="BppCardStyle" TargetType="Border" BasedOn="{StaticResource PetitCardStyle}">
@@ -61,6 +62,7 @@
         <Setter Property="BorderBrush" Value="{DynamicResource PetitBorderBrush}" />
         <Setter Property="BorderThickness" Value="1" />
         <Setter Property="CornerRadius" Value="12" />
+        <Setter Property="TextElement.Foreground" Value="{DynamicResource PetitTextPrimaryBrush}" />
     </Style>
 
     <Style x:Key="PetitHighlightCardStyle" TargetType="Border">
@@ -69,6 +71,7 @@
         <Setter Property="BorderBrush" Value="{DynamicResource PetitAccentYellowBrush}" />
         <Setter Property="BorderThickness" Value="2" />
         <Setter Property="CornerRadius" Value="14" />
+        <Setter Property="TextElement.Foreground" Value="{DynamicResource PetitTextPrimaryBrush}" />
     </Style>
 
     <!-- 徽章与 Tooltip 圆点 -->

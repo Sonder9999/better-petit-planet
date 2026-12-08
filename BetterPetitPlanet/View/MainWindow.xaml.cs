@@ -157,6 +157,7 @@ public partial class MainWindow : FluentWindow
         ViewModel.CurrentPageTitle = route.Title;
         ViewModel.CurrentPageSubtitle = route.Subtitle;
         route.Button.IsChecked = true;
+        EnsurePageThemeForeground(page);
         RootFrame.Navigate(page);
         return true;
     }
@@ -174,8 +175,17 @@ public partial class MainWindow : FluentWindow
             return false;
         }
 
+        EnsurePageThemeForeground(page);
         RootFrame.Navigate(page);
         return true;
+    }
+
+    private static void EnsurePageThemeForeground(object page)
+    {
+        if (page is Page wpfPage && wpfPage.ReadLocalValue(Page.ForegroundProperty) == DependencyProperty.UnsetValue)
+        {
+            wpfPage.SetResourceReference(Page.ForegroundProperty, "PetitTextPrimaryBrush");
+        }
     }
 
     public void ShowWindow() => Show();
