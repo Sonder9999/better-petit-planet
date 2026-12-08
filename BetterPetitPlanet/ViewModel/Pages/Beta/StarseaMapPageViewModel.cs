@@ -3,6 +3,7 @@ using System.Collections.ObjectModel;
 using System.Linq;
 using System.Threading.Tasks;
 using BetterPetitPlanet.Core.DataSources.Contracts;
+using BetterPetitPlanet.Core.DataSources.Gameta;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 
@@ -21,18 +22,50 @@ public partial class StarseaZoneTabViewModel : ObservableObject
 
 public partial class StarseaIsletItemViewModel : ObservableObject
 {
-    public required GametaStarseaIslet Islet { get; init; }
+    private readonly Action<string, bool> _onUnlockToggled;
+    private bool _suppressCallback;
+
+    public GametaStarseaIslet Islet { get; }
+    public string Slug => Islet.Slug;
     public string Name => Islet.Name;
     public string PinIconUrl => Islet.PinIconUrl;
 
     [ObservableProperty]
     private bool _isSelected;
+
+    [ObservableProperty]
+    private bool _isUnlocked;
+
+    public StarseaIsletItemViewModel(GametaStarseaIslet islet, bool isUnlocked, Action<string, bool> onUnlockToggled)
+    {
+        Islet = islet;
+        _isUnlocked = isUnlocked;
+        _onUnlockToggled = onUnlockToggled;
+    }
+
+    public void SyncUnlockedSilent(bool value)
+    {
+        if (_isUnlocked == value) return;
+        _suppressCallback = true;
+        IsUnlocked = value;
+        _suppressCallback = false;
+    }
+
+    partial void OnIsUnlockedChanged(bool value)
+    {
+        if (!_suppressCallback)
+        {
+            _onUnlockToggled(Slug, value);
+        }
+    }
 }
 
 public partial class StarseaMapPageViewModel : ObservableObject
 {
     private readonly IGametaRichWikiService _wikiService;
+    private readonly WikiUnlockStore _unlockStore;
     private bool _initialized;
+    private bool _suppressDetailUnlock;
 
     public ObservableCollection<StarseaZoneTabViewModel> ZoneTabs { get; } = [];
     public ObservableCollection<StarseaIsletItemViewModel> CurrentIslets { get; } = [];
@@ -44,6 +77,12 @@ public partial class StarseaMapPageViewModel : ObservableObject
     private GametaStarseaIslet? _selectedIslet;
 
     [ObservableProperty]
+    private bool _isDetailOpen;
+
+    [ObservableProperty]
+    private bool _isSelectedIsletUnlocked;
+
+    [ObservableProperty]
     private bool _isLoading;
 
     [ObservableProperty]
@@ -52,9 +91,13 @@ public partial class StarseaMapPageViewModel : ObservableObject
     [ObservableProperty]
     private string _syncSummary = "等待加载...";
 
-    public StarseaMapPageViewModel(IGametaRichWikiService wikiService)
+    public bool IsMapVisible => !IsDetailOpen;
+    public string ZoneUnlockedLabel => $"已解锁 {CurrentIslets.Count(i => i.IsUnlocked)}/{CurrentIslets.Count}";
+
+    public StarseaMapPageViewModel(IGametaRichWikiService wikiService, WikiUnlockStore unlockStore)
     {
         _wikiService = wikiService;
+        _unlockStore = unlockStore;
     }
 
     public async Task EnsureInitializedAsync()
@@ -93,6 +136,28 @@ public partial class StarseaMapPageViewModel : ObservableObject
         }
     }
 
+    private void OnIsletUnlockToggled(string slug, bool unlocked)
+    {
+        _unlockStore.SetIsletUnlocked(slug, unlocked);
+        if (SelectedIslet is not null && string.Equals(SelectedIslet.Slug, slug, StringComparison.OrdinalIgnoreCase))
+        {
+            _suppressDetailUnlock = true;
+            IsSelectedIsletUnlocked = unlocked;
+            _suppressDetailUnlock = false;
+        }
+        OnPropertyChanged(nameof(ZoneUnlockedLabel));
+    }
+
+    partial void OnIsSelectedIsletUnlockedChanged(bool value)
+    {
+        if (_suppressDetailUnlock || SelectedIslet is null) return;
+        string slug = SelectedIslet.Slug;
+        _unlockStore.SetIsletUnlocked(slug, value);
+        var item = CurrentIslets.FirstOrDefault(i => string.Equals(i.Slug, slug, StringComparison.OrdinalIgnoreCase));
+        item?.SyncUnlockedSilent(value);
+        OnPropertyChanged(nameof(ZoneUnlockedLabel));
+    }
+
     [RelayCommand]
     private void SelectZone(StarseaZoneTabViewModel? tab)
     {
@@ -106,28 +171,31 @@ public partial class StarseaMapPageViewModel : ObservableObject
         CurrentIslets.Clear();
         foreach (var islet in tab.Zone.Islets)
         {
-            CurrentIslets.Add(new StarseaIsletItemViewModel { Islet = islet });
+            CurrentIslets.Add(new StarseaIsletItemViewModel(
+                islet,
+                _unlockStore.IsIsletUnlocked(islet.Slug),
+                OnIsletUnlockToggled));
         }
 
-        if (CurrentIslets.Count > 0)
-        {
-            SelectIslet(CurrentIslets[0].Islet);
-        }
-        else
-        {
-            SelectedIslet = null;
-        }
+        IsDetailOpen = false;
+        SelectedIslet = CurrentIslets.FirstOrDefault()?.Islet;
+        UpdateSelectedIsletHighlight();
+        OnPropertyChanged(nameof(ZoneUnlockedLabel));
     }
 
+    /// <summary>
+    /// 点击地图上的星屿锚点或星屿列表项 → 直接打开星屿详情视图。
+    /// </summary>
     [RelayCommand]
     private void SelectIslet(GametaStarseaIslet? islet)
     {
         if (islet is null) return;
         SelectedIslet = islet;
-        foreach (var item in CurrentIslets)
-        {
-            item.IsSelected = string.Equals(item.Islet.Slug, islet.Slug, StringComparison.OrdinalIgnoreCase);
-        }
+        UpdateSelectedIsletHighlight();
+        _suppressDetailUnlock = true;
+        IsSelectedIsletUnlocked = _unlockStore.IsIsletUnlocked(islet.Slug);
+        _suppressDetailUnlock = false;
+        IsDetailOpen = true;
     }
 
     [RelayCommand]
@@ -137,6 +205,12 @@ public partial class StarseaMapPageViewModel : ObservableObject
         {
             SelectIslet(item.Islet);
         }
+    }
+
+    [RelayCommand]
+    private void CloseDetail()
+    {
+        IsDetailOpen = false;
     }
 
     [RelayCommand]
@@ -153,5 +227,20 @@ public partial class StarseaMapPageViewModel : ObservableObject
         {
             IsSyncing = false;
         }
+    }
+
+    private void UpdateSelectedIsletHighlight()
+    {
+        string? slug = SelectedIslet?.Slug;
+        foreach (var item in CurrentIslets)
+        {
+            item.IsSelected = !string.IsNullOrEmpty(slug)
+                && string.Equals(item.Slug, slug, StringComparison.OrdinalIgnoreCase);
+        }
+    }
+
+    partial void OnIsDetailOpenChanged(bool value)
+    {
+        OnPropertyChanged(nameof(IsMapVisible));
     }
 }

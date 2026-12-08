@@ -57,6 +57,7 @@ public static class DataSourceServiceCollectionExtensions
                 logger: sp.GetService<ILogger<GametaRichWikiService>>()));
 
         services.TryAddSingleton<GametaImageCacheService>();
+        services.TryAddSingleton<WikiUnlockStore>();
 
         return services;
     }

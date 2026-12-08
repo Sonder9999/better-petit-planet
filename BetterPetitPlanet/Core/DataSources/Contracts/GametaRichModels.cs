@@ -50,6 +50,32 @@ public sealed record GametaRecipeEffectDetail(
     public string ChanceLabel => ChancePercent.HasValue && ChancePercent.Value > 0 ? $"{ChancePercent.Value}% 概率" : string.Empty;
 }
 
+public sealed record GametaRecipeObtainWay(
+    string Title,
+    string Description,
+    string IconUrl,
+    IReadOnlyList<GametaNeighborFriend> RelatedNeighbors);
+
+public sealed record GametaRecipeMasteryLevel(
+    int Level,
+    string Name,
+    int FromExp,
+    int Star1Rate,
+    int Star2Rate,
+    int ExtraPrice,
+    string Unlocks)
+{
+    public string LevelLabel => $"Lv.{Level} {Name}";
+    public string RateLabel => Star2Rate > 0 ? $"1★ {Star1Rate}% / 2★ {Star2Rate}%" : $"1★ {Star1Rate}%";
+    public string PriceBonusLabel => ExtraPrice > 0 ? $"+{ExtraPrice}%" : "-";
+}
+
+public sealed record GametaRecipeUpgradeHint(
+    string Slug,
+    string Name,
+    string DishImageUrl,
+    string TypeName);
+
 public sealed record GametaRecipeDetail(
     string Slug,
     string Name,
@@ -64,7 +90,10 @@ public sealed record GametaRecipeDetail(
     IReadOnlyList<GametaRecipeFact> Facts,
     IReadOnlyList<GametaRecipeIngredient> Ingredients,
     IReadOnlyList<GametaRecipeEffectDetail> Effects,
-    IReadOnlyList<string> LovedByNeighbors);
+    IReadOnlyList<string> LovedByNeighbors,
+    IReadOnlyList<GametaRecipeObtainWay>? ObtainWays = null,
+    IReadOnlyList<GametaRecipeMasteryLevel>? MasteryLevels = null,
+    GametaRecipeUpgradeHint? BetterRecipe = null);
 
 public sealed record GametaRecipesCatalog(
     IReadOnlyList<GametaRecipeGroup> Groups,
@@ -117,6 +146,37 @@ public sealed record GametaNeighborTag(
     string IconUrl,
     bool IsDislike = false);
 
+public sealed record GametaNeighborKeepsake(
+    int Level,
+    string Name,
+    string IconUrl)
+{
+    public string LevelLabel => $"Lv.{Level}";
+}
+
+public sealed record GametaNeighborJourneyTask(
+    string Title,
+    string Task,
+    int Count,
+    string RewardName,
+    string RewardIconUrl)
+{
+    public string RewardLabel => Count > 0 ? $"{RewardName} ×{Count}" : RewardName;
+}
+
+public sealed record GametaNeighborJourneyGroup(
+    string Name,
+    string IconUrl,
+    IReadOnlyList<GametaNeighborJourneyTask> Tasks);
+
+public sealed record GametaNeighborHouse(
+    int Stage,
+    string Name,
+    string YardSize,
+    string IndoorsSize,
+    string UnlockHow,
+    string ImageUrl);
+
 public sealed record GametaNeighborDetail(
     string Slug,
     string Name,
@@ -134,7 +194,11 @@ public sealed record GametaNeighborDetail(
     IReadOnlyList<GametaNeighborItemCard> Loves,
     IReadOnlyList<GametaNeighborTag> Likes,
     IReadOnlyList<GametaNeighborTag> Dislikes,
-    IReadOnlyList<GametaNeighborItemCard> Gifts);
+    IReadOnlyList<GametaNeighborItemCard> Gifts,
+    IReadOnlyList<GametaNeighborKeepsake>? Keepsakes = null,
+    IReadOnlyList<GametaNeighborJourneyGroup>? JourneyGroups = null,
+    IReadOnlyList<GametaNeighborHouse>? Houses = null,
+    string Dream = "");
 
 public sealed record GametaNeighborsCatalog(
     IReadOnlyList<GametaNeighborSummary> Neighbors,

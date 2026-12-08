@@ -4,6 +4,7 @@ using System.Collections.ObjectModel;
 using System.Linq;
 using System.Threading.Tasks;
 using BetterPetitPlanet.Core.DataSources.Contracts;
+using BetterPetitPlanet.Core.DataSources.Gameta;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 
@@ -21,17 +22,70 @@ public partial class RecipeGroupTabViewModel : ObservableObject
     private bool _isSelected;
 }
 
+public partial class RecipeCardViewModel : ObservableObject
+{
+    private readonly Action<string, bool> _onUnlockToggled;
+    private bool _suppressCallback;
+
+    public GametaRecipeSummary Summary { get; }
+    public string Slug => Summary.Slug;
+    public string Name => Summary.Name;
+    public string GroupSlug => Summary.GroupSlug;
+    public string GroupName => Summary.GroupName;
+    public string TypeName => Summary.TypeName;
+    public string CardBgUrl => Summary.CardBgUrl;
+    public string DishImageUrl => Summary.DishImageUrl;
+    public IReadOnlyList<GametaRecipeIngredient> Ingredients => Summary.Ingredients;
+    public string EffectName => Summary.EffectName;
+    public string EffectIconUrl => Summary.EffectIconUrl;
+    public bool HasEffect => Summary.HasEffect;
+
+    [ObservableProperty]
+    private bool _isUnlocked;
+
+    public RecipeCardViewModel(GametaRecipeSummary summary, bool isUnlocked, Action<string, bool> onUnlockToggled)
+    {
+        Summary = summary;
+        _isUnlocked = isUnlocked;
+        _onUnlockToggled = onUnlockToggled;
+    }
+
+    public void SyncUnlockedSilent(bool value)
+    {
+        if (IsUnlocked == value) return;
+        _suppressCallback = true;
+        IsUnlocked = value;
+        _suppressCallback = false;
+    }
+
+    partial void OnIsUnlockedChanged(bool value)
+    {
+        if (!_suppressCallback)
+        {
+            _onUnlockToggled(Slug, value);
+        }
+    }
+}
+
 public partial class RecipesPageViewModel : ObservableObject
 {
     private readonly IGametaRichWikiService _wikiService;
-    private IReadOnlyList<GametaRecipeSummary> _allRecipes = [];
+    private readonly WikiUnlockStore _unlockStore;
+    private readonly List<RecipeCardViewModel> _allCards = [];
     private bool _initialized;
+    private bool _suppressDetailUnlock;
 
     public ObservableCollection<RecipeGroupTabViewModel> GroupTabs { get; } = [];
-    public ObservableCollection<GametaRecipeSummary> FilteredRecipes { get; } = [];
+    public ObservableCollection<RecipeCardViewModel> FilteredRecipes { get; } = [];
 
     [ObservableProperty]
     private string _selectedGroupSlug = string.Empty;
+
+    /// <summary>
+    /// 解锁筛选模式：All / Unlocked / Locked
+    /// </summary>
+    [ObservableProperty]
+    private string _unlockFilter = "All";
 
     [ObservableProperty]
     private string _searchKeyword = string.Empty;
@@ -54,14 +108,28 @@ public partial class RecipesPageViewModel : ObservableObject
     [ObservableProperty]
     private GametaRecipeDetail? _selectedDetail;
 
+    [ObservableProperty]
+    private bool _isSelectedRecipeUnlocked;
+
     public bool HasDetail => SelectedDetail is not null;
     public bool IsListVisible => SelectedDetail is null;
     public bool IsEmpty => !IsLoading && FilteredRecipes.Count == 0;
     public string CountLabel => $"共 {FilteredRecipes.Count} 道菜谱";
+    public string UnlockedSummaryLabel => $"已解锁 {_allCards.Count(c => c.IsUnlocked)}/{_allCards.Count}";
 
-    public RecipesPageViewModel(IGametaRichWikiService wikiService)
+    public bool IsFilterAll => UnlockFilter == "All";
+    public bool IsFilterUnlocked => UnlockFilter == "Unlocked";
+    public bool IsFilterLocked => UnlockFilter == "Locked";
+
+    // 代码级显隐开关（由 WikiDisplayConfig 控制，默认隐藏，全量数据已缓存）
+    public bool ShowObtainWays => WikiDisplayConfig.ShowRecipeObtainWays && SelectedDetail?.ObtainWays is { Count: > 0 };
+    public bool ShowMasteryLevels => WikiDisplayConfig.ShowRecipeMasteryLevels && SelectedDetail?.MasteryLevels is { Count: > 0 };
+    public bool ShowBetterUpgrade => WikiDisplayConfig.ShowRecipeBetterUpgrade && SelectedDetail?.BetterRecipe is not null;
+
+    public RecipesPageViewModel(IGametaRichWikiService wikiService, WikiUnlockStore unlockStore)
     {
         _wikiService = wikiService;
+        _unlockStore = unlockStore;
     }
 
     public async Task EnsureInitializedAsync()
@@ -78,7 +146,11 @@ public partial class RecipesPageViewModel : ObservableObject
         try
         {
             var catalog = await _wikiService.GetRecipesAsync(forceRefresh);
-            _allRecipes = catalog.Recipes;
+            _allCards.Clear();
+            foreach (var r in catalog.Recipes)
+            {
+                _allCards.Add(new RecipeCardViewModel(r, _unlockStore.IsRecipeUnlocked(r.Slug), OnCardUnlockToggled));
+            }
 
             GroupTabs.Clear();
             GroupTabs.Add(new RecipeGroupTabViewModel
@@ -102,6 +174,7 @@ public partial class RecipesPageViewModel : ObservableObject
             }
 
             SyncSummary = $"{(catalog.FromCache ? "本地缓存" : "已同步")} · {catalog.UpdatedAt.ToLocalTime():HH:mm}";
+            OnPropertyChanged(nameof(UnlockedSummaryLabel));
             ApplyFilter();
         }
         catch (Exception ex)
@@ -112,6 +185,36 @@ public partial class RecipesPageViewModel : ObservableObject
         {
             IsLoading = false;
             OnPropertyChanged(nameof(IsEmpty));
+        }
+    }
+
+    private void OnCardUnlockToggled(string slug, bool unlocked)
+    {
+        _unlockStore.SetRecipeUnlocked(slug, unlocked);
+        if (SelectedDetail is not null && string.Equals(SelectedDetail.Slug, slug, StringComparison.OrdinalIgnoreCase))
+        {
+            _suppressDetailUnlock = true;
+            IsSelectedRecipeUnlocked = unlocked;
+            _suppressDetailUnlock = false;
+        }
+        OnPropertyChanged(nameof(UnlockedSummaryLabel));
+        if (UnlockFilter != "All")
+        {
+            ApplyFilter();
+        }
+    }
+
+    partial void OnIsSelectedRecipeUnlockedChanged(bool value)
+    {
+        if (_suppressDetailUnlock || SelectedDetail is null) return;
+        string slug = SelectedDetail.Slug;
+        _unlockStore.SetRecipeUnlocked(slug, value);
+        var card = _allCards.FirstOrDefault(c => string.Equals(c.Slug, slug, StringComparison.OrdinalIgnoreCase));
+        card?.SyncUnlockedSilent(value);
+        OnPropertyChanged(nameof(UnlockedSummaryLabel));
+        if (UnlockFilter != "All")
+        {
+            ApplyFilter();
         }
     }
 
@@ -129,9 +232,25 @@ public partial class RecipesPageViewModel : ObservableObject
     }
 
     [RelayCommand]
-    private async Task OpenDetailAsync(GametaRecipeSummary? summary)
+    private void SetUnlockFilter(string? mode)
     {
-        if (summary is null) return;
+        if (string.IsNullOrWhiteSpace(mode)) return;
+        UnlockFilter = mode;
+        OnPropertyChanged(nameof(IsFilterAll));
+        OnPropertyChanged(nameof(IsFilterUnlocked));
+        OnPropertyChanged(nameof(IsFilterLocked));
+        ApplyFilter();
+    }
+
+    [RelayCommand]
+    private async Task OpenDetailAsync(RecipeCardViewModel? card)
+    {
+        if (card is null) return;
+        await OpenDetailBySummaryAsync(card.Summary);
+    }
+
+    private async Task OpenDetailBySummaryAsync(GametaRecipeSummary summary)
+    {
         IsDetailLoading = true;
         try
         {
@@ -151,6 +270,10 @@ public partial class RecipesPageViewModel : ObservableObject
                 Ingredients: summary.Ingredients,
                 Effects: summary.HasEffect ? [new(summary.EffectName, string.Empty, null, summary.EffectIconUrl)] : [],
                 LovedByNeighbors: []);
+
+            _suppressDetailUnlock = true;
+            IsSelectedRecipeUnlocked = _unlockStore.IsRecipeUnlocked(SelectedDetail.Slug);
+            _suppressDetailUnlock = false;
         }
         finally
         {
@@ -182,11 +305,20 @@ public partial class RecipesPageViewModel : ObservableObject
 
     private void ApplyFilter()
     {
-        IEnumerable<GametaRecipeSummary> query = _allRecipes;
+        IEnumerable<RecipeCardViewModel> query = _allCards;
 
         if (!string.IsNullOrWhiteSpace(SelectedGroupSlug))
         {
             query = query.Where(r => string.Equals(r.GroupSlug, SelectedGroupSlug, StringComparison.OrdinalIgnoreCase));
+        }
+
+        if (UnlockFilter == "Unlocked")
+        {
+            query = query.Where(r => r.IsUnlocked);
+        }
+        else if (UnlockFilter == "Locked")
+        {
+            query = query.Where(r => !r.IsUnlocked);
         }
 
         if (OnlyWithEffect)
@@ -229,5 +361,8 @@ public partial class RecipesPageViewModel : ObservableObject
     {
         OnPropertyChanged(nameof(HasDetail));
         OnPropertyChanged(nameof(IsListVisible));
+        OnPropertyChanged(nameof(ShowObtainWays));
+        OnPropertyChanged(nameof(ShowMasteryLevels));
+        OnPropertyChanged(nameof(ShowBetterUpgrade));
     }
 }

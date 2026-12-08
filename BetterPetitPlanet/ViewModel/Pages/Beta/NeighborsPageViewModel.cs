@@ -37,6 +37,12 @@ public partial class NeighborsPageViewModel : ObservableObject
     public bool IsEmpty => !IsLoading && FilteredNeighbors.Count == 0;
     public string CountLabel => $"共 {FilteredNeighbors.Count} 位友邻";
 
+    // 代码级显隐开关（由 WikiDisplayConfig 控制，默认隐藏，全量数据已拉取缓存）
+    public bool ShowKeepsakes => WikiDisplayConfig.ShowNeighborKeepsakes && SelectedDetail?.Keepsakes is { Count: > 0 };
+    public bool ShowJourney => WikiDisplayConfig.ShowNeighborJourney && SelectedDetail?.JourneyGroups is { Count: > 0 };
+    public bool ShowHouses => WikiDisplayConfig.ShowNeighborHouses && SelectedDetail?.Houses is { Count: > 0 };
+    public bool ShowDream => WikiDisplayConfig.ShowNeighborDream && !string.IsNullOrWhiteSpace(SelectedDetail?.Dream);
+
     public NeighborsPageViewModel(IGametaRichWikiService wikiService)
     {
         _wikiService = wikiService;
@@ -143,5 +149,9 @@ public partial class NeighborsPageViewModel : ObservableObject
     {
         OnPropertyChanged(nameof(HasDetail));
         OnPropertyChanged(nameof(IsListVisible));
+        OnPropertyChanged(nameof(ShowKeepsakes));
+        OnPropertyChanged(nameof(ShowJourney));
+        OnPropertyChanged(nameof(ShowHouses));
+        OnPropertyChanged(nameof(ShowDream));
     }
 }

@@ -325,6 +325,58 @@ public sealed class GametaRichWikiService : IGametaRichWikiService, IDisposable
                 }
             }
 
+            // 扩展全量数据：获取途径/解锁条件 (ways)
+            var obtainWays = new List<GametaRecipeObtainWay>();
+            if (obj["ways"] is JsonArray waysArr)
+            {
+                foreach (var wo in waysArr.OfType<JsonObject>())
+                {
+                    string title = Str(wo, "head") ?? Str(wo, "title") ?? string.Empty;
+                    string desc = Str(wo, "text") ?? Str(wo, "desc") ?? string.Empty;
+                    string icon = ResolveIpx(Str(wo, "icon"), pageIpx);
+                    var faces = new List<GametaNeighborFriend>();
+                    if (wo["faces"] is JsonArray faceArr)
+                    {
+                        foreach (var fo in faceArr.OfType<JsonObject>())
+                        {
+                            string fn = Str(fo, "name") ?? string.Empty;
+                            if (!string.IsNullOrWhiteSpace(fn))
+                                faces.Add(new GametaNeighborFriend(Str(fo, "slug") ?? string.Empty, fn, ResolveIpx(Str(fo, "head"), pageIpx)));
+                        }
+                    }
+                    if (!string.IsNullOrWhiteSpace(title) || !string.IsNullOrWhiteSpace(desc))
+                        obtainWays.Add(new GametaRecipeObtainWay(title, desc, icon, faces));
+                }
+            }
+
+            // 扩展全量数据：熟练度等级表 (levels)
+            var masteryLevels = new List<GametaRecipeMasteryLevel>();
+            if (obj["levels"] is JsonArray lvArr)
+            {
+                foreach (var lo in lvArr.OfType<JsonObject>())
+                {
+                    masteryLevels.Add(new GametaRecipeMasteryLevel(
+                        Level: Int(lo, "level") ?? 0,
+                        Name: Str(lo, "name") ?? string.Empty,
+                        FromExp: Int(lo, "from") ?? 0,
+                        Star1Rate: Int(lo, "star1") ?? 0,
+                        Star2Rate: Int(lo, "star2") ?? 0,
+                        ExtraPrice: Int(lo, "extra_price") ?? 0,
+                        Unlocks: (Str(lo, "unlocks") ?? string.Empty).Replace("\n", " · ")));
+                }
+            }
+
+            // 扩展全量数据：更高阶菜谱推荐 (better)
+            GametaRecipeUpgradeHint? betterRecipe = null;
+            if (obj["better"] is JsonObject bo && !string.IsNullOrWhiteSpace(Str(bo, "name")))
+            {
+                betterRecipe = new GametaRecipeUpgradeHint(
+                    Slug: Str(bo, "slug") ?? string.Empty,
+                    Name: Str(bo, "name")!,
+                    DishImageUrl: ResolveIpx(Str(bo, "pic"), pageIpx),
+                    TypeName: Str(bo, "type") ?? string.Empty);
+            }
+
             var detail = new GametaRecipeDetail(
                 Slug: safeSlug,
                 Name: name,
@@ -339,7 +391,10 @@ public sealed class GametaRichWikiService : IGametaRichWikiService, IDisposable
                 Facts: facts,
                 Ingredients: ings,
                 Effects: effects,
-                LovedByNeighbors: lovedBy);
+                LovedByNeighbors: lovedBy,
+                ObtainWays: obtainWays,
+                MasteryLevels: masteryLevels,
+                BetterRecipe: betterRecipe);
 
             await WriteCacheAsync(cacheFile, detail, ct).ConfigureAwait(false);
             return detail;
@@ -517,6 +572,67 @@ public sealed class GametaRichWikiService : IGametaRichWikiService, IDisposable
                 }
             }
 
+            // 扩展全量数据：友邻纪念礼 (keeps)
+            var keepsakes = new List<GametaNeighborKeepsake>();
+            if (obj["keeps"] is JsonArray kArr)
+            {
+                foreach (var ko in kArr.OfType<JsonObject>())
+                {
+                    string kn = Str(ko, "name") ?? string.Empty;
+                    if (!string.IsNullOrWhiteSpace(kn))
+                        keepsakes.Add(new GametaNeighborKeepsake(Int(ko, "level") ?? 0, kn, ResolveIpx(Str(ko, "pic") ?? Str(ko, "icon"), pageIpx)));
+                }
+            }
+
+            // 扩展全量数据：友邻旅程任务 (journey)
+            var journeyGroups = new List<GametaNeighborJourneyGroup>();
+            if (obj["journey"] is JsonArray jArr)
+            {
+                foreach (var jo in jArr.OfType<JsonObject>())
+                {
+                    string jn = Str(jo, "name") ?? string.Empty;
+                    string jIcon = ResolveIpx(Str(jo, "icon"), pageIpx);
+                    var tasks = new List<GametaNeighborJourneyTask>();
+                    if (jo["rows"] is JsonArray rArr)
+                    {
+                        foreach (var ro in rArr.OfType<JsonObject>())
+                        {
+                            string tTitle = Str(ro, "title") ?? string.Empty;
+                            string tDesc = Str(ro, "task") ?? string.Empty;
+                            if (!string.IsNullOrWhiteSpace(tTitle) || !string.IsNullOrWhiteSpace(tDesc))
+                                tasks.Add(new GametaNeighborJourneyTask(
+                                    tTitle,
+                                    tDesc,
+                                    Int(ro, "count") ?? 0,
+                                    Str(ro, "reward") ?? string.Empty,
+                                    ResolveIpx(Str(ro, "icon"), pageIpx)));
+                        }
+                    }
+                    if (tasks.Count > 0)
+                        journeyGroups.Add(new GametaNeighborJourneyGroup(jn, jIcon, tasks));
+                }
+            }
+
+            // 扩展全量数据：友邻房屋阶段 (houses)
+            var houses = new List<GametaNeighborHouse>();
+            if (obj["houses"] is JsonArray hArr)
+            {
+                foreach (var ho in hArr.OfType<JsonObject>())
+                {
+                    string hn = Str(ho, "name") ?? string.Empty;
+                    if (!string.IsNullOrWhiteSpace(hn))
+                        houses.Add(new GametaNeighborHouse(
+                            Stage: Int(ho, "stage") ?? 0,
+                            Name: hn,
+                            YardSize: Str(ho, "yard") ?? string.Empty,
+                            IndoorsSize: Str(ho, "indoors") ?? string.Empty,
+                            UnlockHow: Str(ho, "how") ?? string.Empty,
+                            ImageUrl: ResolveIpx(Str(ho, "pic"), pageIpx)));
+                }
+            }
+
+            string dream = Str(obj, "dream") ?? string.Empty;
+
             var detail = new GametaNeighborDetail(
                 Slug: safeSlug,
                 Name: Str(obj, "name") ?? safeSlug,
@@ -534,7 +650,11 @@ public sealed class GametaRichWikiService : IGametaRichWikiService, IDisposable
                 Loves: loves,
                 Likes: likes,
                 Dislikes: dislikes,
-                Gifts: gifts);
+                Gifts: gifts,
+                Keepsakes: keepsakes,
+                JourneyGroups: journeyGroups,
+                Houses: houses,
+                Dream: dream);
 
             await WriteCacheAsync(cacheFile, detail, ct).ConfigureAwait(false);
             return detail;

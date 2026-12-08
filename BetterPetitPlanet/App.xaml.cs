@@ -476,6 +476,16 @@ public partial class App : Application
                         await Task.Delay(2600);
                     }
                 }
+                else if (key.Equals("StarseaMap", StringComparison.OrdinalIgnoreCase))
+                {
+                    var vm = _host.Services.GetRequiredService<StarseaMapPageViewModel>();
+                    var firstIslet = vm.CurrentIslets.FirstOrDefault();
+                    if (firstIslet is not null)
+                    {
+                        vm.SelectIsletItemCommand.Execute(firstIslet);
+                        await Task.Delay(2600);
+                    }
+                }
             }
             else
             {
@@ -486,6 +496,10 @@ public partial class App : Application
                 else if (key.Equals("Neighbors", StringComparison.OrdinalIgnoreCase))
                 {
                     _host.Services.GetRequiredService<NeighborsPageViewModel>().CloseDetailCommand.Execute(null);
+                }
+                else if (key.Equals("StarseaMap", StringComparison.OrdinalIgnoreCase))
+                {
+                    _host.Services.GetRequiredService<StarseaMapPageViewModel>().CloseDetailCommand.Execute(null);
                 }
             }
 

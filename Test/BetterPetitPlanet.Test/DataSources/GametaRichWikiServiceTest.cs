@@ -32,8 +32,10 @@ public sealed class GametaRichWikiServiceTest
 
         var recipeDetail = await service.GetRecipeDetailAsync("tomato-lobster-bisque", forceRefresh: true);
         Assert.NotNull(recipeDetail);
-        _output.WriteLine($"  Recipe detail: {recipeDetail!.Name}, facts={recipeDetail.Facts.Count}, ings={recipeDetail.Ingredients.Count}, fx={recipeDetail.Effects.Count}");
+        _output.WriteLine($"  Recipe detail: {recipeDetail!.Name}, facts={recipeDetail.Facts.Count}, ings={recipeDetail.Ingredients.Count}, fx={recipeDetail.Effects.Count}, ways={recipeDetail.ObtainWays?.Count}, levels={recipeDetail.MasteryLevels?.Count}, better={recipeDetail.BetterRecipe?.Name}");
         Assert.True(recipeDetail.Facts.Count >= 4);
+        Assert.True((recipeDetail.ObtainWays?.Count ?? 0) >= 1, "Expected recipe obtain ways (conditions) to be fetched");
+        Assert.True((recipeDetail.MasteryLevels?.Count ?? 0) >= 3, "Expected recipe mastery levels to be fetched");
 
         // 2. 友邻列表 + 详情
         var neighbors = await service.GetNeighborsAsync(forceRefresh: true);
@@ -41,9 +43,12 @@ public sealed class GametaRichWikiServiceTest
         Assert.True(neighbors.Neighbors.Count >= 10, $"Expected >= 10 neighbors, got {neighbors.Neighbors.Count}");
         var yunguo = await service.GetNeighborDetailAsync("yunguo", forceRefresh: true);
         Assert.NotNull(yunguo);
-        _output.WriteLine($"  Neighbor detail: {yunguo!.Name} ({yunguo.Nickname}), bday={yunguo.Birthday}, bonds={yunguo.BondLevels.Count}, loves={yunguo.Loves.Count}, gifts={yunguo.Gifts.Count}");
+        _output.WriteLine($"  Neighbor detail: {yunguo!.Name} ({yunguo.Nickname}), bday={yunguo.Birthday}, bonds={yunguo.BondLevels.Count}, loves={yunguo.Loves.Count}, gifts={yunguo.Gifts.Count}, keeps={yunguo.Keepsakes?.Count}, journey={yunguo.JourneyGroups?.Count}, houses={yunguo.Houses?.Count}");
         Assert.True(yunguo.BondLevels.Count >= 5);
         Assert.True(yunguo.Loves.Count >= 2);
+        Assert.True((yunguo.Keepsakes?.Count ?? 0) >= 3, "Expected neighbor keepsakes to be fetched");
+        Assert.True((yunguo.JourneyGroups?.Count ?? 0) >= 2, "Expected neighbor journey groups to be fetched");
+        Assert.True((yunguo.Houses?.Count ?? 0) >= 1, "Expected neighbor houses to be fetched");
 
         // 3. 星海地图
         var starsea = await service.GetStarseaZonesAsync(forceRefresh: true);
