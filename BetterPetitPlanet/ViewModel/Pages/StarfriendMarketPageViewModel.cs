@@ -9,6 +9,7 @@ using System.Windows.Threading;
 using BetterPetitPlanet.Core.DataSources.Contracts;
 using BetterPetitPlanet.Core.DataSources.Mihoyo;
 using BetterPetitPlanet.Core.DataSources.Mocks;
+using BetterPetitPlanet.Core.Market;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 
@@ -175,7 +176,8 @@ public partial class StarfriendMarketPageViewModel : ObservableObject
 
             if (home.Player is not null)
             {
-                PlayerSummary = $"{home.Player.Nickname} · {home.Player.RegionName}";
+                string cleanPlayerName = MarketNicknameFormatter.StripColorTags(home.Player.Nickname);
+                PlayerSummary = $"{cleanPlayerName} · {home.Player.RegionName}";
             }
             else
             {
@@ -318,21 +320,61 @@ public partial class StarfriendMarketPageViewModel : ObservableObject
     {
         if (item is null || !item.HasVisitCode) return;
 
+        if (!TryCopyToClipboard(item.VisitCode))
+        {
+            StatusMessage = "剪贴板访问失败，请重试";
+            return;
+        }
+
+        foreach (var entry in Listings)
+        {
+            entry.IsCopied = ReferenceEquals(entry, item);
+        }
+        StatusMessage = $"已复制星空码：{item.VisitCode}";
+        await Task.Delay(1800);
+        item.IsCopied = false;
+    }
+
+    internal static bool TryCopyToClipboard(string text)
+    {
+        if (string.IsNullOrEmpty(text)) return false;
+
+        for (int attempt = 0; attempt < 4; attempt++)
+        {
+            try
+            {
+                // copy: false avoids OleFlushClipboard race errors with Windows Clipboard History
+                Clipboard.SetDataObject(text, false);
+                return true;
+            }
+            catch
+            {
+                try
+                {
+                    Clipboard.SetText(text);
+                    return true;
+                }
+                catch
+                {
+                    Thread.Sleep(25 * (attempt + 1));
+                }
+            }
+        }
+
+        // 最后校验一次剪贴板是否实际已写入目标文本（某些安全软件/剪贴板工具会在写入后触发 COM 异常）
         try
         {
-            Clipboard.SetText(item.VisitCode);
-            foreach (var entry in Listings)
+            if (Clipboard.ContainsText() && string.Equals(Clipboard.GetText(), text, StringComparison.Ordinal))
             {
-                entry.IsCopied = ReferenceEquals(entry, item);
+                return true;
             }
-            StatusMessage = $"已复制星空码：{item.VisitCode}";
-            await Task.Delay(1800);
-            item.IsCopied = false;
         }
         catch
         {
-            StatusMessage = "剪贴板访问失败，请重试";
+            // ignore
         }
+
+        return false;
     }
 
     [RelayCommand]
@@ -401,7 +443,9 @@ public partial class StarfriendMarketPageViewModel : ObservableObject
                 ItemName = string.IsNullOrWhiteSpace(e.ItemName) ? "未知作物" : e.ItemName,
                 ItemIconUrl = e.ItemIconUrl,
                 Price = e.Price,
-                PublisherNickname = string.IsNullOrWhiteSpace(e.PublisherNickname) ? "星友" : e.PublisherNickname,
+                PublisherNickname = string.IsNullOrWhiteSpace(e.PublisherNickname)
+                    ? "星友"
+                    : MarketNicknameFormatter.StripColorTags(e.PublisherNickname),
                 PublisherUidTail = uidTail,
                 VisitCode = e.VisitCode
             };

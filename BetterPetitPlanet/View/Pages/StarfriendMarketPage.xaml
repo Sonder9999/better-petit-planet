@@ -34,7 +34,10 @@
                                          Style="{StaticResource PetitSegmentTabStyle}" />
                             <RadioButton GroupName="MarketBoardSwitch"
                                          Content="商店看板"
-                                         IsChecked="{Binding IsSeedBoard, Mode=TwoWay}"
+                                         IsEnabled="False"
+                                         Opacity="0.48"
+                                         ToolTip="开发中，敬请期待。"
+                                         ToolTipService.ShowOnDisabled="True"
                                          Style="{StaticResource PetitSegmentTabStyle}" />
                         </StackPanel>
                     </Border>
