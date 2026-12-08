@@ -35,6 +35,7 @@ public sealed class RhythmFusionCoordinator
     private RhythmGestureReading? _pendingVisPeak;
     private int _visPeakAge;
     private double _lastVisNoteTime = -1;
+    private RhythmGestureReading? _latestGesture;
     private byte[]? _previewPng;
     private bool _gateOpen;
     private double _gateSince;
@@ -206,8 +207,13 @@ public sealed class RhythmFusionCoordinator
 
             if (frame.Gesture is not null)
             {
+                _latestGesture = frame.Gesture;
                 _recentGestures.Add(frame.Gesture);
                 _recentGestures.RemoveAll(g => nowSeconds - g.TimeSeconds > 3.5);
+            }
+            else if (!frame.State.IsGameScene)
+            {
+                _latestGesture = null;
             }
 
             if (frame.Turn != RhythmTurnState.Unknown && frame.Turn != _currentTurn)
@@ -413,7 +419,8 @@ public sealed class RhythmFusionCoordinator
                 DemoOffsets: demoOffsets,
                 PendingQueue: pendingQueue,
                 RecentLogs: recentLogs,
-                PreviewPng: _previewPng);
+                PreviewPng: _previewPng,
+                LatestGesture: _latestGesture);
         }
     }
 

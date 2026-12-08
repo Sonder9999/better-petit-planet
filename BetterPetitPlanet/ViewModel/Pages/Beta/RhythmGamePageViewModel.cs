@@ -32,6 +32,7 @@ public partial class RhythmGamePageViewModel : ObservableObject
     [ObservableProperty] private string _foregroundText = "游戏未在前台";
     [ObservableProperty] private string _statsText = "0 轮 · 0 键";
     [ObservableProperty] private string _clockText = "0.000 s";
+    [ObservableProperty] private string _gestureSummaryText = "回合横幅 + 主持人手势（底部按键仅判场景）";
     [ObservableProperty] private BitmapImage? _previewImage;
 
     [ObservableProperty] private IReadOnlyList<string> _recentEvents = [];
@@ -129,6 +130,13 @@ public partial class RhythmGamePageViewModel : ObservableObject
             ? $"已锁定 ({snap.Vision.Confidence * 100:F0}%)"
             : $"{snap.Vision.Phase}";
         ForegroundText = snap.IsTargetForeground ? "游戏窗口在前台" : "游戏窗口不在前台";
+        GestureSummaryText = !snap.IsRunning
+            ? "回合横幅 + 主持人手势（底部按键仅判场景）"
+            : snap.LatestGesture is { } g
+                ? $"当前姿态：{g.Kind} ({g.Score * 100:F0}% · 差值 {g.Margin:F2})"
+                : snap.Vision.IsGameScene
+                    ? "已锁定场景 · 等待主持人手势采样"
+                    : "等待进入音游场景（底部按键仅用于场景判定）";
         StatsText = $"{snap.CompletedRounds} 轮 · {snap.DispatchedKeyCount} 键";
         ClockText = $"{snap.ClockSeconds:F3} s";
 

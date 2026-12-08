@@ -75,7 +75,8 @@ public sealed record RhythmSessionSnapshot(
     IReadOnlyList<string> DemoOffsets,
     IReadOnlyList<string> PendingQueue,
     IReadOnlyList<string> RecentLogs,
-    byte[]? PreviewPng);
+    byte[]? PreviewPng,
+    RhythmGestureReading? LatestGesture = null);
 
 public interface IRhythmCueDetector
 {

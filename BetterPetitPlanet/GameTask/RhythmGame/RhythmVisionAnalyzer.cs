@@ -15,6 +15,10 @@ namespace BetterPetitPlanet.GameTask.RhythmGame;
 /// </summary>
 public sealed class RhythmVisionAnalyzer : IDisposable
 {
+    private static readonly RhythmRoi TurnBannerRoi = new(0.42, 0.25, 0.16, 0.11);
+    private static readonly RhythmRoi HostPoseRoi = new(0.43, 0.36, 0.14, 0.25);
+    private static readonly RhythmRoi HostPreviewRoi = new(0.40, 0.24, 0.20, 0.39);
+
     private readonly RhythmRoi _sceneRoi;
     private readonly double _sceneThreshold;
     private readonly Mat _sceneTemplate;
@@ -119,10 +123,10 @@ public sealed class RhythmVisionAnalyzer : IDisposable
         if (width < 100 || height < 100) return new(new(false, "窗口尺寸过小", 0), null);
 
         bool hasExtended = HasTurnBanners || HasPoseTemplates;
-        double capX = hasExtended ? Math.Min(_sceneRoi.X, 0.35) : _sceneRoi.X;
-        double capY = hasExtended ? Math.Min(_sceneRoi.Y, 0.25) : _sceneRoi.Y;
-        double capR = hasExtended ? Math.Max(_sceneRoi.X + _sceneRoi.Width, 0.66) : _sceneRoi.X + _sceneRoi.Width;
-        double capB = hasExtended ? Math.Max(_sceneRoi.Y + _sceneRoi.Height, 0.94) : _sceneRoi.Y + _sceneRoi.Height;
+        double capX = hasExtended ? Math.Min(_sceneRoi.X, HostPreviewRoi.X) : _sceneRoi.X;
+        double capY = hasExtended ? Math.Min(_sceneRoi.Y, HostPreviewRoi.Y) : _sceneRoi.Y;
+        double capR = hasExtended ? Math.Max(_sceneRoi.X + _sceneRoi.Width, HostPreviewRoi.X + HostPreviewRoi.Width) : _sceneRoi.X + _sceneRoi.Width;
+        double capB = hasExtended ? Math.Max(_sceneRoi.Y + _sceneRoi.Height, HostPreviewRoi.Y + HostPreviewRoi.Height) : _sceneRoi.Y + _sceneRoi.Height;
 
         var crop = new Rectangle(
             point.X + (int)(width * capX),
@@ -177,13 +181,20 @@ public sealed class RhythmVisionAnalyzer : IDisposable
         }
 
         using var btnMat = new Mat(fullGray, SubRect(_sceneRoi.X, _sceneRoi.Y, _sceneRoi.Width, _sceneRoi.Height));
-        byte[]? previewBytes = null;
-        if (encodePreview)
-            Cv2.ImEncode(".png", btnMat, out previewBytes);
-
         var state = EvaluateSceneGray(btnMat);
+        bool hasExtendedPreview = HasTurnBanners || HasPoseTemplates;
+
         if (!state.IsGameScene)
-            return new(state, previewBytes);
+        {
+            byte[]? waitingPreview = null;
+            if (encodePreview)
+            {
+                waitingPreview = hasExtendedPreview
+                    ? EncodeHostPreviewPng(croppedBgr, SubRect, state, RhythmTurnState.Unknown, null)
+                    : EncodeGrayPreviewPng(btnMat);
+            }
+            return new(state, waitingPreview);
+        }
 
         var turn = RhythmTurnState.Unknown;
         double hostScore = 0;
@@ -191,7 +202,7 @@ public sealed class RhythmVisionAnalyzer : IDisposable
 
         if (_bannerHost is not null && _bannerPlayer is not null)
         {
-            var bRect = SubRect(0.42, 0.25, 0.16, 0.11);
+            var bRect = SubRect(TurnBannerRoi.X, TurnBannerRoi.Y, TurnBannerRoi.Width, TurnBannerRoi.Height);
             using var bColorRaw = new Mat(croppedBgr, bRect);
             using var bBgr = bColorRaw.Channels() == 4 ? new Mat() : null;
             if (bBgr is not null)
@@ -218,7 +229,7 @@ public sealed class RhythmVisionAnalyzer : IDisposable
         RhythmGestureReading? gesture = null;
         if (_poseTemplates is not null && _poseCommon is not null)
         {
-            using var hCrop = new Mat(fullGray, SubRect(0.43, 0.36, 0.14, 0.25));
+            using var hCrop = new Mat(fullGray, SubRect(HostPoseRoi.X, HostPoseRoi.Y, HostPoseRoi.Width, HostPoseRoi.Height));
             using var hResized = new Mat();
             Cv2.Resize(hCrop, hResized, new OpenCvSharp.Size(96, 128));
             using var gx = new Mat();
@@ -255,7 +266,110 @@ public sealed class RhythmVisionAnalyzer : IDisposable
             }
         }
 
+        byte[]? previewBytes = null;
+        if (encodePreview)
+        {
+            previewBytes = hasExtendedPreview
+                ? EncodeHostPreviewPng(croppedBgr, SubRect, state, turn, gesture)
+                : EncodeGrayPreviewPng(btnMat);
+        }
+
         return new(state, previewBytes, turn, gesture, hostScore, ygRatio);
+    }
+
+    private static byte[] EncodeGrayPreviewPng(Mat grayMat)
+    {
+        Cv2.ImEncode(".png", grayMat, out var bytes);
+        return bytes;
+    }
+
+    private byte[] EncodeHostPreviewPng(
+        Mat croppedBgr,
+        Func<double, double, double, double, Rect> subRect,
+        RhythmVisionState state,
+        RhythmTurnState turn,
+        RhythmGestureReading? gesture)
+    {
+        var previewRect = subRect(HostPreviewRoi.X, HostPreviewRoi.Y, HostPreviewRoi.Width, HostPreviewRoi.Height);
+        using var rawCrop = new Mat(croppedBgr, previewRect);
+        using var canvas = new Mat();
+        if (rawCrop.Channels() == 4)
+            Cv2.CvtColor(rawCrop, canvas, ColorConversionCodes.BGRA2BGR);
+        else if (rawCrop.Channels() == 1)
+            Cv2.CvtColor(rawCrop, canvas, ColorConversionCodes.GRAY2BGR);
+        else
+            rawCrop.CopyTo(canvas);
+
+        Rect ToLocal(RhythmRoi roi)
+        {
+            var r = subRect(roi.X, roi.Y, roi.Width, roi.Height);
+            int x = Math.Clamp(r.X - previewRect.X, 0, Math.Max(0, canvas.Width - 1));
+            int y = Math.Clamp(r.Y - previewRect.Y, 0, Math.Max(0, canvas.Height - 1));
+            int w = Math.Clamp(r.Width, 1, Math.Max(1, canvas.Width - x));
+            int h = Math.Clamp(r.Height, 1, Math.Max(1, canvas.Height - y));
+            return new Rect(x, y, w, h);
+        }
+
+        if (HasTurnBanners)
+        {
+            var bannerLocal = ToLocal(TurnBannerRoi);
+            var bannerColor = !state.IsGameScene
+                ? new Scalar(150, 150, 150)
+                : turn switch
+                {
+                    RhythmTurnState.Host => new Scalar(45, 195, 255),
+                    RhythmTurnState.Player => new Scalar(95, 220, 115),
+                    _ => new Scalar(165, 165, 165)
+                };
+            Cv2.Rectangle(canvas, bannerLocal, bannerColor, 2);
+        }
+
+        if (HasPoseTemplates)
+        {
+            var poseLocal = ToLocal(HostPoseRoi);
+            var poseColor = state.IsGameScene && gesture is not null
+                ? new Scalar(255, 215, 64)
+                : new Scalar(150, 150, 150);
+            Cv2.Rectangle(canvas, poseLocal, poseColor, 2);
+        }
+
+        // Compact top/bottom HUD labels so the user can directly verify turn & gesture readout
+        string topLabel = !state.IsGameScene
+            ? "WAIT SCENE"
+            : turn switch
+            {
+                RhythmTurnState.Host => "TURN: HOST",
+                RhythmTurnState.Player => "TURN: PLAYER",
+                _ => "SCENE LOCKED"
+            };
+        DrawBadge(canvas, topLabel, new OpenCvSharp.Point(6, 18),
+            turn == RhythmTurnState.Host ? new Scalar(45, 195, 255)
+            : turn == RhythmTurnState.Player ? new Scalar(95, 220, 115)
+            : new Scalar(220, 220, 220));
+
+        if (state.IsGameScene && gesture is not null)
+        {
+            string poseLabel = $"POSE: {gesture.Kind} ({gesture.Score:F2} m={gesture.Margin:F2})";
+            DrawBadge(canvas, poseLabel, new OpenCvSharp.Point(6, Math.Max(36, canvas.Height - 8)),
+                new Scalar(255, 225, 80));
+        }
+
+        Cv2.ImEncode(".png", canvas, out var bytes);
+        return bytes;
+    }
+
+    private static void DrawBadge(Mat canvas, string text, OpenCvSharp.Point baselineOrigin, Scalar textColor)
+    {
+        var size = Cv2.GetTextSize(text, HersheyFonts.HersheySimplex, 0.45, 1, out int baseline);
+        int bgX = Math.Max(0, baselineOrigin.X - 4);
+        int bgY = Math.Max(0, baselineOrigin.Y - size.Height - 4);
+        int bgW = Math.Min(canvas.Width - bgX, size.Width + 8);
+        int bgH = Math.Min(canvas.Height - bgY, size.Height + baseline + 8);
+        if (bgW > 0 && bgH > 0)
+        {
+            Cv2.Rectangle(canvas, new Rect(bgX, bgY, bgW, bgH), new Scalar(18, 22, 28), -1);
+        }
+        Cv2.PutText(canvas, text, baselineOrigin, HersheyFonts.HersheySimplex, 0.45, textColor, 1, LineTypes.AntiAlias);
     }
 
     private RhythmVisionState EvaluateSceneGray(Mat grayRoi)
