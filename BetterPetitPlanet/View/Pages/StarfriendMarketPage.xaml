@@ -9,6 +9,154 @@
       Loaded="OnPageLoaded"
       d:DataContext="{d:DesignInstance Type=viewModel:StarfriendMarketPageViewModel}"
       mc:Ignorable="d">
+    <Page.Resources>
+        <!-- Petit 主题定制下拉筛选框 -->
+        <Style x:Key="PetitMarketComboBoxItemStyle" TargetType="ComboBoxItem">
+            <Setter Property="Padding" Value="12,8" />
+            <Setter Property="Margin" Value="4,2" />
+            <Setter Property="Foreground" Value="{DynamicResource PetitTextPrimaryBrush}" />
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="FontFamily" Value="{StaticResource PetitFontFamily}" />
+            <Setter Property="FontSize" Value="13" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ComboBoxItem">
+                        <Border x:Name="ItemBd"
+                                Padding="{TemplateBinding Padding}"
+                                Background="{TemplateBinding Background}"
+                                CornerRadius="10">
+                            <ContentPresenter VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="ItemBd" Property="Background" Value="{DynamicResource PetitSubtleBrush}" />
+                            </Trigger>
+                            <Trigger Property="IsSelected" Value="True">
+                                <Setter TargetName="ItemBd" Property="Background" Value="{DynamicResource PetitAccentYellowBrush}" />
+                                <Setter Property="Foreground" Value="#3B332D" />
+                                <Setter Property="FontWeight" Value="SemiBold" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="PetitMarketComboBoxStyle" TargetType="ComboBox">
+            <Setter Property="Height" Value="34" />
+            <Setter Property="MinWidth" Value="124" />
+            <Setter Property="Padding" Value="14,0,30,0" />
+            <Setter Property="Foreground" Value="{DynamicResource PetitTextPrimaryBrush}" />
+            <Setter Property="Background" Value="{DynamicResource PetitSubtleBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource PetitBorderBrush}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="FontFamily" Value="{StaticResource PetitFontFamily}" />
+            <Setter Property="FontSize" Value="13" />
+            <Setter Property="ItemContainerStyle" Value="{StaticResource PetitMarketComboBoxItemStyle}" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ComboBox">
+                        <Grid>
+                            <ToggleButton x:Name="ToggleButton"
+                                          Focusable="False"
+                                          IsChecked="{Binding IsDropDownOpen, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}"
+                                          ClickMode="Press">
+                                <ToggleButton.Template>
+                                    <ControlTemplate TargetType="ToggleButton">
+                                        <Border x:Name="Bd"
+                                                Background="{Binding Background, RelativeSource={RelativeSource AncestorType=ComboBox}}"
+                                                BorderBrush="{Binding BorderBrush, RelativeSource={RelativeSource AncestorType=ComboBox}}"
+                                                BorderThickness="{Binding BorderThickness, RelativeSource={RelativeSource AncestorType=ComboBox}}"
+                                                CornerRadius="17">
+                                            <Grid>
+                                                <Path x:Name="Arrow"
+                                                      HorizontalAlignment="Right"
+                                                      VerticalAlignment="Center"
+                                                      Margin="0,0,12,0"
+                                                      Data="M 0 0 L 4.5 4.5 L 9 0"
+                                                      Stroke="{DynamicResource PetitTextSecondaryBrush}"
+                                                      StrokeThickness="1.6"
+                                                      StrokeStartLineCap="Round"
+                                                      StrokeEndLineCap="Round" />
+                                            </Grid>
+                                        </Border>
+                                        <ControlTemplate.Triggers>
+                                            <Trigger Property="IsMouseOver" Value="True">
+                                                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource PetitAccentYellowBrush}" />
+                                            </Trigger>
+                                            <Trigger Property="IsChecked" Value="True">
+                                                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource PetitAccentYellowBrush}" />
+                                            </Trigger>
+                                        </ControlTemplate.Triggers>
+                                    </ControlTemplate>
+                                </ToggleButton.Template>
+                            </ToggleButton>
+
+                            <ContentPresenter Margin="{TemplateBinding Padding}"
+                                              VerticalAlignment="Center"
+                                              HorizontalAlignment="Left"
+                                              IsHitTestVisible="False"
+                                              Content="{TemplateBinding SelectionBoxItem}"
+                                              ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}" />
+
+                            <Popup x:Name="Popup"
+                                   Placement="Bottom"
+                                   VerticalOffset="6"
+                                   IsOpen="{TemplateBinding IsDropDownOpen}"
+                                   AllowsTransparency="True"
+                                   Focusable="False"
+                                   PopupAnimation="Slide">
+                                <Border MinWidth="{TemplateBinding ActualWidth}"
+                                        MaxHeight="260"
+                                        Padding="4"
+                                        Background="{DynamicResource PetitCardBrush}"
+                                        BorderBrush="{DynamicResource PetitBorderBrush}"
+                                        BorderThickness="1"
+                                        CornerRadius="14">
+                                    <ScrollViewer VerticalScrollBarVisibility="Auto">
+                                        <StackPanel IsItemsHost="True" KeyboardNavigation.DirectionalNavigation="Contained" />
+                                    </ScrollViewer>
+                                </Border>
+                            </Popup>
+                        </Grid>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- 可点击无边框卡片按钮模板（用于 Top3 直接点击复制，零文字负担） -->
+        <Style x:Key="PetitClickableCardButtonStyle" TargetType="Button">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+            <Setter Property="VerticalContentAlignment" Value="Stretch" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <ContentPresenter />
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- 星币矢量图标（复用官方金币配色与样式） -->
+        <DataTemplate x:Key="StarCoinIconTemplate">
+            <Grid Width="18" Height="18" VerticalAlignment="Center">
+                <Ellipse Fill="#F5CE5B" Stroke="#C58B1E" StrokeThickness="1.5" />
+                <Ellipse Margin="2.5" Fill="Transparent" Stroke="#FFF3B8" StrokeThickness="0.8" Opacity="0.7" />
+                <Path Data="M 6.2 5.4 L 9 9.2 L 11.8 5.4 M 9 9.2 L 9 13.2 M 6.4 9.8 L 11.6 9.8 M 6.8 11.6 L 11.2 11.6"
+                      Stroke="#9C660F"
+                      StrokeThickness="1.35"
+                      StrokeStartLineCap="Round"
+                      StrokeEndLineCap="Round" />
+            </Grid>
+        </DataTemplate>
+    </Page.Resources>
+
     <Grid Margin="{StaticResource PagePadding}">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
@@ -42,12 +190,11 @@
                         </StackPanel>
                     </Border>
 
-                    <ComboBox Width="136"
-                              Height="34"
-                              Margin="12,0,0,0"
+                    <ComboBox Margin="12,0,0,0"
                               DisplayMemberPath="Name"
                               ItemsSource="{Binding FilterOptions}"
                               SelectedItem="{Binding SelectedFilter, Mode=TwoWay}"
+                              Style="{StaticResource PetitMarketComboBoxStyle}"
                               Visibility="{Binding IsAuthenticated, Converter={StaticResource BooleanToVisibilityConverter}}" />
 
                     <Border Margin="12,0,0,0"
@@ -202,12 +349,12 @@
                 </StackPanel>
             </Border>
 
-            <!-- 状态 3：已登录数据流（Top3 高亮 + 价格降序卡片流） -->
+            <!-- 状态 3：已登录数据流（Top3 高亮可点击直复制 + 精简价格降序卡片流） -->
             <ScrollViewer HorizontalScrollBarVisibility="Disabled"
                           VerticalScrollBarVisibility="Auto"
                           Visibility="{Binding HasListings, Converter={StaticResource BooleanToVisibilityConverter}}">
                 <StackPanel>
-                    <!-- Top 3 高价摘要卡 -->
+                    <!-- Top 3 高价摘要卡（点击卡片直接复制星空码，无额外提示文字） -->
                     <ItemsControl Margin="0,0,0,14"
                                   ItemsSource="{Binding TopThreeListings}"
                                   Visibility="{Binding HasTopThree, Converter={StaticResource BooleanToVisibilityConverter}}">
@@ -218,56 +365,77 @@
                         </ItemsControl.ItemsPanel>
                         <ItemsControl.ItemTemplate>
                             <DataTemplate>
-                                <Border Margin="0,0,10,0" Style="{StaticResource PetitHighlightCardStyle}">
-                                    <DockPanel>
-                                        <StackPanel DockPanel.Dock="Right" VerticalAlignment="Center" HorizontalAlignment="Right">
-                                            <TextBlock HorizontalAlignment="Right"
-                                                       FontSize="20"
-                                                       FontWeight="Bold"
-                                                       Foreground="{DynamicResource PetitAccentCaramelBrush}"
-                                                       Text="{Binding PriceText}" />
-                                            <TextBlock HorizontalAlignment="Right"
-                                                       FontSize="11"
-                                                       Foreground="{DynamicResource PetitTextMutedBrush}"
-                                                       Text="星币" />
-                                        </StackPanel>
-                                        <StackPanel VerticalAlignment="Center">
-                                            <StackPanel Orientation="Horizontal">
-                                                <Border Padding="8,2"
-                                                        Background="{DynamicResource PetitAccentYellowBrush}"
-                                                        CornerRadius="10">
-                                                    <TextBlock FontSize="11"
-                                                               FontWeight="Bold"
-                                                               Foreground="#3B332D"
-                                                               Text="{Binding RankBadge}" />
-                                                </Border>
-                                                <TextBlock Margin="8,0,0,0"
+                                <Button Margin="0,0,10,0"
+                                        Style="{StaticResource PetitClickableCardButtonStyle}"
+                                        Command="{Binding DataContext.CopyTopCardCommand, RelativeSource={RelativeSource AncestorType=Page}}"
+                                        CommandParameter="{Binding}">
+                                    <Border Style="{StaticResource PetitHighlightCardStyle}">
+                                        <DockPanel>
+                                            <!-- 右侧：星币图标 + 价格 -->
+                                            <StackPanel DockPanel.Dock="Right"
+                                                        VerticalAlignment="Center"
+                                                        Orientation="Horizontal">
+                                                <ContentPresenter ContentTemplate="{StaticResource StarCoinIconTemplate}" />
+                                                <TextBlock Margin="5,0,0,0"
                                                            VerticalAlignment="Center"
-                                                           FontSize="14"
+                                                           FontSize="20"
                                                            FontWeight="Bold"
-                                                           Foreground="{DynamicResource PetitTextPrimaryBrush}"
-                                                           Text="{Binding ItemName}" />
+                                                           Foreground="{DynamicResource PetitAccentCaramelBrush}"
+                                                           Text="{Binding PriceText}" />
                                             </StackPanel>
-                                            <TextBlock Margin="0,6,0,0"
-                                                       Style="{StaticResource PetitSubtitleStyle}"
-                                                       Text="{Binding PublisherSummary}" />
-                                        </StackPanel>
-                                    </DockPanel>
-                                </Border>
+
+                                            <!-- 左侧：作物图标 + TOP徽章 + 名称与岛主 -->
+                                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                <Border Width="40"
+                                                        Height="40"
+                                                        Margin="0,0,10,0"
+                                                        Background="{DynamicResource PetitTintMarketBrush}"
+                                                        CornerRadius="20">
+                                                    <Grid>
+                                                        <TextBlock HorizontalAlignment="Center"
+                                                                   VerticalAlignment="Center"
+                                                                   FontSize="14"
+                                                                   FontWeight="Bold"
+                                                                   Foreground="{DynamicResource PetitAccentCaramelBrush}"
+                                                                   Text="{Binding ItemGlyph}"
+                                                                   Visibility="{Binding HasItemIcon, Converter={StaticResource BooleanToVisibilityRevertConverter}}" />
+                                                        <Image Width="30"
+                                                               Height="30"
+                                                               Source="{Binding ItemIcon}"
+                                                               Stretch="Uniform"
+                                                               RenderOptions.BitmapScalingMode="HighQuality"
+                                                               Visibility="{Binding HasItemIcon, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                                                    </Grid>
+                                                </Border>
+
+                                                <StackPanel VerticalAlignment="Center">
+                                                    <StackPanel Orientation="Horizontal">
+                                                        <Border Padding="7,2"
+                                                                Background="{DynamicResource PetitAccentYellowBrush}"
+                                                                CornerRadius="9">
+                                                            <TextBlock FontSize="10.5"
+                                                                       FontWeight="Bold"
+                                                                       Foreground="#3B332D"
+                                                                       Text="{Binding RankBadge}" />
+                                                        </Border>
+                                                        <TextBlock Margin="7,0,0,0"
+                                                                   VerticalAlignment="Center"
+                                                                   FontSize="14"
+                                                                   FontWeight="Bold"
+                                                                   Foreground="{DynamicResource PetitTextPrimaryBrush}"
+                                                                   Text="{Binding ItemName}" />
+                                                    </StackPanel>
+                                                    <TextBlock Margin="0,5,0,0"
+                                                               Style="{StaticResource PetitSubtitleStyle}"
+                                                               Text="{Binding PublisherSummary}" />
+                                                </StackPanel>
+                                            </StackPanel>
+                                        </DockPanel>
+                                    </Border>
+                                </Button>
                             </DataTemplate>
                         </ItemsControl.ItemTemplate>
                     </ItemsControl>
-
-                    <!-- 状态栏小标题 -->
-                    <DockPanel Margin="2,0,2,8">
-                        <TextBlock DockPanel.Dock="Left"
-                                   Style="{StaticResource PetitSubtitleStyle}"
-                                   Text="{Binding PlayerSummary}" />
-                        <TextBlock DockPanel.Dock="Right"
-                                   HorizontalAlignment="Right"
-                                   Style="{StaticResource PetitSubtitleStyle}"
-                                   Text="{Binding StatusMessage}" />
-                    </DockPanel>
 
                     <!-- 收购价降序卡片流 -->
                     <ItemsControl ItemsSource="{Binding Listings}">
@@ -285,24 +453,34 @@
                                             <ColumnDefinition Width="*" />
                                             <ColumnDefinition Width="Auto" />
                                             <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="Auto" />
                                         </Grid.ColumnDefinitions>
 
-                                        <!-- 作物圆形图标占位 -->
+                                        <!-- 作物真实图标 -->
                                         <Border Grid.Column="0"
-                                                Width="36"
-                                                Height="36"
+                                                Width="38"
+                                                Height="38"
                                                 Background="{DynamicResource PetitTintMarketBrush}"
-                                                CornerRadius="18">
-                                            <TextBlock HorizontalAlignment="Center"
-                                                       VerticalAlignment="Center"
-                                                       FontSize="14"
-                                                       FontWeight="Bold"
-                                                       Foreground="{DynamicResource PetitAccentCaramelBrush}"
-                                                       Text="{Binding ItemGlyph}" />
+                                                CornerRadius="19">
+                                            <Grid>
+                                                <TextBlock HorizontalAlignment="Center"
+                                                           VerticalAlignment="Center"
+                                                           FontSize="14"
+                                                           FontWeight="Bold"
+                                                           Foreground="{DynamicResource PetitAccentCaramelBrush}"
+                                                           Text="{Binding ItemGlyph}"
+                                                           Visibility="{Binding HasItemIcon, Converter={StaticResource BooleanToVisibilityRevertConverter}}" />
+                                                <Image Width="28"
+                                                       Height="28"
+                                                       Source="{Binding ItemIcon}"
+                                                       Stretch="Uniform"
+                                                       RenderOptions.BitmapScalingMode="HighQuality"
+                                                       Visibility="{Binding HasItemIcon, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                                            </Grid>
                                         </Border>
 
-                                        <!-- 作物与岛主信息 -->
-                                        <StackPanel Grid.Column="1" Margin="10,0,12,0" VerticalAlignment="Center">
+                                        <!-- 作物名称 + 干净岛主昵称（不显示尾号UID与星空码文本） -->
+                                        <StackPanel Grid.Column="1" Margin="12,0,12,0" VerticalAlignment="Center">
                                             <StackPanel Orientation="Horizontal">
                                                 <TextBlock FontSize="14"
                                                            FontWeight="Bold"
@@ -319,33 +497,40 @@
                                                                Text="{Binding RankBadge}" />
                                                 </Border>
                                             </StackPanel>
-                                            <StackPanel Margin="0,3,0,0" Orientation="Horizontal">
-                                                <TextBlock Style="{StaticResource PetitSubtitleStyle}"
-                                                           Text="{Binding PublisherSummary}" />
-                                                <TextBlock Margin="12,0,0,0"
-                                                           FontSize="12"
-                                                           Foreground="{DynamicResource PetitTextMutedBrush}"
-                                                           Text="{Binding VisitCodeDisplay}" />
-                                            </StackPanel>
+                                            <TextBlock Margin="0,3,0,0"
+                                                       Style="{StaticResource PetitSubtitleStyle}"
+                                                       Text="{Binding PublisherSummary}" />
                                         </StackPanel>
 
-                                        <!-- 收购价 -->
+                                        <!-- 星币图标 + 收购价 -->
                                         <StackPanel Grid.Column="2"
                                                     Margin="0,0,16,0"
                                                     VerticalAlignment="Center"
                                                     Orientation="Horizontal">
-                                            <TextBlock FontSize="18"
+                                            <ContentPresenter ContentTemplate="{StaticResource StarCoinIconTemplate}" />
+                                            <TextBlock Margin="5,0,0,0"
+                                                       VerticalAlignment="Center"
+                                                       FontSize="18"
                                                        FontWeight="Bold"
                                                        Foreground="{DynamicResource PetitAccentCaramelBrush}"
                                                        Text="{Binding PriceText}" />
-                                            <TextBlock Margin="3,5,0,0"
-                                                       FontSize="11"
-                                                       Foreground="{DynamicResource PetitTextMutedBrush}"
-                                                       Text="星币" />
                                         </StackPanel>
 
-                                        <!-- 一键复制星空码 -->
+                                        <!-- 同样式复制 UID 按钮 -->
                                         <ui:Button Grid.Column="3"
+                                                   Height="30"
+                                                   Margin="0,0,8,0"
+                                                   Padding="12,0"
+                                                   CornerRadius="15"
+                                                   FontSize="12"
+                                                   IsEnabled="{Binding HasUid}"
+                                                   Command="{Binding DataContext.CopyUidCommand, RelativeSource={RelativeSource AncestorType=Page}}"
+                                                   CommandParameter="{Binding}"
+                                                   Content="{Binding CopyUidButtonText}"
+                                                   Style="{StaticResource PetitPrimaryPillButtonStyle}" />
+
+                                        <!-- 一键复制星空码按钮 -->
+                                        <ui:Button Grid.Column="4"
                                                    Height="30"
                                                    Padding="12,0"
                                                    CornerRadius="15"

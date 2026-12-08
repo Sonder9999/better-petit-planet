@@ -5,11 +5,13 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
+using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using BetterPetitPlanet.Core.DataSources.Contracts;
 using BetterPetitPlanet.Core.DataSources.Mihoyo;
 using BetterPetitPlanet.Core.DataSources.Mocks;
-using BetterPetitPlanet.Core.Market;
+using MarketImageCacheService = BetterPetitPlanet.Core.Market.MarketImageCacheService;
+using MarketNicknameFormatter = BetterPetitPlanet.Core.Market.MarketNicknameFormatter;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 
@@ -18,6 +20,7 @@ namespace BetterPetitPlanet.ViewModel.Pages;
 public sealed partial class MarketListingCardItem : ObservableObject
 {
     public string PublishId { get; init; } = string.Empty;
+    public int ItemId { get; init; }
     public int Rank { get; init; }
     public bool IsTopThree => Rank is >= 1 and <= 3;
     public string RankBadge => Rank is >= 1 and <= 3 ? $"TOP {Rank}" : $"#{Rank}";
@@ -26,23 +29,40 @@ public sealed partial class MarketListingCardItem : ObservableObject
     public string ItemIconUrl { get; init; } = string.Empty;
     public int Price { get; init; }
     public string PriceText => $"{Price}";
+    public string PublisherUid { get; init; } = string.Empty;
+    public bool HasUid => !string.IsNullOrWhiteSpace(PublisherUid);
     public string PublisherNickname { get; init; } = string.Empty;
-    public string PublisherUidTail { get; init; } = string.Empty;
-    public string PublisherSummary => string.IsNullOrEmpty(PublisherUidTail)
-        ? $"岛主 {PublisherNickname}"
-        : $"岛主 {PublisherNickname} · {PublisherUidTail}";
+    public string PublisherSummary => $"岛主 {PublisherNickname}";
     public string VisitCode { get; init; } = string.Empty;
     public bool HasVisitCode => !string.IsNullOrWhiteSpace(VisitCode);
-    public string VisitCodeDisplay => HasVisitCode ? $"星空码 {VisitCode}" : "未公开星空码";
+
+    [ObservableProperty]
+    private BitmapImage? _itemIcon;
+
+    public bool HasItemIcon => ItemIcon is not null;
 
     [ObservableProperty]
     private bool _isCopied;
 
+    [ObservableProperty]
+    private bool _isUidCopied;
+
     public string CopyButtonText => IsCopied ? "已复制" : "复制星空码";
+    public string CopyUidButtonText => IsUidCopied ? "已复制" : "复制UID";
+
+    partial void OnItemIconChanged(BitmapImage? value)
+    {
+        OnPropertyChanged(nameof(HasItemIcon));
+    }
 
     partial void OnIsCopiedChanged(bool value)
     {
         OnPropertyChanged(nameof(CopyButtonText));
+    }
+
+    partial void OnIsUidCopiedChanged(bool value)
+    {
+        OnPropertyChanged(nameof(CopyUidButtonText));
     }
 }
 
@@ -50,6 +70,7 @@ public partial class StarfriendMarketPageViewModel : ObservableObject
 {
     private readonly IMarketDataService _marketService;
     private readonly IMihoyoQrLoginLauncher? _qrLoginLauncher;
+    private readonly MarketImageCacheService? _imageCacheService;
     private readonly DispatcherTimer _countdownTimer;
     private CancellationTokenSource? _scanCts;
     private long _activeRefreshEndUnix;
@@ -75,7 +96,7 @@ public partial class StarfriendMarketPageViewModel : ObservableObject
     private string _countdownText = "--:--:--";
 
     [ObservableProperty]
-    private string _statusMessage = "准备就绪";
+    private string _statusMessage = string.Empty;
 
     [ObservableProperty]
     private bool _isLoading;
@@ -128,10 +149,12 @@ public partial class StarfriendMarketPageViewModel : ObservableObject
 
     public StarfriendMarketPageViewModel(
         IMarketDataService marketService,
-        IMihoyoQrLoginLauncher? qrLoginLauncher = null)
+        IMihoyoQrLoginLauncher? qrLoginLauncher = null,
+        MarketImageCacheService? imageCacheService = null)
     {
         _marketService = marketService;
         _qrLoginLauncher = qrLoginLauncher;
+        _imageCacheService = imageCacheService;
         _countdownTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
         _countdownTimer.Tick += (_, _) => UpdateCountdownDisplay();
     }
@@ -166,7 +189,7 @@ public partial class StarfriendMarketPageViewModel : ObservableObject
     {
         if (IsLoading) return;
         IsLoading = true;
-        StatusMessage = "同步市集状态...";
+        StatusMessage = string.Empty;
         bool shouldPromptQrLogin = false;
 
         try
@@ -246,9 +269,7 @@ public partial class StarfriendMarketPageViewModel : ObservableObject
                 .ToList();
 
             ApplyListings(sorted);
-            StatusMessage = sorted.Count > 0
-                ? $"已载入 {sorted.Count} 条挂单"
-                : "当前筛选暂无挂单";
+            StatusMessage = string.Empty;
         }
         catch (Exception ex)
         {
@@ -290,9 +311,7 @@ public partial class StarfriendMarketPageViewModel : ObservableObject
                 _scanCts.Token);
 
             ApplyListings(ranked);
-            StatusMessage = ranked.Count > 0
-                ? $"扫描完成，最高 {ranked[0].Price} 星币"
-                : "扫描完成，暂无有效挂单";
+            StatusMessage = string.Empty;
         }
         catch (OperationCanceledException)
         {
@@ -330,8 +349,44 @@ public partial class StarfriendMarketPageViewModel : ObservableObject
         {
             entry.IsCopied = ReferenceEquals(entry, item);
         }
-        StatusMessage = $"已复制星空码：{item.VisitCode}";
-        await Task.Delay(1800);
+        await Task.Delay(1600);
+        item.IsCopied = false;
+    }
+
+    [RelayCommand]
+    private async Task CopyUidAsync(MarketListingCardItem? item)
+    {
+        if (item is null || !item.HasUid) return;
+
+        if (!TryCopyToClipboard(item.PublisherUid))
+        {
+            StatusMessage = "剪贴板访问失败，请重试";
+            return;
+        }
+
+        foreach (var entry in Listings)
+        {
+            entry.IsUidCopied = ReferenceEquals(entry, item);
+        }
+        await Task.Delay(1600);
+        item.IsUidCopied = false;
+    }
+
+    [RelayCommand]
+    private async Task CopyTopCardAsync(MarketListingCardItem? item)
+    {
+        if (item is null) return;
+
+        string target = item.HasVisitCode ? item.VisitCode : item.PublisherUid;
+        if (string.IsNullOrWhiteSpace(target)) return;
+
+        if (!TryCopyToClipboard(target))
+        {
+            return;
+        }
+
+        item.IsCopied = true;
+        await Task.Delay(1200);
         item.IsCopied = false;
     }
 
@@ -361,7 +416,6 @@ public partial class StarfriendMarketPageViewModel : ObservableObject
             }
         }
 
-        // 最后校验一次剪贴板是否实际已写入目标文本（某些安全软件/剪贴板工具会在写入后触发 COM 异常）
         try
         {
             if (Clipboard.ContainsText() && string.Equals(Clipboard.GetText(), text, StringComparison.Ordinal))
@@ -386,7 +440,7 @@ public partial class StarfriendMarketPageViewModel : ObservableObject
             ? MarketAuthState.MissingCookie
             : MarketAuthState.Authenticated;
         mock.SetSimulatedAuthState(next);
-        await RefreshHomeAndBoardAsync();
+        await RefreshHomeAndBoardInternalAsync(allowQrLoginPrompt: false);
     }
 
     partial void OnSelectedBoardChanged(MarketBoardType value)
@@ -432,27 +486,121 @@ public partial class StarfriendMarketPageViewModel : ObservableObject
         Listings.Clear();
         TopThreeListings.Clear();
 
+        var allCards = new List<MarketListingCardItem>(entries.Count);
         for (int i = 0; i < entries.Count; i++)
         {
             var e = entries[i];
-            string uidTail = e.PublisherUid.Length > 4 ? e.PublisherUid[^4..] : e.PublisherUid;
             var card = new MarketListingCardItem
             {
                 PublishId = e.PublishId,
+                ItemId = e.ItemId,
                 Rank = i + 1,
                 ItemName = string.IsNullOrWhiteSpace(e.ItemName) ? "未知作物" : e.ItemName,
                 ItemIconUrl = e.ItemIconUrl,
+                ItemIcon = _imageCacheService?.TryGetCached(e.ItemIconUrl),
                 Price = e.Price,
+                PublisherUid = e.PublisherUid,
                 PublisherNickname = string.IsNullOrWhiteSpace(e.PublisherNickname)
                     ? "星友"
                     : MarketNicknameFormatter.StripColorTags(e.PublisherNickname),
-                PublisherUidTail = uidTail,
                 VisitCode = e.VisitCode
             };
+            allCards.Add(card);
             Listings.Add(card);
-            if (i < 3)
+        }
+
+        // Top 3：当筛选“全部作物”时按作物种类各取最高价（小麦/水稻/辣椒），不足 3 项再按全局高价补齐
+        bool isAllFilter = (SelectedFilter?.ItemId ?? 0) == 0;
+        var topCards = new List<MarketListingCardItem>(3);
+        if (isAllFilter)
+        {
+            var seenItemIds = new HashSet<int>();
+            foreach (var card in allCards)
             {
-                TopThreeListings.Add(card);
+                if (card.ItemId > 0 && seenItemIds.Add(card.ItemId))
+                {
+                    topCards.Add(card);
+                    if (topCards.Count >= 3) break;
+                }
+            }
+        }
+
+        foreach (var card in allCards)
+        {
+            if (topCards.Count >= 3) break;
+            if (!topCards.Contains(card))
+            {
+                topCards.Add(card);
+            }
+        }
+
+        for (int i = 0; i < topCards.Count; i++)
+        {
+            var src = topCards[i];
+            TopThreeListings.Add(new MarketListingCardItem
+            {
+                PublishId = src.PublishId,
+                ItemId = src.ItemId,
+                Rank = i + 1,
+                ItemName = src.ItemName,
+                ItemIconUrl = src.ItemIconUrl,
+                ItemIcon = src.ItemIcon,
+                Price = src.Price,
+                PublisherUid = src.PublisherUid,
+                PublisherNickname = src.PublisherNickname,
+                VisitCode = src.VisitCode
+            });
+        }
+
+        if (_imageCacheService is not null)
+        {
+            _ = LoadCardIconsAsync(allCards, TopThreeListings.ToList());
+        }
+    }
+
+    private async Task LoadCardIconsAsync(
+        IReadOnlyList<MarketListingCardItem> listings,
+        IReadOnlyList<MarketListingCardItem> topCards)
+    {
+        if (_imageCacheService is null) return;
+
+        var urls = listings.Concat(topCards)
+            .Select(c => c.ItemIconUrl)
+            .Where(u => !string.IsNullOrWhiteSpace(u))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        foreach (string url in urls)
+        {
+            var bmp = await _imageCacheService.GetImageAsync(url, decodePixelWidth: 64);
+            if (bmp is null) continue;
+
+            var dispatcher = Application.Current?.Dispatcher;
+            void Assign()
+            {
+                foreach (var c in listings)
+                {
+                    if (string.Equals(c.ItemIconUrl, url, StringComparison.OrdinalIgnoreCase))
+                    {
+                        c.ItemIcon = bmp;
+                    }
+                }
+                foreach (var c in topCards)
+                {
+                    if (string.Equals(c.ItemIconUrl, url, StringComparison.OrdinalIgnoreCase))
+                    {
+                        c.ItemIcon = bmp;
+                    }
+                }
+            }
+
+            if (dispatcher is null || dispatcher.CheckAccess())
+            {
+                Assign();
+            }
+            else
+            {
+                await dispatcher.InvokeAsync(Assign);
             }
         }
     }
