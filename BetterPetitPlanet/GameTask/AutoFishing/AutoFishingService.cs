@@ -560,16 +560,14 @@ public sealed class AutoFishingService : IAutoFishingService, IDisposable
                     NotifyStateChanged();
                 }
 
-                // 体力守卫：只在待机且本帧没有钓鱼动作时低频检测，避免在提竿/收线阶段抢 Z 键。
-                // 与捉虫/赶海共用同一触发租赁，防止两个模块同时按 Z。
+                // 体力守卫：持续低频检测，不依赖钓鱼状态机阶段。
+                // 关键：StaminaGuardController 要求归零状态连续可见（中断 >800ms 即重新计时），
+                // 若只在 Idle 阶段检测，钓鱼长时间处于 WaitingBite/Reeling 会让间隔达数秒，3 秒延迟永远攒不满。
+                // Z 是进食键，与钓鱼的鼠标左键/滚轮不冲突，因此全程检测即可；仅在玩家手动移动、场景互斥时让行。
                 bool canProbeStamina =
                     _staminaGuardEnabled &&
-                    engine.Stage == FishingAssistStage.Idle &&
-                    !hasActionCmd &&
-                    !manualBusy &&
                     !manualMoveHeld &&
                     !blockedByOtherScene &&
-                    !_mouseLeftHeld &&
                     obs.CurrentTool.Tool is FishingToolType.Unknown or FishingToolType.FishingRod;
                 if (canProbeStamina &&
                     clock.ElapsedMilliseconds - lastStaminaProbeMs >= StaminaProbeIntervalMs)
