@@ -72,59 +72,67 @@ public sealed class AutoFishingReelingVideoTest(ITestOutputHelper output)
     }
 
     [Fact]
-    public void TensionController_NormalVsFastBeta_BehavesDeterministically()
+    public void TensionController_AllSixAlgorithms_BehaveDeterministically()
     {
-        var normal = new FishingTensionController(new FishingControlOptions { ReelMode = FishingReelMode.Normal });
-        var fast = new FishingTensionController(new FishingControlOptions { ReelMode = FishingReelMode.FastBeta });
+        var yellowPreempt = new FishingTensionController(new FishingControlOptions
+        {
+            Algorithm = FishingReelAlgorithm.YellowPreempt,
+            StartupHoldMs = 350
+        });
+        var redGraceFast = new FishingTensionController(new FishingControlOptions
+        {
+            Algorithm = FishingReelAlgorithm.RedGraceFast,
+            StartupHoldMs = 350
+        });
 
-        // Startup hold protection (0..1199ms): even RedDanger stays holding
-        var n0 = normal.Step(TensionLevel.RedDanger, 0);
-        var f0 = fast.Step(TensionLevel.RedDanger, 0);
-        Assert.Single(n0);
+        // Startup hold protection (0..349ms): even RedDanger stays holding
+        var y0 = yellowPreempt.Step(TensionLevel.RedDanger, 0, isFishStalled: true);
+        var f0 = redGraceFast.Step(TensionLevel.RedDanger, 0, isFishStalled: true);
+        Assert.Single(y0);
         Assert.Single(f0);
-        Assert.True(((FishingMouseButtonCommand)n0[0]).Pressed);
-        Assert.True(normal.IsHolding && fast.IsHolding);
+        Assert.True(((FishingMouseButtonCommand)y0[0]).Pressed);
+        Assert.True(yellowPreempt.IsHolding && redGraceFast.IsHolding);
 
-        // After startup (1300ms), YellowCaution stays holding in BOTH modes
-        Assert.Empty(normal.Step(TensionLevel.YellowCaution, 1300));
-        Assert.Empty(fast.Step(TensionLevel.YellowCaution, 1300));
-        Assert.True(normal.IsHolding && fast.IsHolding);
+        // After startup (400ms), YellowCaution stays holding in Round 1
+        Assert.Empty(yellowPreempt.Step(TensionLevel.YellowCaution, 400, isFishStalled: true));
+        Assert.Empty(redGraceFast.Step(TensionLevel.YellowCaution, 400, isFishStalled: true));
 
-        // RedDanger at 1400ms: Normal releases immediately; FastBeta holds through 150ms grace!
-        var nRed = normal.Step(TensionLevel.RedDanger, 1400);
-        var fRed0 = fast.Step(TensionLevel.RedDanger, 1400);
-        Assert.Single(nRed);
-        Assert.False(((FishingMouseButtonCommand)nRed[0]).Pressed);
-        Assert.False(normal.IsHolding);
-        Assert.Empty(fRed0);
-        Assert.True(fast.IsHolding);
+        // RedDanger at 500ms: both push initially; YellowPreempt enters recovery at +65ms when stalled
+        Assert.Empty(yellowPreempt.Step(TensionLevel.RedDanger, 500, isFishStalled: true));
+        Assert.True(yellowPreempt.IsHolding);
+        var yRel = yellowPreempt.Step(TensionLevel.RedDanger, 565, isFishStalled: true);
+        Assert.Single(yRel);
+        Assert.False(((FishingMouseButtonCommand)yRel[0]).Pressed);
+        Assert.True(yellowPreempt.InRedRecovery);
 
-        // At 1560ms (160ms into RedDanger), FastBeta enters pulse release
-        var fRed1 = fast.Step(TensionLevel.RedDanger, 1560);
-        Assert.Single(fRed1);
-        Assert.False(((FishingMouseButtonCommand)fRed1[0]).Pressed);
-        Assert.False(fast.IsHolding);
+        // RedGraceFast holds through 150ms grace and releases at +160ms
+        Assert.Empty(redGraceFast.Step(TensionLevel.RedDanger, 500, isFishStalled: true));
+        var fRel = redGraceFast.Step(TensionLevel.RedDanger, 660, isFishStalled: true);
+        Assert.Single(fRel);
+        Assert.False(((FishingMouseButtonCommand)fRel[0]).Pressed);
 
-        // First WhiteSafe frame at 1600ms: FastBeta resumes full hold immediately (confirm=1),
-        // Normal stays in recovery until 2nd consecutive WhiteSafe frame (confirm=2)!
-        var fSafe1 = fast.Step(TensionLevel.WhiteSafe, 1600);
+        // First WhiteSafe frame resumes RedGraceFast immediately (1-frame exit), YellowPreempt needs 2 frames
+        var fSafe1 = redGraceFast.Step(TensionLevel.WhiteSafe, 700, isFishStalled: false);
         Assert.Single(fSafe1);
         Assert.True(((FishingMouseButtonCommand)fSafe1[0]).Pressed);
-        Assert.False(fast.InRedRecovery);
+        Assert.False(redGraceFast.InRedRecovery);
 
-        normal.Step(TensionLevel.WhiteSafe, 1600);
-        Assert.True(normal.InRedRecovery);
-        normal.Step(TensionLevel.WhiteSafe, 1610);
-        Assert.False(normal.InRedRecovery);
-        Assert.True(normal.IsHolding);
+        yellowPreempt.Step(TensionLevel.WhiteSafe, 700, isFishStalled: false);
+        Assert.True(yellowPreempt.InRedRecovery);
+        yellowPreempt.Step(TensionLevel.WhiteSafe, 720, isFishStalled: false);
+        Assert.False(yellowPreempt.InRedRecovery);
+        Assert.True(yellowPreempt.IsHolding);
 
-        // Reset releases cleanly
-        var nReset = normal.Reset();
-        var fReset = fast.Reset();
-        Assert.Single(nReset);
-        Assert.False(((FishingMouseButtonCommand)nReset[0]).Pressed);
-        Assert.Single(fReset);
-        Assert.False(((FishingMouseButtonCommand)fReset[0]).Pressed);
+        // Reset releases cleanly for all 6 registered algorithms
+        foreach (FishingReelAlgorithm algo in Enum.GetValues<FishingReelAlgorithm>())
+        {
+            var ctrl = new FishingTensionController(new FishingControlOptions { Algorithm = algo });
+            ctrl.Step(TensionLevel.WhiteSafe, 0, isFishStalled: false);
+            Assert.True(ctrl.IsHolding);
+            var rst = ctrl.Reset();
+            Assert.Single(rst);
+            Assert.False(((FishingMouseButtonCommand)rst[0]).Pressed);
+        }
     }
 
     [LocalAssetFact(TestAssetKeys.FishingAssetsRoot, TestAssetKeys.FishingLabVideosRoot)]
@@ -242,15 +250,15 @@ public sealed class AutoFishingReelingVideoTest(ITestOutputHelper output)
 
     [LocalAssetTheory(TestAssetKeys.FishingAssetsRoot, TestAssetKeys.FishingLabVideosRoot)]
     [Trait("Category", "VideoReplay")]
-    [InlineData(FishingReelMode.Normal)]
-    [InlineData(FishingReelMode.FastBeta)]
-    public void Video_FullRoundReelAssistReplay_Video32AndFatFish(FishingReelMode mode)
+    [InlineData(FishingReelAlgorithm.YellowPreempt)]
+    [InlineData(FishingReelAlgorithm.StrictMotionGate)]
+    public void Video_FullRoundReelAssistReplay_Video32AndFatFish(FishingReelAlgorithm algorithm)
     {
         using var pipeline = new FishingPerceptionPipeline(enableLineRegionLock: true);
 
         // 1. Video #32: big fish full reeling round
         var obs32 = ScanWindow(pipeline, ResolveLabVideo("32"), 0.0, null, 10.0);
-        var engine32 = new FishingReelAssistEngine(new FishingControlOptions { ReelMode = mode });
+        var engine32 = new FishingReelAssistEngine(new FishingControlOptions { Algorithm = algorithm });
         var cmds32 = new List<FishingActionCommand>();
         var stages32 = new HashSet<FishingAssistStage>();
 
@@ -262,7 +270,7 @@ public sealed class AutoFishingReelingVideoTest(ITestOutputHelper output)
 
         int reelDowns = cmds32.OfType<FishingMouseButtonCommand>().Count(c => c.ReelOnly && c.Pressed);
         int reelUps = cmds32.OfType<FishingMouseButtonCommand>().Count(c => c.ReelOnly && !c.Pressed);
-        output.WriteLine($"Replay #32 [{mode}]: stages={string.Join(",", stages32)}, rounds={engine32.CompletedRounds}, reelDown={reelDowns}, reelUp={reelUps}, stillHolding={engine32.IsHoldingReel}");
+        output.WriteLine($"Replay #32 [{algorithm}]: stages={string.Join(",", stages32)}, rounds={engine32.CompletedRounds}, reelDown={reelDowns}, reelUp={reelUps}, stillHolding={engine32.IsHoldingReel}");
 
         Assert.Contains(FishingAssistStage.WaitingBite, stages32);
         Assert.Contains(FishingAssistStage.Hooking, stages32);
@@ -274,7 +282,7 @@ public sealed class AutoFishingReelingVideoTest(ITestOutputHelper output)
 
         // 2. fishing_正常大胖鱼.mp4: single bite hook verification
         var obsFat = ScanWindow(pipeline, Path.Combine(FishingAssetsRoot, "fishing_正常大胖鱼.mp4"), 0.0, null, 10.0);
-        var engineFat = new FishingReelAssistEngine(new FishingControlOptions { ReelMode = mode });
+        var engineFat = new FishingReelAssistEngine(new FishingControlOptions { Algorithm = algorithm });
         var cmdsFat = new List<FishingActionCommand>();
         var stagesFat = new HashSet<FishingAssistStage>();
         foreach (var obs in obsFat)
@@ -283,7 +291,7 @@ public sealed class AutoFishingReelingVideoTest(ITestOutputHelper output)
             stagesFat.Add(engineFat.Stage);
         }
         int hookClicks = cmdsFat.OfType<FishingMouseClickCommand>().Count();
-        output.WriteLine($"Replay 正常大胖鱼 [{mode}]: stages={string.Join(",", stagesFat)}, hookClicks={hookClicks}, stillHolding={engineFat.IsHoldingReel}");
+        output.WriteLine($"Replay 正常大胖鱼 [{algorithm}]: stages={string.Join(",", stagesFat)}, hookClicks={hookClicks}, stillHolding={engineFat.IsHoldingReel}");
         Assert.Contains(FishingAssistStage.WaitingBite, stagesFat);
         Assert.Contains(FishingAssistStage.Hooking, stagesFat);
         Assert.Equal(1, hookClicks);

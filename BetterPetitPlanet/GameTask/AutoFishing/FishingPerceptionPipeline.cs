@@ -20,6 +20,7 @@ public sealed class FishingPerceptionPipeline : IDisposable
     public HighlightPinDetector HighlightPinDetector { get; }
     public FishingBiteDetector BiteDetector { get; }
     public FishingTensionDetector TensionDetector { get; }
+    public FishingFishMotionTracker FishMotionTracker { get; }
     public FishingShadowDetector ShadowDetector { get; }
     public RoundLineRegionTracker? LineRegionTracker { get; }
 
@@ -44,6 +45,7 @@ public sealed class FishingPerceptionPipeline : IDisposable
         HighlightPinDetector = new HighlightPinDetector(Templates);
         BiteDetector = new FishingBiteDetector(HighlightPinDetector);
         TensionDetector = new FishingTensionDetector();
+        FishMotionTracker = new FishingFishMotionTracker();
         ShadowDetector = new FishingShadowDetector(preferGolden: preferGoldenShadow);
         LineRegionTracker = enableLineRegionLock ? new RoundLineRegionTracker() : null;
     }
@@ -51,6 +53,7 @@ public sealed class FishingPerceptionPipeline : IDisposable
     public void ResetRound()
     {
         LineRegionTracker?.Reset();
+        FishMotionTracker.Reset();
         _lastYoloRunMs = long.MinValue;
         _cachedYoloShadow = new ShadowResult();
     }
@@ -84,6 +87,24 @@ public sealed class FishingPerceptionPipeline : IDisposable
             regionTracker: LineRegionTracker,
             sharedHsv: sharedHsv);
         bool isActivelyReeling = tension.IsReelIconPresent && !currentTool.TabVisible;
+        if (isActivelyReeling)
+        {
+            var motion = FishMotionTracker.Update(bgr, nowMs, tension.Level, tension.PrimaryLine);
+            tension = tension with
+            {
+                FishVel1080PerSec = motion.Vel1080PerSec,
+                IsFishStalled = motion.IsStalled,
+                HasLineEvidence = tension.PrimaryLine is not null && tension.Level != TensionLevel.None
+            };
+        }
+        else
+        {
+            FishMotionTracker.Reset();
+            tension = tension with
+            {
+                HasLineEvidence = tension.PrimaryLine is not null && tension.Level != TensionLevel.None
+            };
+        }
 
         ShadowResult shadow;
         if (!detectShadow || toolWheel.IsOpen || isActivelyReeling)
@@ -189,6 +210,7 @@ public sealed class FishingPerceptionPipeline : IDisposable
     {
         ToolWheelDetector.Dispose();
         TensionDetector.Dispose();
+        FishMotionTracker.Dispose();
         ShadowDetector.Dispose();
         if (_ownsTemplates)
             Templates.Dispose();

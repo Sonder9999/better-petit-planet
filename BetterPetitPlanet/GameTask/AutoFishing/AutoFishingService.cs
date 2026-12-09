@@ -13,6 +13,7 @@ using System.Windows.Media.Imaging;
 using BetterPetitPlanet.Core.Beta;
 using BetterPetitPlanet.Core.Config;
 using BetterPetitPlanet.Core.Process;
+using BetterPetitPlanet.GameTask.AutoFishing.Algorithms;
 using BetterPetitPlanet.GameTask.Common.Yolo;
 using Microsoft.Extensions.Logging;
 using OpenCvSharp;
@@ -27,9 +28,6 @@ namespace BetterPetitPlanet.GameTask.AutoFishing;
 /// </summary>
 public sealed class AutoFishingService : IAutoFishingService, IDisposable
 {
-    public const string ReelModeNormalLabel = "常规收杆 (稳健)";
-    public const string ReelModeFastBetaLabel = "快速收杆 (Beta · 红线强冲)";
-
     private const int VkF12 = 0x7B;
 
     private readonly IConfigService _configService;
@@ -95,9 +93,16 @@ public sealed class AutoFishingService : IAutoFishingService, IDisposable
         _logger = logger;
 
         var cfg = _configService.Config.AutoFishing;
-        _fishingMode = cfg.ReelMode == "FastBeta" ? ReelModeFastBetaLabel : ReelModeNormalLabel;
+        var initialAlgo = FishingReelAlgorithmRegistry.ParseConfigKey(cfg.ReelMode);
+        var initialDesc = FishingReelAlgorithmRegistry.GetDescriptor(initialAlgo);
+        _fishingMode = initialDesc.DisplayName;
+        if (!string.Equals(cfg.ReelMode, initialDesc.ConfigKey, StringComparison.Ordinal))
+        {
+            cfg.ReelMode = initialDesc.ConfigKey;
+            _configService.Save();
+        }
         _targetShadowFilter = cfg.ShadowFilter;
-        _redLineTapControlEnabled = cfg.ReelMode == "FastBeta";
+        _redLineTapControlEnabled = true;
         if (cfg.AutoEquipRodEnabled)
         {
             cfg.AutoEquipRodEnabled = false;
@@ -117,12 +122,14 @@ public sealed class AutoFishingService : IAutoFishingService, IDisposable
         get => _fishingMode;
         set
         {
-            if (_fishingMode == value) return;
-            _fishingMode = value;
-            bool isFast = value == ReelModeFastBetaLabel;
-            _redLineTapControlEnabled = isFast;
-            _configService.Config.AutoFishing.ReelMode = isFast ? "FastBeta" : "Normal";
+            var algo = FishingReelAlgorithmRegistry.ParseDisplayName(value);
+            var desc = FishingReelAlgorithmRegistry.GetDescriptor(algo);
+            if (_fishingMode == desc.DisplayName) return;
+            _fishingMode = desc.DisplayName;
+            _configService.Config.AutoFishing.ReelMode = desc.ConfigKey;
             _configService.Save();
+            if (_isRunning)
+                _statusText = $"运行中 · {_fishingMode} · 按 F12 急停";
             NotifyStateChanged();
         }
     }
@@ -147,9 +154,6 @@ public sealed class AutoFishingService : IAutoFishingService, IDisposable
         {
             if (_redLineTapControlEnabled == value) return;
             _redLineTapControlEnabled = value;
-            _fishingMode = value ? ReelModeFastBetaLabel : ReelModeNormalLabel;
-            _configService.Config.AutoFishing.ReelMode = value ? "FastBeta" : "Normal";
-            _configService.Save();
             NotifyStateChanged();
         }
     }
@@ -253,7 +257,7 @@ public sealed class AutoFishingService : IAutoFishingService, IDisposable
             _isRunning = true;
             _caughtCount = 0;
             _goldenShadowCount = 0;
-            _statusText = $"运行中 · {(_fishingMode == ReelModeFastBetaLabel ? "快速收杆 (Beta)" : "常规收杆")} · 按 F12 急停";
+            _statusText = $"运行中 · {_fishingMode} · 按 F12 急停";
             _stateMachineStage = "监测鱼竿与咬钩";
             NotifyStateChanged();
 
@@ -462,7 +466,7 @@ public sealed class AutoFishingService : IAutoFishingService, IDisposable
 
     private FishingControlOptions BuildCurrentOptions() => new()
     {
-        ReelMode = _fishingMode == ReelModeFastBetaLabel ? FishingReelMode.FastBeta : FishingReelMode.Normal,
+        Algorithm = FishingReelAlgorithmRegistry.ParseDisplayName(_fishingMode),
         AutoEquipRodEnabled = false,
         AutoHookOnBiteEnabled = _autoHookOnBiteEnabled,
         EnableLineRegionLock = _enableLineRegionLock
@@ -612,7 +616,7 @@ public sealed class AutoFishingService : IAutoFishingService, IDisposable
             }
         }
 
-        string modeTag = _fishingMode == ReelModeFastBetaLabel ? "快速收杆(Beta)" : "常规收杆";
+        string modeTag = _fishingMode;
         ImageSource? previewImage = CreateFrozenPreviewImage(frame);
         var snap = new VisionPreviewSnapshot(
             "实时视觉识别画框预览 (鱼竿与收杆)",
@@ -795,17 +799,20 @@ public sealed class AutoFishingService : IAutoFishingService, IDisposable
         {
             TensionPhase.StartupHold => "起手保护长按",
             TensionPhase.Holding => "持续长按",
+            TensionPhase.RedPush => "红线跟拉",
+            TensionPhase.YellowPreempt => "黄线预泄压",
             TensionPhase.PulseRelease => "点放泄压(松开)",
             TensionPhase.PulseTap => "点放收线(轻点)",
             _ => "待机"
         };
-        return $"{levelLabel} · {phaseLabel}";
+        string motionTag = tension.IsFishStalled ? $"停滞({tension.FishVel1080PerSec:0})" : $"拉近({tension.FishVel1080PerSec:0})";
+        return $"{levelLabel} · {phaseLabel} · {motionTag}";
     }
 
     private VisionPreviewSnapshot BuildIdlePreview() => new(
         "实时视觉识别画框预览 (鱼竿与收杆)",
-        $"就绪 · {(_fishingMode == ReelModeFastBetaLabel ? "快速收杆 (Beta)" : "常规收杆")} · 等待启动",
-        "双通道咬钩检测：水面黄色鱼钩(主) + 右下角大黄光(副)；支持常规/快速两种张力收杆模式",
+        $"就绪 · {_fishingMode} · 等待启动",
+        "双通道咬钩检测：水面黄色鱼钩(主) + 右下角大黄光(副)；已集成 6 种收杆算法（支持实时切换）",
         Array.Empty<VisionOverlayBox>());
 
     private void NotifyStateChanged() => StateChanged?.Invoke(this, EventArgs.Empty);

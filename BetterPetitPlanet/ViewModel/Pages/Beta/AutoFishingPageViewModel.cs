@@ -4,6 +4,7 @@ using System.Threading.Tasks;
 using System.Windows;
 using BetterPetitPlanet.Core.Beta;
 using BetterPetitPlanet.GameTask.AutoFishing;
+using BetterPetitPlanet.GameTask.AutoFishing.Algorithms;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 
@@ -13,11 +14,7 @@ public partial class AutoFishingPageViewModel : ObservableObject
 {
     private readonly IAutoFishingService _service;
 
-    public IReadOnlyList<string> FishingModes { get; } =
-    [
-        AutoFishingService.ReelModeNormalLabel,
-        AutoFishingService.ReelModeFastBetaLabel
-    ];
+    public IReadOnlyList<string> FishingModes { get; } = FishingReelAlgorithmRegistry.DisplayNames;
     public IReadOnlyList<string> ShadowFilters { get; } = ["金色优先 + 全钓", "仅金色鱼影", "五条小鱼群优先"];
 
     [ObservableProperty] private string _fishingMode;

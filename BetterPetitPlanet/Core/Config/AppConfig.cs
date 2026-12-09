@@ -18,8 +18,8 @@ public sealed class AppConfig
 
 public sealed class AutoFishingConfig
 {
-    /// <summary>收杆模式："Normal" (常规收杆) 或 "FastBeta" (快速收杆 Beta)。</summary>
-    public string ReelMode { get; set; } = "Normal";
+    /// <summary>收杆算法标识（YellowPreempt / StrictMotionGate / OpticalFlowGate / RedGraceFast / AdaptiveRound / LongGraceYellowResume）。</summary>
+    public string ReelMode { get; set; } = "YellowPreempt";
     public bool AutoEquipRodEnabled { get; set; } = false;
     public bool AutoHookOnBiteEnabled { get; set; } = true;
     public bool EnableLineRegionLock { get; set; } = true;

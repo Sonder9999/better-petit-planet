@@ -83,7 +83,7 @@ public sealed class StubAutoFishingService : BetaModuleStubBase, IAutoFishingSer
         "auto-fishing", "自动钓鱼", "Beta · 日常自动化", "Beta · M1 14/14", "petit_fishing", false))
     { }
 
-    public string FishingMode { get; set; } = "常规收杆 (稳健)";
+    public string FishingMode { get; set; } = "黄线预泄压·运动门控 (推荐)";
     public string TargetShadowFilter { get; set; } = "金色优先 + 全钓";
     public bool RedLineTapControlEnabled { get; set; } = false;
     public bool AutoEquipRodEnabled { get; set; } = true;
