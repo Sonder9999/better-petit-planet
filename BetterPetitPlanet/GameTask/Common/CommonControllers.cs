@@ -85,7 +85,7 @@ public sealed class StaminaGuardController
         }
     }
 
-    public StaminaGuardResult EnsureStamina(IntPtr hwnd, StaminaWarningResult currentObservation, CancellationToken ct)
+    public StaminaGuardResult EnsureStamina(IntPtr hwnd, StaminaWarningResult currentObservation, CancellationToken ct, int settleCheckMs = 450)
     {
         long now = Environment.TickCount64;
 
@@ -158,7 +158,8 @@ public sealed class StaminaGuardController
 
         // Brief settle check for immediate "no food" toast; do NOT re-press Z during the 10s cooldown.
         var sw = Stopwatch.StartNew();
-        while (!ct.IsCancellationRequested && sw.ElapsedMilliseconds < 450)
+        long settleBudgetMs = Math.Clamp(settleCheckMs, 0, 1000);
+        while (settleBudgetMs > 0 && !ct.IsCancellationRequested && sw.ElapsedMilliseconds < settleBudgetMs)
         {
             Thread.Sleep(150);
             using Mat? frame = AutomationFrameHelper.CaptureClientFrame(hwnd, out _);
