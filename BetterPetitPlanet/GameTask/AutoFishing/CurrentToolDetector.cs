@@ -103,7 +103,12 @@ public sealed class CurrentToolDetector
                 return new CurrentToolResult(FishingToolType.Unknown, bestScore, true);
         }
 
-        return new CurrentToolResult(winnerTool, bestScore, true, winnerEntry.FileName);
+        return new CurrentToolResult(
+            winnerTool,
+            bestScore,
+            true,
+            winnerEntry.FileName,
+            HasFishingActionUi: winnerTool == FishingToolType.FishingRod);
     }
 
     private CurrentToolResult DetectNonFishingToolFallback(Mat bgr)
@@ -112,6 +117,7 @@ public sealed class CurrentToolDetector
         FishingToolType bestNonRod = FishingToolType.Unknown;
         ToolTemplateEntry? bestNonRodEntry = null;
         double bestNonRodScore = 0.0;
+        ToolTemplateEntry? rodEntry = null;
         double rodScore = 0.0;
 
         foreach (var (toolEnum, entry) in _tools)
@@ -122,7 +128,11 @@ public sealed class CurrentToolDetector
 
             if (toolEnum == FishingToolType.FishingRod)
             {
-                if (score > rodScore) rodScore = score;
+                if (score > rodScore)
+                {
+                    rodScore = score;
+                    rodEntry = entry;
+                }
             }
             else if (IsNonFishingTool(toolEnum) && score > bestNonRodScore)
             {
@@ -134,10 +144,17 @@ public sealed class CurrentToolDetector
 
         if (bestNonRodEntry is not null && bestNonRodScore >= 0.70 && (bestNonRodScore - rodScore) >= 0.06)
         {
-            return new CurrentToolResult(bestNonRod, bestNonRodScore, false, bestNonRodEntry.FileName);
+            return new CurrentToolResult(bestNonRod, bestNonRodScore, false, bestNonRodEntry.FileName, HasFishingActionUi: false);
         }
 
-        return new CurrentToolResult(FishingToolType.Unknown, 0.0, false);
+        // Bobber in water (Tab hidden): confirm bottom-right FishingRod action button is actually present
+        // so opening chat, backpack, map, or menus (where bottom-right HUD disappears) never mimics WaitingBite.
+        if (rodEntry is not null && rodScore >= 0.65 && (rodScore - bestNonRodScore) >= 0.06)
+        {
+            return new CurrentToolResult(FishingToolType.FishingRod, rodScore, false, rodEntry.FileName, HasFishingActionUi: true);
+        }
+
+        return new CurrentToolResult(FishingToolType.Unknown, 0.0, false, "", HasFishingActionUi: false);
     }
 
     private static Mat Read1080pGray(Mat bgr, FishingNormalizedRect roi)

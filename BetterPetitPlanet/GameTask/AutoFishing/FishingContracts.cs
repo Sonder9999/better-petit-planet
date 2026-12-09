@@ -109,7 +109,8 @@ public sealed record CurrentToolResult(
     FishingToolType Tool = FishingToolType.Unknown,
     double Confidence = 0.0,
     bool TabVisible = false,
-    string MatchedTemplate = "");
+    string MatchedTemplate = "",
+    bool HasFishingActionUi = false);
 
 public sealed record WheelSlotMatch(
     int SlotIndex,

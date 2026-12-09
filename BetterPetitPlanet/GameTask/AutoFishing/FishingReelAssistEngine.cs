@@ -32,6 +32,7 @@ public sealed class FishingReelAssistEngine
     private const int EdgeStallAbortSteps = 3;
     private const int RetractTimeoutMs = 3600;
     private const int PostRetractGuardMs = 1200;
+    private const int WaitBiteHudAbsentAbortMs = 2000;
 
     private FishingControlOptions _options;
     private readonly FishingTensionController _tensionController;
@@ -44,9 +45,11 @@ public sealed class FishingReelAssistEngine
     private long? _hookSentMs;
     private long? _reelIconAbsentSinceMs;
     private long? _noLineSinceMs;
+    private long? _waitHudAbsentSinceMs;
     private int _reelingConfirmStreak;
     private FishingToolType _lastKnownTool = FishingToolType.Unknown;
     private bool _biteConsumed;
+    private bool _waitingFromAutoCast;
     private int _currentIntervalMs = NormalIntervalMs;
 
     // Auto-cast, adaptive steering & clean-cancel state
@@ -116,9 +119,11 @@ public sealed class FishingReelAssistEngine
         _hookSentMs = null;
         _reelIconAbsentSinceMs = null;
         _noLineSinceMs = null;
+        _waitHudAbsentSinceMs = null;
         _reelingConfirmStreak = 0;
         _lastKnownTool = FishingToolType.Unknown;
         _biteConsumed = false;
+        _waitingFromAutoCast = false;
         _shadowConfirmStreak = 0;
         ResetAimTracking();
         _lastCastEndedMs = null;
@@ -282,7 +287,10 @@ public sealed class FishingReelAssistEngine
             return;
         }
 
-        // Bobber is in water (Tab badge hidden) -> only monitor bite if last known tool is NOT a non-fishing tool
+        // Bobber is in water (Tab badge hidden) -> only monitor bite when:
+        // 1. Last known tool is NOT a non-fishing tool, AND
+        // 2. Bottom-right fishing action UI is actually visible (or a live bite pin is present),
+        //    so opening chat, backpack, map, or menus never falsely enters WaitingBite.
         if (!obs.CurrentTool.TabVisible)
         {
             if (CurrentToolDetector.IsNonFishingTool(_lastKnownTool))
@@ -295,6 +303,11 @@ public sealed class FishingReelAssistEngine
                 return;
             }
             _postRetractGuardUntilMs = null;
+
+            if (!obs.CurrentTool.HasFishingActionUi && !obs.Bite.IsBiting)
+            {
+                return;
+            }
 
             _emptyHandStreak = 0;
             if (obs.Bite.IsBiting && _options.AutoHookOnBiteEnabled)
@@ -760,6 +773,23 @@ public sealed class FishingReelAssistEngine
             return;
         }
 
+        if (obs.CurrentTool.HasFishingActionUi || obs.Bite.IsBiting || obs.Tension.IsReelIconPresent)
+        {
+            _waitHudAbsentSinceMs = null;
+        }
+        else
+        {
+            _waitHudAbsentSinceMs ??= nowMs;
+            if ((nowMs - _waitHudAbsentSinceMs.Value) >= WaitBiteHudAbsentAbortMs)
+            {
+                // Bottom-right fishing HUD disappeared (e.g. chat/menu/map opened):
+                // exit cleanly to Idle with zero mouse clicks.
+                EnterStage(FishingAssistStage.Idle, nowMs, cmds);
+                SetInterval(NormalIntervalMs, cmds);
+                return;
+            }
+        }
+
         if (!_biteConsumed && obs.Bite.IsBiting && _options.AutoHookOnBiteEnabled)
         {
             _biteConsumed = true;
@@ -769,7 +799,11 @@ public sealed class FishingReelAssistEngine
             return;
         }
 
-        if (_options.AutoCastEnabled && (nowMs - _stageEnteredMs) >= _options.WaitBiteTimeoutMs)
+        // Only auto-retract on timeout when THIS round was cast by AutoCast AND the fishing HUD is still visible.
+        if (_options.AutoCastEnabled &&
+            _waitingFromAutoCast &&
+            obs.CurrentTool.HasFishingActionUi &&
+            (nowMs - _stageEnteredMs) >= _options.WaitBiteTimeoutMs)
         {
             cmds.Add(new FishingMouseClickCommand(45));
             _lastCastEndedMs = nowMs;
@@ -908,6 +942,9 @@ public sealed class FishingReelAssistEngine
             ReleaseAimHold(cmds);
         if (_stage == FishingAssistStage.Reeling && next != FishingAssistStage.Reeling)
             cmds.AddRange(_tensionController.Reset());
+        _waitingFromAutoCast = next == FishingAssistStage.WaitingBite &&
+                               _stage is FishingAssistStage.Aiming or FishingAssistStage.Casting;
+        _waitHudAbsentSinceMs = null;
         _stage = next;
         _stageEnteredMs = nowMs;
     }
