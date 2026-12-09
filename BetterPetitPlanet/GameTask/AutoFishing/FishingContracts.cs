@@ -100,7 +100,8 @@ public enum FishingAssistStage
     WaitingBite,
     Hooking,
     Reeling,
-    Settling
+    Settling,
+    Retracting
 }
 
 public sealed record CurrentToolResult(
@@ -176,15 +177,18 @@ public sealed record FishingControlOptions
     public bool AutoCastEnabled { get; init; } = false;
     public bool RequireShadowBeforeCast { get; init; } = true;
     public int ShadowConfirmFrames { get; init; } = 2;
+    public double MinCastNormY { get; init; } = 0.24;
+    public double MaxCastNormY { get; init; } = 0.72;
+    public double MaxCastDistFromPlayer { get; init; } = 0.56;
     public bool AutoAimYawEnabled { get; init; } = true;
     public int SolidLockConfirmMs { get; init; } = 45;
     public int SolidOcclusionGraceMs { get; init; } = 80;
-    public int OutOfRangeTimeoutMs { get; init; } = 4000;
-    public int AimingTimeoutMs { get; init; } = 6000;
+    public int OutOfRangeTimeoutMs { get; init; } = 2200;
+    public int AimingTimeoutMs { get; init; } = 4500;
     public int CastFlightGraceMs { get; init; } = 350;
     public int WaitBiteTimeoutMs { get; init; } = 18000;
     public int CastCooldownMs { get; init; } = 700;
-    public int UnreachableCooldownMs { get; init; } = 25000;
+    public int UnreachableCooldownMs { get; init; } = 30000;
     public double UnreachableRadiusNorm { get; init; } = 0.09;
     public bool AutoHookOnBiteEnabled { get; init; } = true;
     public bool EnableLineRegionLock { get; init; } = true;

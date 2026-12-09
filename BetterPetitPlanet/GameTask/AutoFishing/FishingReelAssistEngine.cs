@@ -55,6 +55,7 @@ public sealed class FishingReelAssistEngine
     private int _idleYawAttempts;
     private long? _lastAimDragMs;
     private FishingPoint2f? _lockedTargetNorm;
+    private long? _lastRetractClickMs;
     private readonly List<(double NormX, double NormY, long ExpireMs)> _unreachableTargets = new();
 
     public FishingReelAssistEngine(FishingControlOptions? options = null)
@@ -104,6 +105,7 @@ public sealed class FishingReelAssistEngine
         _lastCastEndedMs = null;
         _lastYawAdjustMs = null;
         _idleYawAttempts = 0;
+        _lastRetractClickMs = null;
         _unreachableTargets.Clear();
         return cmds;
     }
@@ -230,6 +232,10 @@ public sealed class FishingReelAssistEngine
 
             case FishingAssistStage.Settling:
                 StepSettling(obs, nowMs, cmds);
+                break;
+
+            case FishingAssistStage.Retracting:
+                StepRetracting(obs, nowMs, cmds);
                 break;
         }
 
@@ -401,11 +407,14 @@ public sealed class FishingReelAssistEngine
             return;
         }
 
-        // Anti-deadlock aiming timeout regardless of ring state
+        // Anti-deadlock aiming timeout regardless of ring state: releasing LMB casts the rod in-game,
+        // so blacklist the unreachable target and enter Retracting to pull back any stray bobber.
         if ((nowMs - _stageEnteredMs) >= _options.AimingTimeoutMs)
         {
+            BlacklistLockedOrCurrentTarget(obs, nowMs);
             _lastCastEndedMs = nowMs;
-            EnterStage(FishingAssistStage.Idle, nowMs, cmds);
+            _lastRetractClickMs = null;
+            EnterStage(FishingAssistStage.Retracting, nowMs, cmds);
             SetInterval(NormalIntervalMs, cmds);
             return;
         }
@@ -446,19 +455,10 @@ public sealed class FishingReelAssistEngine
 
             if ((nowMs - _outOfRangeSinceMs.Value) >= _options.OutOfRangeTimeoutMs)
             {
-                var blNorm = _lockedTargetNorm;
-                if (blNorm is null && SelectTargetShadow(obs, nowMs) is { } candPt)
-                {
-                    blNorm = new FishingPoint2f(
-                        (float)ToNormX(candPt.X, obs.FrameWidth),
-                        (float)ToNormY(candPt.Y, obs.FrameHeight));
-                }
-                if (blNorm is { } bl)
-                {
-                    BlacklistTarget(bl.X, bl.Y, nowMs);
-                }
+                BlacklistLockedOrCurrentTarget(obs, nowMs);
                 _lastCastEndedMs = nowMs;
-                EnterStage(FishingAssistStage.Idle, nowMs, cmds);
+                _lastRetractClickMs = null;
+                EnterStage(FishingAssistStage.Retracting, nowMs, cmds);
                 SetInterval(NormalIntervalMs, cmds);
                 return;
             }
@@ -646,6 +646,51 @@ public sealed class FishingReelAssistEngine
         }
     }
 
+    private void StepRetracting(FishingFrameObservation obs, long nowMs, List<FishingActionCommand> cmds)
+    {
+        if (obs.CurrentTool.TabVisible)
+        {
+            _biteConsumed = false;
+            _lastCastEndedMs = nowMs;
+            _lastRetractClickMs = null;
+            EnterStage(FishingAssistStage.Idle, nowMs, cmds);
+            SetInterval(NormalIntervalMs, cmds);
+            return;
+        }
+
+        long elapsed = nowMs - _stageEnteredMs;
+        if (elapsed >= 2500)
+        {
+            _lastCastEndedMs = nowMs;
+            _lastRetractClickMs = null;
+            EnterStage(FishingAssistStage.Idle, nowMs, cmds);
+            SetInterval(NormalIntervalMs, cmds);
+            return;
+        }
+
+        // Wait 450ms after releasing LMB so any unintended cast finishes flying before clicking to retract.
+        if (elapsed >= 450 && (_lastRetractClickMs is null || (nowMs - _lastRetractClickMs.Value) >= 800))
+        {
+            _lastRetractClickMs = nowMs;
+            cmds.Add(new FishingMouseClickCommand(45));
+        }
+    }
+
+    private void BlacklistLockedOrCurrentTarget(FishingFrameObservation obs, long nowMs)
+    {
+        var blNorm = _lockedTargetNorm;
+        if (blNorm is null && SelectTargetShadow(obs, nowMs) is { } candPt)
+        {
+            blNorm = new FishingPoint2f(
+                (float)ToNormX(candPt.X, obs.FrameWidth),
+                (float)ToNormY(candPt.Y, obs.FrameHeight));
+        }
+        if (blNorm is { } bl)
+        {
+            BlacklistTarget(bl.X, bl.Y, nowMs);
+        }
+    }
+
     private void EnterStage(FishingAssistStage next, long nowMs, List<FishingActionCommand> cmds)
     {
         if (_stage == FishingAssistStage.Aiming && next != FishingAssistStage.Aiming)
@@ -690,7 +735,7 @@ public sealed class FishingReelAssistEngine
             {
                 double nx = ToNormX(cand.Center.X, obs.FrameWidth);
                 double ny = ToNormY(cand.Center.Y, obs.FrameHeight);
-                if (!IsUnreachable(nx, ny))
+                if (IsWithinCastRange(nx, ny) && !IsUnreachable(nx, ny))
                     return cand.Center;
             }
             return null;
@@ -700,10 +745,21 @@ public sealed class FishingReelAssistEngine
         {
             double nx = ToNormX(center.X, obs.FrameWidth);
             double ny = ToNormY(center.Y, obs.FrameHeight);
-            if (!IsUnreachable(nx, ny))
+            if (IsWithinCastRange(nx, ny) && !IsUnreachable(nx, ny))
                 return center;
         }
         return null;
+    }
+
+    private bool IsWithinCastRange(double normX, double normY)
+    {
+        if (normY < _options.MinCastNormY || normY > _options.MaxCastNormY)
+            return false;
+
+        // Character stands around (0.50, 0.75) in 16:9 view; aspect-adjusted distance rejects deep-sea / edge shadows.
+        double dx = (normX - 0.50) * (16.0 / 9.0) * 0.56;
+        double dy = normY - 0.75;
+        return Math.Sqrt(dx * dx + dy * dy) <= _options.MaxCastDistFromPlayer;
     }
 
     private FishingPoint2f? TrackAimTargetNorm(FishingFrameObservation obs, long nowMs)

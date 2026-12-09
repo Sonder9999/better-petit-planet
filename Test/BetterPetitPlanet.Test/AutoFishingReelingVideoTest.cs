@@ -227,6 +227,18 @@ public sealed class AutoFishingReelingVideoTest(ITestOutputHelper output)
         Assert.Empty(noShadowCmds1.OfType<FishingMouseButtonCommand>());
         Assert.Empty(noShadowCmds2.OfType<FishingMouseButtonCommand>());
 
+        // 0b. Far deep-sea shadow outside cast range (e.g. normY=0.16) -> must stay Idle and NOT cast
+        var farShadow = new ShadowResult(
+            ShadowType.SingleShadow,
+            new FishingPoint2f(720f, 173f),
+            Candidates: [new ShadowCandidate(ShadowType.SingleShadow, new FishingPoint2f(720f, 173f), 20_000, 350)]);
+        var farCmds1 = engine.Step(rodIdleObs with { TimestampMs = 150, Shadow = farShadow });
+        var farCmds2 = engine.Step(rodIdleObs with { TimestampMs = 170, Shadow = farShadow });
+        Assert.Equal(FishingAssistStage.Idle, engine.Stage);
+        Assert.False(engine.IsHoldingAim);
+        Assert.Empty(farCmds1.OfType<FishingMouseButtonCommand>());
+        Assert.Empty(farCmds2.OfType<FishingMouseButtonCommand>());
+
         // 1. Holding FishingRod with fish shadow confirmed for 2 frames -> enters Aiming and presses LMB down
         var centeredShadow = new ShadowResult(
             ShadowType.SingleShadow,
@@ -296,6 +308,25 @@ public sealed class AutoFishingReelingVideoTest(ITestOutputHelper output)
         Assert.Equal(FishingAssistStage.Idle, manualEngine.Stage);
         Assert.False(manualEngine.IsHoldingAim);
         Assert.Empty(manualCmds.OfType<FishingMouseButtonCommand>());
+
+        // 7. Out-of-range dashed ring timeout releases LMB, enters Retracting, clicks to pull back stray bobber, and blacklists target
+        var engine3 = new FishingReelAssistEngine(new FishingControlOptions
+        {
+            AutoCastEnabled = true,
+            ShadowConfirmFrames = 1,
+            OutOfRangeTimeoutMs = 300
+        });
+        engine3.Step(rodWithShadow1);
+        Assert.Equal(FishingAssistStage.Aiming, engine3.Stage);
+        engine3.Step(dashedObs with { TimestampMs = 220 });
+        var abortCmds = engine3.Step(dashedObs with { TimestampMs = 550 });
+        Assert.Equal(FishingAssistStage.Retracting, engine3.Stage);
+        Assert.False(engine3.IsHoldingAim);
+        Assert.Contains(abortCmds.OfType<FishingMouseButtonCommand>(), c => !c.Pressed);
+        var retractCmds = engine3.Step(dashedObs with { TimestampMs = 1050, AimRing = default });
+        Assert.Contains(retractCmds.OfType<FishingMouseClickCommand>(), c => c.HoldMs > 0);
+        engine3.Step(rodIdleObs with { TimestampMs = 1200, Shadow = centeredShadow });
+        Assert.Equal(FishingAssistStage.Idle, engine3.Stage);
     }
 
     [LocalAssetFact(TestAssetKeys.FishingAssetsRoot, TestAssetKeys.FishingLabVideosRoot)]

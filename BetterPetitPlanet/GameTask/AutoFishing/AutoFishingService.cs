@@ -896,6 +896,7 @@ public sealed class AutoFishingService : IAutoFishingService, IDisposable
         FishingAssistStage.Hooking => "咬钩提竿",
         FishingAssistStage.Reeling => "大鱼拉扯 · 自动控线收杆",
         FishingAssistStage.Settling => "收杆结算",
+        FishingAssistStage.Retracting => "目标超距 · 自动收竿",
         _ => "待机"
     };
 
