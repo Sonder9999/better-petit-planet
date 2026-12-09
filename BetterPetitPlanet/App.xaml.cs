@@ -291,6 +291,8 @@ public partial class App : Application
             services.AddSingleton<NeighborsPageViewModel>();
             services.AddSingleton<StarseaMapPage>();
             services.AddSingleton<StarseaMapPageViewModel>();
+            services.AddSingleton<CompendiumPage>();
+            services.AddSingleton<CompendiumPageViewModel>();
             services.AddSingleton<FlowerBreedingPage>();
             services.AddSingleton<FlowerBreedingPageViewModel>();
             services.AddSingleton<VisionLabPage>();
