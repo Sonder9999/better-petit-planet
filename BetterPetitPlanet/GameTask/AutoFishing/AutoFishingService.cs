@@ -35,6 +35,7 @@ public sealed class AutoFishingService : IAutoFishingService, IDisposable
     private readonly GameProcessDetector _processDetector;
     private readonly YoloModelManager _yoloModels;
     private readonly ILogger<AutoFishingService> _logger;
+    private readonly AutomationSceneCoordinator? _sceneCoordinator;
     private readonly InputOwner _inputOwner = new("AutoFishing");
     private readonly SemaphoreSlim _lifecycleLock = new(1, 1);
     private readonly object _stateLock = new();
@@ -87,12 +88,15 @@ public sealed class AutoFishingService : IAutoFishingService, IDisposable
         IConfigService configService,
         GameProcessDetector processDetector,
         YoloModelManager yoloModels,
-        ILogger<AutoFishingService> logger)
+        ILogger<AutoFishingService> logger,
+        AutomationSceneCoordinator? sceneCoordinator = null)
     {
         _configService = configService;
         _processDetector = processDetector;
         _yoloModels = yoloModels;
         _logger = logger;
+        _sceneCoordinator = sceneCoordinator;
+        _sceneCoordinator?.RegisterScene(Descriptor.ModuleId, this);
 
         var cfg = _configService.Config.AutoFishing;
         var initialAlgo = FishingReelAlgorithmRegistry.ParseConfigKey(cfg.ReelMode);
@@ -263,6 +267,20 @@ public sealed class AutoFishingService : IAutoFishingService, IDisposable
         if (Volatile.Read(ref _closing) != 0)
             return "程序正在退出，无法启动自动钓鱼。";
 
+        if (_isRunning)
+            return StatusText;
+
+        if (_sceneCoordinator is not null)
+        {
+            var (ok, error) = await _sceneCoordinator.PrepareSceneStartAsync(Descriptor.ModuleId, this, cancellationToken).ConfigureAwait(false);
+            if (!ok)
+            {
+                _statusText = error;
+                NotifyStateChanged();
+                return _statusText;
+            }
+        }
+
         await _lifecycleLock.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
@@ -322,6 +340,7 @@ public sealed class AutoFishingService : IAutoFishingService, IDisposable
         finally
         {
             _lifecycleLock.Release();
+            _sceneCoordinator?.NotifySceneStopped(Descriptor.ModuleId);
         }
     }
 

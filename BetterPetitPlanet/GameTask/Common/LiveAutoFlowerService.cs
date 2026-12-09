@@ -21,6 +21,7 @@ public sealed class LiveAutoFlowerService : IAutoFlowerService, IDisposable
     private readonly GameProcessDetector _processDetector;
     private readonly YoloModelManager _yoloModels;
     private readonly ILogger<LiveAutoFlowerService> _logger;
+    private readonly AutomationSceneCoordinator? _sceneCoordinator;
     private readonly SemaphoreSlim _lifecycleLock = new(1, 1);
     private readonly object _stateLock = new();
 
@@ -69,12 +70,15 @@ public sealed class LiveAutoFlowerService : IAutoFlowerService, IDisposable
     public LiveAutoFlowerService(
         GameProcessDetector processDetector,
         YoloModelManager yoloModels,
-        ILogger<LiveAutoFlowerService> logger)
+        ILogger<LiveAutoFlowerService> logger,
+        AutomationSceneCoordinator? sceneCoordinator = null)
     {
         _processDetector = processDetector;
         _yoloModels = yoloModels;
         _logger = logger;
+        _sceneCoordinator = sceneCoordinator;
         _previewSnapshot = BuildIdlePreview();
+        _sceneCoordinator?.RegisterScene(Descriptor.ModuleId, this);
     }
 
     public VisionPreviewSnapshot GetPreviewSnapshot()
@@ -87,6 +91,20 @@ public sealed class LiveAutoFlowerService : IAutoFlowerService, IDisposable
     {
         if (Volatile.Read(ref _closing) != 0)
             return "程序正在退出，无法启动自动花田感知。";
+
+        if (_isRunning)
+            return StatusText;
+
+        if (_sceneCoordinator is not null)
+        {
+            var (ok, error) = await _sceneCoordinator.PrepareSceneStartAsync(Descriptor.ModuleId, this, cancellationToken).ConfigureAwait(false);
+            if (!ok)
+            {
+                _statusText = error;
+                NotifyStateChanged();
+                return _statusText;
+            }
+        }
 
         await _lifecycleLock.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
@@ -143,6 +161,7 @@ public sealed class LiveAutoFlowerService : IAutoFlowerService, IDisposable
         finally
         {
             _lifecycleLock.Release();
+            _sceneCoordinator?.NotifySceneStopped(Descriptor.ModuleId);
         }
     }
 

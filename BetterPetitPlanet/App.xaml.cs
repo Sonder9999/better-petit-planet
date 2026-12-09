@@ -154,6 +154,7 @@ public partial class App : Application
             services.AddSingleton<MarketImageCacheService>();
             services.AddSingleton<TaskTriggerDispatcher>();
             services.AddSingleton<GameTaskManager>();
+            services.AddSingleton<AutomationSceneCoordinator>();
 
             // AutoPick services
             services.AddSingleton<IOcrEngine>(sp =>
