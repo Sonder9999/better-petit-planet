@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.Threading;
 using System.Threading.Tasks;
 using BetterPetitPlanet.Core.Beta;
+using BetterPetitPlanet.Core.Config;
 using BetterPetitPlanet.Core.Process;
 using BetterPetitPlanet.GameTask.AutoFishing;
 using Microsoft.Extensions.Logging;
@@ -86,7 +87,8 @@ public abstract class HighlightQuickCatchServiceBase : IBetaModuleService, IVisi
         string snapshotPrefix,
         HighlightPinType expectedPin,
         FishingToolType expectedTool,
-        string initialStatus)
+        string initialStatus,
+        IConfigService? configService = null)
     {
         _processDetector = processDetector;
         _logger = logger;
@@ -97,7 +99,11 @@ public abstract class HighlightQuickCatchServiceBase : IBetaModuleService, IVisi
         _statusText = initialStatus;
 
         _inputOwner = new InputOwner(ownerName);
-        _staminaGuard = new StaminaGuardController(processDetector, _inputOwner, logger);
+        _staminaGuard = new StaminaGuardController(
+            processDetector,
+            _inputOwner,
+            logger,
+            triggerDelayMsProvider: () => configService?.Config.General.AutoEatDelayMs ?? StaminaGuardController.DefaultTriggerDelayMs);
         _wheelSwitcher = new ToolWheelSwitcher(processDetector, _inputOwner, logger);
         _previewSnapshot = BuildIdlePreview();
     }
@@ -125,6 +131,7 @@ public abstract class HighlightQuickCatchServiceBase : IBetaModuleService, IVisi
             _cts = new CancellationTokenSource();
             _isRunning = true;
             _triggerCount = 0;
+            _staminaGuard.ResetCooldown();
             _statusText = $"运行中 · 等待{CommonPerceptionPipeline.FormatPinShort(_expectedPin)}高亮标（F12 急停）";
             _logger.LogInformation("[{Tag}] 启动半自动高亮标捕获 | TargetPin={Pin} TargetTool={Tool} AutoSwitch={AutoSwitch}",
                 _logTag, _expectedPin, _expectedTool, _autoSwitchTool);
@@ -301,6 +308,10 @@ public abstract class HighlightQuickCatchServiceBase : IBetaModuleService, IVisi
                             _logger.LogWarning("[{Tag}] 力气归零且无食物，暂停自动触发", _logTag);
                         }
                     }
+                    else if (guard == StaminaGuardResult.WaitingTriggerDelay)
+                    {
+                        lastDecisionNote = "力气归零，等待补食延迟...";
+                    }
                     else if (guard == StaminaGuardResult.Replenished)
                     {
                         lastDecisionNote = "已按 Z 补食并恢复";
@@ -449,7 +460,7 @@ public sealed class BugCatchingService : HighlightQuickCatchServiceBase, IBugCat
     protected override string PanelTitlePrefix => "实时视觉预览 (捉虫高亮标 + 基础检测)";
     protected override string IdleFooterNote => "手持捕虫网（或开启自动切网），视野出现昆虫黄色高亮标即毫秒级挥网；疾跑/跳跃/力气仅显示或补食，不自动切步行";
 
-    public BugCatchingService(GameProcessDetector processDetector, ILogger<BugCatchingService> logger)
+    public BugCatchingService(GameProcessDetector processDetector, ILogger<BugCatchingService> logger, IConfigService? configService = null)
         : base(
             processDetector,
             logger,
@@ -458,7 +469,8 @@ public sealed class BugCatchingService : HighlightQuickCatchServiceBase, IBugCat
             snapshotPrefix: "bug",
             expectedPin: HighlightPinType.Bug,
             expectedTool: FishingToolType.BugNet,
-            initialStatus: "就绪 · 手持捕虫网跑图，出现昆虫高亮标立即挥网（F12 急停）")
+            initialStatus: "就绪 · 手持捕虫网跑图，出现昆虫高亮标立即挥网（F12 急停）",
+            configService: configService)
     { }
 
     public bool AutoSwitchNetEnabled
@@ -502,7 +514,7 @@ public sealed class BeachcombingService : HighlightQuickCatchServiceBase, IBeach
     protected override string PanelTitlePrefix => "实时视觉预览 (赶海高亮标 + 基础检测)";
     protected override string IdleFooterNote => "手持赶海夹（或开启自动切夹），视野出现赶海生物黄色高亮标即毫秒级下钳；疾跑/跳跃/力气实时标注，不自动切步行";
 
-    public BeachcombingService(GameProcessDetector processDetector, ILogger<BeachcombingService> logger)
+    public BeachcombingService(GameProcessDetector processDetector, ILogger<BeachcombingService> logger, IConfigService? configService = null)
         : base(
             processDetector,
             logger,
@@ -511,7 +523,8 @@ public sealed class BeachcombingService : HighlightQuickCatchServiceBase, IBeach
             snapshotPrefix: "beach",
             expectedPin: HighlightPinType.BeachCreature,
             expectedTool: FishingToolType.BeachClamp,
-            initialStatus: "就绪 · 手持赶海夹跑图，出现赶海高亮标立即下钳（F12 急停）")
+            initialStatus: "就绪 · 手持赶海夹跑图，出现赶海高亮标立即下钳（F12 急停）",
+            configService: configService)
     { }
 
     public bool AutoSwitchClampEnabled

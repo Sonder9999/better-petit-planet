@@ -12,6 +12,7 @@ namespace BetterPetitPlanet.GameTask.Common;
 public enum StaminaGuardResult
 {
     Ready,
+    WaitingTriggerDelay,
     Replenished,
     OutOfFoodAbort,
     StillDepleted,
@@ -21,32 +22,44 @@ public enum StaminaGuardResult
 
 /// <summary>
 /// Stamina & food guard controller (ported from lab SDD #04).
-/// When Z-key stamina hits red "0", presses Z once and enforces a 10-second cooldown
-/// so eating animations / movement never trigger repeated Z presses or waste food.
+/// When Z-key stamina hits red "0", waits for the configured trigger delay before pressing Z once
+/// and enforces a 10-second cooldown so eating animations / movement never trigger repeated Z presses or waste food.
 /// </summary>
 public sealed class StaminaGuardController
 {
     public const long DefaultEatCooldownMs = 10_000;
+    public const long DefaultTriggerDelayMs = 1200;
 
     private readonly GameProcessDetector _processDetector;
     private readonly InputOwner _inputOwner;
     private readonly ILogger _logger;
     private readonly long _eatCooldownMs;
+    private readonly long _defaultTriggerDelayMs;
+    private readonly Func<long>? _triggerDelayMsProvider;
     private long _lastEatAttemptTickMs = long.MinValue;
+    private long _pendingEatSinceTickMs = long.MinValue;
 
     public StaminaGuardController(
         GameProcessDetector processDetector,
         InputOwner inputOwner,
         ILogger logger,
-        long eatCooldownMs = DefaultEatCooldownMs)
+        long eatCooldownMs = DefaultEatCooldownMs,
+        long triggerDelayMs = DefaultTriggerDelayMs,
+        Func<long>? triggerDelayMsProvider = null)
     {
         _processDetector = processDetector;
         _inputOwner = inputOwner;
         _logger = logger;
         _eatCooldownMs = Math.Max(1000, eatCooldownMs);
+        _defaultTriggerDelayMs = Math.Clamp(triggerDelayMs, 0, 30_000);
+        _triggerDelayMsProvider = triggerDelayMsProvider;
     }
 
-    public void ResetCooldown() => _lastEatAttemptTickMs = long.MinValue;
+    public void ResetCooldown()
+    {
+        _lastEatAttemptTickMs = long.MinValue;
+        _pendingEatSinceTickMs = long.MinValue;
+    }
 
     public StaminaGuardResult EnsureStamina(IntPtr hwnd, StaminaWarningResult currentObservation, CancellationToken ct)
     {
@@ -54,6 +67,7 @@ public sealed class StaminaGuardController
 
         if (currentObservation.IsNoFoodToast)
         {
+            _pendingEatSinceTickMs = long.MinValue;
             if (_lastEatAttemptTickMs == long.MinValue || now - _lastEatAttemptTickMs >= _eatCooldownMs)
             {
                 _lastEatAttemptTickMs = now;
@@ -63,14 +77,36 @@ public sealed class StaminaGuardController
         }
 
         if (!currentObservation.IsPouchEmptyIcon)
+        {
+            _pendingEatSinceTickMs = long.MinValue;
             return StaminaGuardResult.Ready;
+        }
 
         if (_lastEatAttemptTickMs != long.MinValue && now - _lastEatAttemptTickMs < _eatCooldownMs)
+        {
+            _pendingEatSinceTickMs = long.MinValue;
             return StaminaGuardResult.CooldownActive;
+        }
 
+        long triggerDelayMs = Math.Clamp(_triggerDelayMsProvider?.Invoke() ?? _defaultTriggerDelayMs, 0, 30_000);
+        if (triggerDelayMs > 0)
+        {
+            if (_pendingEatSinceTickMs == long.MinValue)
+            {
+                _pendingEatSinceTickMs = now;
+                _logger.LogInformation("[StaminaGuard] 检测到力气归零 (redZero={Px}px)，等待 {DelayMs}ms 后按 Z 补食",
+                    currentObservation.RedZeroPixels1080p, triggerDelayMs);
+                return StaminaGuardResult.WaitingTriggerDelay;
+            }
+
+            if (now - _pendingEatSinceTickMs < triggerDelayMs)
+                return StaminaGuardResult.WaitingTriggerDelay;
+        }
+
+        _pendingEatSinceTickMs = long.MinValue;
         _lastEatAttemptTickMs = now;
-        _logger.LogInformation("[StaminaGuard] 检测到力气归零 (redZero={Px}px)，按一次 Z 键进食并进入 {CooldownSec}s 冷却",
-            currentObservation.RedZeroPixels1080p, _eatCooldownMs / 1000);
+        _logger.LogInformation("[StaminaGuard] 检测到力气归零 (redZero={Px}px, delay={DelayMs}ms)，按一次 Z 键进食并进入 {CooldownSec}s 冷却",
+            currentObservation.RedZeroPixels1080p, triggerDelayMs, _eatCooldownMs / 1000);
 
         if (!AutomationInputHelper.TryTapKey(_processDetector, _inputOwner, "Z", holdMs: 50))
         {

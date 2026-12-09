@@ -51,6 +51,9 @@ public partial class SettingsPageViewModel : ObservableObject
     private bool _enableScreenVisionOverlay = false;
 
     [ObservableProperty]
+    private int _autoEatDelayMs = 1200;
+
+    [ObservableProperty]
     private bool _autoCheckUpdates = true;
 
     [ObservableProperty]
@@ -97,6 +100,7 @@ public partial class SettingsPageViewModel : ObservableObject
         _showBetaFeatures = general.ShowBetaFeatures;
         _enableHomeDynamicBackground = general.EnableHomeDynamicBackground;
         _enableScreenVisionOverlay = general.EnableScreenVisionOverlay;
+        _autoEatDelayMs = Math.Clamp(general.AutoEatDelayMs, 0, 30_000);
         _autoCheckUpdates = general.AutoCheckUpdates;
         _useUpdateMirror = general.UseUpdateMirror;
         _customManifestUrl = general.CustomManifestUrl;
@@ -206,6 +210,19 @@ public partial class SettingsPageViewModel : ObservableObject
         _configService.Config.General.EnableScreenVisionOverlay = value;
         _configService.Save();
         _visionOverlayCoordinator?.SetEnabled(value);
+    }
+
+    partial void OnAutoEatDelayMsChanged(int value)
+    {
+        if (_isInitializing) return;
+        int clamped = Math.Clamp(value, 0, 30_000);
+        if (clamped != value)
+        {
+            AutoEatDelayMs = clamped;
+            return;
+        }
+        _configService.Config.General.AutoEatDelayMs = clamped;
+        _configService.Save();
     }
 
     partial void OnAutoCheckUpdatesChanged(bool value)
