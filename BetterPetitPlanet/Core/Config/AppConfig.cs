@@ -50,6 +50,8 @@ public sealed class MapScannerConfig
     public double PhaseResponseMin { get; set; } = 0.55;
     public int GridCellPx { get; set; } = 24;
     public bool EnableChunkGridRectification { get; set; } = true;
+    /// <summary>是否在前端暴露游戏缓存地形融合与 PetitMaker v3 存档导出功能（默认关闭，修改 config.json 为 true 开启）。</summary>
+    public bool ExposeDevCacheFusion { get; set; } = false;
 }
 
 public sealed class RhythmGameConfig
