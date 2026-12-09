@@ -8,9 +8,13 @@ using Microsoft.Extensions.Logging;
 namespace BetterPetitPlanet.GameTask.Common;
 
 /// <summary>
-/// Coordinates global mutual exclusion across automation scenes (AutoFishing, Beachcombing,
-/// BugCatching, AutoTree, AutoFlower, TreeFlowerFarm) and links their lifecycle with
-/// GameTaskManager capture sessions.
+/// Coordinates automation scenes (AutoFishing, Beachcombing, BugCatching, AutoTree, AutoFlower,
+/// TreeFlowerFarm):
+/// 1. Multiple scenes can stay enabled/running simultaneously (e.g., AutoFishing + Beachcombing + BugCatching).
+/// 2. Enforces global trigger mutual exclusion via a TTL lease so only one scene can actively trigger
+///    actions (cast/reel/click/tool-switch/eat) at any moment.
+/// 3. Links scene lifecycle with GameTaskManager capture sessions (auto-starts capture on scene start,
+///    stops all running scenes when capture stops).
 /// </summary>
 public sealed class AutomationSceneCoordinator : IDisposable
 {
@@ -18,6 +22,10 @@ public sealed class AutomationSceneCoordinator : IDisposable
     private readonly ILogger<AutomationSceneCoordinator>? _logger;
     private readonly ConcurrentDictionary<string, IBetaModuleService> _scenes = new(StringComparer.OrdinalIgnoreCase);
     private readonly SemaphoreSlim _transitionLock = new(1, 1);
+    private readonly object _leaseLock = new();
+
+    private string? _activeTriggerOwner;
+    private long _leaseExpiresAtTickMs;
     private int _stoppingAllFromCapture;
     private int _disposed;
 
@@ -30,10 +38,82 @@ public sealed class AutomationSceneCoordinator : IDisposable
         _taskManager.StateChanged += OnCaptureStateChanged;
     }
 
+    public string? ActiveTriggerSceneId
+    {
+        get
+        {
+            lock (_leaseLock)
+            {
+                if (_activeTriggerOwner is null) return null;
+                if (Environment.TickCount64 >= _leaseExpiresAtTickMs)
+                {
+                    _activeTriggerOwner = null;
+                    _leaseExpiresAtTickMs = 0;
+                    return null;
+                }
+                return _activeTriggerOwner;
+            }
+        }
+    }
+
     public void RegisterScene(string sceneId, IBetaModuleService service)
     {
         if (string.IsNullOrWhiteSpace(sceneId) || service is null) return;
         _scenes[sceneId] = service;
+    }
+
+    public bool IsBlockedByOtherTrigger(string sceneId)
+    {
+        if (string.IsNullOrWhiteSpace(sceneId)) return false;
+        var active = ActiveTriggerSceneId;
+        return active is not null && !string.Equals(active, sceneId, StringComparison.OrdinalIgnoreCase);
+    }
+
+    public bool TryAcquireTriggerLease(string sceneId, long ttlMs = 1000)
+    {
+        if (string.IsNullOrWhiteSpace(sceneId) || Volatile.Read(ref _disposed) != 0)
+            return false;
+
+        long now = Environment.TickCount64;
+        long clampedTtl = Math.Clamp(ttlMs, 100, 15_000);
+
+        lock (_leaseLock)
+        {
+            if (_activeTriggerOwner is not null && now >= _leaseExpiresAtTickMs)
+            {
+                _activeTriggerOwner = null;
+                _leaseExpiresAtTickMs = 0;
+            }
+
+            if (_activeTriggerOwner is null ||
+                string.Equals(_activeTriggerOwner, sceneId, StringComparison.OrdinalIgnoreCase))
+            {
+                bool changed = !string.Equals(_activeTriggerOwner, sceneId, StringComparison.OrdinalIgnoreCase);
+                _activeTriggerOwner = sceneId;
+                _leaseExpiresAtTickMs = now + clampedTtl;
+                if (changed)
+                {
+                    _logger?.LogDebug("[SceneCoordinator] 触发互斥锁已授予 {SceneId} (ttl={Ttl}ms)", sceneId, clampedTtl);
+                }
+                return true;
+            }
+
+            return false;
+        }
+    }
+
+    public void ReleaseTriggerLease(string sceneId)
+    {
+        if (string.IsNullOrWhiteSpace(sceneId)) return;
+        lock (_leaseLock)
+        {
+            if (string.Equals(_activeTriggerOwner, sceneId, StringComparison.OrdinalIgnoreCase))
+            {
+                _activeTriggerOwner = null;
+                _leaseExpiresAtTickMs = 0;
+                _logger?.LogDebug("[SceneCoordinator] 触发互斥锁已释放 ({SceneId})", sceneId);
+            }
+        }
     }
 
     public async Task<(bool Ok, string ErrorMessage)> PrepareSceneStartAsync(
@@ -49,31 +129,12 @@ public sealed class AutomationSceneCoordinator : IDisposable
         await _transitionLock.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            // 1. Ensure capture is active (auto-start capture if currently stopped).
+            // Ensure capture is active (auto-start capture if currently stopped).
+            // Other scenes remain running concurrently; mutual exclusion is enforced at trigger time.
             if (!_taskManager.AcquireSession(sceneId))
             {
                 _logger?.LogWarning("[SceneCoordinator] 启动 {SceneId} 失败：截图器未能启动（未检测到游戏窗口）", sceneId);
                 return (false, "未检测到游戏窗口，无法自动开启截图器，请先启动游戏或手动开启截图器。");
-            }
-
-            // 2. Enforce global mutual exclusion across registered scenes.
-            foreach (var kv in _scenes)
-            {
-                if (string.Equals(kv.Key, sceneId, StringComparison.OrdinalIgnoreCase))
-                    continue;
-                if (ReferenceEquals(kv.Value, startingService) || !kv.Value.IsRunning)
-                    continue;
-
-                _logger?.LogInformation("[SceneCoordinator] 切换至 {TargetScene}，自动停止互斥场景 {OtherScene}",
-                    sceneId, kv.Key);
-                try
-                {
-                    await kv.Value.StopAsync(cancellationToken).ConfigureAwait(false);
-                }
-                catch (Exception ex)
-                {
-                    _logger?.LogWarning(ex, "[SceneCoordinator] 停止互斥场景 {OtherScene} 时发生异常", kv.Key);
-                }
             }
 
             return (true, string.Empty);
@@ -87,6 +148,7 @@ public sealed class AutomationSceneCoordinator : IDisposable
     public void NotifySceneStopped(string sceneId)
     {
         if (Volatile.Read(ref _disposed) != 0) return;
+        ReleaseTriggerLease(sceneId);
         _taskManager.ReleaseSession(sceneId);
     }
 

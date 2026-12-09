@@ -159,6 +159,20 @@ public sealed class VisionOverlayCoordinator : IDisposable
             _serviceProvider.GetService<IVisionLabService>(),
         }.OfType<IBetaModuleService>().ToList();
 
+        string? activeTriggerId = _serviceProvider.GetService<AutomationSceneCoordinator>()?.ActiveTriggerSceneId;
+        if (!string.IsNullOrWhiteSpace(activeTriggerId))
+        {
+            foreach (var module in _modules)
+            {
+                if (module.IsRunning &&
+                    module is IVisionPreviewProvider activeProvider &&
+                    string.Equals(module.Descriptor.ModuleId, activeTriggerId, StringComparison.OrdinalIgnoreCase))
+                {
+                    return activeProvider;
+                }
+            }
+        }
+
         foreach (var module in _modules)
         {
             if (module.IsRunning && module is IVisionPreviewProvider provider)

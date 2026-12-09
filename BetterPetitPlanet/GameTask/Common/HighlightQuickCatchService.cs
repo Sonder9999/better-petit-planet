@@ -312,34 +312,52 @@ public abstract class HighlightQuickCatchServiceBase : IBetaModuleService, IVisi
                 double elapsedMs = Math.Max(0.1, sw.ElapsedMilliseconds - t0);
                 emaMs = emaMs <= 0 ? elapsedMs : emaMs * 0.8 + elapsedMs * 0.2;
 
-                // 1. Handle stamina zero (Z-key food guard with strict 10-second cooldown)
+                // 1. Check global trigger mutual exclusion (multiple scenes can stay enabled, but cannot trigger simultaneously)
                 bool skipTriggerThisFrame = false;
-                if (_autoEatFood && (perception.Stamina.IsPouchEmptyIcon || perception.Stamina.IsNoFoodToast))
+                if (_sceneCoordinator?.IsBlockedByOtherTrigger(Descriptor.ModuleId) == true)
                 {
-                    var guard = _staminaGuard.EnsureStamina(hwnd, perception.Stamina, ct);
-                    if (guard == StaminaGuardResult.OutOfFoodAbort)
+                    skipTriggerThisFrame = true;
+                    lastDecisionNote = $"互斥让行中 ({_sceneCoordinator.ActiveTriggerSceneId})";
+                }
+
+                // 2. Handle stamina zero (only when holding this scene's tool & holding trigger lease to avoid double-Z)
+                if (!skipTriggerThisFrame &&
+                    _autoEatFood &&
+                    perception.Tool.Tool == _expectedTool &&
+                    (perception.Stamina.IsPouchEmptyIcon || perception.Stamina.IsNoFoodToast))
+                {
+                    if (_sceneCoordinator is null || _sceneCoordinator.TryAcquireTriggerLease(Descriptor.ModuleId, ttlMs: 1500))
                     {
-                        lastDecisionNote = "无食物，已暂停捕获";
-                        skipTriggerThisFrame = true;
-                        if (sw.ElapsedMilliseconds - lastOutOfFoodLogMs >= 10000)
+                        var guard = _staminaGuard.EnsureStamina(hwnd, perception.Stamina, ct);
+                        if (guard == StaminaGuardResult.OutOfFoodAbort)
                         {
-                            lastOutOfFoodLogMs = sw.ElapsedMilliseconds;
-                            _logger.LogWarning("[{Tag}] 力气归零且无食物，暂停自动触发", _logTag);
+                            lastDecisionNote = "无食物，已暂停捕获";
+                            skipTriggerThisFrame = true;
+                            if (sw.ElapsedMilliseconds - lastOutOfFoodLogMs >= 10000)
+                            {
+                                lastOutOfFoodLogMs = sw.ElapsedMilliseconds;
+                                _logger.LogWarning("[{Tag}] 力气归零且无食物，暂停自动触发", _logTag);
+                            }
                         }
+                        else if (guard == StaminaGuardResult.WaitingTriggerDelay)
+                        {
+                            lastDecisionNote = "力气归零，等待补食延迟...";
+                        }
+                        else if (guard == StaminaGuardResult.Replenished)
+                        {
+                            lastDecisionNote = "已按 Z 补食并恢复";
+                        }
+                        else if (guard == StaminaGuardResult.StillDepleted)
+                        {
+                            lastDecisionNote = "已按 Z 补食 (10秒冷却等待恢复)";
+                        }
+                        // CooldownActive: do NOT press Z again and do NOT block normal detection
                     }
-                    else if (guard == StaminaGuardResult.WaitingTriggerDelay)
+                    else
                     {
-                        lastDecisionNote = "力气归零，等待补食延迟...";
+                        skipTriggerThisFrame = true;
+                        lastDecisionNote = $"互斥让行中 ({_sceneCoordinator.ActiveTriggerSceneId})";
                     }
-                    else if (guard == StaminaGuardResult.Replenished)
-                    {
-                        lastDecisionNote = "已按 Z 补食并恢复";
-                    }
-                    else if (guard == StaminaGuardResult.StillDepleted)
-                    {
-                        lastDecisionNote = "已按 Z 补食 (10秒冷却等待恢复)";
-                    }
-                    // CooldownActive: do NOT press Z again and do NOT block normal detection
                 }
 
                 // 3. Evaluate highlight pin quick trigger
@@ -353,26 +371,40 @@ public abstract class HighlightQuickCatchServiceBase : IBetaModuleService, IVisi
 
                     if (decision.Action == QuickTriggerAction.ClickLeft)
                     {
-                        if (AutomationInputHelper.TryLeftClick(_processDetector, holdMs: 35))
+                        if (_sceneCoordinator is null || _sceneCoordinator.TryAcquireTriggerLease(Descriptor.ModuleId, ttlMs: 600))
                         {
-                            int count = Interlocked.Increment(ref _triggerCount);
-                            lastDecisionNote = $"命中捕获 #{count} ({perception.HighlightPin.Confidence:P0})";
-                            _logger.LogInformation(
-                                "[{Tag}] 触发瞬发捕获 #{Count} | Pin={Pin}({Conf:P0}, Box={X},{Y},{W}x{H}) Tool={Tool} Sprint={Sprint} Jump={Jump} Latency={Ms:F1}ms",
-                                _logTag, count,
-                                perception.HighlightPin.PinType, perception.HighlightPin.Confidence,
-                                perception.HighlightPin.Bbox.X, perception.HighlightPin.Bbox.Y,
-                                perception.HighlightPin.Bbox.Width, perception.HighlightPin.Bbox.Height,
-                                perception.Tool.Tool, perception.Sprint.IsSprintHighlighted, perception.Jump.CanJump, elapsedMs);
+                            if (AutomationInputHelper.TryLeftClick(_processDetector, holdMs: 35))
+                            {
+                                int count = Interlocked.Increment(ref _triggerCount);
+                                lastDecisionNote = $"命中捕获 #{count} ({perception.HighlightPin.Confidence:P0})";
+                                _logger.LogInformation(
+                                    "[{Tag}] 触发瞬发捕获 #{Count} | Pin={Pin}({Conf:P0}, Box={X},{Y},{W}x{H}) Tool={Tool} Sprint={Sprint} Jump={Jump} Latency={Ms:F1}ms",
+                                    _logTag, count,
+                                    perception.HighlightPin.PinType, perception.HighlightPin.Confidence,
+                                    perception.HighlightPin.Bbox.X, perception.HighlightPin.Bbox.Y,
+                                    perception.HighlightPin.Bbox.Width, perception.HighlightPin.Bbox.Height,
+                                    perception.Tool.Tool, perception.Sprint.IsSprintHighlighted, perception.Jump.CanJump, elapsedMs);
+                            }
+                        }
+                        else
+                        {
+                            lastDecisionNote = $"互斥让行中 ({_sceneCoordinator.ActiveTriggerSceneId})";
                         }
                     }
                     else if (decision.Action == QuickTriggerAction.RequestToolSwitch)
                     {
-                        lastDecisionNote = $"自动切换{CommonPerceptionPipeline.FormatToolShort(decision.TargetTool)}...";
-                        bool switched = _wheelSwitcher.SwitchTo(hwnd, pipeline, decision.TargetTool, ct);
-                        lastDecisionNote = switched
-                            ? $"已切至{CommonPerceptionPipeline.FormatToolShort(decision.TargetTool)}"
-                            : $"切换{CommonPerceptionPipeline.FormatToolShort(decision.TargetTool)}失败";
+                        if (_sceneCoordinator is null || _sceneCoordinator.TryAcquireTriggerLease(Descriptor.ModuleId, ttlMs: 1500))
+                        {
+                            lastDecisionNote = $"自动切换{CommonPerceptionPipeline.FormatToolShort(decision.TargetTool)}...";
+                            bool switched = _wheelSwitcher.SwitchTo(hwnd, pipeline, decision.TargetTool, ct);
+                            lastDecisionNote = switched
+                                ? $"已切至{CommonPerceptionPipeline.FormatToolShort(decision.TargetTool)}"
+                                : $"切换{CommonPerceptionPipeline.FormatToolShort(decision.TargetTool)}失败";
+                        }
+                        else
+                        {
+                            lastDecisionNote = $"互斥让行中 ({_sceneCoordinator.ActiveTriggerSceneId})";
+                        }
                     }
                     else if (perception.HighlightPin.PinType == _expectedPin &&
                              perception.Tool.Tool != _expectedTool &&
@@ -435,6 +467,7 @@ public abstract class HighlightQuickCatchServiceBase : IBetaModuleService, IVisi
         }
         finally
         {
+            _sceneCoordinator?.ReleaseTriggerLease(Descriptor.ModuleId);
             HardwareInputSimulator.ReleaseOwnedKeys(_inputOwner);
             _isRunning = false;
             NotifyStateChanged();

@@ -428,6 +428,7 @@ public sealed class AutoFishingService : IAutoFishingService, IDisposable
 
                 if (!isFg)
                 {
+                    _sceneCoordinator?.ReleaseTriggerLease(Descriptor.ModuleId);
                     if (_mouseLeftHeld)
                         ReleaseLeftMouseSafe();
                     var resetCmds = engine.Reset();
@@ -464,6 +465,7 @@ public sealed class AutoFishingService : IAutoFishingService, IDisposable
 
                 bool manualBusy = inputMonitor.IsManualControlBusy(currentOpts.ManualMoveSettleMs, currentOpts.ManualMouseSettleMs);
                 bool manualMoveHeld = inputMonitor.IsMovementKeyHeldNow();
+                bool blockedByOtherScene = _sceneCoordinator?.IsBlockedByOtherTrigger(Descriptor.ModuleId) == true;
 
                 var obs = pipeline.Analyze(
                     frame,
@@ -471,10 +473,22 @@ public sealed class AutoFishingService : IAutoFishingService, IDisposable
                     detectShadow: _enableShadowDetection || _autoCastEnabled,
                     detectAimRing: engine.Stage is FishingAssistStage.Aiming or FishingAssistStage.Cancelling) with
                 {
-                    IsManualInputBusy = manualBusy,
+                    IsManualInputBusy = manualBusy || blockedByOtherScene,
                     IsManualMoveHeld = manualMoveHeld
                 };
                 var cmds = engine.Step(obs);
+
+                bool hasActionCmd = cmds.Any(c => c is not FishingSetIntervalCommand);
+                bool canExecuteAction = true;
+                if (engine.Stage != FishingAssistStage.Idle || hasActionCmd)
+                {
+                    canExecuteAction = _sceneCoordinator is null ||
+                        _sceneCoordinator.TryAcquireTriggerLease(Descriptor.ModuleId, ttlMs: 1200);
+                }
+                else
+                {
+                    _sceneCoordinator?.ReleaseTriggerLease(Descriptor.ModuleId);
+                }
 
                 if (engine.Stage != lastLoggedStage)
                 {
@@ -498,7 +512,7 @@ public sealed class AutoFishingService : IAutoFishingService, IDisposable
                     {
                         pollIntervalMs = Math.Clamp(si.IntervalMs, 8, 100);
                     }
-                    else
+                    else if (canExecuteAction)
                     {
                         ExecuteActionCommand(cmd, clientRect);
                     }
@@ -525,6 +539,7 @@ public sealed class AutoFishingService : IAutoFishingService, IDisposable
         }
         finally
         {
+            _sceneCoordinator?.ReleaseTriggerLease(Descriptor.ModuleId);
             ReleaseLeftMouseSafe();
             HardwareInputSimulator.ReleaseOwnedKeys(_inputOwner);
             _isRunning = false;
