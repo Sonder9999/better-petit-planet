@@ -51,7 +51,7 @@ public partial class SettingsPageViewModel : ObservableObject
     private bool _enableScreenVisionOverlay = false;
 
     [ObservableProperty]
-    private int _autoEatDelayMs = 1200;
+    private int _autoEatDelayMs = 3000;
 
     [ObservableProperty]
     private bool _autoCheckUpdates = true;

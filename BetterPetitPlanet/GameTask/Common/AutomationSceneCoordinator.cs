@@ -18,6 +18,8 @@ namespace BetterPetitPlanet.GameTask.Common;
 /// </summary>
 public sealed class AutomationSceneCoordinator : IDisposable
 {
+    private const long ExclusiveCaptureMaxHoldMs = 120_000;
+
     private readonly GameTaskManager _taskManager;
     private readonly ILogger<AutomationSceneCoordinator>? _logger;
     private readonly ConcurrentDictionary<string, IBetaModuleService> _scenes = new(StringComparer.OrdinalIgnoreCase);
@@ -26,6 +28,9 @@ public sealed class AutomationSceneCoordinator : IDisposable
 
     private string? _activeTriggerOwner;
     private long _leaseExpiresAtTickMs;
+    private int _exclusiveCaptureActive;
+    private long _exclusiveCaptureHeldSinceMs;
+    private string? _exclusiveCaptureOwner;
     private int _stoppingAllFromCapture;
     private int _disposed;
 
@@ -53,6 +58,77 @@ public sealed class AutomationSceneCoordinator : IDisposable
                 }
                 return _activeTriggerOwner;
             }
+        }
+    }
+
+    /// <summary>
+    /// High-priority exclusive-capture gate (absorbed from PR #18):
+    /// true while a latency-critical scene (e.g., AutoFishing Hooking/Reeling) requires
+    /// exclusive GDI capture and CPU budget, with a 120s safety fallback.
+    /// </summary>
+    public bool IsExclusiveCaptureActive
+    {
+        get
+        {
+            if (Volatile.Read(ref _exclusiveCaptureActive) == 0)
+                return false;
+
+            long since = Volatile.Read(ref _exclusiveCaptureHeldSinceMs);
+            if (since > 0 && Environment.TickCount64 - since > ExclusiveCaptureMaxHoldMs)
+            {
+                ClearExclusiveCapture();
+                return false;
+            }
+
+            return true;
+        }
+    }
+
+    public long ExclusiveCaptureHeldMs
+    {
+        get
+        {
+            long since = Volatile.Read(ref _exclusiveCaptureHeldSinceMs);
+            return IsExclusiveCaptureActive ? Math.Max(0, Environment.TickCount64 - since) : 0;
+        }
+    }
+
+    public string? ExclusiveCaptureOwner => IsExclusiveCaptureActive ? Volatile.Read(ref _exclusiveCaptureOwner) : null;
+
+    public bool IsYieldRequiredForExclusiveCapture(string sceneId)
+    {
+        if (!IsExclusiveCaptureActive) return false;
+        string? owner = Volatile.Read(ref _exclusiveCaptureOwner);
+        return owner is null || !string.Equals(owner, sceneId, StringComparison.OrdinalIgnoreCase);
+    }
+
+    public void SetExclusiveCapture(string sceneId, bool active)
+    {
+        if (string.IsNullOrWhiteSpace(sceneId)) return;
+        if (active)
+        {
+            Volatile.Write(ref _exclusiveCaptureOwner, sceneId);
+            if (Interlocked.Exchange(ref _exclusiveCaptureActive, 1) == 0)
+            {
+                Volatile.Write(ref _exclusiveCaptureHeldSinceMs, Environment.TickCount64);
+                _logger?.LogDebug("[SceneCoordinator] 独占采集闸门已开启 ({SceneId})", sceneId);
+            }
+            return;
+        }
+
+        string? currentOwner = Volatile.Read(ref _exclusiveCaptureOwner);
+        if (currentOwner is null || string.Equals(currentOwner, sceneId, StringComparison.OrdinalIgnoreCase))
+        {
+            ClearExclusiveCapture();
+        }
+    }
+
+    private void ClearExclusiveCapture()
+    {
+        Volatile.Write(ref _exclusiveCaptureOwner, null);
+        if (Interlocked.Exchange(ref _exclusiveCaptureActive, 0) != 0)
+        {
+            _logger?.LogDebug("[SceneCoordinator] 独占采集闸门已释放");
         }
     }
 
@@ -148,6 +224,7 @@ public sealed class AutomationSceneCoordinator : IDisposable
     public void NotifySceneStopped(string sceneId)
     {
         if (Volatile.Read(ref _disposed) != 0) return;
+        SetExclusiveCapture(sceneId, false);
         ReleaseTriggerLease(sceneId);
         _taskManager.ReleaseSession(sceneId);
     }

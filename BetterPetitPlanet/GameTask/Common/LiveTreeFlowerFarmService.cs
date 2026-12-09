@@ -280,6 +280,12 @@ public sealed class LiveTreeFlowerFarmService : ITreeFlowerFarmService, IDisposa
 
             while (!ct.IsCancellationRequested)
             {
+                if (_sceneCoordinator?.IsYieldRequiredForExclusiveCapture(Descriptor.ModuleId) == true)
+                {
+                    Thread.Sleep(30);
+                    continue;
+                }
+
                 IntPtr hwnd = _processDetector.FindMainWindowHandle();
                 if (hwnd == IntPtr.Zero)
                 {

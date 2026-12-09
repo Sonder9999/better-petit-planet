@@ -101,7 +101,7 @@ public sealed class GeneralConfig
     /// <summary>Whether to render a transparent click-through detection-box overlay on top of the game window.</summary>
     public bool EnableScreenVisionOverlay { get; set; } = false;
     /// <summary>Delay in milliseconds after detecting zero stamina before pressing Z to eat food.</summary>
-    public int AutoEatDelayMs { get; set; } = 1200;
+    public int AutoEatDelayMs { get; set; } = 3000;
 }
 
 public sealed class AutoPickConfig

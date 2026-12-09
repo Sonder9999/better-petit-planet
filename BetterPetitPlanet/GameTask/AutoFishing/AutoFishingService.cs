@@ -44,6 +44,7 @@ public sealed class AutoFishingService : IAutoFishingService, IDisposable
     private Task? _loopTask;
     private Task _completion = Task.CompletedTask;
     private int _closing;
+    private bool _exclusiveCaptureEngaged;
 
     private volatile bool _isRunning;
     private volatile bool _showRoiOverlay = true;
@@ -348,6 +349,7 @@ public sealed class AutoFishingService : IAutoFishingService, IDisposable
     {
         Interlocked.Exchange(ref _closing, 1);
         _cts?.Cancel();
+        ReleaseExclusiveCapture();
         ReleaseLeftMouseSafe();
         HardwareInputSimulator.ReleaseOwnedKeys(_inputOwner);
     }
@@ -428,6 +430,7 @@ public sealed class AutoFishingService : IAutoFishingService, IDisposable
 
                 if (!isFg)
                 {
+                    ReleaseExclusiveCapture();
                     _sceneCoordinator?.ReleaseTriggerLease(Descriptor.ModuleId);
                     if (_mouseLeftHeld)
                         ReleaseLeftMouseSafe();
@@ -477,6 +480,10 @@ public sealed class AutoFishingService : IAutoFishingService, IDisposable
                     IsManualMoveHeld = manualMoveHeld
                 };
                 var cmds = engine.Step(obs);
+
+                // 提竿 / 收线属于毫秒级关键阶段：先置位独占采集闸门再执行键鼠指令，
+                // 让赶海 / 捉虫等后台循环在下一轮开头直接跳过 GDI 截图与视觉推理。
+                UpdateExclusiveCapture(engine.Stage);
 
                 bool hasActionCmd = cmds.Any(c => c is not FishingSetIntervalCommand);
                 bool canExecuteAction = true;
@@ -539,12 +546,29 @@ public sealed class AutoFishingService : IAutoFishingService, IDisposable
         }
         finally
         {
+            ReleaseExclusiveCapture();
             _sceneCoordinator?.ReleaseTriggerLease(Descriptor.ModuleId);
             ReleaseLeftMouseSafe();
             HardwareInputSimulator.ReleaseOwnedKeys(_inputOwner);
             _isRunning = false;
             NotifyStateChanged();
         }
+    }
+
+    private void UpdateExclusiveCapture(FishingAssistStage stage)
+    {
+        bool critical = stage is FishingAssistStage.Hooking or FishingAssistStage.Reeling;
+        if (critical == _exclusiveCaptureEngaged)
+            return;
+
+        _exclusiveCaptureEngaged = critical;
+        _sceneCoordinator?.SetExclusiveCapture(Descriptor.ModuleId, critical);
+    }
+
+    private void ReleaseExclusiveCapture()
+    {
+        _exclusiveCaptureEngaged = false;
+        _sceneCoordinator?.SetExclusiveCapture(Descriptor.ModuleId, false);
     }
 
     private FishingControlOptions BuildCurrentOptions() => new()
@@ -728,7 +752,7 @@ public sealed class AutoFishingService : IAutoFishingService, IDisposable
         ImageSource? previewImage = CreateFrozenPreviewImage(frame);
         var snap = new VisionPreviewSnapshot(
             "实时视觉识别画框预览 (鱼竿与收杆)",
-            $"LIVE · {obs.FrameWidth}×{obs.FrameHeight} · {latencyMs:0.0} ms · {intervalMs}ms 轮询 · {modeTag}",
+            $"LIVE · {obs.FrameWidth}×{obs.FrameHeight} · {latencyMs:0.0} ms · {intervalMs}ms 轮询 · {modeTag}{(_exclusiveCaptureEngaged ? " · 独占采集" : "")}",
             $"工具: {_detectedToolText} | 阶段: {_stateMachineStage} | 张力: {_tensionStatusText}",
             boxes,
             previewImage);

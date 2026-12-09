@@ -29,6 +29,9 @@ public abstract class HighlightQuickCatchServiceBase : IBetaModuleService, IVisi
         CommonPerceptionMask.Jump |
         CommonPerceptionMask.CollectiblePopup;
 
+    private const int YieldSleepMs = 30;
+    private const int YieldNotifyIntervalMs = 500;
+
     private readonly GameProcessDetector _processDetector;
     private readonly ILogger _logger;
     private readonly AutomationSceneCoordinator? _sceneCoordinator;
@@ -268,6 +271,7 @@ public abstract class HighlightQuickCatchServiceBase : IBetaModuleService, IVisi
             long lastPreviewUpdateMs = -1000;
             long lastMismatchLogMs = -5000;
             long lastOutOfFoodLogMs = -10000;
+            long lastYieldNotifyMs = -1000;
             string lastDecisionNote = "等待目标高亮标";
 
             while (!ct.IsCancellationRequested)
@@ -277,6 +281,22 @@ public abstract class HighlightQuickCatchServiceBase : IBetaModuleService, IVisi
                     _logger.LogInformation("[{Tag}] 检测到 F12 急停热键", _logTag);
                     _statusText = "已急停 (F12) · 已安全释放键鼠";
                     break;
+                }
+
+                // 独占采集让出（吸收自 PR #18）：自动钓鱼提竿/收线期间完全跳过 GDI 截图与视觉推理，
+                // 避免与钓鱼 8ms 控线循环争抢截图与 CPU 资源。
+                if (_sceneCoordinator?.IsYieldRequiredForExclusiveCapture(Descriptor.ModuleId) == true)
+                {
+                    if (sw.ElapsedMilliseconds - lastYieldNotifyMs >= YieldNotifyIntervalMs)
+                    {
+                        lastYieldNotifyMs = sw.ElapsedMilliseconds;
+                        lastDecisionNote = "自动钓鱼提竿/收线中，已暂停采集与输入";
+                        _statusText = $"已让出 · 自动钓鱼收线中（{_sceneCoordinator.ExclusiveCaptureHeldMs / 1000.0:0.0}s）· F12 急停";
+                        NotifyStateChanged();
+                    }
+
+                    Thread.Sleep(YieldSleepMs);
+                    continue;
                 }
 
                 IntPtr hwnd = _processDetector.FindMainWindowHandle();
@@ -341,7 +361,7 @@ public abstract class HighlightQuickCatchServiceBase : IBetaModuleService, IVisi
                         }
                         else if (guard == StaminaGuardResult.WaitingTriggerDelay)
                         {
-                            lastDecisionNote = "力气归零，等待补食延迟...";
+                            lastDecisionNote = $"力气归零，{_staminaGuard.PendingEatRemainingMs / 1000.0:0.0}s 后按 Z 补食";
                         }
                         else if (guard == StaminaGuardResult.Replenished)
                         {
@@ -360,8 +380,8 @@ public abstract class HighlightQuickCatchServiceBase : IBetaModuleService, IVisi
                     }
                 }
 
-                // 3. Evaluate highlight pin quick trigger
-                if (!skipTriggerThisFrame)
+                // 3. Evaluate highlight pin quick trigger (re-check exclusive capture gate to close race window)
+                if (!skipTriggerThisFrame && _sceneCoordinator?.IsYieldRequiredForExclusiveCapture(Descriptor.ModuleId) != true)
                 {
                     var decision = engine.Evaluate(
                         perception.Scene.State,
