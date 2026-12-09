@@ -97,6 +97,22 @@
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
+                        <StackPanel VerticalAlignment="Center" ToolTip="检测到体力归零后等待指定毫秒再按 Z 补食，避免动作未结束喂不进嘴">
+                            <TextBlock FontWeight="SemiBold" Text="补食延迟" />
+                            <TextBlock Margin="0,2,0,0" Style="{StaticResource PetitSubtitleStyle}" Text="力气归零后延迟按 Z (ms)" />
+                        </StackPanel>
+                        <ui:TextBox Grid.Column="1"
+                                    Width="120"
+                                    Text="{Binding AutoEatDelayMs, Mode=TwoWay}" />
+                    </Grid>
+
+                    <Rectangle Style="{StaticResource PetitDottedDividerStyle}" />
+
+                    <Grid Margin="0,6">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
                         <StackPanel VerticalAlignment="Center" ToolTip="打开 data/logs 本地运行日志文件夹">
                             <TextBlock FontWeight="SemiBold" Text="运行日志" />
                             <TextBlock Margin="0,2,0,0" Style="{StaticResource PetitSubtitleStyle}" Text="查看本地滚动日志文件" />

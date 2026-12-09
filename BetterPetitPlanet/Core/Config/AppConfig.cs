@@ -97,6 +97,8 @@ public sealed class GeneralConfig
     public string SkippedUpdateVersion { get; set; } = string.Empty;
     /// <summary>Preferred DirectML GPU adapter index for ONNX inference (OCR / YOLO).</summary>
     public int DirectMlDeviceId { get; set; } = 0;
+    /// <summary>Delay in milliseconds after detecting zero stamina before pressing Z to eat food.</summary>
+    public int AutoEatDelayMs { get; set; } = 1200;
 }
 
 public sealed class AutoPickConfig
