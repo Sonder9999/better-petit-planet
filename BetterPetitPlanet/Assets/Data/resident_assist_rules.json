@@ -1,0 +1,69 @@
+{
+  "version": "1.0",
+  "dialogue": {
+    "neighborMenuBlacklist": [
+      "有事找你",
+      "聊一聊",
+      "闲聊",
+      "聊点别的",
+      "送礼",
+      "送礼物",
+      "赠送礼物",
+      "聚餐",
+      "一起聚餐",
+      "一起去玩",
+      "去玩",
+      "玩小游戏",
+      "小游戏",
+      "查看指南",
+      "指南",
+      "拜访",
+      "换装"
+    ],
+    "pauseOnRightOptionCapsule": true,
+    "pauseOnBottomWaitingDots": true
+  },
+  "autoPick": {
+    "normalPickKeywords": [
+      "拾取",
+      "捡起",
+      "收集"
+    ],
+    "harvestKeywords": [
+      "采摘",
+      "收获",
+      "采集"
+    ],
+    "snowballKeywords": [
+      "拾取雪球",
+      "雪球"
+    ],
+    "itemWhitelist": [],
+    "itemBlacklist": [
+      "杂草",
+      "碎石",
+      "枯枝"
+    ]
+  },
+  "cooking": {
+    "highQualityPopupKeywords": [
+      "高品质",
+      "高品质的食材",
+      "本次烹饪会使用",
+      "是否确认"
+    ],
+    "confirmButtonKeywords": [
+      "开始烹饪",
+      "确认"
+    ],
+    "cancelButtonKeywords": [
+      "取消"
+    ]
+  },
+  "scheduler": {
+    "foregroundIdleIntervalMs": 200,
+    "backgroundIdleIntervalMs": 500,
+    "activeIntervalMs": 65,
+    "activeHoldMs": 1200
+  }
+}

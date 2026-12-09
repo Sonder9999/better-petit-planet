@@ -1,7 +1,12 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
+using System.IO;
 using System.Linq;
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Threading;
+using BetterPetitPlanet.Core.Config;
 using BetterPetitPlanet.Core.Process;
 using BetterPetitPlanet.GameTask.AutoFishing;
 using Microsoft.Extensions.Logging;
@@ -346,3 +351,553 @@ public sealed class ToolWheelSwitcher
         return false;
     }
 }
+
+#region Resident Assist Externalized Rules & Enhanced Common Controllers
+
+public sealed class ResidentAssistRules
+{
+    [JsonPropertyName("version")]
+    public string Version { get; set; } = "1.0";
+
+    [JsonPropertyName("dialogue")]
+    public DialogueRuleConfig Dialogue { get; set; } = new();
+
+    [JsonPropertyName("autoPick")]
+    public AutoPickRuleConfig AutoPick { get; set; } = new();
+
+    [JsonPropertyName("cooking")]
+    public CookingRuleConfig Cooking { get; set; } = new();
+
+    [JsonPropertyName("scheduler")]
+    public ResidentSchedulerRuleConfig Scheduler { get; set; } = new();
+}
+
+public sealed class DialogueRuleConfig
+{
+    [JsonPropertyName("neighborMenuBlacklist")]
+    public List<string> NeighborMenuBlacklist { get; set; } = [];
+
+    [JsonPropertyName("pauseOnRightOptionCapsule")]
+    public bool PauseOnRightOptionCapsule { get; set; } = true;
+
+    [JsonPropertyName("pauseOnBottomWaitingDots")]
+    public bool PauseOnBottomWaitingDots { get; set; } = true;
+}
+
+public sealed class AutoPickRuleConfig
+{
+    [JsonPropertyName("normalPickKeywords")]
+    public List<string> NormalPickKeywords { get; set; } = [];
+
+    [JsonPropertyName("harvestKeywords")]
+    public List<string> HarvestKeywords { get; set; } = [];
+
+    [JsonPropertyName("snowballKeywords")]
+    public List<string> SnowballKeywords { get; set; } = [];
+
+    [JsonPropertyName("itemWhitelist")]
+    public List<string> ItemWhitelist { get; set; } = [];
+
+    [JsonPropertyName("itemBlacklist")]
+    public List<string> ItemBlacklist { get; set; } = [];
+}
+
+public sealed class CookingRuleConfig
+{
+    [JsonPropertyName("highQualityPopupKeywords")]
+    public List<string> HighQualityPopupKeywords { get; set; } = [];
+
+    [JsonPropertyName("confirmButtonKeywords")]
+    public List<string> ConfirmButtonKeywords { get; set; } = [];
+
+    [JsonPropertyName("cancelButtonKeywords")]
+    public List<string> CancelButtonKeywords { get; set; } = [];
+}
+
+public sealed class ResidentSchedulerRuleConfig
+{
+    [JsonPropertyName("foregroundIdleIntervalMs")]
+    public int ForegroundIdleIntervalMs { get; set; } = 200;
+
+    [JsonPropertyName("backgroundIdleIntervalMs")]
+    public int BackgroundIdleIntervalMs { get; set; } = 500;
+
+    [JsonPropertyName("activeIntervalMs")]
+    public int ActiveIntervalMs { get; set; } = 65;
+
+    [JsonPropertyName("activeHoldMs")]
+    public int ActiveHoldMs { get; set; } = 1200;
+}
+
+/// <summary>
+/// Loads Assets/Data/resident_assist_rules.json strictly via AppPathResolver (zero hardcoded paths or wordlists).
+/// </summary>
+public static class ResidentAssistRulesLoader
+{
+    public const string RelativeDataDirectory = "Assets/Data";
+    public const string RulesFileName = "resident_assist_rules.json";
+
+    private static readonly JsonSerializerOptions JsonOptions = new()
+    {
+        PropertyNameCaseInsensitive = true,
+        ReadCommentHandling = JsonCommentHandling.Skip,
+        AllowTrailingCommas = true
+    };
+
+    public static string? ResolveRulesPath(string? explicitDirectory = null)
+    {
+        if (!string.IsNullOrWhiteSpace(explicitDirectory))
+        {
+            string direct = Path.Combine(explicitDirectory, RulesFileName);
+            if (File.Exists(direct))
+                return Path.GetFullPath(direct);
+        }
+
+        string? dataDir = AppPathResolver.FindDirectory(
+            RelativeDataDirectory,
+            explicitPath: explicitDirectory,
+            predicate: dir => File.Exists(Path.Combine(dir, RulesFileName)),
+            includeProjectSubdir: true);
+
+        return dataDir is null ? null : Path.Combine(dataDir, RulesFileName);
+    }
+
+    public static ResidentAssistRules Load(string? explicitFileOrDirectory = null, ILogger? logger = null)
+    {
+        string? filePath = null;
+        if (!string.IsNullOrWhiteSpace(explicitFileOrDirectory) && File.Exists(explicitFileOrDirectory))
+        {
+            filePath = Path.GetFullPath(explicitFileOrDirectory);
+        }
+        else
+        {
+            filePath = ResolveRulesPath(explicitFileOrDirectory);
+        }
+
+        if (string.IsNullOrWhiteSpace(filePath) || !File.Exists(filePath))
+        {
+            logger?.LogWarning("[ResidentAssistRules] 未找到外部规则文件 {File}，将使用空规则集", RulesFileName);
+            return new ResidentAssistRules();
+        }
+
+        try
+        {
+            string json = File.ReadAllText(filePath);
+            var parsed = JsonSerializer.Deserialize<ResidentAssistRules>(json, JsonOptions);
+            return parsed ?? new ResidentAssistRules();
+        }
+        catch (Exception ex)
+        {
+            logger?.LogWarning(ex, "[ResidentAssistRules] 解析外部规则文件失败: {Path}", filePath);
+            return new ResidentAssistRules();
+        }
+    }
+}
+
+public enum DialogueGuardAction
+{
+    AllowAdvance,
+    PauseBlacklistedMenu,
+    PauseRightOptionCapsule,
+    PauseBottomWaitingDots
+}
+
+public readonly record struct DialogueGuardResult(
+    DialogueGuardAction Action,
+    string MatchedKeyword,
+    bool HasRightOptionCapsule,
+    bool HasBottomWaitingDots);
+
+/// <summary>
+/// Evaluates neighbor dialogue safety guards:
+/// - Externalized neighbor first-level menu blacklist
+/// - Right-side charcoal option capsules
+/// - Bottom 3-dot waiting indicator inside dialogue bubble
+/// </summary>
+public static class NeighborDialogueGuard
+{
+    public static readonly FishingNormalizedRect RightOptionCapsuleRoi = new(0.60, 0.42, 0.90, 0.76);
+    public static readonly FishingNormalizedRect BottomWaitingDotsRoi = new(0.45, 0.90, 0.55, 0.97);
+
+    public static DialogueGuardResult Evaluate(
+        Mat? frame,
+        string? recognizedOptionText,
+        DialogueRuleConfig? rules = null)
+    {
+        var cfg = rules ?? ResidentAssistRulesLoader.Load().Dialogue;
+        string text = (recognizedOptionText ?? string.Empty).Trim();
+
+        if (!string.IsNullOrWhiteSpace(text) && cfg.NeighborMenuBlacklist.Count > 0)
+        {
+            string? hit = cfg.NeighborMenuBlacklist.FirstOrDefault(word =>
+                !string.IsNullOrWhiteSpace(word) &&
+                text.Contains(word.Trim(), StringComparison.OrdinalIgnoreCase));
+
+            if (hit is not null)
+            {
+                return new DialogueGuardResult(
+                    DialogueGuardAction.PauseBlacklistedMenu,
+                    hit,
+                    HasRightOptionCapsule: true,
+                    HasBottomWaitingDots: false);
+            }
+        }
+
+        bool hasCapsule = cfg.PauseOnRightOptionCapsule && frame is not null && !frame.Empty() && HasRightCharcoalOptionCapsule(frame);
+        if (hasCapsule)
+        {
+            return new DialogueGuardResult(
+                DialogueGuardAction.PauseRightOptionCapsule,
+                string.Empty,
+                HasRightOptionCapsule: true,
+                HasBottomWaitingDots: false);
+        }
+
+        bool hasDots = cfg.PauseOnBottomWaitingDots && frame is not null && !frame.Empty() && HasBottomThreeWaitingDots(frame);
+        if (hasDots)
+        {
+            return new DialogueGuardResult(
+                DialogueGuardAction.PauseBottomWaitingDots,
+                string.Empty,
+                HasRightOptionCapsule: false,
+                HasBottomWaitingDots: true);
+        }
+
+        return new DialogueGuardResult(DialogueGuardAction.AllowAdvance, string.Empty, false, false);
+    }
+
+    public static bool HasRightCharcoalOptionCapsule(Mat frame)
+    {
+        using var roi = RightOptionCapsuleRoi.CropView(frame, out _);
+        if (roi.Empty() || roi.Width < 40 || roi.Height < 20)
+            return false;
+
+        using var hsv = new Mat();
+        Cv2.CvtColor(roi, hsv, ColorConversionCodes.BGR2HSV);
+        using var charcoalMask = new Mat();
+        Cv2.InRange(hsv, new Scalar(0, 0, 18), new Scalar(180, 75, 88), charcoalMask);
+
+        using var kernel = Cv2.GetStructuringElement(MorphShapes.Rect, new Size(7, 5));
+        using var closed = new Mat();
+        Cv2.MorphologyEx(charcoalMask, closed, MorphTypes.Close, kernel);
+
+        Cv2.FindContours(closed, out Point[][] contours, out _, RetrievalModes.External, ContourApproximationModes.ApproxSimple);
+        double minW = Math.Max(45, frame.Width * 0.08);
+        double minH = Math.Max(14, frame.Height * 0.025);
+        double maxH = Math.Max(minH + 10, frame.Height * 0.095);
+
+        foreach (var c in contours)
+        {
+            Rect box = Cv2.BoundingRect(c);
+            if (box.Width < minW || box.Height < minH || box.Height > maxH)
+                continue;
+            double aspect = box.Width / (double)box.Height;
+            if (aspect < 2.2)
+                continue;
+            double fill = Cv2.ContourArea(c) / Math.Max(1.0, box.Width * box.Height);
+            if (fill >= 0.58)
+                return true;
+        }
+
+        return false;
+    }
+
+    public static bool HasBottomThreeWaitingDots(Mat frame)
+    {
+        using var roi = BottomWaitingDotsRoi.CropView(frame, out _);
+        if (roi.Empty() || roi.Width < 20 || roi.Height < 10)
+            return false;
+
+        using var hsv = new Mat();
+        Cv2.CvtColor(roi, hsv, ColorConversionCodes.BGR2HSV);
+        using var dotMask = new Mat();
+        // Dark brown/charcoal dots on cream dialogue bubble.
+        Cv2.InRange(hsv, new Scalar(0, 0, 15), new Scalar(180, 110, 115), dotMask);
+
+        Cv2.FindContours(dotMask, out Point[][] contours, out _, RetrievalModes.External, ContourApproximationModes.ApproxSimple);
+        var dotCenters = new List<Point2d>();
+        double minArea = Math.Max(6, roi.Width * roi.Height * 0.002);
+        double maxArea = Math.Max(minArea + 20, roi.Width * roi.Height * 0.08);
+
+        foreach (var c in contours)
+        {
+            double area = Cv2.ContourArea(c);
+            if (area < minArea || area > maxArea)
+                continue;
+            Rect box = Cv2.BoundingRect(c);
+            double aspect = box.Width / (double)Math.Max(1, box.Height);
+            if (aspect is < 0.55 or > 1.85)
+                continue;
+            dotCenters.Add(new Point2d(box.X + box.Width / 2.0, box.Y + box.Height / 2.0));
+        }
+
+        if (dotCenters.Count < 3)
+            return false;
+
+        dotCenters.Sort((a, b) => a.X.CompareTo(b.X));
+        for (int i = 0; i <= dotCenters.Count - 3; i++)
+        {
+            var d0 = dotCenters[i];
+            var d1 = dotCenters[i + 1];
+            var d2 = dotCenters[i + 2];
+
+            double ySpan = Math.Max(Math.Abs(d0.Y - d1.Y), Math.Abs(d1.Y - d2.Y));
+            double gap1 = d1.X - d0.X;
+            double gap2 = d2.X - d1.X;
+            if (ySpan <= Math.Max(4.0, roi.Height * 0.18) &&
+                gap1 >= 4.0 && gap2 >= 4.0 &&
+                Math.Abs(gap1 - gap2) <= Math.Max(6.0, Math.Max(gap1, gap2) * 0.45))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+}
+
+public enum AutoPickCategory
+{
+    Unknown,
+    NormalPick,
+    MatureCropHarvest,
+    Snowball
+}
+
+public sealed record AutoPickFilterOptions
+{
+    public bool EnableNormalPick { get; init; } = true;
+    public bool EnableMatureCropHarvest { get; init; } = true;
+    public bool EnableSnowballPick { get; init; }
+    public IReadOnlyList<string>? CustomWhitelist { get; init; }
+    public IReadOnlyList<string>? CustomBlacklist { get; init; }
+}
+
+public readonly record struct AutoPickFilterDecision(
+    bool ShouldPick,
+    AutoPickCategory Category,
+    string Reason,
+    string MatchedRule);
+
+/// <summary>
+/// Granular 3-toggle auto-pick filter (NormalPick / MatureCropHarvest / Snowball)
+/// with externalized item whitelist/blacklist evaluation.
+/// </summary>
+public static class AutoPickFilterController
+{
+    public static AutoPickFilterDecision Evaluate(
+        string? recognizedText,
+        AutoPickFilterOptions options,
+        AutoPickRuleConfig? rules = null)
+    {
+        string text = (recognizedText ?? string.Empty).Trim();
+        if (string.IsNullOrWhiteSpace(text))
+            return new AutoPickFilterDecision(false, AutoPickCategory.Unknown, "未识别到交互文本", string.Empty);
+
+        var cfg = rules ?? ResidentAssistRulesLoader.Load().AutoPick;
+
+        // 1. Item blacklist check (JSON + user custom).
+        var blacklist = CombineRules(cfg.ItemBlacklist, options.CustomBlacklist);
+        string? hitBlack = FindMatch(text, blacklist);
+        if (hitBlack is not null)
+        {
+            return new AutoPickFilterDecision(false, AutoPickCategory.Unknown, $"命中物品黑名单：{hitBlack}", hitBlack);
+        }
+
+        // 2. Categorize action: Snowball BEFORE NormalPick so "拾取雪球" is not misclassified as generic "拾取".
+        AutoPickCategory category = ClassifyCategory(text, cfg, out string matchedCategoryWord);
+        if (category == AutoPickCategory.Unknown)
+        {
+            return new AutoPickFilterDecision(false, category, "未匹配任何拾取动作关键词", string.Empty);
+        }
+
+        bool categoryEnabled = category switch
+        {
+            AutoPickCategory.NormalPick => options.EnableNormalPick,
+            AutoPickCategory.MatureCropHarvest => options.EnableMatureCropHarvest,
+            AutoPickCategory.Snowball => options.EnableSnowballPick,
+            _ => false
+        };
+
+        if (!categoryEnabled)
+        {
+            return new AutoPickFilterDecision(false, category, $"分类开关未启用：{category}", matchedCategoryWord);
+        }
+
+        // 3. Item whitelist check (if configured, recognized text must match at least one whitelisted item).
+        var whitelist = CombineRules(cfg.ItemWhitelist, options.CustomWhitelist);
+        if (whitelist.Count > 0)
+        {
+            string? hitWhite = FindMatch(text, whitelist);
+            if (hitWhite is null)
+            {
+                return new AutoPickFilterDecision(false, category, "未命中自定义物品白名单", string.Empty);
+            }
+
+            return new AutoPickFilterDecision(true, category, $"命中白名单：{hitWhite}", hitWhite);
+        }
+
+        return new AutoPickFilterDecision(true, category, $"允许执行 {category}", matchedCategoryWord);
+    }
+
+    private static AutoPickCategory ClassifyCategory(string text, AutoPickRuleConfig cfg, out string matchedWord)
+    {
+        string? snow = FindMatch(text, cfg.SnowballKeywords);
+        if (snow is not null)
+        {
+            matchedWord = snow;
+            return AutoPickCategory.Snowball;
+        }
+
+        string? harvest = FindMatch(text, cfg.HarvestKeywords);
+        if (harvest is not null)
+        {
+            matchedWord = harvest;
+            return AutoPickCategory.MatureCropHarvest;
+        }
+
+        string? normal = FindMatch(text, cfg.NormalPickKeywords);
+        if (normal is not null)
+        {
+            matchedWord = normal;
+            return AutoPickCategory.NormalPick;
+        }
+
+        matchedWord = string.Empty;
+        return AutoPickCategory.Unknown;
+    }
+
+    private static List<string> CombineRules(IReadOnlyList<string>? a, IReadOnlyList<string>? b)
+    {
+        var list = new List<string>();
+        if (a is not null)
+            list.AddRange(a.Where(s => !string.IsNullOrWhiteSpace(s)).Select(s => s.Trim()));
+        if (b is not null)
+            list.AddRange(b.Where(s => !string.IsNullOrWhiteSpace(s)).Select(s => s.Trim()));
+        return list;
+    }
+
+    private static string? FindMatch(string text, IReadOnlyList<string> keywords)
+    {
+        for (int i = 0; i < keywords.Count; i++)
+        {
+            string kw = keywords[i];
+            if (!string.IsNullOrWhiteSpace(kw) &&
+                text.Contains(kw.Trim(), StringComparison.OrdinalIgnoreCase))
+            {
+                return kw.Trim();
+            }
+        }
+        return null;
+    }
+}
+
+public enum SafeEatAction
+{
+    None,
+    BlockedByPrecheck,
+    PressZToEat,
+    ConfirmFullStaminaPopup,
+    StopOutOfFood,
+    StopBagFull
+}
+
+public readonly record struct SafeEatPrecheckContext(
+    bool IsToolAnimationActive,
+    bool HasBlockingPopup,
+    bool IsFullStaminaPopupVisible = false,
+    bool IsBagFullNoticeVisible = false);
+
+/// <summary>
+/// Dual pre-check evaluator for safe auto-eating:
+/// verifies no active tool animation and no blocking popup before pressing Z,
+/// handles full-stamina confirmation popups, and halts safely on out-of-food or full-bag states.
+/// </summary>
+public static class SafeAutoEatGuard
+{
+    public static SafeEatAction Evaluate(StaminaWarningResult observation, SafeEatPrecheckContext context)
+    {
+        if (observation.IsNoFoodToast)
+            return SafeEatAction.StopOutOfFood;
+
+        if (context.IsBagFullNoticeVisible)
+            return SafeEatAction.StopBagFull;
+
+        if (context.IsFullStaminaPopupVisible)
+            return SafeEatAction.ConfirmFullStaminaPopup;
+
+        if (!observation.IsPouchEmptyIcon)
+            return SafeEatAction.None;
+
+        if (context.IsToolAnimationActive || context.HasBlockingPopup)
+            return SafeEatAction.BlockedByPrecheck;
+
+        return SafeEatAction.PressZToEat;
+    }
+}
+
+/// <summary>
+/// Resident auto-jump controller: monitors right-side jump prompt via JumpPromptDetector and taps Space with cooldown.
+/// </summary>
+public sealed class AutoJumpController
+{
+    public const long DefaultCooldownMs = 650;
+
+    private readonly Func<bool> _tapSpace;
+    private readonly Func<long> _clockMs;
+    private readonly long _cooldownMs;
+    private long _lastJumpTickMs = long.MinValue;
+
+    public AutoJumpController(
+        GameProcessDetector processDetector,
+        InputOwner inputOwner,
+        long cooldownMs = DefaultCooldownMs,
+        Func<long>? clockMs = null)
+        : this(
+            () => AutomationInputHelper.TryTapKey(processDetector, inputOwner, "Space", holdMs: 40),
+            cooldownMs,
+            clockMs)
+    {
+    }
+
+    public AutoJumpController(
+        Func<bool> tapSpace,
+        long cooldownMs = DefaultCooldownMs,
+        Func<long>? clockMs = null)
+    {
+        _tapSpace = tapSpace ?? throw new ArgumentNullException(nameof(tapSpace));
+        _cooldownMs = Math.Max(150, cooldownMs);
+        _clockMs = clockMs ?? (() => Environment.TickCount64);
+    }
+
+    public bool TryJumpIfPromptVisible(Mat? frame)
+    {
+        if (frame is null || frame.Empty())
+            return false;
+
+        var result = JumpPromptDetector.Detect(frame);
+        return TryJumpIfPromptVisible(result);
+    }
+
+    public bool TryJumpIfPromptVisible(JumpPromptResult prompt)
+    {
+        if (!prompt.CanJump)
+            return false;
+
+        long now = _clockMs();
+        if (_lastJumpTickMs != long.MinValue && now - _lastJumpTickMs < _cooldownMs)
+            return false;
+
+        if (_tapSpace())
+        {
+            _lastJumpTickMs = now;
+            return true;
+        }
+
+        return false;
+    }
+
+    public void ResetCooldown() => _lastJumpTickMs = long.MinValue;
+}
+
+#endregion

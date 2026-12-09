@@ -20,12 +20,12 @@
                         <Border Margin="10,0,0,0" Padding="7,2" VerticalAlignment="Center"
                                 Background="{DynamicResource BppPurpleTintBrush}" CornerRadius="4">
                             <TextBlock FontSize="11" FontWeight="SemiBold"
-                                       Foreground="{DynamicResource BppPurpleBrush}" Text="T14 预留总控" />
+                                       Foreground="{DynamicResource BppPurpleBrush}" Text="日常总控" />
                         </Border>
                     </StackPanel>
                     <TextBlock Margin="0,4,0,0" FontSize="12"
                                Foreground="{DynamicResource TextFillColorSecondaryBrush}"
-                               Text="按体力最优策略串联日常任务" />
+                               Text="按体力策略串联日常与常驻辅助" />
                 </StackPanel>
                 <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
                     <ui:Button Margin="0,0,8,0" Appearance="Primary"
@@ -35,8 +35,127 @@
             </Grid>
 
             <controls:BetaBannerBar Message="{Binding StatusMessage}"
-                                    ContractHint="预留接口：IDailyRoutineService（遵循「先 0 体力任务 → 后耗体力任务」编排策略）"
-                                    StatusBadge="T14 编排预留" />
+                                    ContractHint="安全自动做菜与常驻探索辅助已就绪，支持随时 F12 急停"
+                                    StatusBadge="日常辅助" />
+
+            <!-- Safe Auto-Cooking & Resident Exploration Assist Cards -->
+            <UniformGrid Columns="2" Margin="0,0,0,14">
+                <!-- Safe Auto-Cooking Card -->
+                <Border Style="{StaticResource BppCardStyle}" Margin="0,0,7,0">
+                    <StackPanel>
+                        <Grid Margin="0,0,0,6">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <TextBlock FontSize="15" FontWeight="SemiBold" Text="安全自动做菜" />
+                                <Border Margin="6,0,0,0" Width="18" Height="18" CornerRadius="9"
+                                        Background="{DynamicResource BppSurfaceElevatedBrush}"
+                                        BorderBrush="{DynamicResource BppBorderSubtleBrush}" BorderThickness="1"
+                                        ToolTip="开锅前连续两帧校验右侧全部食材槽位底色品质（未检出或超限立即停机）；开锅后自动拦截高品质确认弹窗，默认蓝及以下遇弹窗立刻点取消并停机。">
+                                    <TextBlock HorizontalAlignment="Center" VerticalAlignment="Center"
+                                               FontSize="11" FontWeight="SemiBold"
+                                               Foreground="{DynamicResource TextFillColorSecondaryBrush}" Text="?" />
+                                </Border>
+                            </StackPanel>
+                            <ui:Button Grid.Column="1" Appearance="Primary" Padding="12,5"
+                                       Command="{Binding ToggleAutoCookingCommand}"
+                                       Content="{Binding CookingActionButtonText}" />
+                        </Grid>
+                        <TextBlock Margin="0,0,0,12" FontSize="12"
+                                   Foreground="{DynamicResource TextFillColorTertiaryBrush}"
+                                   Text="双帧校验底色并拦截高品质弹窗" />
+
+                        <Grid Margin="0,0,0,10">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="84" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Grid.Column="0" VerticalAlignment="Center" Margin="0,0,8,0"
+                                       FontSize="12.5" Text="品质上限" />
+                            <ComboBox Grid.Column="1" Margin="0,0,12,0"
+                                      ItemsSource="{Binding CookingQualityOptions}"
+                                      SelectedValue="{Binding SelectedMaxCookingQuality, Mode=TwoWay}"
+                                      SelectedValuePath="Value"
+                                      DisplayMemberPath="Label" />
+                            <TextBlock Grid.Column="2" VerticalAlignment="Center" Margin="0,0,8,0"
+                                       FontSize="12.5" Text="最大轮数"
+                                       ToolTip="0 表示不限轮数，直到缺料、超品质上限或手动停止。" />
+                            <ui:TextBox Grid.Column="3"
+                                        Text="{Binding CookingMaxRounds, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                        </Grid>
+
+                        <Border Padding="10,7" CornerRadius="6"
+                                Background="{DynamicResource BppSurfaceElevatedBrush}"
+                                BorderBrush="{DynamicResource BppBorderSubtleBrush}" BorderThickness="1">
+                            <TextBlock FontSize="12" TextTrimming="CharacterEllipsis"
+                                       Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                       Text="{Binding CookingStatusText}" />
+                        </Border>
+                    </StackPanel>
+                </Border>
+
+                <!-- Resident Exploration Assist Card -->
+                <Border Style="{StaticResource BppCardStyle}" Margin="7,0,0,0">
+                    <StackPanel>
+                        <Grid Margin="0,0,0,6">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <TextBlock FontSize="15" FontWeight="SemiBold" Text="常驻探索辅助" />
+                                <Border Margin="6,0,0,0" Width="18" Height="18" CornerRadius="9"
+                                        Background="{DynamicResource BppSurfaceElevatedBrush}"
+                                        BorderBrush="{DynamicResource BppBorderSubtleBrush}" BorderThickness="1"
+                                        ToolTip="统一自适应调度自动对话、分级拾取、自动跳跃与安全进食。空闲时低频运行，检测到交互自动升频；友邻黑名单与拾取规则外置在 Assets/Data/resident_assist_rules.json。">
+                                    <TextBlock HorizontalAlignment="Center" VerticalAlignment="Center"
+                                               FontSize="11" FontWeight="SemiBold"
+                                               Foreground="{DynamicResource TextFillColorSecondaryBrush}" Text="?" />
+                                </Border>
+                            </StackPanel>
+                            <ui:Button Grid.Column="1" Appearance="Primary" Padding="12,5"
+                                       Command="{Binding ToggleResidentAssistCommand}"
+                                       Content="{Binding ResidentActionButtonText}" />
+                        </Grid>
+                        <TextBlock Margin="0,0,0,10" FontSize="12"
+                                   Foreground="{DynamicResource TextFillColorTertiaryBrush}"
+                                   Text="自适应调频，按需勾选探索子项" />
+
+                        <UniformGrid Columns="3" Margin="0,0,0,10">
+                            <CheckBox Margin="0,0,6,6" Content="自动对话"
+                                      IsChecked="{Binding EnableAutoDialogue, Mode=TwoWay}"
+                                      ToolTip="自动推进剧情对话；遇友邻一级黑名单、右侧选项胶囊或底部三点等待时立即暂停。" />
+                            <CheckBox Margin="0,0,6,6" Content="常规拾取"
+                                      IsChecked="{Binding EnableNormalPick, Mode=TwoWay}"
+                                      ToolTip="自动拾取普通可交互物品，遵循外部黑白名单。" />
+                            <CheckBox Margin="0,0,0,6" Content="成熟采摘"
+                                      IsChecked="{Binding EnableMatureCropHarvest, Mode=TwoWay}"
+                                      ToolTip="自动采摘成熟作物。" />
+                            <CheckBox Margin="0,0,6,0" Content="拾取雪球"
+                                      IsChecked="{Binding EnableSnowballPick, Mode=TwoWay}"
+                                      ToolTip="默认关闭，按需开启雪球拾取。" />
+                            <CheckBox Margin="0,0,6,0" Content="自动跳跃"
+                                      IsChecked="{Binding EnableAutoJump, Mode=TwoWay}"
+                                      ToolTip="识别右侧跳跃提示后自动按空格跳跃。" />
+                            <CheckBox Content="安全进食"
+                                      IsChecked="{Binding EnableSafeAutoEat, Mode=TwoWay}"
+                                      ToolTip="体力归零前双重校验无工具占用与无遮挡弹窗后再按 Z 进食。" />
+                        </UniformGrid>
+
+                        <Border Padding="10,7" CornerRadius="6"
+                                Background="{DynamicResource BppSurfaceElevatedBrush}"
+                                BorderBrush="{DynamicResource BppBorderSubtleBrush}" BorderThickness="1">
+                            <TextBlock FontSize="12" TextTrimming="CharacterEllipsis"
+                                       Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                       Text="{Binding ResidentAssistStatusText}" />
+                        </Border>
+                    </StackPanel>
+                </Border>
+            </UniformGrid>
 
             <!-- Ordered Task Queue -->
             <Border Style="{StaticResource BppCardStyle}" Margin="0,0,0,14">
