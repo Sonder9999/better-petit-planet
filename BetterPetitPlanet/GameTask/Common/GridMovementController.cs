@@ -4,7 +4,6 @@ using System.Threading;
 using BetterPetitPlanet.Core.Beta;
 using BetterPetitPlanet.Core.Process;
 using Microsoft.Extensions.Logging;
-using OpenCvSharp;
 
 namespace BetterPetitPlanet.GameTask.Common;
 
@@ -30,12 +29,13 @@ public sealed record StepCalibrationProfile
 
 /// <summary>
 /// Calibrated grid movement controller for VisionLab live movement testing and L2 navigation.
-/// Activates the game window, verifies/toggles walk vs sprint via SprintDetector + right-click,
-/// and holds W/S/A/D for StartupInertiaMs + grids * MsPerGrid with F12/foreground/cancellation guards.
+/// Activates the game window and holds W/S/A/D (plus LShift throughout the run when sprinting,
+/// since Petit Planet uses hold-to-sprint rather than tap-to-toggle) for StartupInertiaMs + grids * MsPerGrid
+/// with F12/foreground/cancellation guards.
 /// </summary>
 public sealed class GridMovementController
 {
-    private const int MaxSprintToggles = 3;
+    private const string SprintHoldKey = "LSHIFT";
     private readonly GameProcessDetector _processDetector;
     private readonly InputOwner _inputOwner;
     private readonly ILogger _logger;
@@ -72,9 +72,9 @@ public sealed class GridMovementController
 
         string dirLabel = DirectionLabel(direction);
         string key = KeyFor(direction);
-        string modeLabel = sprint ? "疾跑" : "步行";
+        string modeLabel = sprint ? "疾跑(长按Shift)" : "步行";
 
-        onProgress?.Invoke($"正在激活游戏窗口并切换至{modeLabel}状态...");
+        onProgress?.Invoke("正在激活游戏窗口...");
         if (!_processDetector.IsGameForeground())
         {
             _processDetector.ActivateGameWindow();
@@ -94,22 +94,30 @@ public sealed class GridMovementController
         if (!_processDetector.IsGameForeground())
             return "无法将《星布谷地》切换至前台，已取消移动测试。";
 
-        if (!EnsureSprintState(hwnd, sprint, ct, out string sprintNote))
-            return sprintNote;
-
         int targetMs = _calibration.ComputeDurationMs(clampedGrids, sprint);
         onProgress?.Invoke($"移动中：{dirLabel}({key}) {modeLabel} {clampedGrids:0.##} 格（目标 {targetMs}ms，按 F12 急停）");
         _logger.LogInformation(
             "[GridMove] 开始移动测试: dir={Dir}({Key}), mode={Mode}, grids={Grids:0.##}, targetMs={TargetMs}",
             dirLabel, key, modeLabel, clampedGrids, targetMs);
 
-        if (!AutomationInputHelper.TryKeyDown(_processDetector, _inputOwner, key))
-            return "游戏不在前台，未能发送方向按键。";
-
+        bool shiftHeld = false;
+        bool dirHeld = false;
         var sw = Stopwatch.StartNew();
         string? abortReason = null;
         try
         {
+            if (sprint)
+            {
+                if (!AutomationInputHelper.TryKeyDown(_processDetector, _inputOwner, SprintHoldKey))
+                    return "游戏不在前台，未能按下疾跑键 (Left Shift)。";
+                shiftHeld = true;
+            }
+
+            if (!AutomationInputHelper.TryKeyDown(_processDetector, _inputOwner, key))
+                return "游戏不在前台，未能发送方向按键。";
+            dirHeld = true;
+            sw.Restart();
+
             while (sw.ElapsedMilliseconds < targetMs)
             {
                 if (ct.IsCancellationRequested)
@@ -139,7 +147,10 @@ public sealed class GridMovementController
         }
         finally
         {
-            AutomationInputHelper.KeyUpSafe(_inputOwner, key);
+            if (dirHeld)
+                AutomationInputHelper.KeyUpSafe(_inputOwner, key);
+            if (shiftHeld)
+                AutomationInputHelper.KeyUpSafe(_inputOwner, SprintHoldKey);
         }
 
         long elapsedMs = sw.ElapsedMilliseconds;
@@ -153,56 +164,6 @@ public sealed class GridMovementController
         string doneMsg = $"移动测试完成：{dirLabel}({key}) {modeLabel} {clampedGrids:0.##} 格 · 耗时 {elapsedMs}ms（目标 {targetMs}ms）";
         _logger.LogInformation("[GridMove] {Message}", doneMsg);
         return doneMsg;
-    }
-
-    private bool EnsureSprintState(IntPtr hwnd, bool targetSprint, CancellationToken ct, out string errorMessage)
-    {
-        errorMessage = "";
-        bool? current = DetectSprint(hwnd);
-        if (!current.HasValue)
-        {
-            errorMessage = "无法捕获游戏画面以确认疾跑/步行状态，已中止移动测试。";
-            return false;
-        }
-
-        for (int attempt = 0; current.HasValue && current.Value != targetSprint && attempt < MaxSprintToggles; attempt++)
-        {
-            if (ct.IsCancellationRequested || AutomationFrameHelper.IsF12Pressed())
-            {
-                errorMessage = "切换步/跑状态前已取消。";
-                return false;
-            }
-
-            if (!AutomationInputHelper.TryRightClick(_processDetector, holdMs: 35))
-            {
-                errorMessage = "游戏不在前台，无法右键切换疾跑/步行状态。";
-                return false;
-            }
-
-            var waitSw = Stopwatch.StartNew();
-            while (!ct.IsCancellationRequested && waitSw.ElapsedMilliseconds < 280)
-            {
-                Thread.Sleep(60);
-                current = DetectSprint(hwnd);
-                if (current == targetSprint)
-                    return true;
-            }
-        }
-
-        if (current == targetSprint)
-            return true;
-
-        string targetLabel = targetSprint ? "疾跑" : "步行";
-        errorMessage = $"尝试右键切换至{targetLabel}状态未确认成功（请确保处于世界可操作状态），已中止移动测试。";
-        return false;
-    }
-
-    private static bool? DetectSprint(IntPtr hwnd)
-    {
-        using Mat? frame = AutomationFrameHelper.CaptureClientFrame(hwnd, out _);
-        if (frame is null || frame.Empty())
-            return null;
-        return SprintDetector.Detect(frame).IsSprintHighlighted;
     }
 
     public static string KeyFor(LabMoveDirection direction) => direction switch

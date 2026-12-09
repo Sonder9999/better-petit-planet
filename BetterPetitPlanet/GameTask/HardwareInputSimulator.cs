@@ -204,6 +204,8 @@ public static class HardwareInputSimulator
         { "ENTER", 0x1C },
         { "回车", 0x1C },
         { "TAB", 0x0F },
+        { "SHIFT", 0x2A },
+        { "LSHIFT", 0x2A },
         { "1", 0x02 },
         { "2", 0x03 },
         { "3", 0x04 },
@@ -264,6 +266,11 @@ public static class HardwareInputSimulator
         if (string.Equals(trimmed, "TAB", StringComparison.OrdinalIgnoreCase))
         {
             return (ushort)User32.VK.VK_TAB;
+        }
+        if (string.Equals(trimmed, "SHIFT", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(trimmed, "LSHIFT", StringComparison.OrdinalIgnoreCase))
+        {
+            return (ushort)User32.VK.VK_LSHIFT;
         }
 
         if (Enum.TryParse<User32.VK>("VK_" + trimmed.ToUpperInvariant(), true, out var vk))

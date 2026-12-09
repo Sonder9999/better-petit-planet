@@ -144,7 +144,7 @@
                                            FontSize="13"
                                            FontWeight="Medium"
                                            Text="疾跑模式"
-                                           ToolTip="关闭为步行(206ms/格)，开启为疾跑(144ms/格)，执行前自动右键对齐游戏状态" />
+                                           ToolTip="关闭为步行(206ms/格)，开启为疾跑(144ms/格)，移动期间全程长按 Left Shift" />
                                 <ui:ToggleSwitch Grid.Column="1" IsChecked="{Binding MoveUseSprint, Mode=TwoWay}" />
                             </Grid>
 
