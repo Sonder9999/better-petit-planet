@@ -43,6 +43,9 @@ public sealed class AutoFishingService : IAutoFishingService, IDisposable
     private Task _completion = Task.CompletedTask;
     private int _closing;
 
+    // 是否已向其它半自动模块声明「提竿 / 收线关键阶段，请让出采集与输入」
+    private bool _priorityGateEngaged;
+
     private volatile bool _isRunning;
     private volatile bool _showRoiOverlay = true;
     private volatile bool _mouseLeftHeld;
@@ -291,6 +294,7 @@ public sealed class AutoFishingService : IAutoFishingService, IDisposable
                 catch { /* best effort */ }
             }
 
+            ReleasePriorityGate();
             ReleaseLeftMouseSafe();
             HardwareInputSimulator.ReleaseOwnedKeys(_inputOwner);
             _cts?.Dispose();
@@ -313,6 +317,7 @@ public sealed class AutoFishingService : IAutoFishingService, IDisposable
     {
         Interlocked.Exchange(ref _closing, 1);
         _cts?.Cancel();
+        ReleasePriorityGate();
         ReleaseLeftMouseSafe();
         HardwareInputSimulator.ReleaseOwnedKeys(_inputOwner);
     }
@@ -395,6 +400,7 @@ public sealed class AutoFishingService : IAutoFishingService, IDisposable
                         if (c is FishingSetIntervalCommand si) pollIntervalMs = si.IntervalMs;
                     }
                     pipeline.ResetRound();
+                    UpdatePriorityGate(engine.Stage);
 
                     if (clock.ElapsedMilliseconds - lastUiNotifyMs >= 250)
                     {
@@ -423,6 +429,10 @@ public sealed class AutoFishingService : IAutoFishingService, IDisposable
 
                 var obs = pipeline.Analyze(frame, frameStartMs, detectShadow: _enableShadowDetection);
                 var cmds = engine.Step(obs);
+
+                // 提竿 / 收线为毫秒级关键阶段：先置位闸门，再执行本帧的键鼠指令，
+                // 让赶海 / 捉虫在下一轮循环就让出截图与输入通道。
+                UpdatePriorityGate(engine.Stage);
 
                 foreach (var cmd in cmds)
                 {
@@ -457,6 +467,7 @@ public sealed class AutoFishingService : IAutoFishingService, IDisposable
         }
         finally
         {
+            ReleasePriorityGate();
             ReleaseLeftMouseSafe();
             HardwareInputSimulator.ReleaseOwnedKeys(_inputOwner);
             _isRunning = false;
@@ -471,6 +482,26 @@ public sealed class AutoFishingService : IAutoFishingService, IDisposable
         AutoHookOnBiteEnabled = _autoHookOnBiteEnabled,
         EnableLineRegionLock = _enableLineRegionLock
     };
+
+    /// <summary>
+    /// 提竿 / 收线属于毫秒级关键阶段：置位跨模块闸门，让赶海 / 捉虫暂停截图与键鼠输入。
+    /// 只在状态翻转时写入，避免每帧做无谓的原子操作。
+    /// </summary>
+    private void UpdatePriorityGate(FishingAssistStage stage)
+    {
+        bool critical = stage is FishingAssistStage.Hooking or FishingAssistStage.Reeling;
+        if (critical == _priorityGateEngaged)
+            return;
+
+        _priorityGateEngaged = critical;
+        AutomationPriorityGate.SetFishingCritical(critical);
+    }
+
+    private void ReleasePriorityGate()
+    {
+        _priorityGateEngaged = false;
+        AutomationPriorityGate.SetFishingCritical(false);
+    }
 
     private void UpdateLiveTelemetry(
         Mat frame,
@@ -620,7 +651,7 @@ public sealed class AutoFishingService : IAutoFishingService, IDisposable
         ImageSource? previewImage = CreateFrozenPreviewImage(frame);
         var snap = new VisionPreviewSnapshot(
             "实时视觉识别画框预览 (鱼竿与收杆)",
-            $"LIVE · {obs.FrameWidth}×{obs.FrameHeight} · {latencyMs:0.0} ms · {intervalMs}ms 轮询 · {modeTag}",
+            $"LIVE · {obs.FrameWidth}×{obs.FrameHeight} · {latencyMs:0.0} ms · {intervalMs}ms 轮询 · {modeTag}{(_priorityGateEngaged ? " · 独占采集" : "")}",
             $"工具: {_detectedToolText} | 阶段: {_stateMachineStage} | 张力: {_tensionStatusText}",
             boxes,
             previewImage);

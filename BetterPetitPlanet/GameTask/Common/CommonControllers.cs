@@ -12,6 +12,7 @@ namespace BetterPetitPlanet.GameTask.Common;
 public enum StaminaGuardResult
 {
     Ready,
+    WaitingBeforeEat,
     Replenished,
     OutOfFoodAbort,
     StillDepleted,
@@ -20,33 +21,63 @@ public enum StaminaGuardResult
 }
 
 /// <summary>
-/// Stamina & food guard controller (ported from lab SDD #04).
-/// When Z-key stamina hits red "0", presses Z once and enforces a 10-second cooldown
-/// so eating animations / movement never trigger repeated Z presses or waste food.
+/// Stamina &amp; food guard controller (ported from lab SDD #04).
+/// When Z-key stamina hits red "0", keeps observing for a settle delay (default 3s) and only then
+/// presses Z once, followed by a 10-second cooldown so eating animations / movement never trigger
+/// repeated Z presses or waste food. If stamina recovers during the delay, the pending press is cancelled.
 /// </summary>
 public sealed class StaminaGuardController
 {
     public const long DefaultEatCooldownMs = 10_000;
 
+    /// <summary>识别到力气归零后，先观察多久再按 Z，默认 3 秒。</summary>
+    public const long DefaultEatDelayMs = 3_000;
+
+    /// <summary>归零状态连续可见的中断容忍时长；超过该间隔视为新的一次触发，重新计时。</summary>
+    private const long ZeroDetectionGapResetMs = 800;
+
     private readonly GameProcessDetector _processDetector;
     private readonly InputOwner _inputOwner;
     private readonly ILogger _logger;
     private readonly long _eatCooldownMs;
+    private readonly long _eatDelayMs;
     private long _lastEatAttemptTickMs = long.MinValue;
+    private long _zeroFirstSeenTickMs = long.MinValue;
+    private long _lastZeroSeenTickMs = long.MinValue;
 
     public StaminaGuardController(
         GameProcessDetector processDetector,
         InputOwner inputOwner,
         ILogger logger,
-        long eatCooldownMs = DefaultEatCooldownMs)
+        long eatCooldownMs = DefaultEatCooldownMs,
+        long eatDelayMs = DefaultEatDelayMs)
     {
         _processDetector = processDetector;
         _inputOwner = inputOwner;
         _logger = logger;
         _eatCooldownMs = Math.Max(1000, eatCooldownMs);
+        _eatDelayMs = Math.Clamp(eatDelayMs, 0, 30_000);
     }
 
-    public void ResetCooldown() => _lastEatAttemptTickMs = long.MinValue;
+    public void ResetCooldown()
+    {
+        _lastEatAttemptTickMs = long.MinValue;
+        ClearZeroTracking();
+    }
+
+    /// <summary>距离按下 Z 还剩多少毫秒；未处于等待状态时返回 0。</summary>
+    public long PendingEatRemainingMs
+    {
+        get
+        {
+            long firstSeen = Volatile.Read(ref _zeroFirstSeenTickMs);
+            if (firstSeen == long.MinValue)
+                return 0;
+
+            long waited = Environment.TickCount64 - firstSeen;
+            return waited >= _eatDelayMs ? 0 : _eatDelayMs - waited;
+        }
+    }
 
     public StaminaGuardResult EnsureStamina(IntPtr hwnd, StaminaWarningResult currentObservation, CancellationToken ct)
     {
@@ -54,6 +85,7 @@ public sealed class StaminaGuardController
 
         if (currentObservation.IsNoFoodToast)
         {
+            ClearZeroTracking();
             if (_lastEatAttemptTickMs == long.MinValue || now - _lastEatAttemptTickMs >= _eatCooldownMs)
             {
                 _lastEatAttemptTickMs = now;
@@ -66,11 +98,35 @@ public sealed class StaminaGuardController
             return StaminaGuardResult.Ready;
 
         if (_lastEatAttemptTickMs != long.MinValue && now - _lastEatAttemptTickMs < _eatCooldownMs)
+        {
+            // 冷却期内既不按 Z 也不累积延迟计时；冷却结束仍归零会重新等一轮延迟
+            ClearZeroTracking();
             return StaminaGuardResult.CooldownActive;
+        }
 
+        // 单帧抖动丢检不算中断：只有归零状态连续消失超过容忍时长，才重新计时
+        bool started = _lastZeroSeenTickMs == long.MinValue || now - _lastZeroSeenTickMs > ZeroDetectionGapResetMs;
+        if (started)
+            _zeroFirstSeenTickMs = now;
+        _lastZeroSeenTickMs = now;
+        if (_zeroFirstSeenTickMs == long.MinValue)
+            _zeroFirstSeenTickMs = now;
+
+        long waitedMs = now - _zeroFirstSeenTickMs;
+        if (waitedMs < _eatDelayMs)
+        {
+            if (started)
+            {
+                _logger.LogInformation("[StaminaGuard] 检测到力气归零 (redZero={Px}px)，{DelaySec:0.0}s 后按 Z 补食（期间恢复则取消）",
+                    currentObservation.RedZeroPixels1080p, _eatDelayMs / 1000.0);
+            }
+            return StaminaGuardResult.WaitingBeforeEat;
+        }
+
+        ClearZeroTracking();
         _lastEatAttemptTickMs = now;
-        _logger.LogInformation("[StaminaGuard] 检测到力气归零 (redZero={Px}px)，按一次 Z 键进食并进入 {CooldownSec}s 冷却",
-            currentObservation.RedZeroPixels1080p, _eatCooldownMs / 1000);
+        _logger.LogInformation("[StaminaGuard] 力气归零已持续 {Waited}ms，按一次 Z 键进食并进入 {CooldownSec}s 冷却",
+            waitedMs, _eatCooldownMs / 1000);
 
         if (!AutomationInputHelper.TryTapKey(_processDetector, _inputOwner, "Z", holdMs: 50))
         {
@@ -102,6 +158,12 @@ public sealed class StaminaGuardController
 
         _logger.LogInformation("[StaminaGuard] 已发送一次 Z 键，等待进食动画与体力恢复（{CooldownSec}s 内不再重复按 Z）", _eatCooldownMs / 1000);
         return StaminaGuardResult.StillDepleted;
+    }
+
+    private void ClearZeroTracking()
+    {
+        _zeroFirstSeenTickMs = long.MinValue;
+        _lastZeroSeenTickMs = long.MinValue;
     }
 }
 

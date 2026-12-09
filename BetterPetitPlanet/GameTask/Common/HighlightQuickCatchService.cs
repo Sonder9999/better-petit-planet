@@ -28,6 +28,12 @@ public abstract class HighlightQuickCatchServiceBase : IBetaModuleService, IVisi
         CommonPerceptionMask.Jump |
         CommonPerceptionMask.CollectiblePopup;
 
+    /// <summary>自动钓鱼处于提竿 / 收线关键阶段时的让出轮询间隔（毫秒）。</summary>
+    private const int YieldSleepMs = 30;
+
+    /// <summary>让出状态下状态栏刷新间隔（毫秒），避免频繁触发 UI 通知。</summary>
+    private const int YieldNotifyIntervalMs = 500;
+
     private readonly GameProcessDetector _processDetector;
     private readonly ILogger _logger;
     private readonly InputOwner _inputOwner;
@@ -242,6 +248,7 @@ public abstract class HighlightQuickCatchServiceBase : IBetaModuleService, IVisi
             long lastPreviewUpdateMs = -1000;
             long lastMismatchLogMs = -5000;
             long lastOutOfFoodLogMs = -10000;
+            long lastYieldNotifyMs = -1000;
             string lastDecisionNote = "等待目标高亮标";
 
             while (!ct.IsCancellationRequested)
@@ -251,6 +258,22 @@ public abstract class HighlightQuickCatchServiceBase : IBetaModuleService, IVisi
                     _logger.LogInformation("[{Tag}] 检测到 F12 急停热键", _logTag);
                     _statusText = "已急停 (F12) · 已安全释放键鼠";
                     break;
+                }
+
+                // 让出优先级：自动钓鱼提竿 / 收线期间完全跳过截图、识别与键鼠输入，
+                // 否则两套全屏采集会抢同一份 GDI 截图与 CPU，把钓鱼的控线节奏拖垮。
+                if (AutomationPriorityGate.IsFishingCritical)
+                {
+                    if (sw.ElapsedMilliseconds - lastYieldNotifyMs >= YieldNotifyIntervalMs)
+                    {
+                        lastYieldNotifyMs = sw.ElapsedMilliseconds;
+                        lastDecisionNote = "自动钓鱼提竿/收线中，已暂停采集与输入";
+                        _statusText = $"已让出 · 自动钓鱼收线中（{AutomationPriorityGate.HeldMs / 1000.0:0.0}s）· F12 急停";
+                        NotifyStateChanged();
+                    }
+
+                    Thread.Sleep(YieldSleepMs);
+                    continue;
                 }
 
                 IntPtr hwnd = _processDetector.FindMainWindowHandle();
@@ -301,6 +324,10 @@ public abstract class HighlightQuickCatchServiceBase : IBetaModuleService, IVisi
                             _logger.LogWarning("[{Tag}] 力气归零且无食物，暂停自动触发", _logTag);
                         }
                     }
+                    else if (guard == StaminaGuardResult.WaitingBeforeEat)
+                    {
+                        lastDecisionNote = $"力气归零，{_staminaGuard.PendingEatRemainingMs / 1000.0:0.0}s 后按 Z 补食";
+                    }
                     else if (guard == StaminaGuardResult.Replenished)
                     {
                         lastDecisionNote = "已按 Z 补食并恢复";
@@ -312,8 +339,8 @@ public abstract class HighlightQuickCatchServiceBase : IBetaModuleService, IVisi
                     // CooldownActive: do NOT press Z again and do NOT block normal detection
                 }
 
-                // 3. Evaluate highlight pin quick trigger
-                if (!skipTriggerThisFrame)
+                // 3. Evaluate highlight pin quick trigger（关键阶段已让出时再兜一次，避免与钓鱼抢输入）
+                if (!skipTriggerThisFrame && !AutomationPriorityGate.IsFishingCritical)
                 {
                     var decision = engine.Evaluate(
                         perception.Scene.State,
