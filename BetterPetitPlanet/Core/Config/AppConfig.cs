@@ -98,6 +98,8 @@ public sealed class GeneralConfig
     public string SkippedUpdateVersion { get; set; } = string.Empty;
     /// <summary>Preferred DirectML GPU adapter index for ONNX inference (OCR / YOLO).</summary>
     public int DirectMlDeviceId { get; set; } = 0;
+    /// <summary>Whether to render a transparent click-through detection-box overlay on top of the game window.</summary>
+    public bool EnableScreenVisionOverlay { get; set; } = false;
 }
 
 public sealed class AutoPickConfig

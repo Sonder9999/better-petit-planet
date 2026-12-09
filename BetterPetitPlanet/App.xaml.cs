@@ -259,6 +259,7 @@ public partial class App : Application
             services.AddSingleton<IDailyRoutineService, StubDailyRoutineService>();
             services.AddSingleton<IRecipeCatalogService, StubRecipeCatalogService>();
             services.AddSingleton<IVisionLabService, LiveVisionLabService>();
+            services.AddSingleton<VisionOverlayCoordinator>();
 
             // Beta Pages & ViewModels
             services.AddSingleton<RhythmGamePage>();
@@ -358,6 +359,8 @@ public partial class App : Application
             var coordinator = _host.Services.GetRequiredService<MusicSessionCoordinator>();
             _musicSession = coordinator;
             coordinator.Start();
+
+            _host.Services.GetRequiredService<VisionOverlayCoordinator>().Initialize();
 
             var overlayPresenter = _host.Services.GetRequiredService<MusicOverlayPresenter>();
             _overlay = overlayPresenter;

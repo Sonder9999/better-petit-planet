@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using System.Windows;
 using BetterPetitPlanet.Core.Config;
 using BetterPetitPlanet.Core.Services;
+using BetterPetitPlanet.GameTask.Common;
 using BetterPetitPlanet.UpdateCore;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -19,6 +20,7 @@ public partial class SettingsPageViewModel : ObservableObject
     private readonly UpdateService _updateService;
     private readonly MainWindowViewModel _mainWindowViewModel;
     private readonly HomePageViewModel _homePageViewModel;
+    private readonly VisionOverlayCoordinator? _visionOverlayCoordinator;
     private readonly bool _isInitializing;
 
     public IReadOnlyList<string> ThemeModeOptions { get; } = ["暖色浅色", "深可可暗色", "跟随系统 (Auto)"];
@@ -44,6 +46,9 @@ public partial class SettingsPageViewModel : ObservableObject
 
     [ObservableProperty]
     private bool _enableHomeDynamicBackground = false;
+
+    [ObservableProperty]
+    private bool _enableScreenVisionOverlay = false;
 
     [ObservableProperty]
     private bool _autoCheckUpdates = true;
@@ -72,13 +77,15 @@ public partial class SettingsPageViewModel : ObservableObject
         IThemeService themeService,
         UpdateService updateService,
         MainWindowViewModel mainWindowViewModel,
-        HomePageViewModel homePageViewModel)
+        HomePageViewModel homePageViewModel,
+        VisionOverlayCoordinator? visionOverlayCoordinator = null)
     {
         _configService = configService;
         _themeService = themeService;
         _updateService = updateService;
         _mainWindowViewModel = mainWindowViewModel;
         _homePageViewModel = homePageViewModel;
+        _visionOverlayCoordinator = visionOverlayCoordinator;
 
         _isInitializing = true;
         var general = _configService.Config.General;
@@ -89,6 +96,7 @@ public partial class SettingsPageViewModel : ObservableObject
         _compactWindowMode = general.CompactWindowMode;
         _showBetaFeatures = general.ShowBetaFeatures;
         _enableHomeDynamicBackground = general.EnableHomeDynamicBackground;
+        _enableScreenVisionOverlay = general.EnableScreenVisionOverlay;
         _autoCheckUpdates = general.AutoCheckUpdates;
         _useUpdateMirror = general.UseUpdateMirror;
         _customManifestUrl = general.CustomManifestUrl;
@@ -190,6 +198,14 @@ public partial class SettingsPageViewModel : ObservableObject
         _configService.Config.General.EnableHomeDynamicBackground = value;
         _configService.Save();
         _homePageViewModel.IsDynamicBackgroundEnabled = value;
+    }
+
+    partial void OnEnableScreenVisionOverlayChanged(bool value)
+    {
+        if (_isInitializing) return;
+        _configService.Config.General.EnableScreenVisionOverlay = value;
+        _configService.Save();
+        _visionOverlayCoordinator?.SetEnabled(value);
     }
 
     partial void OnAutoCheckUpdatesChanged(bool value)
