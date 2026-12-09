@@ -76,6 +76,40 @@
             </Setter>
         </Style>
 
+        <Style x:Key="PantryChipPillStyle" TargetType="Button">
+            <Setter Property="Height" Value="26" />
+            <Setter Property="Margin" Value="0,0,6,6" />
+            <Setter Property="Padding" Value="9,0" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Background" Value="{DynamicResource PetitSubtleBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource PetitBorderBrush}" />
+            <Setter Property="Foreground" Value="{DynamicResource PetitTextPrimaryBrush}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd"
+                                Padding="{TemplateBinding Padding}"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="1"
+                                CornerRadius="13">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource PetitAccentYellowBrush}" />
+                            </Trigger>
+                            <DataTrigger Binding="{Binding IsSelected}" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource PetitAccentGreenBrush}" />
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource PetitAccentGreenBrush}" />
+                                <Setter Property="Foreground" Value="#1E261B" />
+                            </DataTrigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
         <Style x:Key="RecipeCardButtonStyle" TargetType="Button">
             <Setter Property="HorizontalAlignment" Value="Stretch" />
             <Setter Property="VerticalAlignment" Value="Stretch" />
@@ -116,6 +150,7 @@
         <!-- ======================== 列表视图 ======================== -->
         <Grid Visibility="{Binding IsListVisible, Converter={StaticResource BooleanToVisibilityConverter}}">
             <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="*" />
@@ -181,6 +216,48 @@
                                 </Button>
                             </StackPanel>
                         </Border>
+
+                        <!-- 手头食材反查开关 -->
+                        <Button Margin="0,0,10,0"
+                                Height="30"
+                                Padding="11,0"
+                                Cursor="Hand"
+                                Command="{Binding TogglePantryModeCommand}"
+                                Content="食材反查"
+                                ToolTip="勾选手头食材，置顶显示可立即制作与缺 1 种食材的菜谱">
+                            <Button.Style>
+                                <Style TargetType="Button">
+                                    <Setter Property="FontSize" Value="11.5" />
+                                    <Setter Property="FontWeight" Value="SemiBold" />
+                                    <Setter Property="Background" Value="{DynamicResource PetitSubtleBrush}" />
+                                    <Setter Property="Foreground" Value="{DynamicResource PetitTextSecondaryBrush}" />
+                                    <Setter Property="Template">
+                                        <Setter.Value>
+                                            <ControlTemplate TargetType="Button">
+                                                <Border x:Name="Bd"
+                                                        Padding="{TemplateBinding Padding}"
+                                                        Background="{TemplateBinding Background}"
+                                                        BorderBrush="{DynamicResource PetitBorderBrush}"
+                                                        BorderThickness="1"
+                                                        CornerRadius="14">
+                                                    <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                                </Border>
+                                                <ControlTemplate.Triggers>
+                                                    <Trigger Property="IsMouseOver" Value="True">
+                                                        <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource PetitAccentYellowBrush}" />
+                                                    </Trigger>
+                                                    <DataTrigger Binding="{Binding IsPantryMode}" Value="True">
+                                                        <Setter TargetName="Bd" Property="Background" Value="{DynamicResource PetitAccentYellowBrush}" />
+                                                        <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource PetitAccentYellowBrush}" />
+                                                        <Setter Property="Foreground" Value="{DynamicResource PetitAccentYellowTextBrush}" />
+                                                    </DataTrigger>
+                                                </ControlTemplate.Triggers>
+                                            </ControlTemplate>
+                                        </Setter.Value>
+                                    </Setter>
+                                </Style>
+                            </Button.Style>
+                        </Button>
 
                         <!-- 品质排序切换 -->
                         <Button Margin="0,0,10,0"
@@ -299,23 +376,144 @@
                 </ItemsControl>
             </DockPanel>
 
-            <!-- 菜谱自适应等宽卡片网格（置顶第 1 张为“展示设置”卡片） -->
-            <ScrollViewer Grid.Row="2"
-                          HorizontalScrollBarVisibility="Disabled"
-                          VerticalScrollBarVisibility="Auto">
-                <Grid Margin="0,0,4,0">
-                    <ItemsControl ItemsSource="{Binding FilteredRecipes}">
+            <!-- 手头食材反查面板（无嵌套 ScrollViewer，按频次展示） -->
+            <Border Grid.Row="2"
+                    Margin="0,0,0,8"
+                    Padding="12,9"
+                    Background="{DynamicResource PetitCardBrush}"
+                    BorderBrush="{DynamicResource PetitBorderBrush}"
+                    BorderThickness="1"
+                    CornerRadius="14"
+                    Visibility="{Binding IsPantryMode, Converter={StaticResource BooleanToVisibilityConverter}}">
+                <StackPanel>
+                    <DockPanel Margin="0,0,0,6">
+                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                            <ui:TextBox Width="140"
+                                        Height="28"
+                                        Margin="0,0,8,0"
+                                        FontSize="12"
+                                        PlaceholderText="筛选食材..."
+                                        Text="{Binding PantryIngredientFilter, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                            <Button Height="26"
+                                    Margin="0,0,6,0"
+                                    Padding="9,0"
+                                    Cursor="Hand"
+                                    Content="{Binding PantryExpandLabel}"
+                                    Command="{Binding TogglePantryExpandCommand}"
+                                    Visibility="{Binding CanExpandPantry, Converter={StaticResource BooleanToVisibilityConverter}}"
+                                    Style="{StaticResource UnlockFilterPillStyle}" />
+                            <Button Height="26"
+                                    Padding="9,0"
+                                    Cursor="Hand"
+                                    Content="清空已选"
+                                    Command="{Binding ClearPantrySelectionCommand}"
+                                    Visibility="{Binding HasSelectedPantryIngredients, Converter={StaticResource BooleanToVisibilityConverter}}"
+                                    Style="{StaticResource UnlockFilterPillStyle}" />
+                        </StackPanel>
+
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <TextBlock VerticalAlignment="Center"
+                                       FontSize="12.5"
+                                       FontWeight="SemiBold"
+                                       Foreground="{DynamicResource PetitAccentYellowBrush}"
+                                       Text="手头食材" />
+                            <Border Width="16"
+                                    Height="16"
+                                    Margin="6,0,8,0"
+                                    VerticalAlignment="Center"
+                                    Background="{DynamicResource PetitSubtleBrush}"
+                                    BorderBrush="{DynamicResource PetitBorderBrush}"
+                                    BorderThickness="1"
+                                    CornerRadius="8"
+                                    ToolTip="从当前菜谱动态提取食材并按出现频次排序；勾选后置顶可立即制作，次置缺 1 种食材。">
+                                <TextBlock HorizontalAlignment="Center"
+                                           VerticalAlignment="Center"
+                                           FontSize="10"
+                                           FontWeight="Bold"
+                                           Foreground="{DynamicResource PetitTextSecondaryBrush}"
+                                           Text="?" />
+                            </Border>
+                            <TextBlock VerticalAlignment="Center"
+                                       FontSize="11.5"
+                                       Foreground="{DynamicResource PetitTextSecondaryBrush}"
+                                       Text="{Binding PantryStatusSummary}" />
+                        </StackPanel>
+                    </DockPanel>
+
+                    <ItemsControl ItemsSource="{Binding VisiblePantryIngredients}">
                         <ItemsControl.ItemsPanel>
                             <ItemsPanelTemplate>
-                                <controls:ResponsiveCardGrid MinItemWidth="276"
-                                                             HorizontalGap="10"
-                                                             VerticalGap="10"
-                                                             MaxColumns="5" />
+                                <WrapPanel Orientation="Horizontal" />
                             </ItemsPanelTemplate>
                         </ItemsControl.ItemsPanel>
                         <ItemsControl.ItemTemplate>
                             <DataTemplate>
-                                <Grid>
+                                <Button Style="{StaticResource PantryChipPillStyle}"
+                                        Command="{Binding DataContext.TogglePantryIngredientCommand, RelativeSource={RelativeSource AncestorType=Page}}"
+                                        CommandParameter="{Binding}">
+                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                        <Image Width="15"
+                                               Height="15"
+                                               Margin="0,0,4,0"
+                                               Stretch="Uniform"
+                                               RenderOptions.BitmapScalingMode="HighQuality"
+                                               Visibility="{Binding HasIcon, Converter={StaticResource BooleanToVisibilityConverter}}"
+                                               conv:RemoteImageHelper.SourceUrl="{Binding IconUrl}" />
+                                        <TextBlock VerticalAlignment="Center"
+                                                   FontSize="11.5"
+                                                   FontWeight="SemiBold"
+                                                   Text="{Binding Name}" />
+                                        <TextBlock Margin="4,0,0,0"
+                                                   VerticalAlignment="Center"
+                                                   FontSize="10"
+                                                   Opacity="0.72"
+                                                   Text="{Binding UsageCount}" />
+                                    </StackPanel>
+                                </Button>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </StackPanel>
+            </Border>
+
+            <!-- 菜谱虚拟化等宽卡片行列表（置顶第 1 张为“展示设置”卡片，无外层嵌套 ScrollViewer） -->
+            <ItemsControl x:Name="RecipeListHost"
+                          Grid.Row="3"
+                          SizeChanged="OnRecipeListHostSizeChanged"
+                          ItemsSource="{Binding RecipeRows}"
+                          VirtualizingPanel.IsVirtualizing="True"
+                          VirtualizingPanel.VirtualizationMode="Recycling"
+                          VirtualizingPanel.ScrollUnit="Pixel"
+                          ScrollViewer.CanContentScroll="True"
+                          ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                          ScrollViewer.VerticalScrollBarVisibility="Auto">
+                <ItemsControl.Template>
+                    <ControlTemplate TargetType="ItemsControl">
+                        <ScrollViewer Focusable="False"
+                                      CanContentScroll="True"
+                                      HorizontalScrollBarVisibility="Disabled"
+                                      VerticalScrollBarVisibility="Auto">
+                            <ItemsPresenter />
+                        </ScrollViewer>
+                    </ControlTemplate>
+                </ItemsControl.Template>
+                <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate>
+                        <VirtualizingStackPanel IsVirtualizing="True"
+                                                VirtualizationMode="Recycling" />
+                    </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                        <ItemsControl Margin="0,0,4,10" ItemsSource="{Binding Items}">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <UniformGrid Rows="1" Columns="{Binding ColumnCount}" />
+                                </ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Grid Margin="0,0,10,0">
                                     <Button Style="{StaticResource RecipeCardButtonStyle}"
                                             Command="{Binding DataContext.OpenDetailCommand, RelativeSource={RelativeSource AncestorType=Page}}"
                                             CommandParameter="{Binding}">
@@ -462,8 +660,42 @@
                                                             Padding="0,5,0,0"
                                                             BorderBrush="{DynamicResource PetitBorderBrush}"
                                                             BorderThickness="0,1,0,0">
-                                                        <Grid>
-                                                            <Border HorizontalAlignment="Left"
+                                                        <DockPanel LastChildFill="False">
+                                                            <Border DockPanel.Dock="Right"
+                                                                    Padding="7,2"
+                                                                    CornerRadius="9"
+                                                                    Visibility="{Binding HasPantryStatus, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                                                <Border.Style>
+                                                                    <Style TargetType="Border">
+                                                                        <Setter Property="Background" Value="{DynamicResource PetitTintCoralBrush}" />
+                                                                        <Setter Property="BorderBrush" Value="{DynamicResource PetitAccentCoralBrush}" />
+                                                                        <Setter Property="BorderThickness" Value="0.8" />
+                                                                        <Style.Triggers>
+                                                                            <DataTrigger Binding="{Binding IsPantryReady}" Value="True">
+                                                                                <Setter Property="Background" Value="{DynamicResource PetitAccentGreenBrush}" />
+                                                                                <Setter Property="BorderBrush" Value="{DynamicResource PetitAccentGreenBrush}" />
+                                                                            </DataTrigger>
+                                                                        </Style.Triggers>
+                                                                    </Style>
+                                                                </Border.Style>
+                                                                <TextBlock FontSize="10"
+                                                                           FontWeight="Bold"
+                                                                           Text="{Binding PantryStatusLabel}"
+                                                                           TextTrimming="CharacterEllipsis">
+                                                                    <TextBlock.Style>
+                                                                        <Style TargetType="TextBlock">
+                                                                            <Setter Property="Foreground" Value="{DynamicResource PetitAccentCoralBrush}" />
+                                                                            <Style.Triggers>
+                                                                                <DataTrigger Binding="{Binding IsPantryReady}" Value="True">
+                                                                                    <Setter Property="Foreground" Value="#1E261B" />
+                                                                                </DataTrigger>
+                                                                            </Style.Triggers>
+                                                                        </Style>
+                                                                    </TextBlock.Style>
+                                                                </TextBlock>
+                                                            </Border>
+
+                                                            <Border DockPanel.Dock="Left"
                                                                     Padding="7,2.5"
                                                                     Background="{DynamicResource PetitTintMarketBrush}"
                                                                     BorderBrush="{DynamicResource PetitAccentCaramelBrush}"
@@ -483,11 +715,13 @@
                                                                                Text="{Binding EffectName}" />
                                                                 </StackPanel>
                                                             </Border>
-                                                            <TextBlock FontSize="11"
+                                                            <TextBlock DockPanel.Dock="Left"
+                                                                       VerticalAlignment="Center"
+                                                                       FontSize="11"
                                                                        Foreground="{DynamicResource PetitTextMutedBrush}"
                                                                        Text="无效果"
                                                                        Visibility="{Binding HasEffect, Converter={StaticResource BooleanToVisibilityRevertConverter}}" />
-                                                        </Grid>
+                                                        </DockPanel>
                                                     </Border>
                                                 </Grid>
                                             </Grid>
@@ -501,12 +735,13 @@
                                               IsChecked="{Binding IsUnlocked, Mode=TwoWay}"
                                               Visibility="{Binding IsRecipeCard, Converter={StaticResource BooleanToVisibilityConverter}}"
                                               ToolTip="标记该菜谱是否已解锁" />
-                                </Grid>
-                            </DataTemplate>
-                        </ItemsControl.ItemTemplate>
-                    </ItemsControl>
-                </Grid>
-            </ScrollViewer>
+                                    </Grid>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
         </Grid>
 
         <!-- ======================== 详情 / 展示设置实时预览视图 ======================== -->
