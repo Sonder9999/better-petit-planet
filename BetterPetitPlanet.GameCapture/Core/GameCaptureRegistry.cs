@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 
@@ -22,7 +22,7 @@ public static class GameCaptureRegistry
             () => new Graphics.GraphicsCapture()
         );
 
-        // 注册 PrintWindow 引擎（Win32 专用兼容引擎，原 BitBlt 架构重构升级）
+        // 注册 PrintWindow 引擎（Win32 专用兼容引擎，支持自动黑屏回退至 BitBlt）
         Register(
             new CaptureEngineInfo
             {
@@ -32,6 +32,18 @@ public static class GameCaptureRegistry
                 IsSupported = true
             },
             () => new Engines.PrintWindow.PrintWindowCapture()
+        );
+
+        // 注册独立纯 GDI BitBlt 兼容引擎（供老旧驱动/核显环境排查使用）
+        Register(
+            new CaptureEngineInfo
+            {
+                Name = "BitBlt",
+                DisplayName = "BitBlt",
+                Description = "Win32 纯 GDI BitBlt 兼容模式（老旧驱动与核显环境排查专用）",
+                IsSupported = true
+            },
+            () => new BitBlt.BitBltCapture()
         );
     }
 
@@ -49,12 +61,6 @@ public static class GameCaptureRegistry
         if (string.IsNullOrWhiteSpace(engineName))
         {
             return _engines["WindowsGraphicsCapture"].Factory();
-        }
-
-        // 历史命名向后兼容映射
-        if (engineName.Equals("BitBlt", StringComparison.OrdinalIgnoreCase))
-        {
-            engineName = "PrintWindow";
         }
 
         if (_engines.TryGetValue(engineName, out var entry))

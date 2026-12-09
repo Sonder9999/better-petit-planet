@@ -1,4 +1,4 @@
-﻿namespace BetterPetitPlanet.GameCapture;
+namespace BetterPetitPlanet.GameCapture;
 
 public static class CaptureModeExtensions
 {
@@ -10,12 +10,21 @@ public static class CaptureModeExtensions
         }
 
         var clean = modeName.Replace("*", "").Trim();
-        if (clean.Equals("PrintWindow", StringComparison.OrdinalIgnoreCase) ||
-            clean.Equals("BitBlt", StringComparison.OrdinalIgnoreCase))
+        if (clean.Equals("PrintWindow", StringComparison.OrdinalIgnoreCase))
         {
             return CaptureModes.PrintWindow;
         }
-        if (clean.StartsWith("WindowsGraphicsCapture", StringComparison.OrdinalIgnoreCase))
+        if (clean.Equals("BitBlt", StringComparison.OrdinalIgnoreCase))
+        {
+            return CaptureModes.BitBlt;
+        }
+        if (clean.Equals("WindowsGraphicsCaptureHdr", StringComparison.OrdinalIgnoreCase) ||
+            clean.Equals("WindowsGraphicsCapture (HDR)", StringComparison.OrdinalIgnoreCase))
+        {
+            return CaptureModes.WindowsGraphicsCaptureHdr;
+        }
+        if (clean.StartsWith("WindowsGraphicsCapture", StringComparison.OrdinalIgnoreCase) ||
+            clean.Equals("WGC", StringComparison.OrdinalIgnoreCase))
         {
             return CaptureModes.WindowsGraphicsCapture;
         }

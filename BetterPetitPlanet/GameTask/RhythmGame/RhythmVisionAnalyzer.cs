@@ -128,17 +128,17 @@ public sealed class RhythmVisionAnalyzer : IDisposable
         double capR = hasExtended ? Math.Max(_sceneRoi.X + _sceneRoi.Width, HostPreviewRoi.X + HostPreviewRoi.Width) : _sceneRoi.X + _sceneRoi.Width;
         double capB = hasExtended ? Math.Max(_sceneRoi.Y + _sceneRoi.Height, HostPreviewRoi.Y + HostPreviewRoi.Height) : _sceneRoi.Y + _sceneRoi.Height;
 
-        var crop = new Rectangle(
-            point.X + (int)(width * capX),
-            point.Y + (int)(height * capY),
-            Math.Max(1, (int)(width * (capR - capX))),
-            Math.Max(1, (int)(height * (capB - capY))));
+        using var fullBgr = BetterPetitPlanet.GameTask.Common.AutomationFrameHelper.CaptureClientFrame(hwnd, out _);
+        if (fullBgr is null || fullBgr.Empty())
+            return new(new(false, "共享捕获通道暂无可用画面", 0), null);
 
-        using var bitmap = new Bitmap(crop.Width, crop.Height, PixelFormat.Format24bppRgb);
-        using (var graphics = Graphics.FromImage(bitmap))
-            graphics.CopyFromScreen(crop.Location, System.Drawing.Point.Empty, crop.Size, CopyPixelOperation.SourceCopy);
+        int cropX = Math.Clamp((int)(fullBgr.Width * capX), 0, fullBgr.Width - 1);
+        int cropY = Math.Clamp((int)(fullBgr.Height * capY), 0, fullBgr.Height - 1);
+        int cropW = Math.Clamp(Math.Max(1, (int)(fullBgr.Width * (capR - capX))), 1, fullBgr.Width - cropX);
+        int cropH = Math.Clamp(Math.Max(1, (int)(fullBgr.Height * (capB - capY))), 1, fullBgr.Height - cropY);
 
-        using var bgrCrop = BitmapConverter.ToMat(bitmap);
+        using var roiView = new Mat(fullBgr, new Rect(cropX, cropY, cropW, cropH));
+        using var bgrCrop = roiView.Clone();
         return AnalyzeCroppedBgr(bgrCrop, capX, capY, capR, capB, clockSeconds, encodePreview);
     }
 

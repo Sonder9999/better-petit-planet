@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
@@ -7,10 +7,26 @@ using Vanara.PInvoke;
 
 namespace BetterPetitPlanet.GameCapture.Engines.PrintWindow;
 
+public readonly record struct PrintWindowDiagnostics(
+    bool LastFrameWasBlack,
+    bool UsedBitBltFallback,
+    bool UsePureBitBlt,
+    bool AutoFixWin11BitBltApplied,
+    string? DiagnosticHint);
+
+public readonly record struct PrintWindowFallbackOutcome(
+    bool Succeeded,
+    bool IsAllBlack,
+    bool UsedBitBltFallback,
+    string? DiagnosticHint);
+
 public class PrintWindowSession : IDisposable
 {
+    public const string BlackFrameDiagnosticHint = "PrintWindow 捕获全黑，建议切换 WGC 或启用 Win11 兼容修复并重启游戏";
+
     private readonly HWND _hWnd;
     private readonly object _lockObject = new();
+    private readonly bool _usePureBitBlt;
 
     private Gdi32.SafeHBITMAP _hBitmap;
     private IntPtr _bitsPtr;
@@ -23,6 +39,10 @@ public class PrintWindowSession : IDisposable
 
     public int Width { get; }
     public int Height { get; }
+    public bool UsePureBitBlt => _usePureBitBlt;
+    public bool LastFrameWasBlack { get; private set; }
+    public bool UsedBitBltFallback { get; private set; }
+    public string? LastDiagnosticHint { get; private set; }
 
     public bool Invalid => _hWnd.IsNull || _hdcSrc.IsInvalid || _hdcDest.IsInvalid || _hBitmap.IsInvalid || _bitsPtr == 0;
 
@@ -33,7 +53,7 @@ public class PrintWindowSession : IDisposable
     private const uint PW_CLIENTONLY = 0x00000001;
     private const uint PW_RENDERFULLCONTENT = 0x00000002;
 
-    public PrintWindowSession(HWND hWnd, int w, int h)
+    public PrintWindowSession(HWND hWnd, int w, int h, bool usePureBitBlt = false)
     {
         if (hWnd.IsNull) throw new ArgumentException("hWnd is invalid", nameof(hWnd));
         if (w <= 0 || h <= 0) throw new ArgumentException("Invalid width or height", nameof(w));
@@ -41,6 +61,7 @@ public class PrintWindowSession : IDisposable
         _hWnd = hWnd;
         Width = w;
         Height = h;
+        _usePureBitBlt = usePureBitBlt;
 
         lock (_lockObject)
         {
@@ -103,35 +124,219 @@ public class PrintWindowSession : IDisposable
         GC.SuppressFinalize(this);
     }
 
+    /// <summary>
+    /// 快速检测 BGR/BGRA/灰度 Mat 是否为全黑帧：先进行 4x4 (16 点) 网格采样，
+    /// 若 16 点全黑再通过 CountNonZero 做精确验证。
+    /// </summary>
+    public static bool IsFrameAllBlack(Mat? frame)
+    {
+        if (frame == null || frame.Empty())
+        {
+            return true;
+        }
+
+        int width = frame.Width;
+        int height = frame.Height;
+        int channels = frame.Channels();
+
+        if (frame.Depth() == MatType.CV_8U && (channels == 3 || channels == 4 || channels == 1))
+        {
+            unsafe
+            {
+                byte* basePtr = (byte*)frame.Data.ToPointer();
+                long step = frame.Step();
+                if (basePtr != null && step > 0)
+                {
+                    for (int gy = 0; gy < 4; gy++)
+                    {
+                        int y = Math.Clamp((gy * height) / 4 + height / 8, 0, height - 1);
+                        byte* row = basePtr + y * step;
+                        for (int gx = 0; gx < 4; gx++)
+                        {
+                            int x = Math.Clamp((gx * width) / 4 + width / 8, 0, width - 1);
+                            int offset = x * channels;
+                            if (channels == 1)
+                            {
+                                if (row[offset] != 0) return false;
+                            }
+                            else
+                            {
+                                if ((row[offset] | row[offset + 1] | row[offset + 2]) != 0) return false;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if (channels == 1)
+        {
+            return Cv2.CountNonZero(frame) == 0;
+        }
+
+        if (channels == 4)
+        {
+            using var bgr = new Mat();
+            Cv2.CvtColor(frame, bgr, ColorConversionCodes.BGRA2BGR);
+            using var flatBgr = bgr.Reshape(1);
+            return Cv2.CountNonZero(flatBgr) == 0;
+        }
+
+        using var flat = frame.Reshape(1);
+        return Cv2.CountNonZero(flat) == 0;
+    }
+
+    /// <summary>
+    /// 快速检测 24bpp BGR DIB 缓冲区是否为全黑：先做 4x4 (16 点) 网格采样，
+    /// 仅在 16 点全黑时再逐行扫描有效像素字节（跳过行末对齐填充）。
+    /// </summary>
+    public static unsafe bool IsBufferAllBlack(IntPtr bitsPtr, int width, int height, int stride)
+    {
+        if (bitsPtr == IntPtr.Zero || width <= 0 || height <= 0 || stride < width * 3)
+        {
+            return true;
+        }
+
+        byte* basePtr = (byte*)bitsPtr.ToPointer();
+        for (int gy = 0; gy < 4; gy++)
+        {
+            int y = Math.Clamp((gy * height) / 4 + height / 8, 0, height - 1);
+            byte* row = basePtr + (long)y * stride;
+            for (int gx = 0; gx < 4; gx++)
+            {
+                int x = Math.Clamp((gx * width) / 4 + width / 8, 0, width - 1);
+                int offset = x * 3;
+                if ((row[offset] | row[offset + 1] | row[offset + 2]) != 0)
+                {
+                    return false;
+                }
+            }
+        }
+
+        int rowBytes = width * 3;
+        int longCount = rowBytes / 8;
+        int tailStart = longCount * 8;
+        for (int y = 0; y < height; y++)
+        {
+            byte* row = basePtr + (long)y * stride;
+            long* row64 = (long*)row;
+            for (int i = 0; i < longCount; i++)
+            {
+                if (row64[i] != 0)
+                {
+                    return false;
+                }
+            }
+
+            for (int i = tailStart; i < rowBytes; i++)
+            {
+                if (row[i] != 0)
+                {
+                    return false;
+                }
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// 执行 PrintWindow -> BitBlt 的黑屏检测与自动回退决策链（纯逻辑入口，便于单测验证）。
+    /// </summary>
+    public static PrintWindowFallbackOutcome ExecuteCaptureFallbackChain(
+        bool usePureBitBlt,
+        Func<uint, bool> tryPrintWindow,
+        Func<bool> tryBitBlt,
+        Func<bool> isCurrentBufferBlack)
+    {
+        bool anyApiSucceeded = false;
+
+        if (!usePureBitBlt)
+        {
+            uint[] flagOrder =
+            [
+                PW_CLIENTONLY | PW_RENDERFULLCONTENT,
+                PW_RENDERFULLCONTENT,
+                PW_CLIENTONLY
+            ];
+
+            foreach (uint flags in flagOrder)
+            {
+                if (!tryPrintWindow(flags))
+                {
+                    continue;
+                }
+
+                anyApiSucceeded = true;
+                if (!isCurrentBufferBlack())
+                {
+                    return new PrintWindowFallbackOutcome(
+                        Succeeded: true,
+                        IsAllBlack: false,
+                        UsedBitBltFallback: false,
+                        DiagnosticHint: null);
+                }
+            }
+        }
+
+        if (tryBitBlt())
+        {
+            bool bitBltBlack = isCurrentBufferBlack();
+            return new PrintWindowFallbackOutcome(
+                Succeeded: true,
+                IsAllBlack: bitBltBlack,
+                UsedBitBltFallback: true,
+                DiagnosticHint: bitBltBlack ? BlackFrameDiagnosticHint : null);
+        }
+
+        if (anyApiSucceeded)
+        {
+            return new PrintWindowFallbackOutcome(
+                Succeeded: true,
+                IsAllBlack: true,
+                UsedBitBltFallback: false,
+                DiagnosticHint: BlackFrameDiagnosticHint);
+        }
+
+        return new PrintWindowFallbackOutcome(
+            Succeeded: false,
+            IsAllBlack: true,
+            UsedBitBltFallback: usePureBitBlt,
+            DiagnosticHint: BlackFrameDiagnosticHint);
+    }
+
     public unsafe Mat? GetImage()
     {
         lock (_lockObject)
         {
             if (User32.IsIconic(_hWnd)) return null;
 
-            // 优先尝试 PW_CLIENTONLY | PW_RENDERFULLCONTENT (3)
-            var success = PrintWindow(_hWnd, _hdcDest, PW_CLIENTONLY | PW_RENDERFULLCONTENT);
-            if (!success)
+            bool TryPrintWindowWithFlush(uint flags) =>
+                PrintWindow(_hWnd, _hdcDest, flags) && Gdi32.GdiFlush();
+
+            bool TryBitBltWithFlush()
             {
-                // 回退到 PW_RENDERFULLCONTENT (2)
-                success = PrintWindow(_hWnd, _hdcDest, PW_RENDERFULLCONTENT);
-            }
-            if (!success)
-            {
-                // 回退到传统 PW_CLIENTONLY (1)
-                success = PrintWindow(_hWnd, _hdcDest, PW_CLIENTONLY);
-            }
-            if (!success)
-            {
-                // PrintWindow 全部落空时，每次重新获取实时窗口 DC 进行 GDI BitBlt
                 using var currentDc = User32.GetDC(_hWnd);
-                if (!currentDc.IsInvalid)
+                if (currentDc.IsInvalid)
                 {
-                    success = Gdi32.BitBlt(_hdcDest, 0, 0, Width, Height,
-                        currentDc, 0, 0, Gdi32.RasterOperationMode.SRCCOPY);
+                    return false;
                 }
+
+                return Gdi32.BitBlt(_hdcDest, 0, 0, Width, Height,
+                    currentDc, 0, 0, Gdi32.RasterOperationMode.SRCCOPY) && Gdi32.GdiFlush();
             }
-            if (!success || !Gdi32.GdiFlush()) return null;
+
+            var outcome = ExecuteCaptureFallbackChain(
+                _usePureBitBlt,
+                TryPrintWindowWithFlush,
+                TryBitBltWithFlush,
+                () => IsBufferAllBlack(_bitsPtr, Width, Height, _stride));
+
+            LastFrameWasBlack = outcome.IsAllBlack;
+            UsedBitBltFallback = outcome.UsedBitBltFallback;
+            LastDiagnosticHint = outcome.DiagnosticHint;
+
+            if (!outcome.Succeeded) return null;
 
             var buffer = AcquireBuffer();
             var src = (byte*)_bitsPtr.ToPointer();

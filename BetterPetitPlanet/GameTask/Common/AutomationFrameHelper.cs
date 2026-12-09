@@ -34,24 +34,16 @@ public static class AutomationFrameHelper
         return new ClientWindowRect(pt.X, pt.Y, rc.Right - rc.Left, rc.Bottom - rc.Top);
     }
 
-    public static Mat? CaptureClientFrame(IntPtr hwnd, out ClientWindowRect clientRect)
+    public static Mat? CaptureClientFrame(IntPtr hwnd, out ClientWindowRect clientRect) =>
+        CaptureClientFrame(hwnd, out clientRect, allowScreenFallback: false);
+
+    public static Mat? CaptureClientFrame(IntPtr hwnd, out ClientWindowRect clientRect, bool allowScreenFallback)
     {
         clientRect = ReadClientRect(hwnd);
         if (clientRect.Width <= 0 || clientRect.Height <= 0)
             return null;
 
-        using var bmp = new Bitmap(clientRect.Width, clientRect.Height, System.Drawing.Imaging.PixelFormat.Format24bppRgb);
-        using (var g = Graphics.FromImage(bmp))
-        {
-            g.CopyFromScreen(
-                clientRect.Left,
-                clientRect.Top,
-                0,
-                0,
-                new System.Drawing.Size(clientRect.Width, clientRect.Height),
-                CopyPixelOperation.SourceCopy);
-        }
-        return BitmapConverter.ToMat(bmp);
+        return SharedGameCaptureService.Default.CaptureClientFrame(hwnd, allowScreenFallback);
     }
 
     public static BitmapSource? ToPreviewBitmapSource(Mat bgr, int maxWidth = 960)
