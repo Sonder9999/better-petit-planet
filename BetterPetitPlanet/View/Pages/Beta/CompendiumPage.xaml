@@ -1,0 +1,312 @@
+<Page x:Class="BetterPetitPlanet.View.Pages.Beta.CompendiumPage"
+      xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+      xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+      xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+      xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+      xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
+      xmlns:conv="clr-namespace:BetterPetitPlanet.View.Converters"
+      xmlns:viewModel="clr-namespace:BetterPetitPlanet.ViewModel.Pages.Beta"
+      Title="物产图鉴"
+      Loaded="OnPageLoaded"
+      d:DataContext="{d:DesignInstance Type=viewModel:CompendiumPageViewModel}"
+      mc:Ignorable="d">
+    <Page.Resources>
+        <conv:GametaQualityBrushConverter x:Key="QualityBrush" />
+
+        <Style x:Key="CompendiumTabPillStyle" TargetType="Button">
+            <Setter Property="Height" Value="30" />
+            <Setter Property="Margin" Value="0,0,8,8" />
+            <Setter Property="Padding" Value="12,0" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Background" Value="{DynamicResource PetitCardBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource PetitBorderBrush}" />
+            <Setter Property="Foreground" Value="{DynamicResource PetitTextPrimaryBrush}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd"
+                                Padding="{TemplateBinding Padding}"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="1"
+                                CornerRadius="15">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource PetitAccentYellowBrush}" />
+                            </Trigger>
+                            <DataTrigger Binding="{Binding IsSelected}" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource PetitAccentYellowBrush}" />
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource PetitAccentYellowBrush}" />
+                                <Setter Property="Foreground" Value="{DynamicResource PetitAccentYellowTextBrush}" />
+                            </DataTrigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="StatusFilterBtnStyle" TargetType="Button">
+            <Setter Property="Height" Value="28" />
+            <Setter Property="Margin" Value="0,0,6,0" />
+            <Setter Property="Padding" Value="10,0" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Background" Value="{DynamicResource PetitSubtleBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource PetitBorderBrush}" />
+            <Setter Property="Foreground" Value="{DynamicResource PetitTextSecondaryBrush}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd"
+                                Padding="{TemplateBinding Padding}"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="1"
+                                CornerRadius="14">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource PetitAccentYellowBrush}" />
+                            </Trigger>
+                            <Trigger Property="Tag" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource PetitDarkPillBrush}" />
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource PetitDarkPillBrush}" />
+                                <Setter Property="Foreground" Value="{DynamicResource PetitDarkPillTextBrush}" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="CompendiumItemCardStyle" TargetType="Button">
+            <Setter Property="Width" Value="176" />
+            <Setter Property="Margin" Value="0,0,10,10" />
+            <Setter Property="Padding" Value="10" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+            <Setter Property="VerticalContentAlignment" Value="Stretch" />
+            <Setter Property="Background" Value="{DynamicResource PetitCardBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource PetitBorderBrush}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd"
+                                Padding="{TemplateBinding Padding}"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="1"
+                                CornerRadius="14">
+                            <ContentPresenter />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource PetitAccentYellowBrush}" />
+                            </Trigger>
+                            <DataTrigger Binding="{Binding IsCollected}" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource PetitSubtleBrush}" />
+                            </DataTrigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Page.Resources>
+
+    <Grid Margin="{StaticResource PagePadding}">
+        <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+            <StackPanel>
+                <!-- 顶部概览卡片 -->
+                <Border Margin="0,0,0,12"
+                        Padding="14,12"
+                        Background="{DynamicResource PetitCardBrush}"
+                        BorderBrush="{DynamicResource PetitBorderBrush}"
+                        BorderThickness="1"
+                        CornerRadius="16">
+                    <StackPanel>
+                        <DockPanel>
+                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                                <TextBlock Margin="0,0,12,0"
+                                           VerticalAlignment="Center"
+                                           FontSize="12.5"
+                                           FontWeight="Bold"
+                                           Foreground="{DynamicResource PetitAccentGreenBrush}"
+                                           Text="{Binding ProgressSummary}" />
+                                <TextBlock Margin="0,0,10,0"
+                                           VerticalAlignment="Center"
+                                           Style="{StaticResource PetitMutedLabelStyle}"
+                                           Text="{Binding SyncSummary}" />
+                                <ui:Button Margin="0,0,8,0"
+                                           Command="{Binding MarkCommonBasicCollectedCommand}"
+                                           Content="一键收录基础物产"
+                                           Style="{StaticResource PetitSecondaryPillButtonStyle}"
+                                           ToolTip="将石英、铁矿石、芒果等常见基础物产一键标记为已收录" />
+                                <ui:Button Command="{Binding SyncCommand}"
+                                           Content="同步数据"
+                                           Style="{StaticResource PetitSecondaryPillButtonStyle}" />
+                            </StackPanel>
+
+                            <StackPanel>
+                                <TextBlock FontSize="15"
+                                           FontWeight="Bold"
+                                           Foreground="{DynamicResource PetitTextPrimaryBrush}"
+                                           Text="星布谷地 · 物产图鉴" />
+                                <TextBlock Margin="0,3,0,0"
+                                           FontSize="12"
+                                           Foreground="{DynamicResource PetitTextSecondaryBrush}"
+                                           Text="点击任意物产或生物卡片即可标记「已收录」。星海地图中的岛屿详情会自动优先展示未收录项。" />
+                            </StackPanel>
+                        </DockPanel>
+
+                        <ProgressBar Margin="0,10,0,0"
+                                     Height="6"
+                                     Minimum="0"
+                                     Maximum="100"
+                                     Value="{Binding ProgressPercent, Mode=OneWay}"
+                                     Foreground="{DynamicResource PetitAccentGreenBrush}" />
+                    </StackPanel>
+                </Border>
+
+                <!-- 分类胶囊 + 搜索与状态筛选 -->
+                <Border Margin="0,0,0,12"
+                        Padding="14,12"
+                        Background="{DynamicResource PetitCardBrush}"
+                        BorderBrush="{DynamicResource PetitBorderBrush}"
+                        BorderThickness="1"
+                        CornerRadius="16">
+                    <StackPanel>
+                        <ItemsControl ItemsSource="{Binding CategoryTabs}">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <WrapPanel Orientation="Horizontal" />
+                                </ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Button Style="{StaticResource CompendiumTabPillStyle}"
+                                            Command="{Binding DataContext.SelectCategoryCommand, RelativeSource={RelativeSource AncestorType=Page}}"
+                                            CommandParameter="{Binding}">
+                                        <TextBlock FontSize="12" FontWeight="SemiBold" Text="{Binding DisplayText}" />
+                                    </Button>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+
+                        <DockPanel Margin="0,4,0,0">
+                            <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" VerticalAlignment="Center">
+                                <Button Style="{StaticResource StatusFilterBtnStyle}"
+                                        Tag="{Binding IsStatusAll}"
+                                        Command="{Binding SetStatusFilterCommand}"
+                                        CommandParameter="all">
+                                    <TextBlock FontSize="11.5" FontWeight="SemiBold" Text="全部" />
+                                </Button>
+                                <Button Style="{StaticResource StatusFilterBtnStyle}"
+                                        Tag="{Binding IsStatusUncollected}"
+                                        Command="{Binding SetStatusFilterCommand}"
+                                        CommandParameter="uncollected">
+                                    <TextBlock FontSize="11.5" FontWeight="SemiBold" Text="仅看未收录" />
+                                </Button>
+                                <Button Style="{StaticResource StatusFilterBtnStyle}"
+                                        Tag="{Binding IsStatusCollected}"
+                                        Command="{Binding SetStatusFilterCommand}"
+                                        CommandParameter="collected">
+                                    <TextBlock FontSize="11.5" FontWeight="SemiBold" Text="仅看已收录" />
+                                </Button>
+                            </StackPanel>
+
+                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                                <ui:Button Margin="0,0,8,0"
+                                           Command="{Binding MarkCurrentViewCollectedCommand}"
+                                           Content="本页全标已收录"
+                                           Style="{StaticResource PetitSecondaryPillButtonStyle}" />
+                                <ui:TextBox Width="220"
+                                            PlaceholderText="搜索物产名称或产出星屿..."
+                                            Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}" />
+                            </StackPanel>
+
+                            <Grid />
+                        </DockPanel>
+                    </StackPanel>
+                </Border>
+
+                <!-- 物产卡片网格 -->
+                <ItemsControl ItemsSource="{Binding FilteredItems}">
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <WrapPanel Orientation="Horizontal" />
+                        </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <Button Style="{StaticResource CompendiumItemCardStyle}"
+                                    ToolTip="{Binding SourceTooltip}"
+                                    Command="{Binding DataContext.ToggleCollectedCommand, RelativeSource={RelativeSource AncestorType=Page}}"
+                                    CommandParameter="{Binding}">
+                                <Grid Opacity="{Binding CardOpacity}">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="46" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+
+                                    <Grid Grid.Column="0" Width="42" Height="42" VerticalAlignment="Center">
+                                        <Border Width="40"
+                                                Height="40"
+                                                CornerRadius="20"
+                                                Background="{Binding Rarity, Converter={StaticResource QualityBrush}}">
+                                            <Image Width="28"
+                                                   Height="28"
+                                                   Stretch="Uniform"
+                                                   RenderOptions.BitmapScalingMode="HighQuality"
+                                                   conv:RemoteImageHelper.SourceUrl="{Binding IconUrl}" />
+                                        </Border>
+                                        <Border Width="16"
+                                                Height="16"
+                                                CornerRadius="8"
+                                                Background="#5EA86A"
+                                                BorderBrush="{DynamicResource PetitCardBrush}"
+                                                BorderThickness="1.5"
+                                                HorizontalAlignment="Right"
+                                                VerticalAlignment="Bottom"
+                                                Visibility="{Binding IsCollected, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                            <TextBlock HorizontalAlignment="Center"
+                                                       VerticalAlignment="Center"
+                                                       FontSize="9.5"
+                                                       FontWeight="Bold"
+                                                       Foreground="#FFFFFF"
+                                                       Text="✓" />
+                                        </Border>
+                                    </Grid>
+
+                                    <StackPanel Grid.Column="1" Margin="8,0,0,0" VerticalAlignment="Center">
+                                        <DockPanel>
+                                            <TextBlock DockPanel.Dock="Right"
+                                                       FontSize="10"
+                                                       Foreground="{DynamicResource PetitTextMutedBrush}"
+                                                       Text="{Binding StatusLabel}" />
+                                            <TextBlock FontSize="12.5"
+                                                       FontWeight="Bold"
+                                                       Foreground="{DynamicResource PetitTextPrimaryBrush}"
+                                                       Text="{Binding Name}"
+                                                       TextTrimming="CharacterEllipsis" />
+                                        </DockPanel>
+                                        <TextBlock Margin="0,2,0,0"
+                                                   FontSize="10.5"
+                                                   Foreground="{DynamicResource PetitTextMutedBrush}"
+                                                   Text="{Binding Category}" />
+                                        <TextBlock Margin="0,2,0,0"
+                                                   FontSize="10"
+                                                   Foreground="{DynamicResource PetitTextSecondaryBrush}"
+                                                   Text="{Binding SourceSummary}"
+                                                   TextTrimming="CharacterEllipsis" />
+                                    </StackPanel>
+                                </Grid>
+                            </Button>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </StackPanel>
+        </ScrollViewer>
+    </Grid>
+</Page>

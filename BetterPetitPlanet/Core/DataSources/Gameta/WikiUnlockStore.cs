@@ -43,6 +43,49 @@ public sealed class WikiUnlockStore
     public bool IsNeighborUnlocked(string? slug) => Contains("neighbor", slug);
     public void SetNeighborUnlocked(string? slug, bool unlocked) => Set("neighbor", slug, unlocked);
 
+    public bool IsItemCollected(string? name) => Contains("item", name);
+    public void SetItemCollected(string? name, bool collected) => Set("item", name, collected);
+    public int CollectedItemCount => Count("item");
+
+    public IReadOnlyCollection<string> GetCollectedItemsSnapshot()
+    {
+        lock (_lock)
+        {
+            return new HashSet<string>(_data.CollectedItems, StringComparer.OrdinalIgnoreCase);
+        }
+    }
+
+    public int SetItemsCollected(IEnumerable<string> names, bool collected)
+    {
+        var changedKeys = new List<string>();
+        lock (_lock)
+        {
+            var set = _data.CollectedItems;
+            foreach (var raw in names)
+            {
+                if (string.IsNullOrWhiteSpace(raw)) continue;
+                string key = raw.Trim();
+                bool changed = collected ? set.Add(key) : set.Remove(key);
+                if (changed)
+                {
+                    changedKeys.Add(key);
+                }
+            }
+
+            if (changedKeys.Count > 0)
+            {
+                SaveToDisk();
+            }
+        }
+
+        foreach (var key in changedKeys)
+        {
+            UnlockChanged?.Invoke("item", key, collected);
+        }
+
+        return changedKeys.Count;
+    }
+
     private bool Contains(string kind, string? slug)
     {
         if (string.IsNullOrWhiteSpace(slug)) return false;
@@ -86,6 +129,7 @@ public sealed class WikiUnlockStore
         "recipe" => _data.Recipes,
         "islet" => _data.Islets,
         "neighbor" => _data.Neighbors,
+        "item" => _data.CollectedItems,
         _ => _data.Recipes
     };
 
@@ -103,7 +147,8 @@ public sealed class WikiUnlockStore
                     {
                         Recipes = new HashSet<string>(parsed.Recipes ?? [], StringComparer.OrdinalIgnoreCase),
                         Islets = new HashSet<string>(parsed.Islets ?? [], StringComparer.OrdinalIgnoreCase),
-                        Neighbors = new HashSet<string>(parsed.Neighbors ?? [], StringComparer.OrdinalIgnoreCase)
+                        Neighbors = new HashSet<string>(parsed.Neighbors ?? [], StringComparer.OrdinalIgnoreCase),
+                        CollectedItems = new HashSet<string>(parsed.CollectedItems ?? [], StringComparer.OrdinalIgnoreCase)
                     };
                 }
             }
@@ -139,5 +184,6 @@ public sealed class WikiUnlockStore
         public HashSet<string> Recipes { get; set; } = new(StringComparer.OrdinalIgnoreCase);
         public HashSet<string> Islets { get; set; } = new(StringComparer.OrdinalIgnoreCase);
         public HashSet<string> Neighbors { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+        public HashSet<string> CollectedItems { get; set; } = new(StringComparer.OrdinalIgnoreCase);
     }
 }

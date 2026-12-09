@@ -162,6 +162,18 @@
                             </StackPanel>
                         </RadioButton>
 
+                        <RadioButton x:Name="NavCompendium"
+                                     Style="{StaticResource PetitNavButtonStyle}"
+                                     Tag="Compendium"
+                                     ToolTip="物产图鉴"
+                                     Click="NavButton_Click">
+                            <StackPanel Orientation="Horizontal">
+                                <ui:SymbolIcon FontSize="16" Symbol="BookOpen24" />
+                                <TextBlock Margin="10,0,0,0" VerticalAlignment="Center" Text="物产图鉴"
+                                           Visibility="{Binding IsSidebarCollapsed, Converter={StaticResource BooleanToVisibilityRevertConverter}}" />
+                            </StackPanel>
+                        </RadioButton>
+
                         <RadioButton x:Name="NavFlowerBreeding"
                                      Style="{StaticResource PetitNavButtonStyle}"
                                      Tag="FlowerBreeding"

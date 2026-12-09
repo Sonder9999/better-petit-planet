@@ -75,6 +75,58 @@
                 </Setter.Value>
             </Setter>
         </Style>
+
+        <Style x:Key="MapGhostBtnStyle" TargetType="Button">
+            <Setter Property="Height" Value="28" />
+            <Setter Property="Padding" Value="10,0" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Background" Value="#22FFFFFF" />
+            <Setter Property="BorderBrush" Value="#44FFFFFF" />
+            <Setter Property="Foreground" Value="#FAF7EC" />
+            <Setter Property="FontSize" Value="11.5" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd"
+                                Padding="{TemplateBinding Padding}"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="1"
+                                CornerRadius="14">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="#38FFFFFF" />
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="#F4C85D" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="BadgeClickBtnStyle" TargetType="Button">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd" Background="Transparent" CornerRadius="10" Padding="2">
+                            <ContentPresenter />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="#1AF4C85D" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
     </Page.Resources>
 
     <Grid Margin="{StaticResource PagePadding}">
@@ -103,6 +155,11 @@
                                        Style="{StaticResource PetitMutedLabelStyle}"
                                        Text="{Binding SyncSummary}" />
                             <ui:Button Margin="0,0,8,0"
+                                       Command="{Binding OpenCompendiumCommand}"
+                                       Content="物产图鉴"
+                                       Style="{StaticResource PetitSecondaryPillButtonStyle}"
+                                       ToolTip="打开物产图鉴管理已收录的鱼类、昆虫、海岸生物与特产" />
+                            <ui:Button Margin="0,0,8,0"
                                        Command="{Binding OpenDisplaySettingsCommand}"
                                        Content="展示设置"
                                        Style="{StaticResource PetitSecondaryPillButtonStyle}" />
@@ -124,7 +181,7 @@
                             <TextBlock Margin="0,3,0,0"
                                        FontSize="12"
                                        Foreground="{DynamicResource PetitTextSecondaryBrush}"
-                                       Text="共三个星域、每个星域 12 座星屿。点击地图上的星屿图标或右侧岛屿名称，即可打开详情并记录解锁进度。" />
+                                       Text="单击地图星屿在右侧速览（双击进入完整详情）；已解锁的星屿会在地图上变灰并标记 ✓。" />
                         </StackPanel>
                     </DockPanel>
                 </Border>
@@ -148,7 +205,7 @@
                             <ColumnDefinition Width="*" />
                         </Grid.ColumnDefinitions>
 
-                        <!-- 左列：地图底图 + 可点击星屿锚点 + 底部 3 星域切换 -->
+                        <!-- 左列：地图底图 + 可点击星屿锚点（同步已解锁变灰反馈）+ 底部 3 星域切换 -->
                         <StackPanel Grid.Column="0">
                             <Border Width="420"
                                     Height="403"
@@ -160,9 +217,10 @@
                                     <Image Stretch="Fill"
                                            RenderOptions.BitmapScalingMode="HighQuality"
                                            conv:RemoteImageHelper.SourceUrl="{Binding SelectedZone.MapImageUrl}" />
-                                    <controls:StarseaMapPinLayer Islets="{Binding SelectedZone.Islets}"
+                                    <controls:StarseaMapPinLayer IsletItems="{Binding CurrentIslets}"
                                                                  SelectedIslet="{Binding SelectedIslet}"
-                                                                 SelectIsletCommand="{Binding SelectIsletCommand}" />
+                                                                 SelectIsletCommand="{Binding PreviewIsletCommand}"
+                                                                 OpenDetailCommand="{Binding SelectIsletCommand}" />
                                 </Grid>
                             </Border>
 
@@ -197,118 +255,322 @@
                             </ItemsControl>
                         </StackPanel>
 
-                        <!-- 右列：当前星域信息 + 初次偶遇友邻 + 12 座星屿列表（含已解锁 CheckBox） -->
-                        <StackPanel Grid.Column="2">
-                            <DockPanel>
-                                <TextBlock DockPanel.Dock="Right"
-                                           VerticalAlignment="Center"
-                                           FontSize="12"
-                                           FontWeight="SemiBold"
-                                           Foreground="#8BBF71"
-                                           Text="{Binding ZoneUnlockedLabel}" />
-                                <TextBlock FontSize="22"
+                        <!-- 右列：模式 A（星域总览 + 12 星屿列表） / 模式 B（点击地图图标后的右侧星屿速览） -->
+                        <Grid Grid.Column="2">
+                            <!-- 模式 A：星域总览 -->
+                            <StackPanel Visibility="{Binding IsRightPanelZoneOverviewVisible, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                <DockPanel>
+                                    <TextBlock DockPanel.Dock="Right"
+                                               VerticalAlignment="Center"
+                                               FontSize="12"
+                                               FontWeight="SemiBold"
+                                               Foreground="#8BBF71"
+                                               Text="{Binding ZoneUnlockedLabel}" />
+                                    <TextBlock FontSize="22"
+                                               FontWeight="Bold"
+                                               Foreground="#FFFFFF"
+                                               Text="{Binding SelectedZone.Name}" />
+                                </DockPanel>
+
+                                <Border Height="1" Margin="0,10,0,12" Background="#33FFFFFF" />
+
+                                <TextBlock Margin="0,0,0,8"
+                                           FontSize="12.5"
                                            FontWeight="Bold"
-                                           Foreground="#FFFFFF"
-                                           Text="{Binding SelectedZone.Name}" />
-                            </DockPanel>
+                                           Foreground="#F4C85D"
+                                           Text="● 区域可初次偶遇" />
 
-                            <Border Height="1" Margin="0,10,0,12" Background="#33FFFFFF" />
-
-                            <TextBlock Margin="0,0,0,8"
-                                       FontSize="12.5"
-                                       FontWeight="Bold"
-                                       Foreground="#F4C85D"
-                                       Text="● 区域可初次偶遇" />
-
-                            <ItemsControl Margin="0,0,0,14" ItemsSource="{Binding SelectedZone.Encounters}">
-                                <ItemsControl.ItemTemplate>
-                                    <DataTemplate>
-                                        <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
-                                            <Border Width="34" Height="34" CornerRadius="17" Background="#22FFFFFF" Margin="0,0,10,0">
-                                                <Image Width="30"
-                                                       Height="30"
-                                                       Stretch="Uniform"
-                                                       RenderOptions.BitmapScalingMode="HighQuality"
-                                                       conv:RemoteImageHelper.SourceUrl="{Binding HeadUrl}" />
-                                            </Border>
-                                            <StackPanel VerticalAlignment="Center">
-                                                <StackPanel Orientation="Horizontal">
-                                                    <TextBlock FontSize="13" FontWeight="Bold" Foreground="#FFFFFF" Text="{Binding Name}" />
-                                                    <TextBlock Margin="4,0,0,0"
-                                                               FontSize="11"
-                                                               Foreground="#93A3C4"
-                                                               Text="{Binding ExclusionNote}"
-                                                               Visibility="{Binding ExclusionNote, Converter={StaticResource StrVis}}" />
+                                <ItemsControl Margin="0,0,0,14" ItemsSource="{Binding SelectedZone.Encounters}">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+                                                <Border Width="34" Height="34" CornerRadius="17" Background="#22FFFFFF" Margin="0,0,10,0">
+                                                    <Image Width="30"
+                                                           Height="30"
+                                                           Stretch="Uniform"
+                                                           RenderOptions.BitmapScalingMode="HighQuality"
+                                                           conv:RemoteImageHelper.SourceUrl="{Binding HeadUrl}" />
+                                                </Border>
+                                                <StackPanel VerticalAlignment="Center">
+                                                    <StackPanel Orientation="Horizontal">
+                                                        <TextBlock FontSize="13" FontWeight="Bold" Foreground="#FFFFFF" Text="{Binding Name}" />
+                                                        <TextBlock Margin="4,0,0,0"
+                                                                   FontSize="11"
+                                                                   Foreground="#93A3C4"
+                                                                   Text="{Binding ExclusionNote}"
+                                                                   Visibility="{Binding ExclusionNote, Converter={StaticResource StrVis}}" />
+                                                    </StackPanel>
+                                                    <TextBlock FontSize="11" Foreground="#B5C4E3" Text="{Binding IsletText}" />
                                                 </StackPanel>
-                                                <TextBlock FontSize="11" Foreground="#B5C4E3" Text="{Binding IsletText}" />
                                             </StackPanel>
-                                        </StackPanel>
-                                    </DataTemplate>
-                                </ItemsControl.ItemTemplate>
-                            </ItemsControl>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
 
-                            <TextBlock Margin="0,0,0,8"
-                                       FontSize="12.5"
-                                       FontWeight="Bold"
-                                       Foreground="#F4C85D"
-                                       Text="● 星屿列表（点击岛屿进入详情，右侧可勾选已解锁）" />
+                                <TextBlock Margin="0,0,0,8"
+                                           FontSize="12.5"
+                                           FontWeight="Bold"
+                                           Foreground="#F4C85D"
+                                           Text="● 星屿列表（单击右侧速览，勾选同步变灰地图锚点）" />
 
-                            <ItemsControl ItemsSource="{Binding CurrentIslets}">
-                                <ItemsControl.ItemsPanel>
-                                    <ItemsPanelTemplate>
-                                        <UniformGrid Columns="2" />
-                                    </ItemsPanelTemplate>
-                                </ItemsControl.ItemsPanel>
-                                <ItemsControl.ItemTemplate>
-                                    <DataTemplate>
-                                        <Border Margin="0,0,6,6"
-                                                Background="#1AFFFFFF"
-                                                CornerRadius="10">
+                                <ItemsControl ItemsSource="{Binding CurrentIslets}">
+                                    <ItemsControl.ItemsPanel>
+                                        <ItemsPanelTemplate>
+                                            <UniformGrid Columns="2" />
+                                        </ItemsPanelTemplate>
+                                    </ItemsControl.ItemsPanel>
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Border Margin="0,0,6,6"
+                                                    Background="#1AFFFFFF"
+                                                    CornerRadius="10">
+                                                <Grid>
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="*" />
+                                                        <ColumnDefinition Width="Auto" />
+                                                        <ColumnDefinition Width="Auto" />
+                                                    </Grid.ColumnDefinitions>
+                                                    <Button Grid.Column="0"
+                                                            Height="32"
+                                                            Padding="8,0"
+                                                            Background="Transparent"
+                                                            BorderThickness="0"
+                                                            Cursor="Hand"
+                                                            HorizontalContentAlignment="Left"
+                                                            Command="{Binding DataContext.PreviewIsletItemCommand, RelativeSource={RelativeSource AncestorType=Page}}"
+                                                            CommandParameter="{Binding}">
+                                                        <StackPanel Orientation="Horizontal">
+                                                            <Image Width="16"
+                                                                   Height="16"
+                                                                   Margin="0,0,7,0"
+                                                                   Stretch="Uniform"
+                                                                   RenderOptions.BitmapScalingMode="HighQuality"
+                                                                   conv:RemoteImageHelper.SourceUrl="{Binding PinIconUrl}" />
+                                                            <TextBlock VerticalAlignment="Center"
+                                                                       FontSize="12"
+                                                                       FontWeight="SemiBold"
+                                                                       Foreground="#DCE5F7"
+                                                                       Text="{Binding Name}"
+                                                                       TextTrimming="CharacterEllipsis" />
+                                                        </StackPanel>
+                                                    </Button>
+                                                    <Border Grid.Column="1"
+                                                            Margin="0,0,4,0"
+                                                            Padding="6,2"
+                                                            VerticalAlignment="Center"
+                                                            Background="#22F4C85D"
+                                                            CornerRadius="8"
+                                                            Visibility="{Binding ProgressBadgeText, Converter={StaticResource StrVis}}">
+                                                        <TextBlock FontSize="10"
+                                                                   FontWeight="SemiBold"
+                                                                   Foreground="#F4C85D"
+                                                                   Text="{Binding ProgressBadgeText}" />
+                                                    </Border>
+                                                    <CheckBox Grid.Column="2"
+                                                              Margin="0,0,6,0"
+                                                              VerticalAlignment="Center"
+                                                              IsChecked="{Binding IsUnlocked, Mode=TwoWay}"
+                                                              ToolTip="标记该星屿是否已解锁（左侧地图图标同步变灰）" />
+                                                </Grid>
+                                            </Border>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </StackPanel>
+
+                            <!-- 模式 B：点击地图图标后的右侧星屿速览面板 -->
+                            <DockPanel Visibility="{Binding IsRightPanelPreviewOpen, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                <!-- 顶部操作条 -->
+                                <DockPanel DockPanel.Dock="Top" Margin="0,0,0,10">
+                                    <Button DockPanel.Dock="Left"
+                                            Style="{StaticResource MapGhostBtnStyle}"
+                                            Command="{Binding CloseRightPreviewCommand}"
+                                            Content="← 星域列表" />
+                                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                                        <CheckBox Margin="0,0,10,0"
+                                                  VerticalAlignment="Center"
+                                                  Content="已解锁"
+                                                  FontSize="12"
+                                                  Foreground="#FAF7EC"
+                                                  IsChecked="{Binding IsSelectedIsletUnlocked, Mode=TwoWay}" />
+                                        <Button Style="{StaticResource MapGhostBtnStyle}"
+                                                Command="{Binding OpenSelectedIsletDetailCommand}"
+                                                Content="完整详情 ↗" />
+                                    </StackPanel>
+                                    <TextBlock Margin="10,0,8,0"
+                                               VerticalAlignment="Center"
+                                               FontSize="16"
+                                               FontWeight="Bold"
+                                               Foreground="#FFFFFF"
+                                               Text="{Binding SelectedIslet.Name}"
+                                               TextTrimming="CharacterEllipsis" />
+                                </DockPanel>
+
+                                <!-- 底部左右快速切换岛屿栏 -->
+                                <DockPanel DockPanel.Dock="Bottom" Margin="0,10,0,0">
+                                    <Button DockPanel.Dock="Left"
+                                            Style="{StaticResource MapGhostBtnStyle}"
+                                            Command="{Binding SelectPreviousIsletCommand}"
+                                            Content="{Binding PrevIsletButtonLabel}" />
+                                    <Button DockPanel.Dock="Right"
+                                            Style="{StaticResource MapGhostBtnStyle}"
+                                            Command="{Binding SelectNextIsletCommand}"
+                                            Content="{Binding NextIsletButtonLabel}" />
+                                    <TextBlock HorizontalAlignment="Center"
+                                               VerticalAlignment="Center"
+                                               FontSize="11.5"
+                                               Foreground="#93A3C4"
+                                               Text="{Binding CurrentIsletPositionLabel}" />
+                                </DockPanel>
+
+                                <!-- 中部可滚动的紧凑详情 -->
+                                <ScrollViewer VerticalScrollBarVisibility="Auto"
+                                              HorizontalScrollBarVisibility="Disabled"
+                                              MaxHeight="445">
+                                    <StackPanel>
+                                        <!-- 实景缩略图 + 基础信息 + 图鉴过滤开关 -->
+                                        <Border Padding="10"
+                                                Margin="0,0,0,10"
+                                                Background="#14FFFFFF"
+                                                CornerRadius="12">
                                             <Grid>
                                                 <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="96" />
+                                                    <ColumnDefinition Width="12" />
                                                     <ColumnDefinition Width="*" />
-                                                    <ColumnDefinition Width="Auto" />
                                                 </Grid.ColumnDefinitions>
-                                                <Button Grid.Column="0"
-                                                        Height="32"
-                                                        Padding="8,0"
-                                                        Background="Transparent"
-                                                        BorderThickness="0"
-                                                        Cursor="Hand"
-                                                        HorizontalContentAlignment="Left"
-                                                        Command="{Binding DataContext.SelectIsletItemCommand, RelativeSource={RelativeSource AncestorType=Page}}"
-                                                        CommandParameter="{Binding}">
+                                                <Border Grid.Column="0"
+                                                        Width="96"
+                                                        Height="82"
+                                                        CornerRadius="10"
+                                                        ClipToBounds="True"
+                                                        Background="#091228">
+                                                    <Image Stretch="UniformToFill"
+                                                           RenderOptions.BitmapScalingMode="HighQuality"
+                                                           conv:RemoteImageHelper.SourceUrl="{Binding SelectedIslet.PhotoUrl}" />
+                                                </Border>
+                                                <StackPanel Grid.Column="2" VerticalAlignment="Center">
                                                     <StackPanel Orientation="Horizontal">
-                                                        <Image Width="16"
-                                                               Height="16"
-                                                               Margin="0,0,7,0"
-                                                               Stretch="Uniform"
-                                                               RenderOptions.BitmapScalingMode="HighQuality"
-                                                               conv:RemoteImageHelper.SourceUrl="{Binding PinIconUrl}" />
-                                                        <TextBlock VerticalAlignment="Center"
-                                                                   FontSize="12"
-                                                                   FontWeight="SemiBold"
-                                                                   Foreground="#DCE5F7"
-                                                                   Text="{Binding Name}" />
+                                                        <Border Padding="7,2" Background="#28F4C85D" CornerRadius="8" Margin="0,0,6,0">
+                                                            <TextBlock FontSize="11" FontWeight="SemiBold" Foreground="#F4C85D" Text="{Binding SelectedIslet.Style}" />
+                                                        </Border>
+                                                        <TextBlock VerticalAlignment="Center" FontSize="11" Foreground="#B5C4E3" Text="{Binding SelectedIslet.OpenTiming}" />
                                                     </StackPanel>
-                                                </Button>
-                                                <CheckBox Grid.Column="1"
-                                                          Margin="0,0,6,0"
-                                                          VerticalAlignment="Center"
-                                                          IsChecked="{Binding IsUnlocked, Mode=TwoWay}"
-                                                          ToolTip="标记该星屿是否已解锁" />
+                                                    <TextBlock Margin="0,6,0,6"
+                                                               FontSize="11.5"
+                                                               Foreground="#8BBF71"
+                                                               Text="{Binding SelectedIsletFilterSummary}"
+                                                               TextWrapping="Wrap" />
+                                                    <WrapPanel Orientation="Horizontal">
+                                                        <CheckBox Margin="0,0,12,0"
+                                                                  Content="跳过基础物产"
+                                                                  FontSize="11"
+                                                                  Foreground="#DCE5F7"
+                                                                  IsChecked="{Binding DisplaySettings.HideCommonIsletItems, Mode=TwoWay}"
+                                                                  ToolTip="过滤石英、铁矿石、芒果等常见基础物产" />
+                                                        <CheckBox Content="仅看未收录"
+                                                                  FontSize="11"
+                                                                  Foreground="#DCE5F7"
+                                                                  IsChecked="{Binding DisplaySettings.HideCollectedIsletItems, Mode=TwoWay}"
+                                                                  ToolTip="隐藏图鉴中已收录的项" />
+                                                    </WrapPanel>
+                                                </StackPanel>
                                             </Grid>
                                         </Border>
-                                    </DataTemplate>
-                                </ItemsControl.ItemTemplate>
-                            </ItemsControl>
-                        </StackPanel>
+
+                                        <!-- 优先未收录：特产预览 -->
+                                        <StackPanel Margin="0,0,0,10"
+                                                    Visibility="{Binding DisplaySettings.ShowIsletSpecialties, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                            <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
+                                                <TextBlock FontSize="12.5" FontWeight="Bold" Foreground="#F4C85D" Text="● 特产预览（未收录优先，点击可标记收录）" />
+                                                <TextBlock Margin="6,0,0,0" VerticalAlignment="Center" FontSize="11" Foreground="#93A3C4" Text="{Binding SelectedIsletVisibleSpecialtyCount}" />
+                                            </StackPanel>
+                                            <ItemsControl ItemsSource="{Binding SelectedSpecialties}">
+                                                <ItemsControl.ItemsPanel>
+                                                    <ItemsPanelTemplate>
+                                                        <WrapPanel Orientation="Horizontal" />
+                                                    </ItemsPanelTemplate>
+                                                </ItemsControl.ItemsPanel>
+                                                <ItemsControl.ItemTemplate>
+                                                    <DataTemplate>
+                                                        <Button Style="{StaticResource BadgeClickBtnStyle}"
+                                                                ToolTip="{Binding StatusHint}"
+                                                                Command="{Binding DataContext.ToggleItemCollectedCommand, RelativeSource={RelativeSource AncestorType=Page}}"
+                                                                CommandParameter="{Binding}">
+                                                            <StackPanel Width="60" Margin="0,0,6,6" HorizontalAlignment="Center" Opacity="{Binding ItemOpacity}">
+                                                                <Grid Width="38" Height="38" HorizontalAlignment="Center">
+                                                                    <Border Width="36" Height="36" CornerRadius="18" Background="{Binding Rarity, Converter={StaticResource QualityBrush}}">
+                                                                        <Image Width="26" Height="26" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality" conv:RemoteImageHelper.SourceUrl="{Binding IconUrl}" />
+                                                                    </Border>
+                                                                    <Border Width="14" Height="14" CornerRadius="7" Background="#5EA86A" BorderBrush="#0A1329" BorderThickness="1.2"
+                                                                            HorizontalAlignment="Right" VerticalAlignment="Bottom"
+                                                                            Visibility="{Binding IsCollected, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                                                        <TextBlock HorizontalAlignment="Center" VerticalAlignment="Center" FontSize="8.5" FontWeight="Bold" Foreground="#FFFFFF" Text="✓" />
+                                                                    </Border>
+                                                                </Grid>
+                                                                <TextBlock Margin="0,3,0,0" HorizontalAlignment="Center" FontSize="10" Foreground="#DCE5F7" Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
+                                                            </StackPanel>
+                                                        </Button>
+                                                    </DataTemplate>
+                                                </ItemsControl.ItemTemplate>
+                                            </ItemsControl>
+                                        </StackPanel>
+
+                                        <!-- 优先未收录：可能出现的特有生物 -->
+                                        <StackPanel Visibility="{Binding DisplaySettings.ShowIsletCreatures, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                            <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
+                                                <TextBlock FontSize="12.5" FontWeight="Bold" Foreground="#F4C85D" Text="● 特有生物（未收录优先）" />
+                                                <TextBlock Margin="6,0,0,0" VerticalAlignment="Center" FontSize="11" Foreground="#93A3C4" Text="{Binding SelectedIsletVisibleCreatureCount}" />
+                                            </StackPanel>
+                                            <ItemsControl ItemsSource="{Binding SelectedCreatureGroups}">
+                                                <ItemsControl.ItemTemplate>
+                                                    <DataTemplate>
+                                                        <StackPanel Margin="0,2,0,6">
+                                                            <TextBlock Margin="0,0,0,4" FontSize="11" Foreground="#93A3C4" Text="{Binding HeaderSummary}" />
+                                                            <ItemsControl ItemsSource="{Binding Items}">
+                                                                <ItemsControl.ItemsPanel>
+                                                                    <ItemsPanelTemplate>
+                                                                        <WrapPanel Orientation="Horizontal" />
+                                                                    </ItemsPanelTemplate>
+                                                                </ItemsControl.ItemsPanel>
+                                                                <ItemsControl.ItemTemplate>
+                                                                    <DataTemplate>
+                                                                        <Button Style="{StaticResource BadgeClickBtnStyle}"
+                                                                                ToolTip="{Binding StatusHint}"
+                                                                                Command="{Binding DataContext.ToggleItemCollectedCommand, RelativeSource={RelativeSource AncestorType=Page}}"
+                                                                                CommandParameter="{Binding}">
+                                                                            <StackPanel Width="60" Margin="0,0,6,6" HorizontalAlignment="Center" Opacity="{Binding ItemOpacity}">
+                                                                                <Grid Width="38" Height="38" HorizontalAlignment="Center">
+                                                                                    <Border Width="36" Height="36" CornerRadius="18" Background="{Binding Rarity, Converter={StaticResource QualityBrush}}">
+                                                                                        <Image Width="26" Height="26" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality" conv:RemoteImageHelper.SourceUrl="{Binding IconUrl}" />
+                                                                                    </Border>
+                                                                                    <Border Width="14" Height="14" CornerRadius="7" Background="#5EA86A" BorderBrush="#0A1329" BorderThickness="1.2"
+                                                                                            HorizontalAlignment="Right" VerticalAlignment="Bottom"
+                                                                                            Visibility="{Binding IsCollected, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                                                                        <TextBlock HorizontalAlignment="Center" VerticalAlignment="Center" FontSize="8.5" FontWeight="Bold" Foreground="#FFFFFF" Text="✓" />
+                                                                                    </Border>
+                                                                                </Grid>
+                                                                                <TextBlock Margin="0,3,0,0" HorizontalAlignment="Center" FontSize="10" Foreground="#DCE5F7" Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
+                                                                            </StackPanel>
+                                                                        </Button>
+                                                                    </DataTemplate>
+                                                                </ItemsControl.ItemTemplate>
+                                                            </ItemsControl>
+                                                        </StackPanel>
+                                                    </DataTemplate>
+                                                </ItemsControl.ItemTemplate>
+                                            </ItemsControl>
+                                        </StackPanel>
+                                    </StackPanel>
+                                </ScrollViewer>
+                            </DockPanel>
+                        </Grid>
                     </Grid>
                 </Border>
             </StackPanel>
         </ScrollViewer>
 
-        <!-- ======================== 视图 2：星屿详情页（复刻 gameta.gg 星屿详情） ======================== -->
+        <!-- ======================== 视图 2：星屿完整详情页 ======================== -->
         <ScrollViewer Visibility="{Binding IsDetailOpen, Converter={StaticResource BooleanToVisibilityConverter}}"
                       HorizontalScrollBarVisibility="Disabled"
                       VerticalScrollBarVisibility="Auto">
@@ -320,19 +582,24 @@
                                Content="← 返回星海地图"
                                Style="{StaticResource PetitSecondaryPillButtonStyle}" />
 
-                    <Border DockPanel.Dock="Right"
-                            Padding="12,5"
-                            Background="{DynamicResource PetitCardBrush}"
-                            BorderBrush="{DynamicResource PetitBorderBrush}"
-                            BorderThickness="1"
-                            CornerRadius="14">
-                        <CheckBox VerticalAlignment="Center"
-                                  Content="已解锁此星屿"
-                                  FontSize="12.5"
-                                  FontWeight="SemiBold"
-                                  Foreground="{DynamicResource PetitTextPrimaryBrush}"
-                                  IsChecked="{Binding IsSelectedIsletUnlocked, Mode=TwoWay}" />
-                    </Border>
+                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                        <ui:Button Margin="0,0,8,0"
+                                   Command="{Binding OpenCompendiumCommand}"
+                                   Content="物产图鉴"
+                                   Style="{StaticResource PetitSecondaryPillButtonStyle}" />
+                        <Border Padding="12,5"
+                                Background="{DynamicResource PetitCardBrush}"
+                                BorderBrush="{DynamicResource PetitBorderBrush}"
+                                BorderThickness="1"
+                                CornerRadius="14">
+                            <CheckBox VerticalAlignment="Center"
+                                      Content="已解锁此星屿"
+                                      FontSize="12.5"
+                                      FontWeight="SemiBold"
+                                      Foreground="{DynamicResource PetitTextPrimaryBrush}"
+                                      IsChecked="{Binding IsSelectedIsletUnlocked, Mode=TwoWay}" />
+                        </Border>
+                    </StackPanel>
 
                     <TextBlock Margin="12,0,0,0"
                                VerticalAlignment="Center"
@@ -343,7 +610,7 @@
                     </TextBlock>
                 </DockPanel>
 
-                <!-- 12 座星屿快捷切换胶囊栏（复刻原站顶部岛屿胶囊条） -->
+                <!-- 12 座星屿快捷切换胶囊栏 -->
                 <ItemsControl Margin="0,0,0,8" ItemsSource="{Binding CurrentIslets}">
                     <ItemsControl.ItemsPanel>
                         <ItemsPanelTemplate>
@@ -369,7 +636,7 @@
                     </ItemsControl.ItemTemplate>
                 </ItemsControl>
 
-                <!-- 星屿详情主卡（顶栏圆角 17,17,0,0 零尖角） -->
+                <!-- 星屿详情主卡 -->
                 <Border Background="{DynamicResource PetitCardBrush}"
                         BorderBrush="{DynamicResource PetitBorderBrush}"
                         BorderThickness="1"
@@ -403,6 +670,33 @@
                                                Foreground="{DynamicResource PetitDarkPillTextBrush}"
                                                Text="{Binding SelectedIslet.Name}" />
                                 </StackPanel>
+                            </DockPanel>
+                        </Border>
+
+                        <!-- 图鉴联动过滤工具条 -->
+                        <Border Padding="18,9"
+                                Background="{DynamicResource PetitSubtleBrush}"
+                                BorderBrush="{DynamicResource PetitBorderBrush}"
+                                BorderThickness="0,0,0,1">
+                            <DockPanel>
+                                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                                    <CheckBox Margin="0,0,14,0"
+                                              Content="跳过常见基础物产"
+                                              FontSize="12"
+                                              Foreground="{DynamicResource PetitTextPrimaryBrush}"
+                                              IsChecked="{Binding DisplaySettings.HideCommonIsletItems, Mode=TwoWay}"
+                                              ToolTip="隐藏石英、铁矿石、芒果等常见基础物产，避免在每座岛屿反复提及" />
+                                    <CheckBox Content="仅看未收录"
+                                              FontSize="12"
+                                              Foreground="{DynamicResource PetitTextPrimaryBrush}"
+                                              IsChecked="{Binding DisplaySettings.HideCollectedIsletItems, Mode=TwoWay}"
+                                              ToolTip="隐藏已在图鉴中标记收录的物产与生物" />
+                                </StackPanel>
+                                <TextBlock VerticalAlignment="Center"
+                                           FontSize="12"
+                                           FontWeight="SemiBold"
+                                           Foreground="{DynamicResource PetitAccentGreenBrush}"
+                                           Text="{Binding SelectedIsletFilterSummary}" />
                             </DockPanel>
                         </Border>
 
@@ -446,9 +740,14 @@
                                         <TextBlock Grid.Column="1" FontSize="12.5" FontWeight="SemiBold" Foreground="{DynamicResource PetitTextPrimaryBrush}" Text="{Binding SelectedIslet.OpenTiming}" />
                                     </Grid>
                                 </Border>
+                                <TextBlock Margin="0,10,0,0"
+                                           FontSize="11"
+                                           Foreground="{DynamicResource PetitTextMutedBrush}"
+                                           Text="提示：点击右侧任意物产/生物图标即可直接切换图鉴收录状态；支持键盘 ← / → 切换岛屿。"
+                                           TextWrapping="Wrap" />
                             </StackPanel>
 
-                            <!-- 右侧：特产预览 / 特有生物 / 擅长友邻（支持预览模式下逐项勾选显隐） -->
+                            <!-- 右侧：特产预览 / 特有生物 / 擅长友邻（优先展示未收录） -->
                             <StackPanel Grid.Column="2">
                                 <StackPanel Visibility="{Binding IsSpecialtiesSectionVisible, Converter={StaticResource BooleanToVisibilityConverter}}">
                                     <DockPanel Margin="0,0,0,8">
@@ -459,41 +758,63 @@
                                                   Visibility="{Binding IsConfigPreviewMode, Converter={StaticResource BooleanToVisibilityConverter}}" />
                                         <StackPanel Orientation="Horizontal">
                                             <TextBlock FontSize="13.5" FontWeight="Bold" Foreground="{DynamicResource PetitTextPrimaryBrush}" Text="特产预览" />
-                                            <TextBlock Margin="6,0,0,0" VerticalAlignment="Center" FontSize="12" Foreground="{DynamicResource PetitTextMutedBrush}" Text="{Binding SelectedIslet.Specialties.Count}" />
+                                            <TextBlock Margin="6,0,0,0" VerticalAlignment="Center" FontSize="12" Foreground="{DynamicResource PetitTextMutedBrush}" Text="{Binding SelectedIsletVisibleSpecialtyCount}" />
                                         </StackPanel>
                                     </DockPanel>
 
                                     <ItemsControl Margin="0,0,0,12"
-                                                  ItemsSource="{Binding SelectedIslet.Specialties}"
+                                                  ItemsSource="{Binding SelectedSpecialties}"
                                                   Visibility="{Binding DisplaySettings.ShowIsletSpecialties, Converter={StaticResource BooleanToVisibilityConverter}}">
-                                    <ItemsControl.ItemsPanel>
-                                        <ItemsPanelTemplate>
-                                            <WrapPanel Orientation="Horizontal" />
-                                        </ItemsPanelTemplate>
-                                    </ItemsControl.ItemsPanel>
-                                    <ItemsControl.ItemTemplate>
-                                        <DataTemplate>
-                                            <StackPanel Width="64" Margin="0,0,8,8" HorizontalAlignment="Center">
-                                                <Border Width="42"
-                                                        Height="42"
-                                                        CornerRadius="21"
-                                                        Background="{Binding Rarity, Converter={StaticResource QualityBrush}}"
-                                                        HorizontalAlignment="Center">
-                                                    <Image Width="30"
-                                                           Height="30"
-                                                           Stretch="Uniform"
-                                                           RenderOptions.BitmapScalingMode="HighQuality"
-                                                           conv:RemoteImageHelper.SourceUrl="{Binding IconUrl}" />
-                                                </Border>
-                                                <TextBlock Margin="0,4,0,0"
-                                                           HorizontalAlignment="Center"
-                                                           FontSize="10.5"
-                                                           Foreground="{DynamicResource PetitTextSecondaryBrush}"
-                                                           Text="{Binding Name}"
-                                                           TextTrimming="CharacterEllipsis" />
-                                            </StackPanel>
-                                        </DataTemplate>
-                                    </ItemsControl.ItemTemplate>
+                                        <ItemsControl.ItemsPanel>
+                                            <ItemsPanelTemplate>
+                                                <WrapPanel Orientation="Horizontal" />
+                                            </ItemsPanelTemplate>
+                                        </ItemsControl.ItemsPanel>
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <Button Style="{StaticResource BadgeClickBtnStyle}"
+                                                        ToolTip="{Binding StatusHint}"
+                                                        Command="{Binding DataContext.ToggleItemCollectedCommand, RelativeSource={RelativeSource AncestorType=Page}}"
+                                                        CommandParameter="{Binding}">
+                                                    <StackPanel Width="64" Margin="0,0,6,6" HorizontalAlignment="Center" Opacity="{Binding ItemOpacity}">
+                                                        <Grid Width="44" Height="44" HorizontalAlignment="Center">
+                                                            <Border Width="42"
+                                                                    Height="42"
+                                                                    CornerRadius="21"
+                                                                    Background="{Binding Rarity, Converter={StaticResource QualityBrush}}">
+                                                                <Image Width="30"
+                                                                       Height="30"
+                                                                       Stretch="Uniform"
+                                                                       RenderOptions.BitmapScalingMode="HighQuality"
+                                                                       conv:RemoteImageHelper.SourceUrl="{Binding IconUrl}" />
+                                                            </Border>
+                                                            <Border Width="16"
+                                                                    Height="16"
+                                                                    CornerRadius="8"
+                                                                    Background="#5EA86A"
+                                                                    BorderBrush="{DynamicResource PetitCardBrush}"
+                                                                    BorderThickness="1.5"
+                                                                    HorizontalAlignment="Right"
+                                                                    VerticalAlignment="Bottom"
+                                                                    Visibility="{Binding IsCollected, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                                                <TextBlock HorizontalAlignment="Center"
+                                                                           VerticalAlignment="Center"
+                                                                           FontSize="9"
+                                                                           FontWeight="Bold"
+                                                                           Foreground="#FFFFFF"
+                                                                           Text="✓" />
+                                                            </Border>
+                                                        </Grid>
+                                                        <TextBlock Margin="0,4,0,0"
+                                                                   HorizontalAlignment="Center"
+                                                                   FontSize="10.5"
+                                                                   Foreground="{DynamicResource PetitTextSecondaryBrush}"
+                                                                   Text="{Binding Name}"
+                                                                   TextTrimming="CharacterEllipsis" />
+                                                    </StackPanel>
+                                                </Button>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
                                     </ItemsControl>
                                 </StackPanel>
 
@@ -508,16 +829,16 @@
                                                       Visibility="{Binding IsConfigPreviewMode, Converter={StaticResource BooleanToVisibilityConverter}}" />
                                             <StackPanel Orientation="Horizontal">
                                                 <TextBlock FontSize="13.5" FontWeight="Bold" Foreground="{DynamicResource PetitTextPrimaryBrush}" Text="可能出现的特有生物" />
-                                                <TextBlock Margin="6,0,0,0" VerticalAlignment="Center" FontSize="12" Foreground="{DynamicResource PetitTextMutedBrush}" Text="{Binding SelectedIslet.TotalCreatureCount}" />
+                                                <TextBlock Margin="6,0,0,0" VerticalAlignment="Center" FontSize="12" Foreground="{DynamicResource PetitTextMutedBrush}" Text="{Binding SelectedIsletVisibleCreatureCount}" />
                                             </StackPanel>
                                         </DockPanel>
 
-                                        <ItemsControl ItemsSource="{Binding SelectedIslet.CreatureGroups}"
+                                        <ItemsControl ItemsSource="{Binding SelectedCreatureGroups}"
                                                       Visibility="{Binding DisplaySettings.ShowIsletCreatures, Converter={StaticResource BooleanToVisibilityConverter}}">
                                             <ItemsControl.ItemTemplate>
                                                 <DataTemplate>
                                                     <StackPanel Margin="0,4,0,4">
-                                                        <TextBlock Margin="0,0,0,6" FontSize="11.5" Foreground="{DynamicResource PetitTextMutedBrush}" Text="{Binding CategoryName}" />
+                                                        <TextBlock Margin="0,0,0,6" FontSize="11.5" Foreground="{DynamicResource PetitTextMutedBrush}" Text="{Binding HeaderSummary}" />
                                                         <ItemsControl ItemsSource="{Binding Items}">
                                                             <ItemsControl.ItemsPanel>
                                                                 <ItemsPanelTemplate>
@@ -526,25 +847,47 @@
                                                             </ItemsControl.ItemsPanel>
                                                             <ItemsControl.ItemTemplate>
                                                                 <DataTemplate>
-                                                                    <StackPanel Width="66" Margin="0,0,6,8">
-                                                                        <Border Width="42"
-                                                                                Height="42"
-                                                                                CornerRadius="21"
-                                                                                Background="{Binding Rarity, Converter={StaticResource QualityBrush}}"
-                                                                                HorizontalAlignment="Center">
-                                                                            <Image Width="30"
-                                                                                   Height="30"
-                                                                                   Stretch="Uniform"
-                                                                                   RenderOptions.BitmapScalingMode="HighQuality"
-                                                                                   conv:RemoteImageHelper.SourceUrl="{Binding IconUrl}" />
-                                                                        </Border>
-                                                                        <TextBlock Margin="0,4,0,0"
-                                                                                   HorizontalAlignment="Center"
-                                                                                   FontSize="10.5"
-                                                                                   Foreground="{DynamicResource PetitTextSecondaryBrush}"
-                                                                                   Text="{Binding Name}"
-                                                                                   TextTrimming="CharacterEllipsis" />
-                                                                    </StackPanel>
+                                                                    <Button Style="{StaticResource BadgeClickBtnStyle}"
+                                                                            ToolTip="{Binding StatusHint}"
+                                                                            Command="{Binding DataContext.ToggleItemCollectedCommand, RelativeSource={RelativeSource AncestorType=Page}}"
+                                                                            CommandParameter="{Binding}">
+                                                                        <StackPanel Width="66" Margin="0,0,4,6" HorizontalAlignment="Center" Opacity="{Binding ItemOpacity}">
+                                                                            <Grid Width="44" Height="44" HorizontalAlignment="Center">
+                                                                                <Border Width="42"
+                                                                                        Height="42"
+                                                                                        CornerRadius="21"
+                                                                                        Background="{Binding Rarity, Converter={StaticResource QualityBrush}}">
+                                                                                    <Image Width="30"
+                                                                                           Height="30"
+                                                                                           Stretch="Uniform"
+                                                                                           RenderOptions.BitmapScalingMode="HighQuality"
+                                                                                           conv:RemoteImageHelper.SourceUrl="{Binding IconUrl}" />
+                                                                                </Border>
+                                                                                <Border Width="16"
+                                                                                        Height="16"
+                                                                                        CornerRadius="8"
+                                                                                        Background="#5EA86A"
+                                                                                        BorderBrush="{DynamicResource PetitCardBrush}"
+                                                                                        BorderThickness="1.5"
+                                                                                        HorizontalAlignment="Right"
+                                                                                        VerticalAlignment="Bottom"
+                                                                                        Visibility="{Binding IsCollected, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                                                                    <TextBlock HorizontalAlignment="Center"
+                                                                                               VerticalAlignment="Center"
+                                                                                               FontSize="9"
+                                                                                               FontWeight="Bold"
+                                                                                               Foreground="#FFFFFF"
+                                                                                               Text="✓" />
+                                                                                </Border>
+                                                                            </Grid>
+                                                                            <TextBlock Margin="0,4,0,0"
+                                                                                       HorizontalAlignment="Center"
+                                                                                       FontSize="10.5"
+                                                                                       Foreground="{DynamicResource PetitTextSecondaryBrush}"
+                                                                                       Text="{Binding Name}"
+                                                                                       TextTrimming="CharacterEllipsis" />
+                                                                        </StackPanel>
+                                                                    </Button>
                                                                 </DataTemplate>
                                                             </ItemsControl.ItemTemplate>
                                                         </ItemsControl>
@@ -610,6 +953,31 @@
                                 </Border>
                             </StackPanel>
                         </Grid>
+
+                        <!-- 底部左下角 / 右下角快速切换岛屿栏 -->
+                        <Border Padding="18,12"
+                                Background="{DynamicResource PetitSubtleBrush}"
+                                BorderBrush="{DynamicResource PetitBorderBrush}"
+                                BorderThickness="0,1,0,0"
+                                CornerRadius="0,0,17,17"
+                                Visibility="{Binding HasMultipleIslets, Converter={StaticResource BooleanToVisibilityConverter}}">
+                            <DockPanel>
+                                <ui:Button DockPanel.Dock="Left"
+                                           Command="{Binding SelectPreviousIsletCommand}"
+                                           Content="{Binding PrevIsletButtonLabel}"
+                                           Style="{StaticResource PetitSecondaryPillButtonStyle}" />
+                                <ui:Button DockPanel.Dock="Right"
+                                           Command="{Binding SelectNextIsletCommand}"
+                                           Content="{Binding NextIsletButtonLabel}"
+                                           Style="{StaticResource PetitSecondaryPillButtonStyle}" />
+                                <TextBlock HorizontalAlignment="Center"
+                                           VerticalAlignment="Center"
+                                           FontSize="12"
+                                           FontWeight="SemiBold"
+                                           Foreground="{DynamicResource PetitTextMutedBrush}"
+                                           Text="{Binding CurrentIsletPositionLabel}" />
+                            </DockPanel>
+                        </Border>
                     </StackPanel>
                 </Border>
             </StackPanel>

@@ -33,6 +33,10 @@ public sealed partial class WikiDisplaySettingsStore : ObservableObject
     [ObservableProperty] private bool _showIsletCreatures = true;
     [ObservableProperty] private bool _showIsletSkills = true;
 
+    // 星海地图物产图鉴联动过滤选项
+    [ObservableProperty] private bool _hideCollectedIsletItems = false;
+    [ObservableProperty] private bool _hideCommonIsletItems = true;
+
     public WikiDisplaySettingsStore()
         : this(Path.Combine(AppContext.BaseDirectory, "data", "wiki_display_settings.json"))
     {
@@ -57,6 +61,8 @@ public sealed partial class WikiDisplaySettingsStore : ObservableObject
     partial void OnShowIsletSpecialtiesChanged(bool value) => Persist();
     partial void OnShowIsletCreaturesChanged(bool value) => Persist();
     partial void OnShowIsletSkillsChanged(bool value) => Persist();
+    partial void OnHideCollectedIsletItemsChanged(bool value) => Persist();
+    partial void OnHideCommonIsletItemsChanged(bool value) => Persist();
 
     private void LoadFromDisk()
     {
@@ -80,6 +86,8 @@ public sealed partial class WikiDisplaySettingsStore : ObservableObject
             ShowIsletSpecialties = dto.ShowIsletSpecialties;
             ShowIsletCreatures = dto.ShowIsletCreatures;
             ShowIsletSkills = dto.ShowIsletSkills;
+            HideCollectedIsletItems = dto.HideCollectedIsletItems;
+            HideCommonIsletItems = dto.HideCommonIsletItems;
         }
         catch
         {
@@ -112,7 +120,9 @@ public sealed partial class WikiDisplaySettingsStore : ObservableObject
                 ShowNeighborHouses = ShowNeighborHouses,
                 ShowIsletSpecialties = ShowIsletSpecialties,
                 ShowIsletCreatures = ShowIsletCreatures,
-                ShowIsletSkills = ShowIsletSkills
+                ShowIsletSkills = ShowIsletSkills,
+                HideCollectedIsletItems = HideCollectedIsletItems,
+                HideCommonIsletItems = HideCommonIsletItems
             };
             File.WriteAllText(_filePath, JsonSerializer.Serialize(dto, JsonOptions));
         }
@@ -137,5 +147,7 @@ public sealed partial class WikiDisplaySettingsStore : ObservableObject
         public bool ShowIsletSpecialties { get; set; } = true;
         public bool ShowIsletCreatures { get; set; } = true;
         public bool ShowIsletSkills { get; set; } = true;
+        public bool HideCollectedIsletItems { get; set; } = false;
+        public bool HideCommonIsletItems { get; set; } = true;
     }
 }
