@@ -152,7 +152,7 @@
                                            Foreground="{DynamicResource TextFillColorTertiaryBrush}"
                                            Text="{Binding GestureSummaryText}" />
                             </Grid>
-                            <Border MinHeight="260" CornerRadius="12"
+                            <Border Height="280" CornerRadius="12"
                                     ClipToBounds="True"
                                     Background="{DynamicResource PetitPreviewCanvasBrush}"
                                     BorderBrush="{DynamicResource PetitBorderBrush}"

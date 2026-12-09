@@ -192,8 +192,8 @@ public sealed class MapScannerService : IMapScannerService
 
     public bool IsDevTerrainExportEnabled => IsDevCacheFusionEnabled();
 
-    private static bool IsDevCacheFusionEnabled() =>
-        string.Equals(Environment.GetEnvironmentVariable("BPP_DEV_CACHE_FUSION"), "1", StringComparison.Ordinal);
+    private bool IsDevCacheFusionEnabled() =>
+        _configService.Config.MapScanner.ExposeDevCacheFusion;
 
     public Task<string> StartAsync(CancellationToken cancellationToken = default) =>
         StartWorkflowAsync(isOfflineStitch: false, capturesDir: null, cancellationToken);
@@ -417,8 +417,8 @@ public sealed class MapScannerService : IMapScannerService
         PhaseResponseMin = cfg.PhaseResponseMin,
         GridCellPx = cfg.GridCellPx,
         EnableChunkGridRectification = cfg.EnableChunkGridRectification,
-        UseGameCacheTerrainFusion = IsDevCacheFusionEnabled(),
-        ExportTerrainAndPetitMaker = IsDevCacheFusionEnabled(),
+        UseGameCacheTerrainFusion = cfg.ExposeDevCacheFusion,
+        ExportTerrainAndPetitMaker = cfg.ExposeDevCacheFusion,
         GameExecutablePath = _configService.Config.General.GameExecutablePath,
         CacheSnapshotDirectory = Path.Combine(AppContext.BaseDirectory, "data", "map_scanner", "cache_snapshot"),
     };
