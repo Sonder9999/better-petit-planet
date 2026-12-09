@@ -11,13 +11,14 @@
 
 [CmdletBinding()]
 param(
-    [string]$Tag = "v0.3.0",
+    [string]$Tag = "v0.4.0",
     [string]$Repo = "Sonder9999/better-petit-planet",
     [string]$SampleDir = "../../pick_images",
     [string]$Mirror = "",
     [switch]$UseMirror,
     [switch]$Force,
     [switch]$SkipModels,
+    [switch]$SkipYolo,
     [switch]$SkipSongs,
     [switch]$SkipSamples
 )
@@ -157,7 +158,40 @@ if ($needModels) {
 
     Write-Host "OCR 模型部署就绪。" -ForegroundColor Green
 } else {
-    Write-Host "[1/3] OCR 模型已就绪，跳过更新（可使用 -Force 强制更新）。" -ForegroundColor DarkGray
+    Write-Host "[1/4] OCR 模型已就绪，跳过更新（可使用 -Force 强制更新）。" -ForegroundColor DarkGray
+}
+
+# ==============================================================================
+# 第一点五部分：部署独立 YOLO11 视觉模型 (yolo-models.zip)
+# ==============================================================================
+$YoloTargetDir = Join-Path $ProjectRoot "BetterPetitPlanet\Assets\Models\Yolo"
+$RequiredYoloModels = @("fishing_v1.onnx", "tree_v2.onnx", "flower_v2.onnx")
+
+$needYolo = (-not $SkipYolo) -and ($Force -or ($RequiredYoloModels | Where-Object { -not (Test-Path (Join-Path $YoloTargetDir $_)) }))
+
+if ($needYolo) {
+    Write-Host ""
+    Write-Host "[2/4] 正在准备 YOLO11 视觉模型..." -ForegroundColor Yellow
+    New-Item -ItemType Directory -Path $YoloTargetDir -Force | Out-Null
+
+    $LocalYoloZip = Join-Path $ProjectRoot "yolo-models.zip"
+    $YoloZipToUse = ""
+
+    if (Test-Path $LocalYoloZip) {
+        Write-Host "检测到本地 YOLO 模型包: $LocalYoloZip，直接解压..." -ForegroundColor Green
+        $YoloZipToUse = $LocalYoloZip
+    } else {
+        $DownloadYoloZip = Join-Path $TempDownloadDir "yolo-models.zip"
+        $YoloZipUrl = "$BaseReleaseUrl/yolo-models.zip"
+        Invoke-FastDownload -Url $YoloZipUrl -DestPath $DownloadYoloZip -Label "YOLO11 视觉模型包 (yolo-models.zip)"
+        $YoloZipToUse = $DownloadYoloZip
+    }
+
+    Extract-ZipAll -ZipPath $YoloZipToUse -DestinationDir $YoloTargetDir
+    Write-Host "YOLO11 模型部署就绪。" -ForegroundColor Green
+} else {
+    Write-Host ""
+    Write-Host "[2/4] YOLO11 模型已就绪，跳过更新（可使用 -Force 强制更新）。" -ForegroundColor DarkGray
 }
 
 # ==============================================================================
@@ -255,6 +289,7 @@ Write-Host "==================================================" -ForegroundColor
 Write-Host "已部署组件："
 Write-Host "  - OCR 检测模型: BetterPetitPlanet/Assets/Models/Ocr/ch_PP-OCRv3_det_infer.onnx"
 Write-Host "  - OCR 识别模型: BetterPetitPlanet/Assets/Models/Ocr/ch_PP-OCRv3_rec_infer.onnx"
+Write-Host "  - YOLO11 模型: BetterPetitPlanet/Assets/Models/Yolo/ (fishing_v1, tree_v2, flower_v2)"
 Write-Host "  - 默认乐曲目录: data/songs/recorder/"
 if (-not $SkipSamples) {
     Write-Host "  - 真实测试截图: $SampleDir ($ResolvedSampleDir)"

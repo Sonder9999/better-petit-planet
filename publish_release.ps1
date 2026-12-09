@@ -183,6 +183,18 @@ foreach ($modelName in @("ch_PP-OCRv3_rec_infer.onnx", "ch_PP-OCRv3_det_infer.on
     }
 }
 
+# 3.1 Prune deprecated/unused YOLO models in release output (keep all local repo models untouched)
+$ActiveYoloModels = @("fishing_v1.onnx", "tree_v2.onnx", "flower_v2.onnx")
+$YoloDestDir = Join-Path $ReleaseDir "Assets\Models\Yolo"
+if (Test-Path $YoloDestDir) {
+    Get-ChildItem -Path $YoloDestDir -Filter "*.onnx" -File | ForEach-Object {
+        if ($ActiveYoloModels -notcontains $_.Name) {
+            Write-Host "Excluding deprecated/unused YOLO model from release output: $($_.Name)" -ForegroundColor DarkYellow
+            Remove-Item -Path $_.FullName -Force
+        }
+    }
+}
+
 # 4. Optional: package GitHub Release assets + manifest.json into ./release-dist
 if ($PackageRelease) {
     Write-Host ""
@@ -314,7 +326,7 @@ if ($PackageRelease) {
     New-FilteredZipFromDirectory -SourceDir $ReleaseDir -ZipPath $AppPatchZipPath -ExcludePrefixes $GlobalExcludes -Predicate { param($r) Test-IsCoreAppPatchFile $r }
 
     $packages = [ordered]@{
-        runtimeBase = Build-AssetEntry -FilePath $RuntimeBaseZipPath -TargetSubPath "" -AssetVersion "net8-rt-1"
+        runtimeBase = Build-AssetEntry -FilePath $RuntimeBaseZipPath -TargetSubPath "" -AssetVersion "net8-rt-2"
         app         = Build-AssetEntry -FilePath $AppPatchZipPath -TargetSubPath "" -AssetVersion $AppVersion
     }
 
@@ -323,6 +335,13 @@ if ($PackageRelease) {
         $OcrZipPath = Join-Path $DistDir "ocr-models.zip"
         New-ZipFromDirectory -SourceDir $ModelDestDir -ZipPath $OcrZipPath
         $packages.ocrModels = Build-AssetEntry -FilePath $OcrZipPath -TargetSubPath "Assets/Models/Ocr" -AssetVersion "ppocr-v3"
+    }
+
+    # Package standalone yolo-models.zip (active models only, for developer setup / manual download;
+    # active models are also included in app-patch.zip for smooth v0.3.0 -> v0.4.0 auto-upgrade)
+    if ((Test-Path $YoloDestDir) -and (Get-ChildItem -Path $YoloDestDir -Filter "*.onnx" -ErrorAction SilentlyContinue).Count -gt 0) {
+        $YoloZipPath = Join-Path $DistDir "yolo-models.zip"
+        New-ZipFromDirectory -SourceDir $YoloDestDir -ZipPath $YoloZipPath
     }
 
     # Package songs.zip

@@ -74,7 +74,7 @@
 - **音游助手（RhythmGame）**：采用原生进程级 WASAPI 音频回环（`Process_Loopback`，自动回退系统回环）+ 视觉双通道判定，支持首拍恢复、延迟偏移微调与按键时长配置（注：高难度密集谱面受限于判定机制仍有一定上限）。
 - **地图扫描（MapScanner）**：在大地图（`M` 键）界面自动控制平移与缩放并拼接整岛高清地图，支持 Auto / 2K / 1080p 预设、抗雪地停滞检测、区块网格校正、预览区滚轮缩放拖拽，以及导出 PetitMaker v3 格式数据。
 - **自动钓鱼（AutoFishing）**：接入基于 DirectML ONNX 的 **YOLO11 鱼影与目标检测（`fishing_v1`，6 类）**，结合 Tab 9 槽轮盘动态匹配切鱼竿、双通道咬钩 8ms 高频自动提竿、四层几何张力线识别与单轮蓝框 ROI 锁定，提供**常规收杆**与**快速收杆（Beta）**两种控线策略。
-- **自动砍树 / 自动采花（AutoTree & AutoFlower，YOLO11 预览）**：拆分为独立极简 Beta 页面，分别接入 `tree_v1` 与 `flower_v1` YOLO11 模型进行实时目标框预览（当前识别精度仍在持续迭代优化中）。
+- **自动砍树 / 自动采花（AutoTree & AutoFlower，YOLO11 预览）**：拆分为独立极简 Beta 页面，分别接入 `tree_v2` 与 `flower_v2` YOLO11 模型进行实时目标框预览（当前识别精度仍在持续迭代优化中）。
 - **半自动捉虫 / 自动赶海（BugCatching & Beachcombing）**：手持捕虫网或赶海夹跑图时，实时识别目标黄色高亮标并毫秒级自动挥网 / 下钳；右侧提供实时画框预览（工具 / 高亮标 / 力气 / 疾跑 / 跳跃状态），支持力气归零按 `Z` 自动补食（带 10 秒冷却防连吃）。
 - **视觉 Lab（VisionLab）**：面向开发与调试的实时视觉检测面板，集成 YOLO11 三模型（鱼影 / 树木 / 花朵）实时检测开关，以及力气条、疾跑/跳跃状态、场景识别、钓鱼落点环与收集品弹窗 OCR 追踪等基础检测器。
 
@@ -127,6 +127,7 @@
   ```
 - **方式二（手动下载并放置）**：前往 [Releases 页面](https://github.com/Sonder9999/better-petit-planet/releases) 下载对应附件并放入本地相对路径：
   - `ch_PP-OCRv3_rec_infer.onnx` 与 `ch_PP-OCRv3_det_infer.onnx`（或解压 `ocr-models.zip`） -> 放入 `BetterPetitPlanet/Assets/Models/Ocr/`
+  - `yolo-models.zip`（含 `fishing_v1.onnx` / `tree_v2.onnx` / `flower_v2.onnx`） -> 解压至 `BetterPetitPlanet/Assets/Models/Yolo/`
   - `songs.zip` -> 解压至 `data/songs/`
   - `music-skins.zip` -> 解压至 `data/music-skins/`
 
@@ -150,8 +151,8 @@
 - [X] **MIDI 曲谱解析与通用曲谱目录**：已支持 `.mid` 自动移调、主旋律简化（Skyline）及 `common/` 通用目录路由。
 - [ ] **引入 YOLO 目标检测模型**（基于 DirectML ONNX 推理引擎，替代易受反光与复杂背景干扰的传统视觉检测）：
   - [X] **鱼影检测（`fishing_v1`）**：已基本完成并接入自动钓鱼模块（6 类目标识别）。
-  - [X] **树木检测（`tree_v1`）**：已初步可用并接入独立 Beta 页面（识别精度与泛化能力仍需继续提高）。
-  - [X] **花朵检测（`flower_v1`）**：已初步可用并接入独立 Beta 页面（识别精度与密集花田场景仍需继续提高）。
+  - [X] **树木检测（`tree_v2`）**：已升级至 v2 模型并接入独立 Beta 页面（5 类识别，持续迭代泛化能力）。
+  - [X] **花朵检测（`flower_v2`）**：已升级至 v2 模型并接入独立 Beta 页面（4 类识别，持续优化密集花田场景）。
   - [ ] **昆虫检测**：待采集样本、标注训练并接入捉虫模块。
   - [ ] **赶海检测**：待采集海滩/潮间带样本、标注训练并接入赶海模块。
 - [ ] **百科图鉴与实用查询工具**：

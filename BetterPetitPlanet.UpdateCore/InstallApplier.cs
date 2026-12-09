@@ -37,7 +37,10 @@ public sealed class InstallApplier
         "data/logs/",
         "data/diagnostics/",
         "data/cache/",
-        "data/map_scanner/"
+        "data/map_scanner/",
+        "data/mihoyo_cookies.json",
+        "data/act.mihoyo.com_cookies.json",
+        "data/market_best_cache.json"
     ];
 
     private static readonly JsonSerializerOptions JsonOptions = new()
