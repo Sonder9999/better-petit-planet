@@ -27,6 +27,7 @@ public sealed class LiveTreeFlowerFarmService : ITreeFlowerFarmService, IDisposa
     private readonly GameProcessDetector _processDetector;
     private readonly YoloModelManager _yoloModels;
     private readonly ILogger<LiveTreeFlowerFarmService> _logger;
+    private readonly AutomationSceneCoordinator? _sceneCoordinator;
     private readonly SemaphoreSlim _lifecycleLock = new(1, 1);
     private readonly object _stateLock = new();
 
@@ -128,12 +129,15 @@ public sealed class LiveTreeFlowerFarmService : ITreeFlowerFarmService, IDisposa
     public LiveTreeFlowerFarmService(
         GameProcessDetector processDetector,
         YoloModelManager yoloModels,
-        ILogger<LiveTreeFlowerFarmService> logger)
+        ILogger<LiveTreeFlowerFarmService> logger,
+        AutomationSceneCoordinator? sceneCoordinator = null)
     {
         _processDetector = processDetector;
         _yoloModels = yoloModels;
         _logger = logger;
+        _sceneCoordinator = sceneCoordinator;
         _previewSnapshot = BuildIdlePreview();
+        _sceneCoordinator?.RegisterScene(Descriptor.ModuleId, this);
     }
 
     public VisionPreviewSnapshot GetPreviewSnapshot()
@@ -146,6 +150,20 @@ public sealed class LiveTreeFlowerFarmService : ITreeFlowerFarmService, IDisposa
     {
         if (Volatile.Read(ref _closing) != 0)
             return "程序正在退出，无法启动树木与花田感知。";
+
+        if (_isRunning)
+            return StatusText;
+
+        if (_sceneCoordinator is not null)
+        {
+            var (ok, error) = await _sceneCoordinator.PrepareSceneStartAsync(Descriptor.ModuleId, this, cancellationToken).ConfigureAwait(false);
+            if (!ok)
+            {
+                _statusText = error;
+                NotifyStateChanged();
+                return _statusText;
+            }
+        }
 
         await _lifecycleLock.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
@@ -200,6 +218,7 @@ public sealed class LiveTreeFlowerFarmService : ITreeFlowerFarmService, IDisposa
         finally
         {
             _lifecycleLock.Release();
+            _sceneCoordinator?.NotifySceneStopped(Descriptor.ModuleId);
         }
     }
 
