@@ -7,7 +7,7 @@
     <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
         <StackPanel Margin="{StaticResource PagePadding}">
             <controls:BetaBannerBar Message="{Binding StatusMessage}"
-                                    ContractHint="树木实时检测画框预览" />
+                                    ContractHint="tree_v2 感知 · 寻路底座 · Tab 轮盘 · 摇果砍树全链路" />
 
             <Grid>
                 <Grid.ColumnDefinitions>
@@ -19,16 +19,33 @@
                 <StackPanel Grid.Column="0">
                     <Border Style="{StaticResource PetitCardStyle}" Margin="0,0,0,12">
                         <StackPanel>
-                            <TextBlock Style="{StaticResource PetitSectionTitleStyle}" Text="树木感知" />
-                            <TextBlock Margin="0,3,0,12"
+                            <TextBlock Style="{StaticResource PetitSectionTitleStyle}" Text="自动砍树 / 摇果" />
+                            <TextBlock Margin="0,3,0,10"
                                        Style="{StaticResource PetitSubtitleStyle}"
-                                       Text="实时框选画面中可交互树木" />
+                                       Text="支持纯预览或结合小地图寻路与 Tab 工具轮盘全自动执行" />
+
+                            <TextBlock Style="{StaticResource PetitMutedLabelStyle}" Text="运行模式" Margin="0,0,0,4" />
+                            <ComboBox Margin="0,0,0,10"
+                                      ItemsSource="{Binding ModeOptions}"
+                                      DisplayMemberPath="Label"
+                                      SelectedValuePath="Key"
+                                      SelectedValue="{Binding ExecutionMode, Mode=TwoWay}" />
+
+                            <ui:ToggleSwitch Margin="0,0,0,6"
+                                             Content="砍树前先空手摇果"
+                                             IsChecked="{Binding ShakeBeforeChop, Mode=TwoWay}" />
+                            <ui:ToggleSwitch Margin="0,0,0,6"
+                                             Content="砍完后周边自动拾取 (F)"
+                                             IsChecked="{Binding EnablePickupSweep, Mode=TwoWay}" />
+                            <ui:ToggleSwitch Margin="0,0,0,12"
+                                             Content="体力不足按 Z 吃食物"
+                                             IsChecked="{Binding AutoEatEnabled, Mode=TwoWay}" />
 
                             <UniformGrid Columns="2" Margin="0,0,0,8">
                                 <ui:Button Margin="0,0,6,0"
                                            HorizontalAlignment="Stretch"
                                            Command="{Binding StartPreviewCommand}"
-                                           Content="启动预览"
+                                           Content="启动"
                                            Style="{StaticResource PetitPrimaryPillButtonStyle}" />
                                 <ui:Button Margin="6,0,0,0"
                                            HorizontalAlignment="Stretch"
@@ -38,25 +55,53 @@
                                            Background="{DynamicResource PetitAccentCoralBrush}"
                                            Foreground="#FFFDF6"
                                            Command="{Binding StopPreviewCommand}"
-                                           Content="停止预览" />
+                                           Content="停止" />
                             </UniformGrid>
 
-                            <ui:Button HorizontalAlignment="Stretch"
-                                       Command="{Binding CaptureSnapshotCommand}"
-                                       Content="截图留档"
-                                       Style="{StaticResource PetitSecondaryPillButtonStyle}" />
+                            <UniformGrid Columns="2">
+                                <ui:Button Margin="0,0,4,0"
+                                           HorizontalAlignment="Stretch"
+                                           Command="{Binding CaptureSnapshotCommand}"
+                                           Content="截图留档"
+                                           Style="{StaticResource PetitSecondaryPillButtonStyle}" />
+                                <ui:Button Margin="4,0,0,0"
+                                           HorizontalAlignment="Stretch"
+                                           Command="{Binding ResetDailyProgressCommand}"
+                                           Content="重置今日进度"
+                                           Style="{StaticResource PetitSecondaryPillButtonStyle}" />
+                            </UniformGrid>
                         </StackPanel>
                     </Border>
 
                     <Border Style="{StaticResource PetitCardStyle}">
                         <StackPanel>
-                            <TextBlock Style="{StaticResource PetitMutedLabelStyle}" Text="检测树木" />
-                            <TextBlock Margin="0,4,0,0"
-                                       FontSize="18"
-                                       FontWeight="Bold"
-                                       Foreground="{DynamicResource PetitAccentGreenBrush}">
-                                <Run Text="{Binding DetectedTreeCount, Mode=OneWay}" /><Run Text=" 棵" />
-                            </TextBlock>
+                            <Grid Margin="0,0,0,8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0">
+                                    <TextBlock Style="{StaticResource PetitMutedLabelStyle}" Text="视野可砍树木" />
+                                    <TextBlock Margin="0,4,0,0"
+                                               FontSize="18"
+                                               FontWeight="Bold"
+                                               Foreground="{DynamicResource PetitAccentGreenBrush}">
+                                        <Run Text="{Binding DetectedTreeCount, Mode=OneWay}" /><Run Text=" 棵" />
+                                    </TextBlock>
+                                </StackPanel>
+                                <StackPanel Grid.Column="1">
+                                    <TextBlock Style="{StaticResource PetitMutedLabelStyle}" Text="今日路线进度" />
+                                    <TextBlock Margin="0,4,0,0"
+                                               FontSize="18"
+                                               FontWeight="Bold"
+                                               Text="{Binding ProgressText, Mode=OneWay}" />
+                                </StackPanel>
+                            </Grid>
+                            <TextBlock Style="{StaticResource PetitMutedLabelStyle}" Text="当前阶段" />
+                            <TextBlock Margin="0,2,0,0"
+                                       FontSize="13"
+                                       FontWeight="SemiBold"
+                                       Text="{Binding StageText, Mode=OneWay}" />
                         </StackPanel>
                     </Border>
                 </StackPanel>

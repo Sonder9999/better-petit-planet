@@ -177,6 +177,8 @@ public sealed class WeightedNavigationGrid
 
     public void ClearBlockedEdges() => _blockedEdges.Clear();
 
+    public int BlockedEdgeCount => _blockedEdges.Count;
+
     public bool IsEdgeBlocked(GridCell from, GridCell to) => _blockedEdges.Contains(new DirectedEdge(from, to));
 
     public bool CanTraverse(

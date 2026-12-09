@@ -139,13 +139,21 @@ public interface IBugCatchingService : IBetaModuleService, IVisionPreviewProvide
     Task<string> TriggerSemiAutoSwingAsync(CancellationToken cancellationToken = default);
 }
 
-// 8. 自动砍树 (tree_v1 YOLO 树木感知)
+// 8. 自动砍树 (tree_v2 YOLO 树木感知 + 寻路底座 + 通用 Tab 工具轮盘 + 摇果砍树全链路)
 public interface IAutoTreeService : IBetaModuleService, IVisionPreviewProvider
 {
     string ModelBadge { get; }
+    string ExecutionMode { get; set; } // "PreviewOnly" | "ChopAndShake" | "ChopOnly" | "ShakeOnly"
+    bool ShakeBeforeChop { get; set; }
+    bool EnablePickupSweep { get; set; }
+    bool AutoEatEnabled { get; set; }
+    string StageText { get; }
     int DetectedTreeCount { get; }
+    int CompletedTreeCount { get; }
+    int TotalTargetCount { get; }
     double AvgFrameLatencyMs { get; }
     Task Completion { get; }
+    Task<string> ResetDailyProgressAsync(CancellationToken cancellationToken = default);
     void RequestStop(long deadlineMs);
 }
 

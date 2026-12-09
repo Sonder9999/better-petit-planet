@@ -13,8 +13,18 @@ public sealed class AppConfig
     public RhythmGameConfig RhythmGame { get; set; } = new();
     public MapScannerConfig MapScanner { get; set; } = new();
     public MinimapNavigationConfig MinimapNavigation { get; set; } = new();
+    public AutoTreeConfig AutoTree { get; set; } = new();
     public AutoFishingConfig AutoFishing { get; set; } = new();
     public MarketConfig Market { get; set; } = new();
+}
+
+public sealed class AutoTreeConfig
+{
+    public string ExecutionMode { get; set; } = "PreviewOnly";
+    public bool ShakeBeforeChop { get; set; } = true;
+    public bool EnablePickupSweep { get; set; } = true;
+    public bool AutoEatEnabled { get; set; } = true;
+    public int AutoEatDelayMs { get; set; } = 3000;
 }
 
 public sealed class MinimapNavigationConfig

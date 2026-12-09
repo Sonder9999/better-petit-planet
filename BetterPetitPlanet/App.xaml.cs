@@ -250,6 +250,7 @@ public partial class App : Application
 
             // Beta Services (RhythmGame & MapScanner integrated; remaining modules reserved as stubs)
             services.AddSingleton<YoloModelManager>();
+            services.AddSingleton<ToolWheelService>();
             services.AddSingleton<IRhythmGameService, RhythmGameService>();
             services.AddSingleton<IMapScannerService, MapScannerService>();
             services.AddSingleton<IModelingPreviewService, StubModelingPreviewService>();

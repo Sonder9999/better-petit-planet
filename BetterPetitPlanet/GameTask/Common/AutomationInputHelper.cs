@@ -71,6 +71,69 @@ public static class AutomationInputHelper
         return true;
     }
 
+    public static bool TryMoveMouseRelative(
+        GameProcessDetector processDetector,
+        int dx,
+        int dy,
+        int steps = 1,
+        int stepDelayMs = 8)
+    {
+        if (!processDetector.IsGameForeground())
+            return false;
+
+        int clampedSteps = Math.Clamp(steps, 1, 24);
+        int sentX = 0;
+        int sentY = 0;
+        for (int i = 1; i <= clampedSteps; i++)
+        {
+            if (!processDetector.IsGameForeground())
+                return false;
+
+            int targetX = (int)Math.Round(dx * (i / (double)clampedSteps));
+            int targetY = (int)Math.Round(dy * (i / (double)clampedSteps));
+            int stepDx = targetX - sentX;
+            int stepDy = targetY - sentY;
+            sentX = targetX;
+            sentY = targetY;
+
+            if (stepDx != 0 || stepDy != 0)
+            {
+                var input = new User32.INPUT
+                {
+                    type = User32.INPUTTYPE.INPUT_MOUSE,
+                    mi = new User32.MOUSEINPUT
+                    {
+                        dx = stepDx,
+                        dy = stepDy,
+                        dwFlags = User32.MOUSEEVENTF.MOUSEEVENTF_MOVE
+                    }
+                };
+                User32.SendInput(1, [input], Marshal.SizeOf<User32.INPUT>());
+            }
+
+            if (i < clampedSteps && stepDelayMs > 0)
+                Thread.Sleep(stepDelayMs);
+        }
+
+        return true;
+    }
+
+    public static bool TryMoveMouseClient(
+        GameProcessDetector processDetector,
+        IntPtr hwnd,
+        int clientX,
+        int clientY)
+    {
+        if (hwnd == IntPtr.Zero || !processDetector.IsGameForeground())
+            return false;
+
+        var pt = new POINT(clientX, clientY);
+        if (!User32.ClientToScreen(hwnd, ref pt))
+            return false;
+
+        return User32.SetCursorPos(pt.X, pt.Y);
+    }
+
     private static void SendMouseFlag(User32.MOUSEEVENTF flag)
     {
         var input = new User32.INPUT
