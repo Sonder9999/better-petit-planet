@@ -105,6 +105,57 @@ public enum FishingAssistStage
     Retracting
 }
 
+public enum FishingPatrolMode
+{
+    FixedSpot = 0,
+    CoastlinePatrol = 1,
+    WhiteLinePatrol = 2
+}
+
+public enum FishingPatrolDirection
+{
+    Auto = 0,
+    Left = 1,
+    Right = 2
+}
+
+public enum PatrolMoveAction
+{
+    Stop = 0,
+    MoveForward,
+    TurnLeft,
+    TurnRight,
+    SidestepInland,
+    TurnAround180,
+    SearchSpin,
+    SafeStopTimeout
+}
+
+public enum FishingCatchRarity
+{
+    Normal = 0,
+    Purple,
+    Gold,
+    Radiant
+}
+
+public sealed record FishingCatchStats(
+    int Total = 0,
+    int Normal = 0,
+    int Purple = 0,
+    int Gold = 0,
+    int Radiant = 0,
+    int SkippedBubbles = 0);
+
+public interface IAutoFishingPatrolService
+{
+    FishingPatrolMode PatrolMode { get; set; }
+    FishingPatrolDirection PatrolDirection { get; set; }
+    string PatrolStatusText { get; }
+    string CatchStatsSummaryText { get; }
+    FishingCatchStats CatchStats { get; }
+}
+
 public sealed record CurrentToolResult(
     FishingToolType Tool = FishingToolType.Unknown,
     double Confidence = 0.0,
@@ -198,6 +249,23 @@ public sealed record FishingControlOptions
     public double UnreachableRadiusNorm { get; init; } = 0.09;
     public bool AutoHookOnBiteEnabled { get; init; } = true;
     public bool EnableLineRegionLock { get; init; } = true;
+
+    // Time-based target sighting window (low-FPS robust)
+    public bool UseTimeBasedSighting { get; init; } = false;
+    public int SightingWindowMs { get; init; } = 1000;
+    public int SightingMinSpanMs { get; init; } = 400;
+    public int SightingMinHitSamples { get; init; } = 2;
+    public double SightingMinHitRate { get; init; } = 0.50;
+    public double SightingMaxSpread1080p { get; init; } = 150.0;
+    public int PatrolPauseWindowMs { get; init; } = 500;
+
+    // Drag-float brief shadow loss grace & 1.5x arrival fallback
+    public int DragShadowLossGraceMs { get; init; } = 1500;
+    public double ArrivalDistanceThresholdNorm { get; init; } = 0.045;
+
+    // Patrol mode configuration (foreground-only)
+    public FishingPatrolMode PatrolMode { get; init; } = FishingPatrolMode.FixedSpot;
+    public FishingPatrolDirection PatrolDirection { get; init; } = FishingPatrolDirection.Auto;
 }
 
 public abstract record FishingActionCommand;
@@ -206,6 +274,7 @@ public sealed record FishingMouseClickCommand(int HoldMs = 45) : FishingActionCo
 public sealed record FishingMouseMoveNormalizedCommand(double NormX, double NormY) : FishingActionCommand;
 public sealed record FishingMouseMoveRelativeCommand(int Dx, int Dy) : FishingActionCommand;
 public sealed record FishingKeyTapCommand(string KeyName, int HoldMs = 45) : FishingActionCommand;
+public sealed record FishingKeyHoldCommand(string KeyName, bool Pressed) : FishingActionCommand;
 public sealed record FishingSetIntervalCommand(int IntervalMs) : FishingActionCommand;
 
 public sealed record FishingFrameObservation(

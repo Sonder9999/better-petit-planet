@@ -36,6 +36,7 @@ public sealed class FishingReelAssistEngine
 
     private FishingControlOptions _options;
     private readonly FishingTensionController _tensionController;
+    private readonly FishingSightingWindow _sightingWindow = new();
 
     private FishingAssistStage _stage = FishingAssistStage.Idle;
     private long _stageEnteredMs;
@@ -78,12 +79,17 @@ public sealed class FishingReelAssistEngine
     private double _pendingTargetDist;
     private int _edgeStallStreak;
     private long? _lastRetractClickMs;
+    private long? _dragShadowLostSinceMs;
+    private FishingPoint2f? _lastKnownAimShadowNorm;
+    private FishingPoint2f? _lastKnownAimRingNorm;
+    private bool _shouldPausePatrol;
     private readonly List<(double NormX, double NormY, long ExpireMs)> _unreachableTargets = new();
 
     public FishingReelAssistEngine(FishingControlOptions? options = null)
     {
         _options = options ?? new FishingControlOptions();
         _tensionController = new FishingTensionController(_options);
+        _sightingWindow.ConfigureFrom(_options);
     }
 
     public FishingControlOptions Options
@@ -93,6 +99,7 @@ public sealed class FishingReelAssistEngine
         {
             _options = value ?? new FishingControlOptions();
             _tensionController.Options = _options;
+            _sightingWindow.ConfigureFrom(_options);
         }
     }
 
@@ -100,6 +107,7 @@ public sealed class FishingReelAssistEngine
     public TensionPhase TensionPhase => _tensionController.Phase;
     public bool IsHoldingReel => _tensionController.IsHolding;
     public bool IsHoldingAim => _leftHeldByAim;
+    public bool ShouldPausePatrol => _shouldPausePatrol;
     public int CompletedRounds => _completedRounds;
 
     public IReadOnlyList<FishingActionCommand> Reset()
@@ -125,6 +133,8 @@ public sealed class FishingReelAssistEngine
         _biteConsumed = false;
         _waitingFromAutoCast = false;
         _shadowConfirmStreak = 0;
+        _shouldPausePatrol = false;
+        _sightingWindow.Reset();
         ResetAimTracking();
         _lastCastEndedMs = null;
         _lastYawAdjustMs = null;
@@ -341,6 +351,8 @@ public sealed class FishingReelAssistEngine
             if (obs.IsManualInputBusy)
             {
                 _shadowConfirmStreak = 0;
+                _shouldPausePatrol = false;
+                _sightingWindow.Reset();
                 _idleYawAttempts = 0;
                 return;
             }
@@ -348,18 +360,41 @@ public sealed class FishingReelAssistEngine
             if (_lastCastEndedMs is { } lastEnded && (nowMs - lastEnded) < _options.CastCooldownMs)
             {
                 _shadowConfirmStreak = 0;
+                _shouldPausePatrol = false;
+                _sightingWindow.Reset();
                 return;
             }
 
             var targetPt = SelectTargetShadow(obs, nowMs);
-            if (_options.RequireShadowBeforeCast)
+            if (_options.UseTimeBasedSighting)
+            {
+                FishingPoint2f? targetNorm = targetPt is { } rawPt
+                    ? new FishingPoint2f((float)ToNormX(rawPt.X, obs.FrameWidth), (float)ToNormY(rawPt.Y, obs.FrameHeight))
+                    : null;
+                _sightingWindow.Record(nowMs, targetNorm);
+                var sighting = _sightingWindow.Evaluate(nowMs);
+                _shouldPausePatrol = sighting.ShouldPausePatrol;
+
+                if (_options.RequireShadowBeforeCast && !sighting.IsConfirmed)
+                    return;
+
+                if (targetPt is null && sighting.ConsensusNorm is { } consensus)
+                {
+                    targetPt = new FishingPoint2f(
+                        consensus.X * Math.Max(1, obs.FrameWidth),
+                        consensus.Y * Math.Max(1, obs.FrameHeight));
+                }
+            }
+            else if (_options.RequireShadowBeforeCast)
             {
                 if (targetPt is null)
                 {
                     _shadowConfirmStreak = 0;
+                    _shouldPausePatrol = false;
                     return;
                 }
 
+                _shouldPausePatrol = true;
                 _shadowConfirmStreak++;
                 if (_shadowConfirmStreak < Math.Max(1, _options.ShadowConfirmFrames))
                     return;
@@ -387,6 +422,8 @@ public sealed class FishingReelAssistEngine
             }
 
             _shadowConfirmStreak = 0;
+            _shouldPausePatrol = false;
+            _sightingWindow.Reset();
             ResetAimTracking();
             _idleYawAttempts = 0;
             if (targetPt is { } lockedPt)
@@ -394,6 +431,7 @@ public sealed class FishingReelAssistEngine
                 _lockedTargetNorm = new FishingPoint2f(
                     (float)ToNormX(lockedPt.X, obs.FrameWidth),
                     (float)ToNormY(lockedPt.Y, obs.FrameHeight));
+                _lastKnownAimShadowNorm = _lockedTargetNorm;
             }
             EnterStage(FishingAssistStage.Aiming, nowMs, cmds);
             PressAimHold(cmds);
@@ -525,6 +563,56 @@ public sealed class FishingReelAssistEngine
             _lastOutOfRangeMs = nowMs;
 
             bool hasRingCenter = obs.AimRing.NormalizedCenter.X > 0f || obs.AimRing.NormalizedCenter.Y > 0f;
+            if (hasRingCenter)
+                _lastKnownAimRingNorm = obs.AimRing.NormalizedCenter;
+
+            // Drag-float brief shadow loss grace (1500ms) & 1.5x arrival fallback:
+            // If fish shadow disappears momentarily due to water splash/occlusion while dragging the bobber,
+            // grant DragShadowLossGraceMs; if still lost on timeout, release into WaitingBite when bobber is
+            // within 1.5x ArrivalDistanceThresholdNorm of last known shadow, otherwise abort cleanly.
+            bool hasLiveShadow = obs.SafeShadow.SafeCandidates.Count > 0 || obs.SafeShadow.Center is not null;
+            if (hasLiveShadow)
+            {
+                _dragShadowLostSinceMs = null;
+            }
+            else if ((_lastKnownAimShadowNorm ?? _lockedTargetNorm) is { } lastShadow)
+            {
+                _dragShadowLostSinceMs ??= nowMs;
+                long lostMs = nowMs - _dragShadowLostSinceMs.Value;
+                if (lostMs >= _options.DragShadowLossGraceMs)
+                {
+                    var bobberPos = hasRingCenter ? obs.AimRing.NormalizedCenter : _lastKnownAimRingNorm;
+                    if (bobberPos is { } bp)
+                    {
+                        double dx = bp.X - lastShadow.X;
+                        double dy = bp.Y - lastShadow.Y;
+                        double dist = Math.Sqrt(dx * dx + dy * dy);
+                        if (dist <= _options.ArrivalDistanceThresholdNorm * 1.5)
+                        {
+                            _biteConsumed = false;
+                            if (_options.CastFlightGraceMs <= 0)
+                            {
+                                EnterStage(FishingAssistStage.WaitingBite, nowMs, cmds);
+                                SetInterval(FastIntervalMs, cmds);
+                            }
+                            else
+                            {
+                                EnterStage(FishingAssistStage.Casting, nowMs, cmds);
+                                SetInterval(NormalIntervalMs, cmds);
+                            }
+                            return;
+                        }
+                    }
+
+                    _lastCastEndedMs = nowMs;
+                    AbortAimingCleanly(obs, nowMs, cmds, blacklistTarget: true);
+                    return;
+                }
+
+                // Inside shadow-loss grace window: hold bobber steady and wait for shadow re-appearance.
+                return;
+            }
+
             if (hasRingCenter && UpdateCalibrationAndCheckEdgeStall(obs.AimRing.NormalizedCenter))
             {
                 _lastCastEndedMs = nowMs;
@@ -544,31 +632,34 @@ public sealed class FishingReelAssistEngine
             {
                 var ringCenter = obs.AimRing.NormalizedCenter;
                 var targetNorm = TrackAimTargetNorm(obs, nowMs, ringCenter);
-                if (targetNorm is { } tn &&
-                    (_lastAimDragMs is null || (nowMs - _lastAimDragMs.Value) >= AimDragCooldownMs))
+                if (targetNorm is { } tn)
                 {
-                    // Apply a small bounded predictive lead for moving fish shadows.
-                    double leadNx = Math.Clamp(_targetVelNx * 0.30, -0.04, 0.04);
-                    double leadNy = Math.Clamp(_targetVelNy * 0.30, -0.03, 0.03);
-                    double aimNx = Math.Clamp(tn.X + leadNx, 0.05, 0.95);
-                    double aimNy = Math.Clamp(tn.Y + leadNy, 0.10, 0.85);
-
-                    double errNx = aimNx - ringCenter.X;
-                    double errNy = aimNy - ringCenter.Y;
-                    double dist = Math.Sqrt(errNx * errNx + errNy * errNy);
-
-                    if (Math.Abs(errNx) > 0.014 || Math.Abs(errNy) > 0.014)
+                    _lastKnownAimShadowNorm = tn;
+                    if (_lastAimDragMs is null || (nowMs - _lastAimDragMs.Value) >= AimDragCooldownMs)
                     {
-                        int dx = Math.Clamp((int)Math.Round(errNx * _steerScaleX), -AimDragMaxDx, AimDragMaxDx);
-                        int dy = Math.Clamp((int)Math.Round(errNy * _steerScaleY), -AimDragMaxDy, AimDragMaxDy);
-                        if (dx != 0 || dy != 0)
+                        // Apply a small bounded predictive lead for moving fish shadows.
+                        double leadNx = Math.Clamp(_targetVelNx * 0.30, -0.04, 0.04);
+                        double leadNy = Math.Clamp(_targetVelNy * 0.30, -0.03, 0.03);
+                        double aimNx = Math.Clamp(tn.X + leadNx, 0.05, 0.95);
+                        double aimNy = Math.Clamp(tn.Y + leadNy, 0.10, 0.85);
+
+                        double errNx = aimNx - ringCenter.X;
+                        double errNy = aimNy - ringCenter.Y;
+                        double dist = Math.Sqrt(errNx * errNx + errNy * errNy);
+
+                        if (Math.Abs(errNx) > 0.014 || Math.Abs(errNy) > 0.014)
                         {
-                            _prevRingNorm = ringCenter;
-                            _pendingMoveDx = dx;
-                            _pendingMoveDy = dy;
-                            _pendingTargetDist = dist;
-                            cmds.Add(new FishingMouseMoveRelativeCommand(dx, dy));
-                            _lastAimDragMs = nowMs;
+                            int dx = Math.Clamp((int)Math.Round(errNx * _steerScaleX), -AimDragMaxDx, AimDragMaxDx);
+                            int dy = Math.Clamp((int)Math.Round(errNy * _steerScaleY), -AimDragMaxDy, AimDragMaxDy);
+                            if (dx != 0 || dy != 0)
+                            {
+                                _prevRingNorm = ringCenter;
+                                _pendingMoveDx = dx;
+                                _pendingMoveDy = dy;
+                                _pendingTargetDist = dist;
+                                cmds.Add(new FishingMouseMoveRelativeCommand(dx, dy));
+                                _lastAimDragMs = nowMs;
+                            }
                         }
                     }
                 }
@@ -981,6 +1072,9 @@ public sealed class FishingReelAssistEngine
         _pendingMoveDy = 0;
         _pendingTargetDist = 0.0;
         _edgeStallStreak = 0;
+        _dragShadowLostSinceMs = null;
+        _lastKnownAimShadowNorm = null;
+        _lastKnownAimRingNorm = null;
     }
 
     private FishingPoint2f? SelectTargetShadow(FishingFrameObservation obs, long nowMs)
