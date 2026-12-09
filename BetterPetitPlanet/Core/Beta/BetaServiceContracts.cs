@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using BetterPetitPlanet.GameTask.MapScanner;
+using BetterPetitPlanet.GameTask.Navigation;
 using BetterPetitPlanet.GameTask.RhythmGame;
 
 namespace BetterPetitPlanet.Core.Beta;
@@ -52,17 +53,37 @@ public interface IModelingPreviewService : IBetaModuleService
     Task<string> ExportPetitMakerJsonAsync(CancellationToken cancellationToken = default);
 }
 
-// 4. 圆形小地图与分层寻路 (T06 预留)
+// 4. 小地图与分层寻路底座 (M 地图锚定 + 纯运动学位姿融合 + 分层加权 A* / 分区 TSP)
 public interface IMinimapNavigationService : IBetaModuleService
 {
     bool MinimapOverlayEnabled { get; set; }
     bool LayeredAStarEnabled { get; set; }
     int MinimapSizePx { get; set; }
     int MinimapOpacityPercent { get; set; }
+    bool IsEditMode { get; set; }
+    bool IsOverviewMode { get; set; }
+    bool IsWindowedMode { get; set; }
+    bool AllowScreenCapture { get; set; }
+    string LoadedMapName { get; }
+    string PoseSummaryText { get; }
     int FishingSpotsCount { get; }
     int BeachZonesCount { get; }
     int TreesAndOresCount { get; }
     int FarmAndFlowerTilesCount { get; }
+    MinimapRenderSnapshot CurrentSnapshot { get; }
+    WeightedNavigationGrid? ActiveGrid { get; }
+    PoseEstimator2D? ActivePoseEstimator { get; }
+    MotionCalibrationProfile CalibrationProfile { get; }
+    Task Completion { get; }
+    Task<string> ReloadLatestMapAsync(CancellationToken cancellationToken = default);
+    Task<string> PlanRouteAsync(CancellationToken cancellationToken = default);
+    Task<string> SaveMinimapScreenshotAsync(CancellationToken cancellationToken = default);
+    void TogglePoiExcluded(string poiId);
+    void ExcludePoisInMapRect(double x1, double y1, double x2, double y2);
+    void ClearExcludedPois();
+    void UpdatePoseFromExternal(PlayerPose2D pose);
+    void UpdateActiveRoute(IReadOnlyList<NavWaypoint> waypoints, IReadOnlyList<IslandPoi>? pois = null);
+    void RequestStop(long deadlineMs);
 }
 
 // 5. 自动钓鱼 (petit_fishing)

@@ -71,10 +71,31 @@ public sealed class StubMinimapNavigationService : BetaModuleStubBase, IMinimapN
     public bool LayeredAStarEnabled { get; set; } = true;
     public int MinimapSizePx { get; set; } = 220;
     public int MinimapOpacityPercent { get; set; } = 85;
+    public bool IsEditMode { get; set; }
+    public bool IsOverviewMode { get; set; }
+    public bool IsWindowedMode { get; set; }
+    public bool AllowScreenCapture { get; set; }
+    public string LoadedMapName => "未加载";
+    public string PoseSummaryText => "待机";
     public int FishingSpotsCount => 12;
     public int BeachZonesCount => 4;
     public int TreesAndOresCount => 28;
     public int FarmAndFlowerTilesCount => 75;
+    public GameTask.Navigation.MinimapRenderSnapshot CurrentSnapshot { get; } = new(
+        0, null, 0, 0, null, Array.Empty<GameTask.Navigation.NavWaypoint>(), Array.Empty<GameTask.Navigation.IslandPoi>(), 0, 0, false, false, "待机");
+    public GameTask.Navigation.WeightedNavigationGrid? ActiveGrid => null;
+    public GameTask.Navigation.PoseEstimator2D? ActivePoseEstimator => null;
+    public GameTask.Navigation.MotionCalibrationProfile CalibrationProfile { get; } = new();
+    public Task Completion => Task.CompletedTask;
+    public Task<string> ReloadLatestMapAsync(CancellationToken cancellationToken = default) => Task.FromResult("未实现");
+    public Task<string> PlanRouteAsync(CancellationToken cancellationToken = default) => Task.FromResult("未实现");
+    public Task<string> SaveMinimapScreenshotAsync(CancellationToken cancellationToken = default) => Task.FromResult("未实现");
+    public void TogglePoiExcluded(string poiId) { }
+    public void ExcludePoisInMapRect(double x1, double y1, double x2, double y2) { }
+    public void ClearExcludedPois() { }
+    public void UpdatePoseFromExternal(GameTask.Navigation.PlayerPose2D pose) { }
+    public void UpdateActiveRoute(IReadOnlyList<GameTask.Navigation.NavWaypoint> waypoints, IReadOnlyList<GameTask.Navigation.IslandPoi>? pois = null) { }
+    public void RequestStop(long deadlineMs) { }
 }
 
 public sealed class StubAutoFishingService : BetaModuleStubBase, IAutoFishingService

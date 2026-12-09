@@ -12,8 +12,28 @@ public sealed class AppConfig
     public HotkeyConfig Hotkey { get; set; } = new();
     public RhythmGameConfig RhythmGame { get; set; } = new();
     public MapScannerConfig MapScanner { get; set; } = new();
+    public MinimapNavigationConfig MinimapNavigation { get; set; } = new();
     public AutoFishingConfig AutoFishing { get; set; } = new();
     public MarketConfig Market { get; set; } = new();
+}
+
+public sealed class MinimapNavigationConfig
+{
+    public bool OverlayEnabled { get; set; } = false;
+    public bool LayeredAStarEnabled { get; set; } = true;
+    public int SizePx { get; set; } = 240;
+    public int OpacityPercent { get; set; } = 88;
+    public bool IsOverviewMode { get; set; } = false;
+    public bool IsWindowedMode { get; set; } = false;
+    public bool AllowScreenCapture { get; set; } = false;
+    public double WindowLeft { get; set; } = double.NaN;
+    public double WindowTop { get; set; } = double.NaN;
+    public List<string> ExcludedPoiIds { get; set; } = [];
+    public double WalkSpeedMps { get; set; } = 3.2;
+    public double SprintBurstSpeedMps { get; set; } = 4.6;
+    public double SprintCruiseSpeedMps { get; set; } = 3.85;
+    public double SlowWalkSpeedMps { get; set; } = 1.75;
+    public double DegPerPx { get; set; } = 0.14;
 }
 
 public sealed class AutoFishingConfig

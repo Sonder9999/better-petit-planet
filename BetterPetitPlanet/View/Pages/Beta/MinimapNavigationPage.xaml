@@ -13,36 +13,45 @@
                                Foreground="{DynamicResource TextFillColorPrimaryBrush}"
                                Text="小地图与分层寻路" />
                     <Border Margin="10,0,0,0" Padding="7,2" VerticalAlignment="Center"
-                            Background="{DynamicResource BppPurpleTintBrush}" CornerRadius="4">
+                            Background="{DynamicResource BppGreenTintBrush}" CornerRadius="4">
                         <TextBlock FontSize="11" FontWeight="SemiBold"
-                                   Foreground="{DynamicResource BppPurpleBrush}" Text="T06 预留界面" />
+                                   Foreground="{DynamicResource BppGreenBrush}" Text="导航底座已接入" />
                     </Border>
                 </StackPanel>
                 <TextBlock Margin="0,4,0,0" FontSize="12"
                            Foreground="{DynamicResource TextFillColorSecondaryBrush}"
-                           Text="定位与分层寻路导航底座" />
+                           Text="复用平面 M 地图与 BTID/NVDB 地形栅格 · 纯运动学位姿融合 · 分层加权 A* / 分区 TSP" />
             </StackPanel>
 
             <controls:BetaBannerBar Message="{Binding StatusMessage}"
-                                    ContractHint="预留接口：IMinimapNavigationService（T06 规划：M 地图锚定 + 3D 航位推算融合定位 + 3 层高程分层 A*）"
-                                    StatusBadge="UI 预留" />
+                                    ContractHint="{Binding PoseSummaryText}"
+                                    StatusBadge="{Binding LoadedMapName}" />
 
             <Border Style="{StaticResource BppCardStyle}" Margin="0,0,0,14">
                 <StackPanel>
-                    <TextBlock FontSize="15" FontWeight="SemiBold" Text="小地图浮层与分层寻路" />
-                    <TextBlock Margin="0,3,0,14" FontSize="12"
-                               Foreground="{DynamicResource TextFillColorTertiaryBrush}"
-                               Text="地图锚定与三层高程寻路" />
+                    <DockPanel Margin="0,0,0,12">
+                        <StackPanel DockPanel.Dock="Left">
+                            <TextBlock FontSize="15" FontWeight="SemiBold" Text="小地图浮层与窗口控制" />
+                            <TextBlock Margin="0,3,0,0" FontSize="12"
+                                       Foreground="{DynamicResource TextFillColorTertiaryBrush}"
+                                       Text="支持透明悬浮穿透 ↔ 独立窗口、编辑态拖拽/单点排除/右键框选与防抓屏切换" />
+                        </StackPanel>
+                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                            <ui:Button Margin="0,0,8,0" Content="加载最新地图" Command="{Binding ReloadLatestMapCommand}" />
+                            <ui:Button Margin="0,0,8,0" Content="规划 TSP 路径" Command="{Binding PlanRouteCommand}" />
+                            <ui:Button Content="保存截图" Command="{Binding SaveScreenshotCommand}" />
+                        </StackPanel>
+                    </DockPanel>
 
-                    <Grid Margin="0,8">
+                    <Grid Margin="0,6">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
                         <StackPanel>
-                            <TextBlock FontSize="13.5" FontWeight="Medium" Text="开启游戏内圆形小地图悬浮窗" />
+                            <TextBlock FontSize="13.5" FontWeight="Medium" Text="开启小地图悬浮窗" />
                             <TextBlock Margin="0,2,0,0" FontSize="12" Foreground="{DynamicResource TextFillColorTertiaryBrush}"
-                                       Text="实时叠加朝向与目标航线" />
+                                       Text="实时渲染底图、玩家位置朝向（未知时不画误导箭头）与规划航线" />
                         </StackPanel>
                         <ui:ToggleSwitch Grid.Column="1" VerticalAlignment="Center"
                                          IsChecked="{Binding MinimapOverlayEnabled, Mode=TwoWay}" />
@@ -50,15 +59,79 @@
 
                     <Separator Margin="0,6" />
 
-                    <Grid Margin="0,8">
+                    <Grid Margin="0,6">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
                         <StackPanel>
-                            <TextBlock FontSize="13.5" FontWeight="Medium" Text="跨河跳跃与悬崖分层 A* 寻路" />
+                            <TextBlock FontSize="13.5" FontWeight="Medium" Text="编辑态（关闭鼠标穿透）" />
                             <TextBlock Margin="0,2,0,0" FontSize="12" Foreground="{DynamicResource TextFillColorTertiaryBrush}"
-                                       Text="支持跨河跳跃与高程坡道规划" />
+                                       Text="开启后可左键拖动窗体、滚轮调大小、点击 POI 排除/恢复、右键拖框批量排除" />
+                        </StackPanel>
+                        <ui:ToggleSwitch Grid.Column="1" VerticalAlignment="Center"
+                                         IsChecked="{Binding IsEditMode, Mode=TwoWay}" />
+                    </Grid>
+
+                    <Separator Margin="0,6" />
+
+                    <Grid Margin="0,6">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel>
+                            <TextBlock FontSize="13.5" FontWeight="Medium" Text="全岛总览视图（关闭则为局部跟随）" />
+                            <TextBlock Margin="0,2,0,0" FontSize="12" Foreground="{DynamicResource TextFillColorTertiaryBrush}"
+                                       Text="正北朝上：总览全局路径或跟随玩家局部放大" />
+                        </StackPanel>
+                        <ui:ToggleSwitch Grid.Column="1" VerticalAlignment="Center"
+                                         IsChecked="{Binding IsOverviewMode, Mode=TwoWay}" />
+                    </Grid>
+
+                    <Separator Margin="0,6" />
+
+                    <Grid Margin="0,6">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel>
+                            <TextBlock FontSize="13.5" FontWeight="Medium" Text="独立窗口模式（关闭则为透明置顶 HUD）" />
+                            <TextBlock Margin="0,2,0,0" FontSize="12" Foreground="{DynamicResource TextFillColorTertiaryBrush}"
+                                       Text="带原生标题栏、显示在任务栏且可自由调整窗口尺寸，适合双屏使用" />
+                        </StackPanel>
+                        <ui:ToggleSwitch Grid.Column="1" VerticalAlignment="Center"
+                                         IsChecked="{Binding IsWindowedMode, Mode=TwoWay}" />
+                    </Grid>
+
+                    <Separator Margin="0,6" />
+
+                    <Grid Margin="0,6">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel>
+                            <TextBlock FontSize="13.5" FontWeight="Medium" Text="允许被系统/OBS 截屏（默认防抓屏）" />
+                            <TextBlock Margin="0,2,0,0" FontSize="12" Foreground="{DynamicResource TextFillColorTertiaryBrush}"
+                                       Text="关闭时启用 WDA_EXCLUDEFROMCAPTURE，避免悬浮小地图污染自动化的 WGC 视觉截屏" />
+                        </StackPanel>
+                        <ui:ToggleSwitch Grid.Column="1" VerticalAlignment="Center"
+                                         IsChecked="{Binding AllowScreenCapture, Mode=TwoWay}" />
+                    </Grid>
+
+                    <Separator Margin="0,6" />
+
+                    <Grid Margin="0,6">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel>
+                            <TextBlock FontSize="13.5" FontWeight="Medium" Text="跨河跳跃与 1 层悬崖分层 A* 寻路" />
+                            <TextBlock Margin="0,2,0,0" FontSize="12" Foreground="{DynamicResource TextFillColorTertiaryBrush}"
+                                       Text="支持 1 层矮崖/窄河跳跃与保跳跃点路径简化，自动阻断陡崖与深海" />
                         </StackPanel>
                         <ui:ToggleSwitch Grid.Column="1" VerticalAlignment="Center"
                                          IsChecked="{Binding LayeredAStarEnabled, Mode=TwoWay}" />
@@ -66,7 +139,7 @@
 
                     <Separator Margin="0,6" />
 
-                    <Grid Margin="0,8">
+                    <Grid Margin="0,6">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="Auto" />
@@ -74,7 +147,7 @@
                         <StackPanel>
                             <TextBlock FontSize="13.5" FontWeight="Medium" Text="小地图尺寸 (px) 与透明度 (%)" />
                             <TextBlock Margin="0,2,0,0" FontSize="12" Foreground="{DynamicResource TextFillColorTertiaryBrush}"
-                                       Text="支持鼠标穿透与热键开关" />
+                                       Text="尺寸范围 140~720 px，透明度 25~100%" />
                         </StackPanel>
                         <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
                             <ui:TextBox Width="90" Margin="0,0,8,0" Text="{Binding MinimapSizePx, Mode=TwoWay}" />
@@ -86,10 +159,16 @@
 
             <Border Style="{StaticResource BppCardStyle}">
                 <StackPanel>
-                    <TextBlock FontSize="15" FontWeight="SemiBold" Text="全岛 POI 航点数据库联动 (预留)" />
-                    <TextBlock Margin="0,3,0,14" FontSize="12"
-                               Foreground="{DynamicResource TextFillColorTertiaryBrush}"
-                               Text="供日常自动化模块调用" />
+                    <DockPanel Margin="0,0,0,12">
+                        <StackPanel DockPanel.Dock="Left">
+                            <TextBlock FontSize="15" FontWeight="SemiBold" Text="全岛 POI 点位联动" />
+                            <TextBlock Margin="0,3,0,0" FontSize="12"
+                                       Foreground="{DynamicResource TextFillColorTertiaryBrush}"
+                                       Text="供自动砍树、赶海、捉虫与日常编排统一读写" />
+                        </StackPanel>
+                        <ui:Button DockPanel.Dock="Right" HorizontalAlignment="Right" VerticalAlignment="Center"
+                                   Content="清空排除标记" Command="{Binding ClearExcludedPoisCommand}" />
+                    </DockPanel>
                     <UniformGrid Columns="4">
                         <Border Margin="0,0,8,0" Padding="14" Background="{DynamicResource BppSurfaceElevatedBrush}" CornerRadius="8">
                             <StackPanel>
@@ -109,10 +188,10 @@
                         </Border>
                         <Border Margin="4,0" Padding="14" Background="{DynamicResource BppSurfaceElevatedBrush}" CornerRadius="8">
                             <StackPanel>
-                                <TextBlock FontSize="12" Foreground="{DynamicResource TextFillColorTertiaryBrush}" Text="果树与矿点" />
+                                <TextBlock FontSize="12" Foreground="{DynamicResource TextFillColorTertiaryBrush}" Text="树木与矿点" />
                                 <TextBlock Margin="0,6,0,2" FontSize="22" FontWeight="Bold" Foreground="{DynamicResource BppGreenBrush}"
                                            Text="{Binding TreesAndOresCount, StringFormat={}{0} 处}" />
-                                <TextBlock FontSize="11" Foreground="{DynamicResource TextFillColorTertiaryBrush}" Text="含已砍去重标记" />
+                                <TextBlock FontSize="11" Foreground="{DynamicResource TextFillColorTertiaryBrush}" Text="含排除与已砍标记" />
                             </StackPanel>
                         </Border>
                         <Border Margin="8,0,0,0" Padding="14" Background="{DynamicResource BppSurfaceElevatedBrush}" CornerRadius="8">
@@ -120,7 +199,7 @@
                                 <TextBlock FontSize="12" Foreground="{DynamicResource TextFillColorTertiaryBrush}" Text="农田与花田" />
                                 <TextBlock Margin="0,6,0,2" FontSize="22" FontWeight="Bold" Foreground="{DynamicResource BppPurpleBrush}"
                                            Text="{Binding FarmAndFlowerTilesCount, StringFormat={}{0} 格}" />
-                                <TextBlock FontSize="11" Foreground="{DynamicResource TextFillColorTertiaryBrush}" Text="35 农田 + 40 雏菊" />
+                                <TextBlock FontSize="11" Foreground="{DynamicResource TextFillColorTertiaryBrush}" Text="按连通区巡回" />
                             </StackPanel>
                         </Border>
                     </UniformGrid>
