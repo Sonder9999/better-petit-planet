@@ -76,34 +76,51 @@ public sealed class FishingPerceptionPipeline : IDisposable
 
         var currentTool = CurrentToolDetector.Detect(bgr);
         var toolWheel = ToolWheelDetector.Detect(bgr, matchSlots: matchWheelSlots);
-        var bite = BiteDetector.Detect(
-            bgr,
-            isWheelOpen: toolWheel.IsOpen,
-            tabVisible: currentTool.TabVisible,
-            sharedHsv: sharedHsv);
-        var tension = TensionDetector.Detect(
-            bgr,
-            nowMs: nowMs,
-            regionTracker: LineRegionTracker,
-            sharedHsv: sharedHsv);
-        bool isActivelyReeling = tension.IsReelIconPresent && !currentTool.TabVisible;
-        if (isActivelyReeling)
+        bool isNonFishingTool = CurrentToolDetector.IsNonFishingTool(currentTool.Tool);
+
+        var bite = isNonFishingTool
+            ? new BiteResult()
+            : BiteDetector.Detect(
+                bgr,
+                isWheelOpen: toolWheel.IsOpen,
+                tabVisible: currentTool.TabVisible,
+                sharedHsv: sharedHsv);
+
+        // Only detect fishing line & reel icon when NOT holding a non-fishing tool,
+        // NOT standing with Tab badge visible, and NOT inside the tool wheel.
+        bool canDetectTension = !toolWheel.IsOpen && !currentTool.TabVisible && !isNonFishingTool;
+        TensionResult tension;
+        bool isActivelyReeling = false;
+        if (canDetectTension)
         {
-            var motion = FishMotionTracker.Update(bgr, nowMs, tension.Level, tension.PrimaryLine);
-            tension = tension with
+            tension = TensionDetector.Detect(
+                bgr,
+                nowMs: nowMs,
+                regionTracker: LineRegionTracker,
+                sharedHsv: sharedHsv);
+            bool hasLine = tension.PrimaryLine is not null && tension.Level != TensionLevel.None;
+            isActivelyReeling = tension.IsReelIconPresent;
+            if (isActivelyReeling)
             {
-                FishVel1080PerSec = motion.Vel1080PerSec,
-                IsFishStalled = motion.IsStalled,
-                HasLineEvidence = tension.PrimaryLine is not null && tension.Level != TensionLevel.None
-            };
+                var motion = FishMotionTracker.Update(bgr, nowMs, tension.Level, tension.PrimaryLine);
+                tension = tension with
+                {
+                    FishVel1080PerSec = motion.Vel1080PerSec,
+                    IsFishStalled = motion.IsStalled,
+                    HasLineEvidence = hasLine
+                };
+            }
+            else
+            {
+                FishMotionTracker.Reset();
+                tension = tension with { HasLineEvidence = hasLine };
+            }
         }
         else
         {
             FishMotionTracker.Reset();
-            tension = tension with
-            {
-                HasLineEvidence = tension.PrimaryLine is not null && tension.Level != TensionLevel.None
-            };
+            LineRegionTracker?.Reset();
+            tension = new TensionResult();
         }
 
         ShadowResult shadow;

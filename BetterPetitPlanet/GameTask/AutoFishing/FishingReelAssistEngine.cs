@@ -5,13 +5,15 @@ using System.Linq;
 namespace BetterPetitPlanet.GameTask.AutoFishing;
 
 /// <summary>
-/// Deterministic state machine for Part 1 (Rod detection + Auto-Equip + Bite Hook + Normal/Fast Reeling).
-/// Driven purely by FishingFrameObservation and timestamp so it runs identically in live capture and video tests.
+/// Deterministic state machine for fishing assist (Tool guard + Bite Hook + Reeling tension control).
+/// Hardened so non-fishing tools (e.g. BeachClamp) or stray UI icons can never hijack mouse control.
 /// </summary>
 public sealed class FishingReelAssistEngine
 {
     private const int NormalIntervalMs = 33;
     private const int FastIntervalMs = 8;
+    private const int UnhookedReelingConfirmFrames = 2;
+    private const int NoLineAbortMs = 1500;
 
     private FishingControlOptions _options;
     private readonly FishingTensionController _tensionController;
@@ -23,6 +25,9 @@ public sealed class FishingReelAssistEngine
     private long? _lastTabTapMs;
     private long? _hookSentMs;
     private long? _reelIconAbsentSinceMs;
+    private long? _noLineSinceMs;
+    private int _reelingConfirmStreak;
+    private FishingToolType _lastKnownTool = FishingToolType.Unknown;
     private bool _biteConsumed;
     private int _currentIntervalMs = NormalIntervalMs;
 
@@ -62,6 +67,9 @@ public sealed class FishingReelAssistEngine
         _lastTabTapMs = null;
         _hookSentMs = null;
         _reelIconAbsentSinceMs = null;
+        _noLineSinceMs = null;
+        _reelingConfirmStreak = 0;
+        _lastKnownTool = FishingToolType.Unknown;
         _biteConsumed = false;
         return cmds;
     }
@@ -71,23 +79,88 @@ public sealed class FishingReelAssistEngine
         var cmds = new List<FishingActionCommand>();
         long nowMs = obs.TimestampMs;
 
-        // Universal fast-path: if side-view reeling icon is active (Tab badge is hidden during reeling),
-        // immediately enter Reeling from Idle / WaitingBite / Hooking!
+        // Track last explicitly recognized tool (FishingRod vs BeachClamp/BugNet/Axe/etc.)
+        if (obs.CurrentTool.Tool != FishingToolType.Unknown)
+        {
+            _lastKnownTool = obs.CurrentTool.Tool;
+        }
+
+        // Hard guard #1: if a non-fishing tool (e.g. BeachClamp / BugNet / Axe / Hands) is detected,
+        // immediately abort any fishing stage and release mouse input.
+        if (CurrentToolDetector.IsNonFishingTool(obs.CurrentTool.Tool))
+        {
+            _reelingConfirmStreak = 0;
+            _reelIconAbsentSinceMs = null;
+            _noLineSinceMs = null;
+            _biteConsumed = false;
+            if (_stage != FishingAssistStage.Idle && _stage != FishingAssistStage.EquippingRod)
+            {
+                EnterStage(FishingAssistStage.Idle, nowMs, cmds);
+                SetInterval(NormalIntervalMs, cmds);
+            }
+            if (_stage == FishingAssistStage.EquippingRod)
+            {
+                StepEquippingRod(obs, nowMs, cmds);
+            }
+            return cmds;
+        }
+
+        // Hard guard #2: if the Tab tool wheel is open during WaitingBite/Hooking/Reeling,
+        // immediately release mouse and return to Idle.
+        if (obs.ToolWheel.IsOpen && _stage is FishingAssistStage.WaitingBite or FishingAssistStage.Hooking or FishingAssistStage.Reeling)
+        {
+            _reelingConfirmStreak = 0;
+            _reelIconAbsentSinceMs = null;
+            _noLineSinceMs = null;
+            _biteConsumed = false;
+            EnterStage(FishingAssistStage.Idle, nowMs, cmds);
+            SetInterval(NormalIntervalMs, cmds);
+            return cmds;
+        }
+
+        // Guarded entry into Reeling:
+        // - From Hooking (just detected a real bite and hooked): 1 frame of ReelIcon is sufficient.
+        // - From Idle / WaitingBite / Settling: require BOTH ReelIcon AND real fishing line evidence
+        //   for 2 consecutive frames so non-fishing HUD icons can never trigger Reeling.
         if (_stage != FishingAssistStage.Reeling &&
             !obs.ToolWheel.IsOpen &&
             !obs.CurrentTool.TabVisible &&
             obs.Tension.IsReelIconPresent)
         {
-            EnterStage(FishingAssistStage.Reeling, nowMs, cmds);
-            SetInterval(FastIntervalMs, cmds);
-            _reelIconAbsentSinceMs = null;
-            cmds.AddRange(_tensionController.Step(
-                obs.Tension.Level,
-                nowMs,
-                obs.Tension.IsFishStalled,
-                obs.Tension.FishVel1080PerSec,
-                obs.Tension.HasLineEvidence));
-            return cmds;
+            bool cameFromHook = _stage == FishingAssistStage.Hooking;
+            if (cameFromHook)
+            {
+                _reelingConfirmStreak = UnhookedReelingConfirmFrames;
+            }
+            else if (obs.Tension.HasLineEvidence)
+            {
+                _reelingConfirmStreak++;
+            }
+            else
+            {
+                _reelingConfirmStreak = 0;
+            }
+
+            if (_reelingConfirmStreak >= UnhookedReelingConfirmFrames)
+            {
+                _reelingConfirmStreak = 0;
+                _lastKnownTool = FishingToolType.FishingRod;
+                EnterStage(FishingAssistStage.Reeling, nowMs, cmds);
+                SetInterval(FastIntervalMs, cmds);
+                _reelIconAbsentSinceMs = null;
+                _noLineSinceMs = obs.Tension.HasLineEvidence ? null : nowMs;
+                cmds.AddRange(_tensionController.Step(
+                    obs.Tension.Level,
+                    nowMs,
+                    obs.Tension.IsFishStalled,
+                    obs.Tension.FishVel1080PerSec,
+                    obs.Tension.HasLineEvidence));
+                return cmds;
+            }
+        }
+        else if (_stage != FishingAssistStage.Reeling)
+        {
+            _reelingConfirmStreak = 0;
         }
 
         switch (_stage)
@@ -124,7 +197,6 @@ public sealed class FishingReelAssistEngine
     {
         SetInterval(NormalIntervalMs, cmds);
 
-        // If user opened Tab tool wheel manually or auto-equip is needed
         if (obs.ToolWheel.IsOpen)
         {
             if (_options.AutoEquipRodEnabled)
@@ -135,9 +207,14 @@ public sealed class FishingReelAssistEngine
             return;
         }
 
-        // Bobber is already in water (tab badge hidden) -> monitor bite at 8ms!
+        // Bobber is in water (Tab badge hidden) -> only monitor bite if last known tool is NOT a non-fishing tool
         if (!obs.CurrentTool.TabVisible)
         {
+            if (CurrentToolDetector.IsNonFishingTool(_lastKnownTool))
+            {
+                return;
+            }
+
             _emptyHandStreak = 0;
             if (obs.Bite.IsBiting && _options.AutoHookOnBiteEnabled)
             {
@@ -218,7 +295,7 @@ public sealed class FishingReelAssistEngine
 
     private void StepWaitingBite(FishingFrameObservation obs, long nowMs, List<FishingActionCommand> cmds)
     {
-        if (obs.CurrentTool.TabVisible)
+        if (obs.CurrentTool.TabVisible || CurrentToolDetector.IsNonFishingTool(_lastKnownTool))
         {
             EnterStage(FishingAssistStage.Idle, nowMs, cmds);
             SetInterval(NormalIntervalMs, cmds);
@@ -236,7 +313,6 @@ public sealed class FishingReelAssistEngine
 
     private void StepHooking(FishingFrameObservation obs, long nowMs, List<FishingActionCommand> cmds)
     {
-        // Note: Reeling entry is handled by the universal fast-path at the top of Step().
         if (obs.CurrentTool.TabVisible)
         {
             _completedRounds++;
@@ -248,7 +324,6 @@ public sealed class FishingReelAssistEngine
         long refMs = _hookSentMs ?? _stageEnteredMs;
         if ((nowMs - refMs) >= 1600)
         {
-            // Small fish catch animation (no side-view reeling) -> settle
             EnterStage(FishingAssistStage.Settling, nowMs, cmds);
             SetInterval(NormalIntervalMs, cmds);
         }
@@ -260,17 +335,23 @@ public sealed class FishingReelAssistEngine
         bool timedOut = (nowMs - _stageEnteredMs) >= _options.ReelingTimeoutMs;
 
         if (iconGone)
-        {
             _reelIconAbsentSinceMs ??= nowMs;
-        }
         else
-        {
             _reelIconAbsentSinceMs = null;
-        }
+
+        if (!obs.Tension.HasLineEvidence)
+            _noLineSinceMs ??= nowMs;
+        else
+            _noLineSinceMs = null;
+
+        bool noLineAbort = !_tensionController.InStartupHold(nowMs) &&
+                           _noLineSinceMs is { } noLineStart &&
+                           (nowMs - noLineStart) >= NoLineAbortMs;
 
         bool finished =
             timedOut ||
             obs.CurrentTool.TabVisible ||
+            noLineAbort ||
             (!_tensionController.InStartupHold(nowMs) &&
              _reelIconAbsentSinceMs is { } absentSince &&
              (nowMs - absentSince) >= 500);
@@ -278,7 +359,9 @@ public sealed class FishingReelAssistEngine
         if (finished)
         {
             cmds.AddRange(_tensionController.Reset());
-            _completedRounds++;
+            if (!noLineAbort)
+                _completedRounds++;
+            _noLineSinceMs = null;
             EnterStage(FishingAssistStage.Settling, nowMs, cmds);
             SetInterval(NormalIntervalMs, cmds);
             return;

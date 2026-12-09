@@ -135,6 +135,67 @@ public sealed class AutoFishingReelingVideoTest(ITestOutputHelper output)
         }
     }
 
+    [Fact]
+    public void ReelAssistEngine_NonFishingToolAndSpuriousIcon_NeverHijackMouse()
+    {
+        var engine = new FishingReelAssistEngine(new FishingControlOptions
+        {
+            Algorithm = FishingReelAlgorithm.YellowPreempt,
+            StartupHoldMs = 350
+        });
+
+        // 1. Holding BeachClamp (even with TabVisible=false & spurious IsReelIconPresent=true): must emit ZERO mouse commands
+        var beachObs = new FishingFrameObservation(
+            TimestampMs: 100,
+            FrameWidth: 1920,
+            FrameHeight: 1080,
+            CurrentTool: new CurrentToolResult(FishingToolType.BeachClamp, 0.85, TabVisible: false),
+            ToolWheel: new ToolWheelResult(),
+            Bite: new BiteResult(IsBiting: true),
+            Tension: new TensionResult(TensionLevel.WhiteSafe, IsReelIconPresent: true, HasLineEvidence: false));
+        var cmds1 = engine.Step(beachObs);
+        Assert.Equal(FishingAssistStage.Idle, engine.Stage);
+        Assert.Empty(cmds1.OfType<FishingMouseButtonCommand>());
+        Assert.Empty(cmds1.OfType<FishingMouseClickCommand>());
+        Assert.False(engine.IsHoldingReel);
+
+        // 2. Unknown tool with spurious IsReelIconPresent=true but NO fishing line: must NOT enter Reeling
+        var spuriousObs = new FishingFrameObservation(
+            TimestampMs: 200,
+            FrameWidth: 1920,
+            FrameHeight: 1080,
+            CurrentTool: new CurrentToolResult(FishingToolType.Unknown, 0.0, TabVisible: false),
+            ToolWheel: new ToolWheelResult(),
+            Bite: new BiteResult(),
+            Tension: new TensionResult(TensionLevel.None, IsReelIconPresent: true, HasLineEvidence: false));
+        var cmds2 = engine.Step(spuriousObs);
+        Assert.NotEqual(FishingAssistStage.Reeling, engine.Stage);
+        Assert.Empty(cmds2.OfType<FishingMouseButtonCommand>());
+        Assert.False(engine.IsHoldingReel);
+
+        // 3. Real reeling (IsReelIconPresent=true AND HasLineEvidence=true for 2 consecutive frames) enters Reeling cleanly
+        var realReel1 = new FishingFrameObservation(
+            TimestampMs: 300,
+            FrameWidth: 1920,
+            FrameHeight: 1080,
+            CurrentTool: new CurrentToolResult(FishingToolType.Unknown, 0.0, TabVisible: false),
+            ToolWheel: new ToolWheelResult(),
+            Bite: new BiteResult(),
+            Tension: new TensionResult(TensionLevel.WhiteSafe, IsReelIconPresent: true, HasLineEvidence: true));
+        engine.Step(realReel1);
+        var cmds3 = engine.Step(realReel1 with { TimestampMs = 316 });
+        Assert.Equal(FishingAssistStage.Reeling, engine.Stage);
+        Assert.True(engine.IsHoldingReel);
+        Assert.Contains(cmds3.OfType<FishingMouseButtonCommand>(), c => c.Pressed);
+
+        // 4. If line disappears for >=1500ms after startup hold, engine aborts Reeling and releases mouse
+        engine.Step(spuriousObs with { TimestampMs = 800 });
+        var cmdsAbort = engine.Step(spuriousObs with { TimestampMs = 2400 });
+        Assert.NotEqual(FishingAssistStage.Reeling, engine.Stage);
+        Assert.False(engine.IsHoldingReel);
+        Assert.Contains(cmdsAbort.OfType<FishingMouseButtonCommand>(), c => !c.Pressed);
+    }
+
     [LocalAssetFact(TestAssetKeys.FishingAssetsRoot, TestAssetKeys.FishingLabVideosRoot)]
     [Trait("Category", "VideoReplay")]
     public void Video_RodAndToolWheelDetection_MatchesFishingRodAcrossVideos()
