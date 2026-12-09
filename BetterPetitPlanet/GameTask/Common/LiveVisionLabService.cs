@@ -43,7 +43,6 @@ public sealed class LiveVisionLabService : IVisionLabService, IDisposable
         ["jump"] = true,
         ["scene"] = true,
         ["collectible"] = true,
-        ["aim_ring"] = true,
         ["multiplayer"] = false,
         ["yolo_fishing"] = false,
         ["yolo_tree"] = false,
@@ -78,7 +77,7 @@ public sealed class LiveVisionLabService : IVisionLabService, IDisposable
     public bool IsRunning => _isRunning;
     public string StatusText => Volatile.Read(ref _statusText);
     public Task Completion => Volatile.Read(ref _completion);
-    public string RegressionSummaryText => "基础 10 模块 + 3 YOLO 模型";
+    public string RegressionSummaryText => "基础 9 模块 + 3 YOLO 模型";
     public string AvgFrameLatencyText => Volatile.Read(ref _avgFrameLatencyText);
 
     public bool ShowRoiOverlay
@@ -120,7 +119,6 @@ public sealed class LiveVisionLabService : IVisionLabService, IDisposable
                 new("jump", "L2 导航", "黄色 Space 跳跃提示", "监测 Tab 上方跨河/翻越跳跃提示图标", _moduleEnabled["jump"], "jump"),
                 new("scene", "L1 守护", "场景与新品种弹窗检测", "区分世界态 / 轮盘 / 对话或新品种弹窗 / 菜单", _moduleEnabled["scene"], "scene_hud"),
                 new("collectible", "L1 底座", "收集物入账弹窗与 OCR", "检测左侧入账弹窗并异步识别收集物中文名与计数", _moduleEnabled["collectible"], "collectible_roi"),
-                new("aim_ring", "L1 钓鱼", "钓鱼落点环（实线 / 虚线）与位置", "识别抛竿落点实线锁定 vs 虚线超距并标注圆环坐标（滤夜雪）", _moduleEnabled["aim_ring"], "fishing_aim_ring"),
                 new("multiplayer", "L1 底座", "联机状态横幅检测", "识别左上角联机横幅供防误判门控", _moduleEnabled["multiplayer"], "multiplayer")
             };
 
@@ -364,12 +362,6 @@ public sealed class LiveVisionLabService : IVisionLabService, IDisposable
                 string itemTag = string.IsNullOrEmpty(lastItem)
                     ? ""
                     : $" | 入账:{lastItem}(共{_collectibleTracker.TotalCount})";
-                string aimTag = result.AimRing.State switch
-                {
-                    AimRingState.SolidLocked => $" | 落点:实线({result.AimRing.NormalizedCenter.X:F2},{result.AimRing.NormalizedCenter.Y:F2})",
-                    AimRingState.DashedNotLocked => $" | 落点:虚线({result.AimRing.NormalizedCenter.X:F2},{result.AimRing.NormalizedCenter.Y:F2})",
-                    _ => ""
-                };
                 string yoloTag = activeYoloKinds.Count == 0
                     ? ""
                     : yoloSummaryParts.Count > 0
@@ -382,16 +374,15 @@ public sealed class LiveVisionLabService : IVisionLabService, IDisposable
                                $" | 场景:{CommonPerceptionPipeline.FormatSceneShort(result.Scene.State)} | " +
                                $"力气:{(result.Stamina.IsNoFoodToast ? "无食物!" : result.Stamina.IsPouchEmptyIcon ? "归零(0)!" : "正常")} | " +
                                $"疾跑:{(result.Sprint.IsSprintHighlighted ? "开" : "关")} | " +
-                               $"跳跃:{(result.Jump.CanJump ? "可跳" : "无")}{aimTag}{itemTag}{yoloTag}";
+                               $"跳跃:{(result.Jump.CanJump ? "可跳" : "无")}{itemTag}{yoloTag}";
 
                 string yoloAscii = yoloAsciiParts.Count > 0 ? $" YOLO={string.Join(";", yoloAsciiParts)}" : "";
                 string asciiStatus = $"Tool={result.Tool.Tool} Pin={result.HighlightPin.PinType}({result.HighlightPin.Confidence:F2}) " +
-                                     $"AimRing={result.AimRing.State}({result.AimRing.NormalizedCenter.X:F2},{result.AimRing.NormalizedCenter.Y:F2}) " +
                                      $"Scene={result.Scene.State} StaminaZero={result.Stamina.IsPouchEmptyIcon} NoFood={result.Stamina.IsNoFoodToast} " +
                                      $"Sprint={result.Sprint.IsSprintHighlighted} Jump={result.Jump.CanJump}{yoloAscii} {emaMs:F1}ms";
 
                 // Log only on meaningful state transitions so review logs stay crisp and readable
-                string sig = $"{result.Tool.Tool}|{result.ToolWheel.IsOpen}|{result.HighlightPin.PinType}|{result.AimRing.State}|" +
+                string sig = $"{result.Tool.Tool}|{result.ToolWheel.IsOpen}|{result.HighlightPin.PinType}|" +
                              $"{result.Stamina.IsPouchEmptyIcon}|{result.Stamina.IsNoFoodToast}|" +
                              $"{result.Sprint.IsSprintHighlighted}|{result.Jump.CanJump}|{result.Scene.State}|{result.Multiplayer.IsMultiplayerActive}|{yoloAscii}";
                 if (sig != lastLogSignature)
@@ -399,13 +390,10 @@ public sealed class LiveVisionLabService : IVisionLabService, IDisposable
                     lastLogSignature = sig;
                     _logger.LogInformation(
                         "[VisionLab] 状态变化 | Tool={Tool}({ToolConf:P0},Tab={Tab}) Wheel={Wheel} Pin={Pin}({PinConf:P0}) " +
-                        "AimRing={AimRing}({AimX:F2},{AimY:F2},arc={ArcPx},dash={DashCnt}) " +
                         "StaminaZero={Zero}({RedPx}px) NoFood={NoFood}({NoFoodScore:P0}) Sprint={Sprint}({SprintPx}px) Jump={Jump}({JumpPx}px) Scene={Scene} MP={Mp} YoloBoxes={YoloCnt}{YoloInfo}",
                         result.Tool.Tool, result.Tool.Confidence, result.Tool.TabVisible,
                         result.ToolWheel.IsOpen,
                         result.HighlightPin.PinType, result.HighlightPin.Confidence,
-                        result.AimRing.State, result.AimRing.NormalizedCenter.X, result.AimRing.NormalizedCenter.Y,
-                        result.AimRing.SolidArcArea1080p, result.AimRing.DashedSegmentCount,
                         result.Stamina.IsPouchEmptyIcon, result.Stamina.RedZeroPixels1080p,
                         result.Stamina.IsNoFoodToast, result.Stamina.NoFoodMatchScore,
                         result.Sprint.IsSprintHighlighted, result.Sprint.YellowHaloPixels1080p,
@@ -468,7 +456,6 @@ public sealed class LiveVisionLabService : IVisionLabService, IDisposable
             if (_moduleEnabled["jump"]) m |= CommonPerceptionMask.Jump;
             if (_moduleEnabled["scene"]) m |= CommonPerceptionMask.Scene;
             if (_moduleEnabled["collectible"]) m |= CommonPerceptionMask.CollectiblePopup;
-            if (_moduleEnabled["aim_ring"]) m |= CommonPerceptionMask.FishingAimRing;
             if (_moduleEnabled["multiplayer"]) m |= CommonPerceptionMask.Multiplayer;
             return m;
         }
