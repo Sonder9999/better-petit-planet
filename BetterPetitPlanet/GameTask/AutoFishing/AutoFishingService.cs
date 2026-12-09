@@ -381,6 +381,7 @@ public sealed class AutoFishingService : IAutoFishingService, IDisposable
             using var pipeline = new FishingPerceptionPipeline(
                 enableLineRegionLock: _enableLineRegionLock,
                 yoloModels: _yoloModels);
+            using var inputMonitor = new PlayerInputActivityMonitor();
             var engine = new FishingReelAssistEngine(BuildCurrentOptions());
 
             var clock = Stopwatch.StartNew();
@@ -390,8 +391,8 @@ public sealed class AutoFishingService : IAutoFishingService, IDisposable
             FishingAssistStage lastLoggedStage = engine.Stage;
 
             _logger.LogInformation(
-                "[AutoFishing] 启动自动钓鱼循环 | Mode={Mode} AutoCast={AutoCast} AutoHook={AutoHook} Shadow={Shadow}",
-                _fishingMode, _autoCastEnabled, _autoHookOnBiteEnabled, _enableShadowDetection);
+                "[AutoFishing] 启动自动钓鱼循环 | Mode={Mode} AutoCast={AutoCast} AutoHook={AutoHook} Shadow={Shadow} InputHook={InputHook}",
+                _fishingMode, _autoCastEnabled, _autoHookOnBiteEnabled, _enableShadowDetection, inputMonitor.IsHookActive);
 
             while (!ct.IsCancellationRequested)
             {
@@ -429,8 +430,8 @@ public sealed class AutoFishingService : IAutoFishingService, IDisposable
                     continue;
                 }
 
-                // Sync live config changes (e.g. user toggles Normal <-> FastBeta or shadow filter while running)
-                engine.Options = BuildCurrentOptions();
+                var currentOpts = BuildCurrentOptions();
+                engine.Options = currentOpts;
                 pipeline.ShadowDetector.PreferGolden = _targetShadowFilter != "五条小鱼群优先";
                 pipeline.PreferFiveSchool = _targetShadowFilter == "五条小鱼群优先";
 
@@ -442,23 +443,31 @@ public sealed class AutoFishingService : IAutoFishingService, IDisposable
                     continue;
                 }
 
+                bool manualBusy = inputMonitor.IsManualControlBusy(currentOpts.ManualMoveSettleMs, currentOpts.ManualMouseSettleMs);
+                bool manualMoveHeld = inputMonitor.IsMovementKeyHeldNow();
+
                 var obs = pipeline.Analyze(
                     frame,
                     frameStartMs,
                     detectShadow: _enableShadowDetection || _autoCastEnabled,
-                    detectAimRing: engine.Stage == FishingAssistStage.Aiming);
+                    detectAimRing: engine.Stage is FishingAssistStage.Aiming or FishingAssistStage.Cancelling) with
+                {
+                    IsManualInputBusy = manualBusy,
+                    IsManualMoveHeld = manualMoveHeld
+                };
                 var cmds = engine.Step(obs);
 
                 if (engine.Stage != lastLoggedStage)
                 {
                     _logger.LogInformation(
-                        "[AutoFishing] 阶段切换: {From} -> {To} | Tool={Tool}(Tab={Tab}) Shadows={Shadows} AimRing={AimRing} Bite={Bite} Tension={Tension}",
+                        "[AutoFishing] 阶段切换: {From} -> {To} | Tool={Tool}(Tab={Tab}) Shadows={Shadows} AimRing={AimRing} ManualBusy={ManualBusy} Bite={Bite} Tension={Tension}",
                         lastLoggedStage,
                         engine.Stage,
                         obs.CurrentTool.Tool,
                         obs.CurrentTool.TabVisible,
                         obs.SafeShadow.SafeCandidates.Count,
                         obs.AimRing.State,
+                        obs.IsManualInputBusy,
                         obs.Bite.IsBiting,
                         obs.Tension.Level);
                     lastLoggedStage = engine.Stage;
@@ -523,7 +532,9 @@ public sealed class AutoFishingService : IAutoFishingService, IDisposable
         _avgFrameLatencyMs = latencyMs;
         _caughtCount = engine.CompletedRounds;
         _detectedToolText = FormatToolName(obs.CurrentTool);
-        _stateMachineStage = FormatStage(engine.Stage);
+        _stateMachineStage = (engine.Stage == FishingAssistStage.Idle && obs.IsManualInputBusy && _autoCastEnabled)
+            ? "待机 · 玩家操作中已让权"
+            : FormatStage(engine.Stage);
         _tensionStatusText = FormatTensionStatus(obs.Tension, engine);
 
         var shadow = obs.SafeShadow;
@@ -602,12 +613,19 @@ public sealed class AutoFishingService : IAutoFishingService, IDisposable
         {
             var rb = obs.AimRing.RingBox;
             bool isSolid = obs.AimRing.State == AimRingState.SolidLocked;
+            bool isInvalid = obs.AimRing.State == AimRingState.InvalidTerrain;
+            string ringLabel = isSolid
+                ? "实线落点圈 · 可甩竿"
+                : isInvalid
+                    ? "红圈无效区 · 取消抛竿"
+                    : "虚线落点圈 · 瞄准中";
+            string ringColor = isSolid ? "#22C55E" : isInvalid ? "#EF4444" : "#F97316";
             boxes.Add(new VisionOverlayBox(
                 "aim-ring",
-                isSolid ? "实线落点圈 · 可甩竿" : "虚线落点圈 · 瞄准中",
+                ringLabel,
                 rb.X / w, rb.Y / h, rb.Width / w, rb.Height / h,
-                isSolid ? "#22C55E" : "#F97316",
-                IsDashed: !isSolid));
+                ringColor,
+                IsDashed: !isSolid && !isInvalid));
         }
 
         if (obs.Bite.HookBbox is { } hb)
@@ -805,7 +823,8 @@ public sealed class AutoFishingService : IAutoFishingService, IDisposable
                 {
                     dx = stepX,
                     dy = stepY,
-                    dwFlags = User32.MOUSEEVENTF.MOUSEEVENTF_MOVE
+                    dwFlags = User32.MOUSEEVENTF.MOUSEEVENTF_MOVE,
+                    dwExtraInfo = unchecked((IntPtr)(long)PlayerInputActivityMonitor.ProgramInputSignature.ToUInt64())
                 }
             };
             User32.SendInput(1, new[] { input }, Marshal.SizeOf<User32.INPUT>());
@@ -826,7 +845,8 @@ public sealed class AutoFishingService : IAutoFishingService, IDisposable
             {
                 dwFlags = pressed
                     ? User32.MOUSEEVENTF.MOUSEEVENTF_LEFTDOWN
-                    : User32.MOUSEEVENTF.MOUSEEVENTF_LEFTUP
+                    : User32.MOUSEEVENTF.MOUSEEVENTF_LEFTUP,
+                dwExtraInfo = unchecked((IntPtr)(long)PlayerInputActivityMonitor.ProgramInputSignature.ToUInt64())
             }
         };
         User32.SendInput(1, new[] { input }, Marshal.SizeOf<User32.INPUT>());
@@ -843,7 +863,8 @@ public sealed class AutoFishingService : IAutoFishingService, IDisposable
                 type = User32.INPUTTYPE.INPUT_MOUSE,
                 mi = new User32.MOUSEINPUT
                 {
-                    dwFlags = User32.MOUSEEVENTF.MOUSEEVENTF_LEFTUP
+                    dwFlags = User32.MOUSEEVENTF.MOUSEEVENTF_LEFTUP,
+                    dwExtraInfo = unchecked((IntPtr)(long)PlayerInputActivityMonitor.ProgramInputSignature.ToUInt64())
                 }
             };
             User32.SendInput(1, new[] { input }, Marshal.SizeOf<User32.INPUT>());
@@ -891,6 +912,7 @@ public sealed class AutoFishingService : IAutoFishingService, IDisposable
         FishingAssistStage.Idle => "待机 · 监测鱼竿",
         FishingAssistStage.EquippingRod => "Tab 轮盘自动切鱼竿",
         FishingAssistStage.Aiming => "蓄力瞄准 · 寻找实线落点圈",
+        FishingAssistStage.Cancelling => "拖回陆地 · 取消抛竿",
         FishingAssistStage.Casting => "甩竿抛漂 · 等待入水",
         FishingAssistStage.WaitingBite => "浮漂入水 · 8ms 监测咬钩",
         FishingAssistStage.Hooking => "咬钩提竿",

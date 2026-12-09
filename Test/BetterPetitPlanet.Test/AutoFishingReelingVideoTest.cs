@@ -309,24 +309,86 @@ public sealed class AutoFishingReelingVideoTest(ITestOutputHelper output)
         Assert.False(manualEngine.IsHoldingAim);
         Assert.Empty(manualCmds.OfType<FishingMouseButtonCommand>());
 
-        // 7. Out-of-range dashed ring timeout releases LMB, enters Retracting, clicks to pull back stray bobber, and blacklists target
+        // 7. Out-of-range dashed ring timeout enters Cancelling (drags toward shore), cancels cleanly on InvalidTerrain, and blacklists target
         var engine3 = new FishingReelAssistEngine(new FishingControlOptions
         {
             AutoCastEnabled = true,
             ShadowConfirmFrames = 1,
-            OutOfRangeTimeoutMs = 300
+            OutOfRangeTimeoutMs = 300,
+            CancelDragTimeoutMs = 400
         });
         engine3.Step(rodWithShadow1);
         Assert.Equal(FishingAssistStage.Aiming, engine3.Stage);
         engine3.Step(dashedObs with { TimestampMs = 220 });
-        var abortCmds = engine3.Step(dashedObs with { TimestampMs = 550 });
-        Assert.Equal(FishingAssistStage.Retracting, engine3.Stage);
+        var enterCancelCmds = engine3.Step(dashedObs with { TimestampMs = 550 });
+        Assert.Equal(FishingAssistStage.Cancelling, engine3.Stage);
+        Assert.True(engine3.IsHoldingAim);
+        Assert.Empty(enterCancelCmds.OfType<FishingMouseButtonCommand>());
+
+        // Dragging emits downward shore-cancel movement while still holding LMB
+        var dragCancelCmds = engine3.Step(dashedObs with { TimestampMs = 600 });
+        Assert.Contains(dragCancelCmds.OfType<FishingMouseMoveRelativeCommand>(), m => m.Dy > 0);
+        Assert.True(engine3.IsHoldingAim);
+
+        // Once InvalidTerrain (red ring) appears, releases LMB straight to Idle with zero Retracting click
+        var redRingObs = dashedObs with
+        {
+            TimestampMs = 680,
+            AimRing = new AimRingResult(AimRingState.InvalidTerrain, 260, 0, new Rect(900, 620, 120, 80), new FishingPoint2f(0.50f, 0.62f))
+        };
+        var cleanCancelCmds = engine3.Step(redRingObs);
+        Assert.Equal(FishingAssistStage.Idle, engine3.Stage);
         Assert.False(engine3.IsHoldingAim);
-        Assert.Contains(abortCmds.OfType<FishingMouseButtonCommand>(), c => !c.Pressed);
-        var retractCmds = engine3.Step(dashedObs with { TimestampMs = 1050, AimRing = default });
-        Assert.Contains(retractCmds.OfType<FishingMouseClickCommand>(), c => c.HoldMs > 0);
+        Assert.Contains(cleanCancelCmds.OfType<FishingMouseButtonCommand>(), c => !c.Pressed);
+        Assert.Empty(cleanCancelCmds.OfType<FishingMouseClickCommand>());
+
+        // Same shadowed spot stays blacklisted during UnreachableCooldownMs
         engine3.Step(rodIdleObs with { TimestampMs = 1200, Shadow = centeredShadow });
         Assert.Equal(FishingAssistStage.Idle, engine3.Stage);
+
+        // 8. If InvalidTerrain never appears during Cancelling, falls back to Retracting and clicks to pull back bobber
+        var engine4 = new FishingReelAssistEngine(new FishingControlOptions
+        {
+            AutoCastEnabled = true,
+            ShadowConfirmFrames = 1,
+            OutOfRangeTimeoutMs = 300,
+            CancelDragTimeoutMs = 350
+        });
+        engine4.Step(rodWithShadow1);
+        engine4.Step(dashedObs with { TimestampMs = 220 });
+        engine4.Step(dashedObs with { TimestampMs = 550 });
+        Assert.Equal(FishingAssistStage.Cancelling, engine4.Stage);
+        var fallbackCmds = engine4.Step(dashedObs with { TimestampMs = 950 });
+        Assert.Equal(FishingAssistStage.Retracting, engine4.Stage);
+        Assert.False(engine4.IsHoldingAim);
+        Assert.Contains(fallbackCmds.OfType<FishingMouseButtonCommand>(), c => !c.Pressed);
+        var retractCmds = engine4.Step(dashedObs with { TimestampMs = 1450, AimRing = default });
+        Assert.Contains(retractCmds.OfType<FishingMouseClickCommand>(), c => c.HoldMs > 0);
+
+        // 9. Manual movement guard: walking / settle window defers auto-cast in Idle, and pressing movement during Aiming hands back immediately
+        var engine5 = new FishingReelAssistEngine(new FishingControlOptions
+        {
+            AutoCastEnabled = true,
+            ShadowConfirmFrames = 1,
+            AimEntryRejectMs = 500
+        });
+        var walkingCmds = engine5.Step(rodWithShadow1 with { TimestampMs = 100, IsManualInputBusy = true, IsManualMoveHeld = true });
+        Assert.Equal(FishingAssistStage.Idle, engine5.Stage);
+        Assert.Empty(walkingCmds.OfType<FishingMouseButtonCommand>());
+
+        // After settle window clears, auto-cast enters Aiming; if Tab stays visible & no ring appears for AimEntryRejectMs, releases cleanly to Idle
+        engine5.Step(rodWithShadow1 with { TimestampMs = 600, IsManualInputBusy = false, IsManualMoveHeld = false });
+        Assert.Equal(FishingAssistStage.Aiming, engine5.Stage);
+        var rejectCmds = engine5.Step(rodWithShadow1 with { TimestampMs = 1150, IsManualInputBusy = false });
+        Assert.Equal(FishingAssistStage.Idle, engine5.Stage);
+        Assert.False(engine5.IsHoldingAim);
+        Assert.Contains(rejectCmds.OfType<FishingMouseButtonCommand>(), c => !c.Pressed);
+
+        // Pressing WASD during active Aiming immediately aborts to Cancelling
+        engine5.Step(rodWithShadow1 with { TimestampMs = 2000, IsManualInputBusy = false });
+        Assert.Equal(FishingAssistStage.Aiming, engine5.Stage);
+        engine5.Step(dashedObs with { TimestampMs = 2050, IsManualInputBusy = true, IsManualMoveHeld = true });
+        Assert.Equal(FishingAssistStage.Cancelling, engine5.Stage);
     }
 
     [LocalAssetFact(TestAssetKeys.FishingAssetsRoot, TestAssetKeys.FishingLabVideosRoot)]

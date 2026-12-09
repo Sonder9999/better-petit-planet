@@ -96,6 +96,7 @@ public enum FishingAssistStage
     Idle = 0,
     EquippingRod,
     Aiming,
+    Cancelling,
     Casting,
     WaitingBite,
     Hooking,
@@ -185,6 +186,10 @@ public sealed record FishingControlOptions
     public int SolidOcclusionGraceMs { get; init; } = 80;
     public int OutOfRangeTimeoutMs { get; init; } = 2200;
     public int AimingTimeoutMs { get; init; } = 4500;
+    public int AimEntryRejectMs { get; init; } = 750;
+    public int CancelDragTimeoutMs { get; init; } = 900;
+    public int ManualMoveSettleMs { get; init; } = 450;
+    public int ManualMouseSettleMs { get; init; } = 300;
     public int CastFlightGraceMs { get; init; } = 350;
     public int WaitBiteTimeoutMs { get; init; } = 18000;
     public int CastCooldownMs { get; init; } = 700;
@@ -211,7 +216,9 @@ public sealed record FishingFrameObservation(
     BiteResult Bite,
     TensionResult Tension,
     ShadowResult? Shadow = null,
-    AimRingResult AimRing = default)
+    AimRingResult AimRing = default,
+    bool IsManualInputBusy = false,
+    bool IsManualMoveHeld = false)
 {
     public ShadowResult SafeShadow => Shadow ?? new ShadowResult();
 }

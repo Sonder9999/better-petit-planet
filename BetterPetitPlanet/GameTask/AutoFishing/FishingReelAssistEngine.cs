@@ -21,11 +21,17 @@ public sealed class FishingReelAssistEngine
     private const double AimYawGainPx = 300.0;
     private const int AimYawMaxStepPx = 120;
     private const int MaxIdleYawAttempts = 3;
-    private const int AimDragCooldownMs = 160;
-    private const double AimDragGainX = 900.0;
-    private const double AimDragGainY = 700.0;
-    private const int AimDragMaxDx = 120;
-    private const int AimDragMaxDy = 80;
+    private const int AimDragCooldownMs = 130;
+    private const double DefaultSteerScaleX = 950.0;
+    private const double DefaultSteerScaleY = 750.0;
+    private const double MinSteerScale = 400.0;
+    private const double MaxSteerScale = 2600.0;
+    private const int AimDragMaxDx = 140;
+    private const int AimDragMaxDy = 95;
+    private const int CancelDragStepMs = 80;
+    private const int EdgeStallAbortSteps = 3;
+    private const int RetractTimeoutMs = 3600;
+    private const int PostRetractGuardMs = 1200;
 
     private FishingControlOptions _options;
     private readonly FishingTensionController _tensionController;
@@ -43,7 +49,7 @@ public sealed class FishingReelAssistEngine
     private bool _biteConsumed;
     private int _currentIntervalMs = NormalIntervalMs;
 
-    // Auto-cast & aiming state
+    // Auto-cast, adaptive steering & clean-cancel state
     private bool _leftHeldByAim;
     private int _shadowConfirmStreak;
     private long? _firstSolidMs;
@@ -54,7 +60,20 @@ public sealed class FishingReelAssistEngine
     private long? _lastYawAdjustMs;
     private int _idleYawAttempts;
     private long? _lastAimDragMs;
+    private long? _lastCancelDragMs;
+    private long? _postRetractGuardUntilMs;
     private FishingPoint2f? _lockedTargetNorm;
+    private long? _lastTargetUpdateMs;
+    private double _targetVelNx;
+    private double _targetVelNy;
+    private bool _aimCameraAnchored;
+    private double _steerScaleX = DefaultSteerScaleX;
+    private double _steerScaleY = DefaultSteerScaleY;
+    private FishingPoint2f? _prevRingNorm;
+    private int _pendingMoveDx;
+    private int _pendingMoveDy;
+    private double _pendingTargetDist;
+    private int _edgeStallStreak;
     private long? _lastRetractClickMs;
     private readonly List<(double NormX, double NormY, long ExpireMs)> _unreachableTargets = new();
 
@@ -106,6 +125,8 @@ public sealed class FishingReelAssistEngine
         _lastYawAdjustMs = null;
         _idleYawAttempts = 0;
         _lastRetractClickMs = null;
+        _lastCancelDragMs = null;
+        _postRetractGuardUntilMs = null;
         _unreachableTargets.Clear();
         return cmds;
     }
@@ -141,9 +162,9 @@ public sealed class FishingReelAssistEngine
             return cmds;
         }
 
-        // Hard guard #2: if the Tab tool wheel is open during Aiming/Casting/WaitingBite/Hooking/Reeling,
+        // Hard guard #2: if the Tab tool wheel is open during active fishing stages,
         // immediately release mouse and return to Idle.
-        if (obs.ToolWheel.IsOpen && _stage is FishingAssistStage.Aiming or FishingAssistStage.Casting or FishingAssistStage.WaitingBite or FishingAssistStage.Hooking or FishingAssistStage.Reeling)
+        if (obs.ToolWheel.IsOpen && _stage is FishingAssistStage.Aiming or FishingAssistStage.Cancelling or FishingAssistStage.Casting or FishingAssistStage.WaitingBite or FishingAssistStage.Hooking or FishingAssistStage.Reeling)
         {
             _reelingConfirmStreak = 0;
             _reelIconAbsentSinceMs = null;
@@ -160,6 +181,7 @@ public sealed class FishingReelAssistEngine
         //   for 2 consecutive frames so non-fishing HUD icons can never trigger Reeling.
         if (_stage != FishingAssistStage.Reeling &&
             _stage != FishingAssistStage.Aiming &&
+            _stage != FishingAssistStage.Cancelling &&
             !obs.ToolWheel.IsOpen &&
             !obs.CurrentTool.TabVisible &&
             obs.Tension.IsReelIconPresent)
@@ -214,6 +236,10 @@ public sealed class FishingReelAssistEngine
                 StepAiming(obs, nowMs, cmds);
                 break;
 
+            case FishingAssistStage.Cancelling:
+                StepCancelling(obs, nowMs, cmds);
+                break;
+
             case FishingAssistStage.Casting:
                 StepCasting(obs, nowMs, cmds);
                 break;
@@ -264,6 +290,12 @@ public sealed class FishingReelAssistEngine
                 return;
             }
 
+            if (_postRetractGuardUntilMs is { } guardUntil && nowMs < guardUntil)
+            {
+                return;
+            }
+            _postRetractGuardUntilMs = null;
+
             _emptyHandStreak = 0;
             if (obs.Bite.IsBiting && _options.AutoHookOnBiteEnabled)
             {
@@ -282,6 +314,8 @@ public sealed class FishingReelAssistEngine
             return;
         }
 
+        _postRetractGuardUntilMs = null;
+
         // Standing idle with Tab badge visible: check if FishingRod is equipped
         if (obs.CurrentTool.Tool == FishingToolType.FishingRod)
         {
@@ -289,6 +323,14 @@ public sealed class FishingReelAssistEngine
 
             if (!_options.AutoCastEnabled)
                 return;
+
+            // Defer auto-cast while the player is walking, adjusting the camera, or still inside the post-move settle window.
+            if (obs.IsManualInputBusy)
+            {
+                _shadowConfirmStreak = 0;
+                _idleYawAttempts = 0;
+                return;
+            }
 
             if (_lastCastEndedMs is { } lastEnded && (nowMs - lastEnded) < _options.CastCooldownMs)
             {
@@ -407,20 +449,17 @@ public sealed class FishingReelAssistEngine
             return;
         }
 
-        // Anti-deadlock aiming timeout regardless of ring state: releasing LMB casts the rod in-game,
-        // so blacklist the unreachable target and enter Retracting to pull back any stray bobber.
-        if ((nowMs - _stageEnteredMs) >= _options.AimingTimeoutMs)
+        // Immediate handback if the player presses a movement key during aiming.
+        if (obs.IsManualMoveHeld)
         {
-            BlacklistLockedOrCurrentTarget(obs, nowMs);
             _lastCastEndedMs = nowMs;
-            _lastRetractClickMs = null;
-            EnterStage(FishingAssistStage.Retracting, nowMs, cmds);
-            SetInterval(NormalIntervalMs, cmds);
+            AbortAimingCleanly(obs, nowMs, cmds, blacklistTarget: false);
             return;
         }
 
         var ring = obs.AimRing.State;
 
+        // Priority 1: Solid lock immediately confirms & releases without waiting on shadow re-detection.
         if (ring == AimRingState.SolidLocked)
         {
             _outOfRangeSinceMs = null;
@@ -445,9 +484,88 @@ public sealed class FishingReelAssistEngine
             return;
         }
 
+        // Fast-fail if the game rejected the LMB hold (e.g. character still finishing a movement animation):
+        // Tab stays visible and no aim ring appears, so release right away without entering Retracting.
+        if (obs.CurrentTool.TabVisible &&
+            ring == AimRingState.None &&
+            (nowMs - _stageEnteredMs) >= _options.AimEntryRejectMs)
+        {
+            _lastCastEndedMs = nowMs;
+            EnterStage(FishingAssistStage.Idle, nowMs, cmds);
+            SetInterval(NormalIntervalMs, cmds);
+            return;
+        }
+
+        // Anti-deadlock aiming timeout: cancel onto dry land if aiming is active, otherwise return to Idle.
+        if ((nowMs - _stageEnteredMs) >= _options.AimingTimeoutMs)
+        {
+            _lastCastEndedMs = nowMs;
+            AbortAimingCleanly(obs, nowMs, cmds, blacklistTarget: true);
+            return;
+        }
+
         if (ring == AimRingState.DashedNotLocked)
         {
-            // Immediately clear solid-lock progress on dashed ring
+            _firstSolidMs = null;
+            _lastSolidMs = null;
+            _outOfRangeSinceMs ??= nowMs;
+            _lastOutOfRangeMs = nowMs;
+
+            bool hasRingCenter = obs.AimRing.NormalizedCenter.X > 0f || obs.AimRing.NormalizedCenter.Y > 0f;
+            if (hasRingCenter && UpdateCalibrationAndCheckEdgeStall(obs.AimRing.NormalizedCenter))
+            {
+                _lastCastEndedMs = nowMs;
+                AbortAimingCleanly(obs, nowMs, cmds, blacklistTarget: true);
+                return;
+            }
+
+            if ((nowMs - _outOfRangeSinceMs.Value) >= _options.OutOfRangeTimeoutMs)
+            {
+                _lastCastEndedMs = nowMs;
+                AbortAimingCleanly(obs, nowMs, cmds, blacklistTarget: true);
+                return;
+            }
+
+            // Closed-loop adaptive steering toward the re-anchored target shadow while holding LMB.
+            if (_options.AutoAimYawEnabled && hasRingCenter)
+            {
+                var ringCenter = obs.AimRing.NormalizedCenter;
+                var targetNorm = TrackAimTargetNorm(obs, nowMs, ringCenter);
+                if (targetNorm is { } tn &&
+                    (_lastAimDragMs is null || (nowMs - _lastAimDragMs.Value) >= AimDragCooldownMs))
+                {
+                    // Apply a small bounded predictive lead for moving fish shadows.
+                    double leadNx = Math.Clamp(_targetVelNx * 0.30, -0.04, 0.04);
+                    double leadNy = Math.Clamp(_targetVelNy * 0.30, -0.03, 0.03);
+                    double aimNx = Math.Clamp(tn.X + leadNx, 0.05, 0.95);
+                    double aimNy = Math.Clamp(tn.Y + leadNy, 0.10, 0.85);
+
+                    double errNx = aimNx - ringCenter.X;
+                    double errNy = aimNy - ringCenter.Y;
+                    double dist = Math.Sqrt(errNx * errNx + errNy * errNy);
+
+                    if (Math.Abs(errNx) > 0.014 || Math.Abs(errNy) > 0.014)
+                    {
+                        int dx = Math.Clamp((int)Math.Round(errNx * _steerScaleX), -AimDragMaxDx, AimDragMaxDx);
+                        int dy = Math.Clamp((int)Math.Round(errNy * _steerScaleY), -AimDragMaxDy, AimDragMaxDy);
+                        if (dx != 0 || dy != 0)
+                        {
+                            _prevRingNorm = ringCenter;
+                            _pendingMoveDx = dx;
+                            _pendingMoveDy = dy;
+                            _pendingTargetDist = dist;
+                            cmds.Add(new FishingMouseMoveRelativeCommand(dx, dy));
+                            _lastAimDragMs = nowMs;
+                        }
+                    }
+                }
+            }
+            return;
+        }
+
+        if (ring == AimRingState.InvalidTerrain)
+        {
+            // Ring started over dry land: nudge toward the target water shadow.
             _firstSolidMs = null;
             _lastSolidMs = null;
             _outOfRangeSinceMs ??= nowMs;
@@ -455,33 +573,27 @@ public sealed class FishingReelAssistEngine
 
             if ((nowMs - _outOfRangeSinceMs.Value) >= _options.OutOfRangeTimeoutMs)
             {
-                BlacklistLockedOrCurrentTarget(obs, nowMs);
                 _lastCastEndedMs = nowMs;
-                _lastRetractClickMs = null;
-                EnterStage(FishingAssistStage.Retracting, nowMs, cmds);
+                BlacklistLockedOrCurrentTarget(obs, nowMs);
+                // Already over invalid terrain (red ring), so releasing LMB cancels cleanly with zero cast!
+                EnterStage(FishingAssistStage.Idle, nowMs, cmds);
                 SetInterval(NormalIntervalMs, cmds);
                 return;
             }
 
-            // Closed-loop aim-ring steering toward locked target fish shadow while holding LMB
             if (_options.AutoAimYawEnabled &&
-                (obs.AimRing.NormalizedCenter.X > 0f || obs.AimRing.NormalizedCenter.Y > 0f))
+                (_lastAimDragMs is null || (nowMs - _lastAimDragMs.Value) >= AimDragCooldownMs))
             {
-                var targetNorm = TrackAimTargetNorm(obs, nowMs);
-                if (targetNorm is { } tn &&
-                    (_lastAimDragMs is null || (nowMs - _lastAimDragMs.Value) >= AimDragCooldownMs))
+                var ringCenter = obs.AimRing.NormalizedCenter;
+                var targetNorm = TrackAimTargetNorm(obs, nowMs, ringCenter);
+                if (targetNorm is { } tn && (ringCenter.X > 0f || ringCenter.Y > 0f))
                 {
-                    double errNx = tn.X - obs.AimRing.NormalizedCenter.X;
-                    double errNy = tn.Y - obs.AimRing.NormalizedCenter.Y;
-                    if (Math.Abs(errNx) > 0.015 || Math.Abs(errNy) > 0.015)
+                    int dx = Math.Clamp((int)Math.Round((tn.X - ringCenter.X) * _steerScaleX), -AimDragMaxDx, AimDragMaxDx);
+                    int dy = Math.Clamp((int)Math.Round((tn.Y - ringCenter.Y) * _steerScaleY), -AimDragMaxDy, AimDragMaxDy);
+                    if (dx != 0 || dy != 0)
                     {
-                        int dx = Math.Clamp((int)Math.Round(errNx * AimDragGainX), -AimDragMaxDx, AimDragMaxDx);
-                        int dy = Math.Clamp((int)Math.Round(errNy * AimDragGainY), -AimDragMaxDy, AimDragMaxDy);
-                        if (dx != 0 || dy != 0)
-                        {
-                            cmds.Add(new FishingMouseMoveRelativeCommand(dx, dy));
-                            _lastAimDragMs = nowMs;
-                        }
+                        cmds.Add(new FishingMouseMoveRelativeCommand(dx, dy));
+                        _lastAimDragMs = nowMs;
                     }
                 }
             }
@@ -503,13 +615,14 @@ public sealed class FishingReelAssistEngine
             _lastOutOfRangeMs = null;
         }
 
-        // Gentle sweep toward target shadow if ring hasn't been detected after 400ms
+        // Gentle sweep toward target shadow if ring hasn't been detected after 350ms
         if (_options.AutoAimYawEnabled &&
+            !obs.CurrentTool.TabVisible &&
             _firstSolidMs is null &&
-            (nowMs - _stageEnteredMs) >= 400 &&
-            (_lastAimDragMs is null || (nowMs - _lastAimDragMs.Value) >= Math.Max(250, AimDragCooldownMs)))
+            (nowMs - _stageEnteredMs) >= 350 &&
+            (_lastAimDragMs is null || (nowMs - _lastAimDragMs.Value) >= Math.Max(220, AimDragCooldownMs)))
         {
-            var targetNorm = TrackAimTargetNorm(obs, nowMs);
+            var targetNorm = TrackAimTargetNorm(obs, nowMs, null);
             if (targetNorm is { } tn)
             {
                 double errNx = tn.X - 0.50;
@@ -523,6 +636,101 @@ public sealed class FishingReelAssistEngine
                 }
             }
         }
+    }
+
+    private void StepCancelling(FishingFrameObservation obs, long nowMs, List<FishingActionCommand> cmds)
+    {
+        // Once the ring turns red on dry land (InvalidTerrain) or Tab reappears, releasing LMB cancels with zero cast.
+        if (obs.AimRing.State == AimRingState.InvalidTerrain || obs.CurrentTool.TabVisible)
+        {
+            _lastCastEndedMs = nowMs;
+            EnterStage(FishingAssistStage.Idle, nowMs, cmds);
+            SetInterval(NormalIntervalMs, cmds);
+            return;
+        }
+
+        // Fallback if no dry land is reachable within CancelDragTimeoutMs (e.g. surrounded by water): release & retract.
+        if ((nowMs - _stageEnteredMs) >= _options.CancelDragTimeoutMs)
+        {
+            _lastCastEndedMs = nowMs;
+            _lastRetractClickMs = null;
+            EnterStage(FishingAssistStage.Retracting, nowMs, cmds);
+            SetInterval(NormalIntervalMs, cmds);
+            return;
+        }
+
+        if (_lastCancelDragMs is null || (nowMs - _lastCancelDragMs.Value) >= CancelDragStepMs)
+        {
+            int dx = 0;
+            if (obs.AimRing.NormalizedCenter.X > 0f)
+            {
+                double errCenter = 0.50 - obs.AimRing.NormalizedCenter.X;
+                dx = Math.Clamp((int)Math.Round(errCenter * 220.0), -65, 65);
+            }
+            cmds.Add(new FishingMouseMoveRelativeCommand(dx, 95));
+            _lastCancelDragMs = nowMs;
+        }
+    }
+
+    private void AbortAimingCleanly(FishingFrameObservation obs, long nowMs, List<FishingActionCommand> cmds, bool blacklistTarget)
+    {
+        if (blacklistTarget)
+        {
+            BlacklistLockedOrCurrentTarget(obs, nowMs);
+        }
+
+        // If Tab is still visible and no ring was shown, or ring is already over invalid terrain, release directly to Idle.
+        if ((obs.CurrentTool.TabVisible && obs.AimRing.State == AimRingState.None) ||
+            obs.AimRing.State == AimRingState.InvalidTerrain)
+        {
+            EnterStage(FishingAssistStage.Idle, nowMs, cmds);
+            SetInterval(NormalIntervalMs, cmds);
+            return;
+        }
+
+        // Otherwise keep LMB held and drag the cast ring onto dry land to cancel cleanly without throwing the bobber.
+        _lastCancelDragMs = null;
+        EnterStage(FishingAssistStage.Cancelling, nowMs, cmds);
+        SetInterval(NormalIntervalMs, cmds);
+    }
+
+    private bool UpdateCalibrationAndCheckEdgeStall(FishingPoint2f currentRingNorm)
+    {
+        if (_prevRingNorm is not { } prev || (_pendingMoveDx == 0 && _pendingMoveDy == 0))
+            return false;
+
+        double dnx = currentRingNorm.X - prev.X;
+        double dny = currentRingNorm.Y - prev.Y;
+        double moved = Math.Sqrt(dnx * dnx + dny * dny);
+
+        if (Math.Abs(_pendingMoveDx) >= 20 && Math.Abs(dnx) >= 0.008 && Math.Sign(_pendingMoveDx) == Math.Sign(dnx))
+        {
+            double obsScaleX = Math.Clamp(_pendingMoveDx / dnx, MinSteerScale, MaxSteerScale);
+            _steerScaleX = _steerScaleX * 0.60 + obsScaleX * 0.40;
+        }
+
+        if (Math.Abs(_pendingMoveDy) >= 16 && Math.Abs(dny) >= 0.008 && Math.Sign(_pendingMoveDy) == Math.Sign(dny))
+        {
+            double obsScaleY = Math.Clamp(_pendingMoveDy / dny, MinSteerScale, MaxSteerScale);
+            _steerScaleY = _steerScaleY * 0.60 + obsScaleY * 0.40;
+        }
+
+        bool significantCommand = Math.Abs(_pendingMoveDx) >= 24 || Math.Abs(_pendingMoveDy) >= 18;
+        if (significantCommand && _pendingTargetDist >= 0.045 && moved < 0.006)
+        {
+            _edgeStallStreak++;
+        }
+        else if (moved >= 0.010)
+        {
+            _edgeStallStreak = 0;
+        }
+
+        _prevRingNorm = null;
+        _pendingMoveDx = 0;
+        _pendingMoveDy = 0;
+        _pendingTargetDist = 0;
+
+        return _edgeStallStreak >= EdgeStallAbortSteps;
     }
 
     private void StepCasting(FishingFrameObservation obs, long nowMs, List<FishingActionCommand> cmds)
@@ -659,10 +867,11 @@ public sealed class FishingReelAssistEngine
         }
 
         long elapsed = nowMs - _stageEnteredMs;
-        if (elapsed >= 2500)
+        if (elapsed >= RetractTimeoutMs)
         {
             _lastCastEndedMs = nowMs;
             _lastRetractClickMs = null;
+            _postRetractGuardUntilMs = nowMs + PostRetractGuardMs;
             EnterStage(FishingAssistStage.Idle, nowMs, cmds);
             SetInterval(NormalIntervalMs, cmds);
             return;
@@ -693,7 +902,9 @@ public sealed class FishingReelAssistEngine
 
     private void EnterStage(FishingAssistStage next, long nowMs, List<FishingActionCommand> cmds)
     {
-        if (_stage == FishingAssistStage.Aiming && next != FishingAssistStage.Aiming)
+        bool wasHoldingAimStage = _stage is FishingAssistStage.Aiming or FishingAssistStage.Cancelling;
+        bool nextHoldsAimStage = next is FishingAssistStage.Aiming or FishingAssistStage.Cancelling;
+        if (wasHoldingAimStage && !nextHoldsAimStage)
             ReleaseAimHold(cmds);
         if (_stage == FishingAssistStage.Reeling && next != FishingAssistStage.Reeling)
             cmds.AddRange(_tensionController.Reset());
@@ -722,7 +933,17 @@ public sealed class FishingReelAssistEngine
         _outOfRangeSinceMs = null;
         _lastOutOfRangeMs = null;
         _lastAimDragMs = null;
+        _lastCancelDragMs = null;
         _lockedTargetNorm = null;
+        _lastTargetUpdateMs = null;
+        _targetVelNx = 0.0;
+        _targetVelNy = 0.0;
+        _aimCameraAnchored = false;
+        _prevRingNorm = null;
+        _pendingMoveDx = 0;
+        _pendingMoveDy = 0;
+        _pendingTargetDist = 0.0;
+        _edgeStallStreak = 0;
     }
 
     private FishingPoint2f? SelectTargetShadow(FishingFrameObservation obs, long nowMs)
@@ -762,42 +983,91 @@ public sealed class FishingReelAssistEngine
         return Math.Sqrt(dx * dx + dy * dy) <= _options.MaxCastDistFromPlayer;
     }
 
-    private FishingPoint2f? TrackAimTargetNorm(FishingFrameObservation obs, long nowMs)
+    private FishingPoint2f? TrackAimTargetNorm(FishingFrameObservation obs, long nowMs, FishingPoint2f? ringCenterNorm)
     {
         var shadow = obs.SafeShadow;
-        if (_lockedTargetNorm is { } locked && shadow.SafeCandidates.Count > 0)
+        if (shadow.SafeCandidates.Count > 0)
         {
+            // On the first live frame after the aiming camera locks, re-anchor from the current frame
+            // (allowing a wider match radius since the aiming camera pans/zooms when LMB is pressed).
+            double maxRadius = !_aimCameraAnchored ? 0.28 : 0.16;
+            double bestDistSq = maxRadius * maxRadius;
             ShadowCandidate? closest = null;
-            double bestDistSq = 0.18 * 0.18;
+
             foreach (var cand in shadow.SafeCandidates)
             {
                 double nx = ToNormX(cand.Center.X, obs.FrameWidth);
                 double ny = ToNormY(cand.Center.Y, obs.FrameHeight);
-                double dx = nx - locked.X;
-                double dy = ny - locked.Y;
-                double d2 = dx * dx + dy * dy;
-                if (d2 < bestDistSq)
+
+                // Ignore bright halo artifacts sitting right on top of the active cast ring after anchoring.
+                if (_aimCameraAnchored && ringCenterNorm is { } rc)
                 {
-                    bestDistSq = d2;
+                    bool nearRing = Math.Abs(nx - rc.X) < 0.045 && Math.Abs(ny - rc.Y) < 0.045;
+                    bool farFromLock = _lockedTargetNorm is { } lk &&
+                                       (Math.Abs(nx - lk.X) > 0.06 || Math.Abs(ny - lk.Y) > 0.06);
+                    if (nearRing && farFromLock)
+                        continue;
+                }
+
+                if (_lockedTargetNorm is { } locked)
+                {
+                    double dx = nx - locked.X;
+                    double dy = ny - locked.Y;
+                    double d2 = dx * dx + dy * dy;
+                    if (d2 < bestDistSq)
+                    {
+                        bestDistSq = d2;
+                        closest = cand;
+                    }
+                }
+                else if (IsWithinCastRange(nx, ny) && !IsUnreachable(nx, ny))
+                {
                     closest = cand;
+                    break;
                 }
             }
+
             if (closest is not null)
             {
                 var updated = new FishingPoint2f(
                     (float)ToNormX(closest.Center.X, obs.FrameWidth),
                     (float)ToNormY(closest.Center.Y, obs.FrameHeight));
+
+                if (_aimCameraAnchored && _lockedTargetNorm is { } prev && _lastTargetUpdateMs is { } prevMs)
+                {
+                    double dtSec = (nowMs - prevMs) / 1000.0;
+                    if (dtSec is >= 0.04 and <= 0.60)
+                    {
+                        double ivx = (updated.X - prev.X) / dtSec;
+                        double ivy = (updated.Y - prev.Y) / dtSec;
+                        if (Math.Sqrt(ivx * ivx + ivy * ivy) <= 0.25)
+                        {
+                            _targetVelNx = _targetVelNx * 0.55 + ivx * 0.45;
+                            _targetVelNy = _targetVelNy * 0.55 + ivy * 0.45;
+                        }
+                    }
+                }
+                else
+                {
+                    _targetVelNx = 0.0;
+                    _targetVelNy = 0.0;
+                }
+
+                _aimCameraAnchored = true;
                 _lockedTargetNorm = updated;
+                _lastTargetUpdateMs = nowMs;
                 return updated;
             }
         }
 
-        if (SelectTargetShadow(obs, nowMs) is { } fresh)
+        if (!_aimCameraAnchored && SelectTargetShadow(obs, nowMs) is { } fresh)
         {
             var updated = new FishingPoint2f(
                 (float)ToNormX(fresh.X, obs.FrameWidth),
                 (float)ToNormY(fresh.Y, obs.FrameHeight));
+            _aimCameraAnchored = true;
             _lockedTargetNorm = updated;
+            _lastTargetUpdateMs = nowMs;
             return updated;
         }
 
