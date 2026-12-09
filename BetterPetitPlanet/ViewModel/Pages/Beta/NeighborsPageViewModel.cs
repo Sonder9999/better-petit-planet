@@ -1,10 +1,11 @@
 using System;
 using System.Collections.Generic;
-using System.Collections.ObjectModel;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using BetterPetitPlanet.Core.DataSources.Contracts;
 using BetterPetitPlanet.Core.DataSources.Gameta;
+using BetterPetitPlanet.Core.Helper;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 
@@ -39,13 +40,23 @@ public sealed class NeighborCardItemViewModel
 
 public partial class NeighborsPageViewModel : ObservableObject
 {
+    private const double CardMinWidth = 182.0;
+    private const double CardHorizontalGap = 12.0;
+    private const int CardMaxColumns = 6;
+
     private readonly IGametaRichWikiService _wikiService;
     private readonly List<GametaNeighborSummary> _allNeighbors = [];
     private readonly NeighborCardItemViewModel _settingsCard = NeighborCardItemViewModel.CreateSettingsCard();
+    private CancellationTokenSource? _searchDebounceCts;
     private bool _initialized;
+    private int _columnCount = 5;
+
+    public int SearchDebounceMs { get; set; } = 180;
+    public int ClearDebounceMs { get; set; } = 50;
 
     public WikiDisplaySettingsStore DisplaySettings { get; }
-    public ObservableCollection<NeighborCardItemViewModel> FilteredNeighbors { get; } = [];
+    public RangeObservableCollection<NeighborCardItemViewModel> FilteredNeighbors { get; } = [];
+    public RangeObservableCollection<CardRow<NeighborCardItemViewModel>> NeighborRows { get; } = [];
 
     [ObservableProperty]
     private string _searchKeyword = string.Empty;
@@ -108,6 +119,19 @@ public partial class NeighborsPageViewModel : ObservableObject
         if (_initialized) return;
         _initialized = true;
         await LoadCatalogAsync(forceRefresh: false);
+    }
+
+    public void UpdateColumnsForWidth(double availableWidth)
+    {
+        int nextCols = CardRow<NeighborCardItemViewModel>.ComputeColumns(
+            availableWidth, CardMinWidth, CardHorizontalGap, CardMaxColumns);
+        if (nextCols == _columnCount)
+        {
+            return;
+        }
+
+        _columnCount = nextCols;
+        RebuildRows();
     }
 
     private async Task LoadCatalogAsync(bool forceRefresh)
@@ -192,7 +216,39 @@ public partial class NeighborsPageViewModel : ObservableObject
         }
     }
 
-    private void ApplyFilter()
+    private void ScheduleSearchFilter(string keyword)
+    {
+        _searchDebounceCts?.Cancel();
+        _searchDebounceCts?.Dispose();
+        var cts = new CancellationTokenSource();
+        _searchDebounceCts = cts;
+        int delayMs = string.IsNullOrWhiteSpace(keyword) ? ClearDebounceMs : SearchDebounceMs;
+        _ = RunDebouncedFilterAsync(delayMs, cts);
+    }
+
+    private async Task RunDebouncedFilterAsync(int delayMs, CancellationTokenSource cts)
+    {
+        try
+        {
+            if (delayMs > 0)
+            {
+                await Task.Delay(delayMs, cts.Token);
+            }
+
+            if (cts.IsCancellationRequested || !ReferenceEquals(_searchDebounceCts, cts))
+            {
+                return;
+            }
+
+            ApplyFilter();
+        }
+        catch (OperationCanceledException)
+        {
+            // 防抖取消
+        }
+    }
+
+    public void ApplyFilter()
     {
         IEnumerable<GametaNeighborSummary> query = _allNeighbors;
         if (!string.IsNullOrWhiteSpace(SearchKeyword))
@@ -205,17 +261,24 @@ public partial class NeighborsPageViewModel : ObservableObject
                 || n.Birthday.Contains(kw, StringComparison.OrdinalIgnoreCase));
         }
 
-        FilteredNeighbors.Clear();
-        // 置顶第 1 张固定为“友邻展示设置”卡片
-        FilteredNeighbors.Add(_settingsCard);
+        var nextItems = new List<NeighborCardItemViewModel> { _settingsCard };
         foreach (var item in query)
         {
-            FilteredNeighbors.Add(new NeighborCardItemViewModel(item));
+            nextItems.Add(new NeighborCardItemViewModel(item));
         }
+
+        FilteredNeighbors.ReplaceRange(nextItems);
+        RebuildRows();
 
         OnPropertyChanged(nameof(ActualNeighborCount));
         OnPropertyChanged(nameof(CountLabel));
         OnPropertyChanged(nameof(IsEmpty));
+    }
+
+    private void RebuildRows()
+    {
+        var rows = CardRow<NeighborCardItemViewModel>.BuildRows(FilteredNeighbors, _columnCount);
+        NeighborRows.ReplaceRange(rows);
     }
 
     [RelayCommand]
@@ -237,7 +300,10 @@ public partial class NeighborsPageViewModel : ObservableObject
 
     partial void OnSearchKeywordChanged(string value)
     {
-        if (_initialized) ApplyFilter();
+        if (_initialized)
+        {
+            ScheduleSearchFilter(value);
+        }
     }
 
     partial void OnIsConfigPreviewModeChanged(bool value)

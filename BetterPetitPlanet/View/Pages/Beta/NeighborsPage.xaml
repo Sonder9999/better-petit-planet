@@ -95,25 +95,48 @@
                 </DockPanel>
             </Border>
 
-            <!-- 友邻自适应等宽立绘卡片墙（置顶第 1 张为“友邻展示设置”卡片） -->
-            <ScrollViewer Grid.Row="1"
-                          HorizontalScrollBarVisibility="Disabled"
-                          VerticalScrollBarVisibility="Auto">
-                <ItemsControl Margin="0,0,4,0" ItemsSource="{Binding FilteredNeighbors}">
-                    <ItemsControl.ItemsPanel>
-                        <ItemsPanelTemplate>
-                            <controls:ResponsiveCardGrid MinItemWidth="182"
-                                                         HorizontalGap="12"
-                                                         VerticalGap="12"
-                                                         MaxColumns="6" />
-                        </ItemsPanelTemplate>
-                    </ItemsControl.ItemsPanel>
-                    <ItemsControl.ItemTemplate>
-                        <DataTemplate>
-                            <Button Height="268"
-                                    Style="{StaticResource NeighborCardButtonStyle}"
-                                    Command="{Binding DataContext.OpenDetailCommand, RelativeSource={RelativeSource AncestorType=Page}}"
-                                    CommandParameter="{Binding}">
+            <!-- 友邻虚拟化立绘卡片墙（置顶第 1 张为“友邻展示设置”卡片，无外层嵌套 ScrollViewer） -->
+            <ItemsControl x:Name="NeighborListHost"
+                          Grid.Row="1"
+                          SizeChanged="OnNeighborListHostSizeChanged"
+                          ItemsSource="{Binding NeighborRows}"
+                          VirtualizingPanel.IsVirtualizing="True"
+                          VirtualizingPanel.VirtualizationMode="Recycling"
+                          VirtualizingPanel.ScrollUnit="Pixel"
+                          ScrollViewer.CanContentScroll="True"
+                          ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                          ScrollViewer.VerticalScrollBarVisibility="Auto">
+                <ItemsControl.Template>
+                    <ControlTemplate TargetType="ItemsControl">
+                        <ScrollViewer Focusable="False"
+                                      CanContentScroll="True"
+                                      HorizontalScrollBarVisibility="Disabled"
+                                      VerticalScrollBarVisibility="Auto">
+                            <ItemsPresenter />
+                        </ScrollViewer>
+                    </ControlTemplate>
+                </ItemsControl.Template>
+                <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate>
+                        <VirtualizingStackPanel IsVirtualizing="True"
+                                                VirtualizationMode="Recycling" />
+                    </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                        <ItemsControl Margin="0,0,4,12" ItemsSource="{Binding Items}">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <UniformGrid Rows="1" Columns="{Binding ColumnCount}" />
+                                </ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Button Height="268"
+                                            Margin="0,0,12,0"
+                                            Style="{StaticResource NeighborCardButtonStyle}"
+                                            Command="{Binding DataContext.OpenDetailCommand, RelativeSource={RelativeSource AncestorType=Page}}"
+                                            CommandParameter="{Binding}">
                                 <Grid>
                                     <!-- A. 置顶第 1 张：友邻卡片展示设置 -->
                                     <Grid Visibility="{Binding IsSettingsCard, Converter={StaticResource BooleanToVisibilityConverter}}">
@@ -208,11 +231,13 @@
                                         </StackPanel>
                                     </Grid>
                                 </Grid>
-                            </Button>
-                        </DataTemplate>
-                    </ItemsControl.ItemTemplate>
-                </ItemsControl>
-            </ScrollViewer>
+                                    </Button>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
         </Grid>
 
         <!-- ======================== 友邻详情 / 展示设置实时预览视图 ======================== -->
