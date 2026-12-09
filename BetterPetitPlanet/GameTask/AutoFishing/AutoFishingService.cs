@@ -387,6 +387,11 @@ public sealed class AutoFishingService : IAutoFishingService, IDisposable
             int pollIntervalMs = 33;
             double emaLatency = 0.0;
             long lastUiNotifyMs = 0;
+            FishingAssistStage lastLoggedStage = engine.Stage;
+
+            _logger.LogInformation(
+                "[AutoFishing] 启动自动钓鱼循环 | Mode={Mode} AutoCast={AutoCast} AutoHook={AutoHook} Shadow={Shadow}",
+                _fishingMode, _autoCastEnabled, _autoHookOnBiteEnabled, _enableShadowDetection);
 
             while (!ct.IsCancellationRequested)
             {
@@ -440,9 +445,24 @@ public sealed class AutoFishingService : IAutoFishingService, IDisposable
                 var obs = pipeline.Analyze(
                     frame,
                     frameStartMs,
-                    detectShadow: _enableShadowDetection,
+                    detectShadow: _enableShadowDetection || _autoCastEnabled,
                     detectAimRing: engine.Stage == FishingAssistStage.Aiming);
                 var cmds = engine.Step(obs);
+
+                if (engine.Stage != lastLoggedStage)
+                {
+                    _logger.LogInformation(
+                        "[AutoFishing] 阶段切换: {From} -> {To} | Tool={Tool}(Tab={Tab}) Shadows={Shadows} AimRing={AimRing} Bite={Bite} Tension={Tension}",
+                        lastLoggedStage,
+                        engine.Stage,
+                        obs.CurrentTool.Tool,
+                        obs.CurrentTool.TabVisible,
+                        obs.SafeShadow.SafeCandidates.Count,
+                        obs.AimRing.State,
+                        obs.Bite.IsBiting,
+                        obs.Tension.Level);
+                    lastLoggedStage = engine.Stage;
+                }
 
                 foreach (var cmd in cmds)
                 {

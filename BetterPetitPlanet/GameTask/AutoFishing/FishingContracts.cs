@@ -174,6 +174,8 @@ public sealed record FishingControlOptions
     public int SettlingTimeoutMs { get; init; } = 2500;
     public bool AutoEquipRodEnabled { get; init; } = false;
     public bool AutoCastEnabled { get; init; } = false;
+    public bool RequireShadowBeforeCast { get; init; } = true;
+    public int ShadowConfirmFrames { get; init; } = 2;
     public bool AutoAimYawEnabled { get; init; } = true;
     public int SolidLockConfirmMs { get; init; } = 45;
     public int SolidOcclusionGraceMs { get; init; } = 80;

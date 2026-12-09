@@ -45,6 +45,7 @@ public sealed class FishingReelAssistEngine
 
     // Auto-cast & aiming state
     private bool _leftHeldByAim;
+    private int _shadowConfirmStreak;
     private long? _firstSolidMs;
     private long? _lastSolidMs;
     private long? _outOfRangeSinceMs;
@@ -98,6 +99,7 @@ public sealed class FishingReelAssistEngine
         _reelingConfirmStreak = 0;
         _lastKnownTool = FishingToolType.Unknown;
         _biteConsumed = false;
+        _shadowConfirmStreak = 0;
         ResetAimTracking();
         _lastCastEndedMs = null;
         _lastYawAdjustMs = null;
@@ -283,9 +285,25 @@ public sealed class FishingReelAssistEngine
                 return;
 
             if (_lastCastEndedMs is { } lastEnded && (nowMs - lastEnded) < _options.CastCooldownMs)
+            {
+                _shadowConfirmStreak = 0;
                 return;
+            }
 
             var targetPt = SelectTargetShadow(obs, nowMs);
+            if (_options.RequireShadowBeforeCast)
+            {
+                if (targetPt is null)
+                {
+                    _shadowConfirmStreak = 0;
+                    return;
+                }
+
+                _shadowConfirmStreak++;
+                if (_shadowConfirmStreak < Math.Max(1, _options.ShadowConfirmFrames))
+                    return;
+            }
+
             if (targetPt is { } pt &&
                 _options.AutoAimYawEnabled &&
                 _idleYawAttempts < MaxIdleYawAttempts)
@@ -307,6 +325,7 @@ public sealed class FishingReelAssistEngine
                 }
             }
 
+            _shadowConfirmStreak = 0;
             ResetAimTracking();
             _idleYawAttempts = 0;
             if (targetPt is { } lockedPt)
