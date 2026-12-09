@@ -86,7 +86,7 @@
                                 <ui:ToggleSwitch Grid.Column="1" IsChecked="{Binding EnableLineRegionLock, Mode=TwoWay}" />
                             </Grid>
 
-                            <Grid Margin="0,5,0,12">
+                            <Grid Margin="0,5">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*" />
                                     <ColumnDefinition Width="Auto" />
@@ -96,6 +96,18 @@
                                     <TextBlock Margin="0,2,0,0" Style="{StaticResource PetitSubtitleStyle}" Text="YOLO 感知鱼影与落点圈" />
                                 </StackPanel>
                                 <ui:ToggleSwitch Grid.Column="1" IsChecked="{Binding EnableShadowDetection, Mode=TwoWay}" />
+                            </Grid>
+
+                            <Grid Margin="0,5,0,12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel VerticalAlignment="Center" ToolTip="待机时力气归零自动按 Z 补食；确认延迟取设置页数值，之后 10 秒冷却。提竿/收线阶段不会触发">
+                                    <TextBlock FontWeight="SemiBold" Text="自动补食" />
+                                    <TextBlock Margin="0,2,0,0" Style="{StaticResource PetitSubtitleStyle}" Text="力气归零按 Z 补食，避免打断收杆" />
+                                </StackPanel>
+                                <ui:ToggleSwitch Grid.Column="1" IsChecked="{Binding StaminaGuardEnabled, Mode=TwoWay}" />
                             </Grid>
 
                             <UniformGrid Columns="2">

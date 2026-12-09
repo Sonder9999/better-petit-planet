@@ -31,12 +31,17 @@ public sealed class AutoFishingService : IAutoFishingService, IDisposable
 {
     private const int VkF12 = 0x7B;
 
+    /// <summary>体力图标检测降频间隔；8ms 高频阶段不做模板匹配。</summary>
+    private const int StaminaProbeIntervalMs = 250;
+
     private readonly IConfigService _configService;
     private readonly GameProcessDetector _processDetector;
     private readonly YoloModelManager _yoloModels;
     private readonly ILogger<AutoFishingService> _logger;
     private readonly AutomationSceneCoordinator? _sceneCoordinator;
     private readonly InputOwner _inputOwner = new("AutoFishing");
+    private readonly InputOwner _staminaOwner = new("AutoFishingStamina");
+    private readonly StaminaGuardController _staminaGuard;
     private readonly SemaphoreSlim _lifecycleLock = new(1, 1);
     private readonly object _stateLock = new();
 
@@ -98,6 +103,11 @@ public sealed class AutoFishingService : IAutoFishingService, IDisposable
         _logger = logger;
         _sceneCoordinator = sceneCoordinator;
         _sceneCoordinator?.RegisterScene(Descriptor.ModuleId, this);
+        _staminaGuard = new StaminaGuardController(
+            processDetector,
+            _staminaOwner,
+            logger,
+            triggerDelayMsProvider: () => _configService.Config.General.AutoEatDelayMs);
 
         var cfg = _configService.Config.AutoFishing;
         var initialAlgo = FishingReelAlgorithmRegistry.ParseConfigKey(cfg.ReelMode);
@@ -120,7 +130,7 @@ public sealed class AutoFishingService : IAutoFishingService, IDisposable
         _enableLineRegionLock = cfg.EnableLineRegionLock;
         _enableShadowDetection = cfg.EnableShadowDetection;
         _landMaskStuckGuardEnabled = false;
-        _staminaGuardEnabled = false;
+        _staminaGuardEnabled = cfg.StaminaGuardEnabled;
 
         _previewSnapshot = BuildIdlePreview();
     }
@@ -240,7 +250,16 @@ public sealed class AutoFishingService : IAutoFishingService, IDisposable
     public bool StaminaGuardEnabled
     {
         get => _staminaGuardEnabled;
-        set { _staminaGuardEnabled = value; NotifyStateChanged(); }
+        set
+        {
+            if (_staminaGuardEnabled == value) return;
+            _staminaGuardEnabled = value;
+            _configService.Config.AutoFishing.StaminaGuardEnabled = value;
+            _configService.Save();
+            if (!value)
+                _staminaGuard.ResetCooldown();
+            NotifyStateChanged();
+        }
     }
 
     public bool ShowRoiOverlay
@@ -292,6 +311,7 @@ public sealed class AutoFishingService : IAutoFishingService, IDisposable
             _isRunning = true;
             _caughtCount = 0;
             _goldenShadowCount = 0;
+            _staminaGuard.ResetCooldown();
             _statusText = $"运行中 · {_fishingMode} · 按 F12 急停";
             _stateMachineStage = "监测鱼竿与咬钩";
             NotifyStateChanged();
@@ -328,6 +348,8 @@ public sealed class AutoFishingService : IAutoFishingService, IDisposable
 
             ReleaseLeftMouseSafe();
             HardwareInputSimulator.ReleaseOwnedKeys(_inputOwner);
+            HardwareInputSimulator.ReleaseOwnedKeys(_staminaOwner);
+            _staminaGuard.ResetCooldown();
             _cts?.Dispose();
             _cts = null;
             _loopTask = null;
@@ -352,6 +374,8 @@ public sealed class AutoFishingService : IAutoFishingService, IDisposable
         ReleaseExclusiveCapture();
         ReleaseLeftMouseSafe();
         HardwareInputSimulator.ReleaseOwnedKeys(_inputOwner);
+        HardwareInputSimulator.ReleaseOwnedKeys(_staminaOwner);
+        _staminaGuard.ResetCooldown();
     }
 
     public Task<string> CaptureSnapshotAsync(CancellationToken cancellationToken = default)
@@ -407,6 +431,7 @@ public sealed class AutoFishingService : IAutoFishingService, IDisposable
 
             var clock = Stopwatch.StartNew();
             int pollIntervalMs = 33;
+            long lastStaminaProbeMs = 0;
             double emaLatency = 0.0;
             long lastUiNotifyMs = 0;
             FishingAssistStage lastLoggedStage = engine.Stage;
@@ -533,6 +558,44 @@ public sealed class AutoFishingService : IAutoFishingService, IDisposable
                     UpdateLiveTelemetry(frame, obs, engine, emaLatency, pollIntervalMs);
                     lastUiNotifyMs = clock.ElapsedMilliseconds;
                     NotifyStateChanged();
+                }
+
+                // 体力守卫：只在待机且本帧没有钓鱼动作时低频检测，避免在提竿/收线阶段抢 Z 键。
+                // 与捉虫/赶海共用同一触发租赁，防止两个模块同时按 Z。
+                bool canProbeStamina =
+                    _staminaGuardEnabled &&
+                    engine.Stage == FishingAssistStage.Idle &&
+                    !hasActionCmd &&
+                    !manualBusy &&
+                    !manualMoveHeld &&
+                    !blockedByOtherScene &&
+                    !_mouseLeftHeld &&
+                    obs.CurrentTool.Tool is FishingToolType.Unknown or FishingToolType.FishingRod;
+                if (canProbeStamina &&
+                    clock.ElapsedMilliseconds - lastStaminaProbeMs >= StaminaProbeIntervalMs)
+                {
+                    lastStaminaProbeMs = clock.ElapsedMilliseconds;
+                    bool leaseHeld = _sceneCoordinator is null ||
+                                     _sceneCoordinator.TryAcquireTriggerLease(Descriptor.ModuleId, ttlMs: 1500);
+                    if (leaseHeld)
+                    {
+                        try
+                        {
+                            var stamina = StaminaWarningDetector.Detect(frame);
+                            var guard = _staminaGuard.EnsureStamina(hwnd, stamina, ct);
+                            if (guard == StaminaGuardResult.OutOfFoodAbort)
+                                _logger.LogWarning("[AutoFishing] 力气归零且无食物，暂停补食");
+                            else if (guard == StaminaGuardResult.Replenished)
+                                _logger.LogInformation("[AutoFishing] 已按 Z 补食并恢复");
+                            else if (guard == StaminaGuardResult.WaitingTriggerDelay)
+                                _logger.LogInformation("[AutoFishing] 力气归零，{Ms}ms 后按 Z 补食",
+                                    _staminaGuard.PendingEatRemainingMs);
+                        }
+                        finally
+                        {
+                            _sceneCoordinator?.ReleaseTriggerLease(Descriptor.ModuleId);
+                        }
+                    }
                 }
 
                 int sleepMs = Math.Max(1, pollIntervalMs - (int)(clock.ElapsedMilliseconds - frameStartMs));

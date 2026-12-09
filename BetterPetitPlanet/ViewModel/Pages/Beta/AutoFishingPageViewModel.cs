@@ -23,6 +23,7 @@ public partial class AutoFishingPageViewModel : ObservableObject
     [ObservableProperty] private bool _autoHookOnBiteEnabled;
     [ObservableProperty] private bool _enableLineRegionLock;
     [ObservableProperty] private bool _enableShadowDetection;
+    [ObservableProperty] private bool _staminaGuardEnabled;
     [ObservableProperty] private bool _showRoiOverlay;
     [ObservableProperty] private string _statusMessage;
     [ObservableProperty] private bool _isRunning;
@@ -45,6 +46,7 @@ public partial class AutoFishingPageViewModel : ObservableObject
         _autoHookOnBiteEnabled = service.AutoHookOnBiteEnabled;
         _enableLineRegionLock = service.EnableLineRegionLock;
         _enableShadowDetection = service.EnableShadowDetection;
+        _staminaGuardEnabled = service.StaminaGuardEnabled;
         _showRoiOverlay = service.ShowRoiOverlay;
         _statusMessage = service.StatusText;
         _isRunning = service.IsRunning;
@@ -67,6 +69,7 @@ public partial class AutoFishingPageViewModel : ObservableObject
     {
         IsRunning = _service.IsRunning;
         StatusMessage = _service.StatusText;
+        StaminaGuardEnabled = _service.StaminaGuardEnabled;
         OnPropertyChanged(nameof(StateMachineStage));
         OnPropertyChanged(nameof(TensionStatusText));
         OnPropertyChanged(nameof(DetectedToolText));
@@ -83,6 +86,7 @@ public partial class AutoFishingPageViewModel : ObservableObject
     partial void OnAutoHookOnBiteEnabledChanged(bool value) => _service.AutoHookOnBiteEnabled = value;
     partial void OnEnableLineRegionLockChanged(bool value) => _service.EnableLineRegionLock = value;
     partial void OnEnableShadowDetectionChanged(bool value) => _service.EnableShadowDetection = value;
+    partial void OnStaminaGuardEnabledChanged(bool value) => _service.StaminaGuardEnabled = value;
     partial void OnShowRoiOverlayChanged(bool value) => _service.ShowRoiOverlay = value;
 
     [RelayCommand]
