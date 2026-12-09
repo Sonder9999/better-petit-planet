@@ -27,6 +27,142 @@
                                     ContractHint="{Binding PoseSummaryText}"
                                     StatusBadge="{Binding LoadedMapName}" />
 
+            <Grid Margin="0,0,0,14">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="12" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+
+                <Border Grid.Column="0" Style="{StaticResource BppCardStyle}">
+                    <StackPanel>
+                        <DockPanel Margin="0,0,0,10">
+                            <StackPanel DockPanel.Dock="Left">
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                    <TextBlock FontSize="15" FontWeight="SemiBold" Text="3D 信标寻路" />
+                                    <Border Margin="6,0,0,0" Width="18" Height="18" CornerRadius="9"
+                                            Background="{DynamicResource BppSurfaceElevatedBrush}"
+                                            ToolTip="请先在游戏大地图追踪目标设施或友邻。启动后自动保持青色信标居中、按需冲刺与跳跃、遇阻侧移绕障，识别 [F] 提示停步；失焦或按 F12 立即释放全部按键。">
+                                        <TextBlock HorizontalAlignment="Center" VerticalAlignment="Center"
+                                                   FontSize="11" FontWeight="SemiBold"
+                                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}" Text="?" />
+                                    </Border>
+                                </StackPanel>
+                                <TextBlock Margin="0,3,0,0" FontSize="12"
+                                           Foreground="{DynamicResource TextFillColorTertiaryBrush}"
+                                           Text="追踪青色信标并自动绕障" />
+                            </StackPanel>
+                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                                <ui:Button Margin="0,0,6,0" Appearance="Primary" Content="开始寻路"
+                                           IsEnabled="{Binding CanStartAutoNav}"
+                                           Command="{Binding StartBeaconNavigationCommand}" />
+                                <ui:Button Content="停止"
+                                           IsEnabled="{Binding IsAutoNavRunning}"
+                                           Command="{Binding StopAutoNavigationCommand}" />
+                            </StackPanel>
+                        </DockPanel>
+
+                        <TextBlock Margin="0,0,0,8" FontSize="12"
+                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                   Text="{Binding AutoNavStatusText}" TextTrimming="CharacterEllipsis" />
+
+                        <Expander Header="高级参数" IsExpanded="False">
+                            <StackPanel Margin="0,8,0,0">
+                                <Grid Margin="0,4">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="140" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock VerticalAlignment="Center" FontSize="12.5" Text="目标名称" />
+                                    <ui:TextBox Grid.Column="1" PlaceholderText="可选 OCR 校验"
+                                                Text="{Binding BeaconTargetName, Mode=TwoWay}" />
+                                </Grid>
+                                <Grid Margin="0,4">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock VerticalAlignment="Center" FontSize="12.5" Text="自动冲刺" />
+                                    <ui:ToggleSwitch Grid.Column="1" IsChecked="{Binding BeaconAutoSprint, Mode=TwoWay}" />
+                                </Grid>
+                                <Grid Margin="0,4">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock VerticalAlignment="Center" FontSize="12.5" Text="自动跳跃" />
+                                    <ui:ToggleSwitch Grid.Column="1" IsChecked="{Binding BeaconAutoJump, Mode=TwoWay}" />
+                                </Grid>
+                                <Grid Margin="0,4">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="90" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock VerticalAlignment="Center" FontSize="12.5" Text="超时上限(秒)" />
+                                    <ui:TextBox Grid.Column="1" Text="{Binding BeaconTimeoutSec, Mode=TwoWay}" />
+                                </Grid>
+                            </StackPanel>
+                        </Expander>
+                    </StackPanel>
+                </Border>
+
+                <Border Grid.Column="2" Style="{StaticResource BppCardStyle}">
+                    <StackPanel>
+                        <DockPanel Margin="0,0,0,10">
+                            <StackPanel DockPanel.Dock="Left">
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                    <TextBlock FontSize="15" FontWeight="SemiBold" Text="大地图返海" />
+                                    <Border Margin="6,0,0,0" Width="18" Height="18" CornerRadius="9"
+                                            Background="{DynamicResource BppSurfaceElevatedBrush}"
+                                            ToolTip="自动按 M 打开大地图定位玩家，仅保留与外缘连通的外海区域（排除内陆小湖），计算最近海岸方位并直线返海，见到近岸海水即停步并自动清理地图界面。">
+                                        <TextBlock HorizontalAlignment="Center" VerticalAlignment="Center"
+                                                   FontSize="11" FontWeight="SemiBold"
+                                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}" Text="?" />
+                                    </Border>
+                                </StackPanel>
+                                <TextBlock Margin="0,3,0,0" FontSize="12"
+                                           Foreground="{DynamicResource TextFillColorTertiaryBrush}"
+                                           Text="定位玩家并沿外海方位返岸" />
+                            </StackPanel>
+                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                                <ui:Button Margin="0,0,6,0" Appearance="Primary" Content="一键返海"
+                                           IsEnabled="{Binding CanStartAutoNav}"
+                                           Command="{Binding StartReturnToCoastCommand}" />
+                                <ui:Button Content="停止"
+                                           IsEnabled="{Binding IsAutoNavRunning}"
+                                           Command="{Binding StopAutoNavigationCommand}" />
+                            </StackPanel>
+                        </DockPanel>
+
+                        <TextBlock Margin="0,0,0,8" FontSize="12"
+                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                   Text="{Binding AutoNavStatusText}" TextTrimming="CharacterEllipsis" />
+
+                        <Expander Header="高级参数" IsExpanded="False">
+                            <StackPanel Margin="0,8,0,0">
+                                <Grid Margin="0,4">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="140" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock VerticalAlignment="Center" FontSize="12.5" Text="玩家昵称" />
+                                    <ui:TextBox Grid.Column="1" PlaceholderText="可选 OCR 辅助"
+                                                Text="{Binding PlayerNickname, Mode=TwoWay}" />
+                                </Grid>
+                                <Grid Margin="0,4">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="90" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock VerticalAlignment="Center" FontSize="12.5" Text="返海超时(秒)" />
+                                    <ui:TextBox Grid.Column="1" Text="{Binding ReturnCoastTimeoutSec, Mode=TwoWay}" />
+                                </Grid>
+                            </StackPanel>
+                        </Expander>
+                    </StackPanel>
+                </Border>
+            </Grid>
+
             <Border Style="{StaticResource BppCardStyle}" Margin="0,0,0,14">
                 <StackPanel>
                     <DockPanel Margin="0,0,0,12">

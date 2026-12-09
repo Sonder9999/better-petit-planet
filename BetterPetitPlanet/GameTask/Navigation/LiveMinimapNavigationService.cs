@@ -9,6 +9,7 @@ using System.Windows.Threading;
 using BetterPetitPlanet.Core.Beta;
 using BetterPetitPlanet.Core.Config;
 using BetterPetitPlanet.Core.Process;
+using BetterPetitPlanet.GameTask.AutoPick.Ocr;
 using BetterPetitPlanet.GameTask.MapScanner;
 using BetterPetitPlanet.GameTask.MapScanner.Reconstruct;
 using BetterPetitPlanet.GameTask.Music.Overlay;
@@ -29,7 +30,13 @@ public sealed class LiveMinimapNavigationService : IMinimapNavigationService, ID
     private readonly IMapScannerService _mapScannerService;
     private readonly GameWindowTracker _windowTracker;
     private readonly ILogger<LiveMinimapNavigationService> _logger;
+    private readonly BeaconNavigationService _beaconNavService;
+    private readonly MapReturnToCoastService _mapReturnService;
     private readonly object _stateLock = new();
+    private readonly object _autoNavLock = new();
+    private CancellationTokenSource? _autoNavCts;
+    private bool _isAutoNavRunning;
+    private string _autoNavStatusText = "待命";
     private readonly HashSet<string> _excludedPoiIds = new(StringComparer.OrdinalIgnoreCase);
 
     private WeightedNavigationGrid? _grid;
@@ -61,6 +68,8 @@ public sealed class LiveMinimapNavigationService : IMinimapNavigationService, ID
         true);
 
     public bool IsRunning => _isRunning;
+    public bool IsAutoNavRunning => _isAutoNavRunning;
+    public string AutoNavStatusText => Volatile.Read(ref _autoNavStatusText);
     public string StatusText => Volatile.Read(ref _statusText);
     public string LoadedMapName => Volatile.Read(ref _loadedMapName);
     public Task Completion => Task.CompletedTask;
@@ -194,12 +203,16 @@ public sealed class LiveMinimapNavigationService : IMinimapNavigationService, ID
         IConfigService configService,
         IMapScannerService mapScannerService,
         GameProcessDetector processDetector,
-        ILogger<LiveMinimapNavigationService> logger)
+        ILogger<LiveMinimapNavigationService> logger,
+        IOcrEngine? ocrEngine = null)
     {
         _configService = configService;
         _mapScannerService = mapScannerService;
         _windowTracker = new GameWindowTracker(processDetector);
         _logger = logger;
+        var navRuntime = new LiveNavigationRuntimeAdapter(processDetector, "AutoNav3D");
+        _beaconNavService = new BeaconNavigationService(navRuntime, ocrEngine, logger);
+        _mapReturnService = new MapReturnToCoastService(navRuntime, ocrEngine, logger);
 
         var cfg = _configService.Config.MinimapNavigation;
         foreach (var id in cfg.ExcludedPoiIds)
@@ -244,7 +257,115 @@ public sealed class LiveMinimapNavigationService : IMinimapNavigationService, ID
     public void RequestStop(long deadlineMs)
     {
         _isRunning = false;
+        StopAutoNavigation();
         StopOverlayOnDispatcher();
+    }
+
+    public async Task<BeaconNavigationResult> StartBeaconNavigationAsync(
+        BeaconNavigationOptions? options = null,
+        CancellationToken cancellationToken = default)
+    {
+        if (_disposed)
+            return new BeaconNavigationResult(false, "服务已释放", 0, 0, 0);
+
+        CancellationTokenSource linkedCts;
+        lock (_autoNavLock)
+        {
+            if (_isAutoNavRunning)
+                return new BeaconNavigationResult(false, "已有自动寻路或返海任务正在运行", 0, 0, 0);
+            _autoNavCts?.Dispose();
+            _autoNavCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            linkedCts = _autoNavCts;
+            _isAutoNavRunning = true;
+            _autoNavStatusText = "3D 信标寻路启动中...";
+        }
+        NotifyStateChanged();
+
+        try
+        {
+            var progress = new Progress<string>(msg =>
+            {
+                Volatile.Write(ref _autoNavStatusText, msg);
+                NotifyStateChanged();
+            });
+            var result = await _beaconNavService.NavigateToBeaconAsync(options, progress, linkedCts.Token).ConfigureAwait(false);
+            Volatile.Write(ref _autoNavStatusText, result.Reason);
+            return result;
+        }
+        finally
+        {
+            lock (_autoNavLock)
+            {
+                _isAutoNavRunning = false;
+                if (ReferenceEquals(_autoNavCts, linkedCts))
+                    _autoNavCts = null;
+            }
+            linkedCts.Dispose();
+            NotifyStateChanged();
+        }
+    }
+
+    public async Task<MapReturnToCoastResult> StartReturnToCoastAsync(
+        MapReturnToCoastOptions? options = null,
+        CancellationToken cancellationToken = default)
+    {
+        if (_disposed)
+            return new MapReturnToCoastResult(false, "服务已释放", null, null, 0);
+
+        CancellationTokenSource linkedCts;
+        lock (_autoNavLock)
+        {
+            if (_isAutoNavRunning)
+                return new MapReturnToCoastResult(false, "已有自动寻路或返海任务正在运行", null, null, 0);
+            _autoNavCts?.Dispose();
+            _autoNavCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            linkedCts = _autoNavCts;
+            _isAutoNavRunning = true;
+            _autoNavStatusText = "大地图返海启动中...";
+        }
+        NotifyStateChanged();
+
+        try
+        {
+            var opt = options ?? new MapReturnToCoastOptions();
+            if (opt.DegPerPx <= 1e-4)
+                opt.DegPerPx = CalibrationProfile.DegPerPx;
+
+            var progress = new Progress<string>(msg =>
+            {
+                Volatile.Write(ref _autoNavStatusText, msg);
+                NotifyStateChanged();
+            });
+            var result = await _mapReturnService.ReturnToCoastAsync(opt, progress, linkedCts.Token).ConfigureAwait(false);
+            Volatile.Write(ref _autoNavStatusText, result.Reason);
+            return result;
+        }
+        finally
+        {
+            lock (_autoNavLock)
+            {
+                _isAutoNavRunning = false;
+                if (ReferenceEquals(_autoNavCts, linkedCts))
+                    _autoNavCts = null;
+            }
+            linkedCts.Dispose();
+            NotifyStateChanged();
+        }
+    }
+
+    public void StopAutoNavigation()
+    {
+        lock (_autoNavLock)
+        {
+            try
+            {
+                _autoNavCts?.Cancel();
+            }
+            catch
+            {
+                // ignore already disposed CTS
+            }
+        }
     }
 
     public const int MaxMapImageEdgePx = MapChunkGridDetector.MaxRectifiedEdgePx;
@@ -836,6 +957,7 @@ public sealed class LiveMinimapNavigationService : IMinimapNavigationService, ID
     {
         if (_disposed) return;
         _disposed = true;
+        StopAutoNavigation();
         StopOverlayOnDispatcher();
     }
 }
