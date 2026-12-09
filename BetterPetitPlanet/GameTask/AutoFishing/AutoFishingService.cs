@@ -14,6 +14,7 @@ using BetterPetitPlanet.Core.Beta;
 using BetterPetitPlanet.Core.Config;
 using BetterPetitPlanet.Core.Process;
 using BetterPetitPlanet.GameTask.AutoFishing.Algorithms;
+using BetterPetitPlanet.GameTask.Common;
 using BetterPetitPlanet.GameTask.Common.Yolo;
 using Microsoft.Extensions.Logging;
 using OpenCvSharp;
@@ -46,7 +47,7 @@ public sealed class AutoFishingService : IAutoFishingService, IDisposable
     private volatile bool _isRunning;
     private volatile bool _showRoiOverlay = true;
     private volatile bool _mouseLeftHeld;
-    private string _statusText = "就绪 · 装备鱼竿抛竿后自动检测咬钩并控线收杆（F12 急停）";
+    private string _statusText = "就绪 · 装备鱼竿后自动抛竿、监测咬钩并控线收杆（F12 急停）";
     private string _stateMachineStage = "待机";
     private string _tensionStatusText = "未进入收杆";
     private string _detectedToolText = "未检测";
@@ -63,6 +64,7 @@ public sealed class AutoFishingService : IAutoFishingService, IDisposable
     private bool _redLineTapControlEnabled;
     private bool _landMaskStuckGuardEnabled;
     private bool _staminaGuardEnabled;
+    private bool _autoCastEnabled;
     private bool _autoHookOnBiteEnabled;
     private bool _enableLineRegionLock;
     private bool _enableShadowDetection;
@@ -71,7 +73,7 @@ public sealed class AutoFishingService : IAutoFishingService, IDisposable
         "auto-fishing",
         "自动钓鱼",
         "Beta · 日常自动化",
-        "已接入 · 鱼竿与收杆",
+        "已接入 · 自动抛竿与收杆",
         "BetterPetitPlanet.GameTask.AutoFishing",
         true);
 
@@ -108,6 +110,7 @@ public sealed class AutoFishingService : IAutoFishingService, IDisposable
             cfg.AutoEquipRodEnabled = false;
             _configService.Save();
         }
+        _autoCastEnabled = cfg.AutoCastEnabled;
         _autoHookOnBiteEnabled = cfg.AutoHookOnBiteEnabled;
         _enableLineRegionLock = cfg.EnableLineRegionLock;
         _enableShadowDetection = cfg.EnableShadowDetection;
@@ -168,6 +171,19 @@ public sealed class AutoFishingService : IAutoFishingService, IDisposable
                 _configService.Config.AutoFishing.AutoEquipRodEnabled = false;
                 _configService.Save();
             }
+        }
+    }
+
+    public bool AutoCastEnabled
+    {
+        get => _autoCastEnabled;
+        set
+        {
+            if (_autoCastEnabled == value) return;
+            _autoCastEnabled = value;
+            _configService.Config.AutoFishing.AutoCastEnabled = value;
+            _configService.Save();
+            NotifyStateChanged();
         }
     }
 
@@ -421,7 +437,11 @@ public sealed class AutoFishingService : IAutoFishingService, IDisposable
                     continue;
                 }
 
-                var obs = pipeline.Analyze(frame, frameStartMs, detectShadow: _enableShadowDetection);
+                var obs = pipeline.Analyze(
+                    frame,
+                    frameStartMs,
+                    detectShadow: _enableShadowDetection,
+                    detectAimRing: engine.Stage == FishingAssistStage.Aiming);
                 var cmds = engine.Step(obs);
 
                 foreach (var cmd in cmds)
@@ -468,6 +488,7 @@ public sealed class AutoFishingService : IAutoFishingService, IDisposable
     {
         Algorithm = FishingReelAlgorithmRegistry.ParseDisplayName(_fishingMode),
         AutoEquipRodEnabled = false,
+        AutoCastEnabled = _autoCastEnabled,
         AutoHookOnBiteEnabled = _autoHookOnBiteEnabled,
         EnableLineRegionLock = _enableLineRegionLock
     };
@@ -552,6 +573,21 @@ public sealed class AutoFishingService : IAutoFishingService, IDisposable
                     color,
                     IsDashed: cand.ShadowType == ShadowType.SingleShadow));
             }
+        }
+
+        if (obs.AimRing.State != AimRingState.None &&
+            obs.AimRing.RingBox.Width > 0 &&
+            obs.AimRing.RingBox.Height > 0 &&
+            !shadow.SafeYoloDetections.Any(d => d.ClassId is 4 or 5))
+        {
+            var rb = obs.AimRing.RingBox;
+            bool isSolid = obs.AimRing.State == AimRingState.SolidLocked;
+            boxes.Add(new VisionOverlayBox(
+                "aim-ring",
+                isSolid ? "实线落点圈 · 可甩竿" : "虚线落点圈 · 瞄准中",
+                rb.X / w, rb.Y / h, rb.Width / w, rb.Height / h,
+                isSolid ? "#22C55E" : "#F97316",
+                IsDashed: !isSolid));
         }
 
         if (obs.Bite.HookBbox is { } hb)
@@ -702,6 +738,10 @@ public sealed class AutoFishingService : IAutoFishingService, IDisposable
                 SetCursorPos(sx, sy);
                 break;
 
+            case FishingMouseMoveRelativeCommand moveRel:
+                SendRelativeMouseSmooth(moveRel.Dx, moveRel.Dy);
+                break;
+
             case FishingKeyTapCommand key:
                 ushort sc = HardwareInputSimulator.GetScancode(key.KeyName);
                 ushort vk = HardwareInputSimulator.GetVirtualKey(key.KeyName);
@@ -714,6 +754,43 @@ public sealed class AutoFishingService : IAutoFishingService, IDisposable
                     }
                 }
                 break;
+        }
+    }
+
+    private void SendRelativeMouseSmooth(int dx, int dy)
+    {
+        if (dx == 0 && dy == 0) return;
+        const int maxStepPx = 24;
+        int steps = Math.Max(1, (int)Math.Ceiling(Math.Max(Math.Abs(dx), Math.Abs(dy)) / (double)maxStepPx));
+        int accX = 0, accY = 0;
+
+        for (int i = 1; i <= steps; i++)
+        {
+            if (!_processDetector.IsGameForeground() || (GetAsyncKeyState(VkF12) & 0x8000) != 0)
+                return;
+
+            int targetX = (int)Math.Round(dx * (i / (double)steps));
+            int targetY = (int)Math.Round(dy * (i / (double)steps));
+            int stepX = targetX - accX;
+            int stepY = targetY - accY;
+            accX = targetX;
+            accY = targetY;
+
+            if (stepX == 0 && stepY == 0) continue;
+
+            var input = new User32.INPUT
+            {
+                type = User32.INPUTTYPE.INPUT_MOUSE,
+                mi = new User32.MOUSEINPUT
+                {
+                    dx = stepX,
+                    dy = stepY,
+                    dwFlags = User32.MOUSEEVENTF.MOUSEEVENTF_MOVE
+                }
+            };
+            User32.SendInput(1, new[] { input }, Marshal.SizeOf<User32.INPUT>());
+            if (i < steps)
+                Thread.Sleep(4);
         }
     }
 
@@ -793,6 +870,8 @@ public sealed class AutoFishingService : IAutoFishingService, IDisposable
     {
         FishingAssistStage.Idle => "待机 · 监测鱼竿",
         FishingAssistStage.EquippingRod => "Tab 轮盘自动切鱼竿",
+        FishingAssistStage.Aiming => "蓄力瞄准 · 寻找实线落点圈",
+        FishingAssistStage.Casting => "甩竿抛漂 · 等待入水",
         FishingAssistStage.WaitingBite => "浮漂入水 · 8ms 监测咬钩",
         FishingAssistStage.Hooking => "咬钩提竿",
         FishingAssistStage.Reeling => "大鱼拉扯 · 自动控线收杆",

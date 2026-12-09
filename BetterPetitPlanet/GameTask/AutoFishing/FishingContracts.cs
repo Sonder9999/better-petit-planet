@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using BetterPetitPlanet.GameTask.Common;
 using BetterPetitPlanet.GameTask.Common.Yolo;
 
 namespace BetterPetitPlanet.GameTask.AutoFishing;
@@ -94,6 +95,8 @@ public enum FishingAssistStage
 {
     Idle = 0,
     EquippingRod,
+    Aiming,
+    Casting,
     WaitingBite,
     Hooking,
     Reeling,
@@ -170,6 +173,17 @@ public sealed record FishingControlOptions
     public int ReelingTimeoutMs { get; init; } = 45000;
     public int SettlingTimeoutMs { get; init; } = 2500;
     public bool AutoEquipRodEnabled { get; init; } = false;
+    public bool AutoCastEnabled { get; init; } = false;
+    public bool AutoAimYawEnabled { get; init; } = true;
+    public int SolidLockConfirmMs { get; init; } = 45;
+    public int SolidOcclusionGraceMs { get; init; } = 80;
+    public int OutOfRangeTimeoutMs { get; init; } = 4000;
+    public int AimingTimeoutMs { get; init; } = 6000;
+    public int CastFlightGraceMs { get; init; } = 350;
+    public int WaitBiteTimeoutMs { get; init; } = 18000;
+    public int CastCooldownMs { get; init; } = 700;
+    public int UnreachableCooldownMs { get; init; } = 25000;
+    public double UnreachableRadiusNorm { get; init; } = 0.09;
     public bool AutoHookOnBiteEnabled { get; init; } = true;
     public bool EnableLineRegionLock { get; init; } = true;
 }
@@ -178,6 +192,7 @@ public abstract record FishingActionCommand;
 public sealed record FishingMouseButtonCommand(bool Pressed, bool ReelOnly = false) : FishingActionCommand;
 public sealed record FishingMouseClickCommand(int HoldMs = 45) : FishingActionCommand;
 public sealed record FishingMouseMoveNormalizedCommand(double NormX, double NormY) : FishingActionCommand;
+public sealed record FishingMouseMoveRelativeCommand(int Dx, int Dy) : FishingActionCommand;
 public sealed record FishingKeyTapCommand(string KeyName, int HoldMs = 45) : FishingActionCommand;
 public sealed record FishingSetIntervalCommand(int IntervalMs) : FishingActionCommand;
 
@@ -189,7 +204,8 @@ public sealed record FishingFrameObservation(
     ToolWheelResult ToolWheel,
     BiteResult Bite,
     TensionResult Tension,
-    ShadowResult? Shadow = null)
+    ShadowResult? Shadow = null,
+    AimRingResult AimRing = default)
 {
     public ShadowResult SafeShadow => Shadow ?? new ShadowResult();
 }

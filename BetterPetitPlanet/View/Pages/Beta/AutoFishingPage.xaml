@@ -55,6 +55,18 @@
                                     <ColumnDefinition Width="*" />
                                     <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
+                                <StackPanel VerticalAlignment="Center" ToolTip="装备鱼竿时自动长按瞄准实线落点圈并甩竿，自动微调对准鱼影">
+                                    <TextBlock FontWeight="SemiBold" Text="自动抛竿" />
+                                    <TextBlock Margin="0,2,0,0" Style="{StaticResource PetitSubtitleStyle}" Text="自动瞄准实线落点并甩钓鱼竿" />
+                                </StackPanel>
+                                <ui:ToggleSwitch Grid.Column="1" IsChecked="{Binding AutoCastEnabled, Mode=TwoWay}" />
+                            </Grid>
+
+                            <Grid Margin="0,5">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
                                 <StackPanel VerticalAlignment="Center" ToolTip="水面鱼钩与右下角黄光双通道 8ms 监测咬钩">
                                     <TextBlock FontWeight="SemiBold" Text="咬钩提竿" />
                                     <TextBlock Margin="0,2,0,0" Style="{StaticResource PetitSubtitleStyle}" Text="双通道高频监测咬钩" />

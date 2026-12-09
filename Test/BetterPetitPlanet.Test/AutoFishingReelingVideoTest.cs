@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using BetterPetitPlanet.GameTask.AutoFishing;
+using BetterPetitPlanet.GameTask.Common;
 using OpenCvSharp;
 using Xunit;
 using Xunit.Abstractions;
@@ -194,6 +195,90 @@ public sealed class AutoFishingReelingVideoTest(ITestOutputHelper output)
         Assert.NotEqual(FishingAssistStage.Reeling, engine.Stage);
         Assert.False(engine.IsHoldingReel);
         Assert.Contains(cmdsAbort.OfType<FishingMouseButtonCommand>(), c => !c.Pressed);
+    }
+
+    [Fact]
+    public void ReelAssistEngine_AutoCast_AimsSolidLockCastsAndRespectsGuards()
+    {
+        var engine = new FishingReelAssistEngine(new FishingControlOptions
+        {
+            AutoCastEnabled = true,
+            AutoAimYawEnabled = true,
+            SolidLockConfirmMs = 40,
+            CastFlightGraceMs = 300,
+            OutOfRangeTimeoutMs = 500,
+            CastCooldownMs = 400
+        });
+
+        var rodIdleObs = new FishingFrameObservation(
+            TimestampMs: 100,
+            FrameWidth: 1920,
+            FrameHeight: 1080,
+            CurrentTool: new CurrentToolResult(FishingToolType.FishingRod, 0.92, TabVisible: true),
+            ToolWheel: new ToolWheelResult(),
+            Bite: new BiteResult(),
+            Tension: new TensionResult());
+
+        // 1. Holding FishingRod with TabVisible -> enters Aiming and presses LMB down
+        var startAimCmds = engine.Step(rodIdleObs);
+        Assert.Equal(FishingAssistStage.Aiming, engine.Stage);
+        Assert.True(engine.IsHoldingAim);
+        Assert.Contains(startAimCmds.OfType<FishingMouseButtonCommand>(), c => c.Pressed);
+
+        // 2. Dashed ring with off-center shadow -> steers aim ring without releasing LMB
+        var dashedObs = rodIdleObs with
+        {
+            TimestampMs = 150,
+            CurrentTool = new CurrentToolResult(FishingToolType.Unknown, 0.0, TabVisible: false),
+            Shadow = new ShadowResult(
+                ShadowType.GoldenShadow,
+                new FishingPoint2f(1200f, 500f),
+                Candidates: [new ShadowCandidate(ShadowType.GoldenShadow, new FishingPoint2f(1200f, 500f), 100_000, 400)]),
+            AimRing = new AimRingResult(AimRingState.DashedNotLocked, 0, 16, new Rect(900, 500, 120, 80), new FishingPoint2f(0.50f, 0.50f))
+        };
+        var steerCmds = engine.Step(dashedObs);
+        Assert.Equal(FishingAssistStage.Aiming, engine.Stage);
+        Assert.True(engine.IsHoldingAim);
+        Assert.Contains(steerCmds.OfType<FishingMouseMoveRelativeCommand>(), m => m.Dx > 0);
+
+        // 3. SolidLocked ring confirmed for >= SolidLockConfirmMs -> releases LMB and enters Casting
+        var solid1 = dashedObs with
+        {
+            TimestampMs = 200,
+            AimRing = new AimRingResult(AimRingState.SolidLocked, 420, 0, new Rect(1120, 460, 140, 90), new FishingPoint2f(0.62f, 0.47f))
+        };
+        engine.Step(solid1);
+        Assert.Equal(FishingAssistStage.Aiming, engine.Stage);
+        var releaseCmds = engine.Step(solid1 with { TimestampMs = 250 });
+        Assert.Equal(FishingAssistStage.Casting, engine.Stage);
+        Assert.False(engine.IsHoldingAim);
+        Assert.Contains(releaseCmds.OfType<FishingMouseButtonCommand>(), c => !c.Pressed);
+
+        // 4. After CastFlightGraceMs -> enters WaitingBite with 8ms fast polling
+        var waitCmds = engine.Step(solid1 with { TimestampMs = 560, AimRing = default });
+        Assert.Equal(FishingAssistStage.WaitingBite, engine.Stage);
+        Assert.Contains(waitCmds.OfType<FishingSetIntervalCommand>(), c => c.IntervalMs == 8);
+
+        // 5. Non-fishing tool guard during Aiming must immediately release LMB and abort to Idle
+        var engine2 = new FishingReelAssistEngine(new FishingControlOptions { AutoCastEnabled = true });
+        engine2.Step(rodIdleObs);
+        Assert.Equal(FishingAssistStage.Aiming, engine2.Stage);
+        Assert.True(engine2.IsHoldingAim);
+        var guardCmds = engine2.Step(rodIdleObs with
+        {
+            TimestampMs = 140,
+            CurrentTool = new CurrentToolResult(FishingToolType.BugNet, 0.90, TabVisible: true)
+        });
+        Assert.Equal(FishingAssistStage.Idle, engine2.Stage);
+        Assert.False(engine2.IsHoldingAim);
+        Assert.Contains(guardCmds.OfType<FishingMouseButtonCommand>(), c => !c.Pressed);
+
+        // 6. AutoCastEnabled=false preserves manual-cast behavior (zero mouse commands in Idle)
+        var manualEngine = new FishingReelAssistEngine(new FishingControlOptions { AutoCastEnabled = false });
+        var manualCmds = manualEngine.Step(rodIdleObs);
+        Assert.Equal(FishingAssistStage.Idle, manualEngine.Stage);
+        Assert.False(manualEngine.IsHoldingAim);
+        Assert.Empty(manualCmds.OfType<FishingMouseButtonCommand>());
     }
 
     [LocalAssetFact(TestAssetKeys.FishingAssetsRoot, TestAssetKeys.FishingLabVideosRoot)]

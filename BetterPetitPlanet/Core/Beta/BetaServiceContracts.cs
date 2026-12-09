@@ -72,6 +72,7 @@ public interface IAutoFishingService : IBetaModuleService, IVisionPreviewProvide
     string TargetShadowFilter { get; set; }
     bool RedLineTapControlEnabled { get; set; }
     bool AutoEquipRodEnabled { get; set; }
+    bool AutoCastEnabled { get; set; }
     bool AutoHookOnBiteEnabled { get; set; }
     bool EnableLineRegionLock { get; set; }
     bool EnableShadowDetection { get; set; }

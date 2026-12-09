@@ -87,6 +87,7 @@ public sealed class StubAutoFishingService : BetaModuleStubBase, IAutoFishingSer
     public string TargetShadowFilter { get; set; } = "金色优先 + 全钓";
     public bool RedLineTapControlEnabled { get; set; } = false;
     public bool AutoEquipRodEnabled { get; set; } = true;
+    public bool AutoCastEnabled { get; set; } = true;
     public bool AutoHookOnBiteEnabled { get; set; } = true;
     public bool EnableLineRegionLock { get; set; } = true;
     public bool EnableShadowDetection { get; set; } = true;
