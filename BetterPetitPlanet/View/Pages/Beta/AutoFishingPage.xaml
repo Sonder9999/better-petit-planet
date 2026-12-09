@@ -40,8 +40,8 @@
                                 <TextBlock VerticalAlignment="Center"
                                            Margin="0,0,10,0"
                                            FontWeight="SemiBold"
-                                           Text="收杆策略"
-                                           ToolTip="常规：红线点放回白；快速：红线前强冲加速收杆" />
+                                           Text="收杆算法"
+                                           ToolTip="按实测表现排序，默认推荐：黄线预泄压·运动门控" />
                                 <ComboBox Grid.Column="1"
                                           HorizontalAlignment="Stretch"
                                           ItemsSource="{Binding FishingModes}"

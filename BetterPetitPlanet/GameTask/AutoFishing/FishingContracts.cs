@@ -68,16 +68,26 @@ public enum TensionPhase
     Idle = 0,
     StartupHold,
     Holding,
+    RedPush,
+    YellowPreempt,
     PulseRelease,
     PulseTap
 }
 
-public enum FishingReelMode
+public enum FishingReelAlgorithm
 {
-    /// <summary>常规收杆：1200ms 起手保护，白/黄线长按，红线立即点放，连续 2 帧回白恢复长按。</summary>
-    Normal = 0,
-    /// <summary>快速收杆 (Beta)：红线前 150ms 强冲增益，随后高频点放，首帧回白即刻恢复长按。</summary>
-    FastBeta = 1
+    /// <summary>1. 黄线预泄压·运动门控（默认推荐）：第1轮红线门控，第2轮起持续黄线停滞提前预泄压。</summary>
+    YellowPreempt = 0,
+    /// <summary>2. 严控速度门控·高频泄压：仅在鱼持续靠近时红线前冲(<=180ms)，丢线或帧间隔过大立即松手。</summary>
+    StrictMotionGate = 1,
+    /// <summary>3. 光流运动门控·强拉快收：鱼拉近时允许红线强拉至300ms，停滞>=80ms切高频点按。</summary>
+    OpticalFlowGate = 2,
+    /// <summary>4. 红线固定宽限·单帧复按：固定150ms红线强冲宽限，首帧回白立即恢复长按。</summary>
+    RedGraceFast = 3,
+    /// <summary>5. 轮次自适应控线：第1轮红线窗口60~240ms，第2轮起自动收紧至25~80ms。</summary>
+    AdaptiveRound = 4,
+    /// <summary>6. 长宽限黄线复按：220ms红线强冲宽限，回白1帧或连续2帧黄线即提前恢复长按。</summary>
+    LongGraceYellowResume = 5
 }
 
 public enum FishingAssistStage
@@ -144,14 +154,17 @@ public sealed record TensionResult(
     int WhiteLinePx1080p = 0,
     bool IsReelIconPresent = false,
     FishingPixelRect? LockedRoi = null,
-    LineSegmentGeometry? PrimaryLine = null);
+    LineSegmentGeometry? PrimaryLine = null,
+    double FishVel1080PerSec = 0.0,
+    bool IsFishStalled = false,
+    bool HasLineEvidence = false);
 
 public sealed record FishingControlOptions
 {
-    public FishingReelMode ReelMode { get; init; } = FishingReelMode.Normal;
-    public int StartupHoldMs { get; init; } = 1200;
-    public int PulseReleaseMs { get; init; } = 80;
-    public int PulseTapMs { get; init; } = 50;
+    public FishingReelAlgorithm Algorithm { get; init; } = FishingReelAlgorithm.YellowPreempt;
+    public int StartupHoldMs { get; init; } = 350;
+    public int PulseReleaseMs { get; init; } = 50;
+    public int PulseTapMs { get; init; } = 72;
     public int ExitRedConfirmFrames { get; init; } = 2;
     public int RedHoldGraceMs { get; init; } = 150;
     public int ReelingTimeoutMs { get; init; } = 45000;

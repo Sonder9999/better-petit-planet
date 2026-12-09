@@ -1,14 +1,12 @@
 using System;
-using System.Collections.Generic;
 using OpenCvSharp;
 
 namespace BetterPetitPlanet.GameTask.AutoFishing;
 
 /// <summary>
-/// Multi-dimensional fishing line tension detector (WhiteSafe / YellowCaution / RedDanger).
-/// Combines 4 geometric anti-interference filters (span + fill, undilated core width,
-/// second-moment principal-axis linearity, 9-station normal cross-section thickness &amp; 40-station continuity)
-/// to reject sunset red shores (#82), warm docks, corals, and golden star decorations (#85).
+/// Two-tier HSV + 4D geometric fishing line tension detector (WhiteSafe / YellowCaution / RedDanger).
+/// Tier 1 uses strict high-purity HSV cores (preventing bright-scene halo bloat), and Tier 2 provides
+/// a dusk/evening fallback when Tier 1 misses. Reel icon detection uses V >= 170 for dim scenes.
 /// </summary>
 public sealed class FishingTensionDetector : IDisposable
 {
@@ -60,61 +58,67 @@ public sealed class FishingTensionDetector : IDisposable
 
         try
         {
-            // 1. Red danger line: H in [0,6] U [170,180], S >= 165, V >= 185
-            int redPx1080 = 0;
-            LineSegmentGeometry? redSeg = null;
-            using (Mat r1 = new())
-            using (Mat r2 = new())
-            using (Mat redMask = new())
+            // 1. Red danger line: Tier 1 strict -> Tier 2 dusk fallback
+            (int redPx1080, LineSegmentGeometry? redSeg) = DetectRedBand(
+                hsv, roiRect, areaScale, lenScale,
+                hLowMax: 6, hHighMin: 170, sMin: 165, vMin: 185);
+            if (redPx1080 < 120)
             {
-                Cv2.InRange(hsv, new Scalar(0, 165, 185), new Scalar(6, 255, 255), r1);
-                Cv2.InRange(hsv, new Scalar(170, 165, 185), new Scalar(180, 255, 255), r2);
-                Cv2.BitwiseOr(r1, r2, redMask);
-                if (Cv2.CountNonZero(redMask) >= Math.Max(20, (int)(35 * areaScale)))
+                var (redPx2, redSeg2) = DetectRedBand(
+                    hsv, roiRect, areaScale, lenScale,
+                    hLowMax: 8, hHighMin: 165, sMin: 125, vMin: 145);
+                if (redPx2 > redPx1080)
                 {
-                    using Mat redDilated = new();
-                    Cv2.Dilate(redMask, redDilated, _ellipse3x3);
-                    (redPx1080, redSeg) = MeasureLinePixels(redDilated, redMask, roiRect, areaScale, lenScale, 85.0);
+                    redPx1080 = redPx2;
+                    redSeg = redSeg2;
                 }
             }
 
-            // 2. Yellow caution line: H in [22,38], S >= 60, V >= 215
-            int yellowPx1080 = 0;
-            LineSegmentGeometry? yellowSeg = null;
-            using (Mat yellowMask = new())
+            // 2. Yellow caution line: Tier 1 strict -> Tier 2 dusk fallback
+            (int yellowPx1080, LineSegmentGeometry? yellowSeg) = DetectSingleBand(
+                hsv, roiRect, areaScale, lenScale,
+                new Scalar(22, 60, 215), new Scalar(38, 255, 255), 95.0);
+            if (yellowPx1080 < 180 && redPx1080 < 120)
             {
-                Cv2.InRange(hsv, new Scalar(22, 60, 215), new Scalar(38, 255, 255), yellowMask);
-                if (Cv2.CountNonZero(yellowMask) >= Math.Max(25, (int)(45 * areaScale)))
+                var (yelPx2, yelSeg2) = DetectSingleBand(
+                    hsv, roiRect, areaScale, lenScale,
+                    new Scalar(20, 50, 165), new Scalar(42, 255, 255), 95.0);
+                if (yelPx2 > yellowPx1080)
                 {
-                    using Mat yelDilated = new();
-                    Cv2.Dilate(yellowMask, yelDilated, _ellipse3x3);
-                    (yellowPx1080, yellowSeg) = MeasureLinePixels(yelDilated, yellowMask, roiRect, areaScale, lenScale, 95.0);
+                    yellowPx1080 = yelPx2;
+                    yellowSeg = yelSeg2;
                 }
             }
 
-            // 3. White safe line geometry (extracted when reel icon active and neither red/yellow dominates)
+            // 3. White safe line: Tier 1 strict -> Tier 2 dusk fallback
             int whitePx1080 = 0;
             LineSegmentGeometry? whiteSeg = null;
-            if (isReelIcon && redPx1080 < 150 && yellowPx1080 < 220)
+            if (isReelIcon && redPx1080 < 120 && yellowPx1080 < 180)
             {
-                using Mat whiteMask = new();
-                Cv2.InRange(hsv, new Scalar(0, 0, 215), new Scalar(180, 45, 255), whiteMask);
-                if (Cv2.CountNonZero(whiteMask) >= Math.Max(25, (int)(45 * areaScale)))
+                (whitePx1080, whiteSeg) = DetectSingleBand(
+                    hsv, roiRect, areaScale, lenScale,
+                    new Scalar(0, 0, 215), new Scalar(180, 45, 255), 95.0);
+                if (whitePx1080 < 150)
                 {
-                    using Mat whiteDilated = new();
-                    Cv2.Dilate(whiteMask, whiteDilated, _ellipse3x3);
-                    (whitePx1080, whiteSeg) = MeasureLinePixels(whiteDilated, whiteMask, roiRect, areaScale, lenScale, 95.0);
+                    var (whtPx2, whtSeg2) = DetectSingleBand(
+                        hsv, roiRect, areaScale, lenScale,
+                        new Scalar(0, 0, 175), new Scalar(180, 50, 255), 95.0);
+                    if (whtPx2 > whitePx1080)
+                    {
+                        whitePx1080 = whtPx2;
+                        whiteSeg = whtSeg2;
+                    }
                 }
             }
 
             TensionLevel level;
             LineSegmentGeometry? primarySeg;
-            if (redPx1080 >= 150)
+            if (redPx1080 >= 120)
             {
                 level = TensionLevel.RedDanger;
                 primarySeg = redSeg;
             }
-            else if (yellowPx1080 >= 220)
+            else if (yellowPx1080 >= 180)
             {
                 level = TensionLevel.YellowCaution;
                 primarySeg = yellowSeg;
@@ -148,6 +152,47 @@ public sealed class FishingTensionDetector : IDisposable
         }
     }
 
+    private (int Sum1080, LineSegmentGeometry? BestSeg) DetectRedBand(
+        Mat hsv,
+        FishingPixelRect roiRect,
+        double areaScale,
+        double lenScale,
+        int hLowMax,
+        int hHighMin,
+        int sMin,
+        int vMin)
+    {
+        using Mat r1 = new();
+        using Mat r2 = new();
+        using Mat redMask = new();
+        Cv2.InRange(hsv, new Scalar(0, sMin, vMin), new Scalar(hLowMax, 255, 255), r1);
+        Cv2.InRange(hsv, new Scalar(hHighMin, sMin, vMin), new Scalar(180, 255, 255), r2);
+        Cv2.BitwiseOr(r1, r2, redMask);
+        if (Cv2.CountNonZero(redMask) < Math.Max(18, (int)(25 * areaScale)))
+            return (0, null);
+        using Mat redDilated = new();
+        Cv2.Dilate(redMask, redDilated, _ellipse3x3);
+        return MeasureLinePixels(redDilated, redMask, roiRect, areaScale, lenScale, 85.0);
+    }
+
+    private (int Sum1080, LineSegmentGeometry? BestSeg) DetectSingleBand(
+        Mat hsv,
+        FishingPixelRect roiRect,
+        double areaScale,
+        double lenScale,
+        Scalar lower,
+        Scalar upper,
+        double minSpan1080)
+    {
+        using Mat mask = new();
+        Cv2.InRange(hsv, lower, upper, mask);
+        if (Cv2.CountNonZero(mask) < Math.Max(20, (int)(30 * areaScale)))
+            return (0, null);
+        using Mat dilated = new();
+        Cv2.Dilate(mask, dilated, _ellipse3x3);
+        return MeasureLinePixels(dilated, mask, roiRect, areaScale, lenScale, minSpan1080);
+    }
+
     private static bool DetectReelWheelIcon(Mat bgr, double areaScale, Mat? sharedHsv)
     {
         Mat? ownedHsv = null;
@@ -166,10 +211,11 @@ public sealed class FishingTensionDetector : IDisposable
 
         try
         {
+            // V >= 170, S <= 60 reliably detects the reel wheel in dim/evening scenes too
             using Mat whiteMask = new();
-            Cv2.InRange(hsv, new Scalar(0, 0, 200), new Scalar(180, 50, 255), whiteMask);
+            Cv2.InRange(hsv, new Scalar(0, 0, 170), new Scalar(180, 60, 255), whiteMask);
             int whitePx = (int)Math.Round(Cv2.CountNonZero(whiteMask) / areaScale);
-            return whitePx >= 2400 && whitePx <= 6500;
+            return whitePx >= 2000 && whitePx <= 7000;
         }
         finally
         {
@@ -302,7 +348,6 @@ public sealed class FishingTensionDetector : IDisposable
         if (segLen1080 < 80.0)
             return null;
 
-        // 9-station normal cross-section thickness on undilated core
         int maxS = Math.Max(4, (int)Math.Round(10.0 * lenScale));
         Span<int> hits9 = stackalloc int[9];
         int validCount = 0;
@@ -340,7 +385,6 @@ public sealed class FishingTensionDetector : IDisposable
         if (medianThick1080 > 8.0)
             return null;
 
-        // 40-station along-line continuity on dilated component
         int tolS = Math.Max(2, (int)Math.Round(3.5 * lenScale));
         int stationHits = 0;
         for (int i = 0; i < 40; i++)
@@ -370,6 +414,12 @@ public sealed class FishingTensionDetector : IDisposable
         int y1 = (int)Math.Round(offsetY + cy + tMin * uy);
         int x2 = (int)Math.Round(offsetX + cx + tMax * ux);
         int y2 = (int)Math.Round(offsetY + cy + tMax * uy);
+        // Orient top-to-bottom: (x1, y1) = rod tip, (x2, y2) = fish/bobber
+        if (y1 > y2)
+        {
+            (x1, x2) = (x2, x1);
+            (y1, y2) = (y2, y1);
+        }
         double angleDeg = ((theta * 180.0 / Math.PI) % 180.0 + 180.0) % 180.0;
 
         return new LineSegmentGeometry(

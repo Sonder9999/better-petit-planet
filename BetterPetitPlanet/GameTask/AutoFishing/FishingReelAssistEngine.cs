@@ -81,7 +81,12 @@ public sealed class FishingReelAssistEngine
             EnterStage(FishingAssistStage.Reeling, nowMs, cmds);
             SetInterval(FastIntervalMs, cmds);
             _reelIconAbsentSinceMs = null;
-            cmds.AddRange(_tensionController.Step(obs.Tension.Level, nowMs));
+            cmds.AddRange(_tensionController.Step(
+                obs.Tension.Level,
+                nowMs,
+                obs.Tension.IsFishStalled,
+                obs.Tension.FishVel1080PerSec,
+                obs.Tension.HasLineEvidence));
             return cmds;
         }
 
@@ -279,7 +284,12 @@ public sealed class FishingReelAssistEngine
             return;
         }
 
-        cmds.AddRange(_tensionController.Step(obs.Tension.Level, nowMs));
+        cmds.AddRange(_tensionController.Step(
+            obs.Tension.Level,
+            nowMs,
+            obs.Tension.IsFishStalled,
+            obs.Tension.FishVel1080PerSec,
+            obs.Tension.HasLineEvidence));
     }
 
     private void StepSettling(FishingFrameObservation obs, long nowMs, List<FishingActionCommand> cmds)
