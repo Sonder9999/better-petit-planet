@@ -48,6 +48,47 @@
                                           SelectedItem="{Binding FishingMode, Mode=TwoWay}" />
                             </Grid>
 
+                            <Grid Margin="0,2,0,8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="8" />
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="84" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,10,0">
+                                    <TextBlock VerticalAlignment="Center" FontWeight="SemiBold" Text="巡逻模式" />
+                                    <Border Margin="4,0,0,0"
+                                            Width="15"
+                                            Height="15"
+                                            CornerRadius="8"
+                                            Background="{DynamicResource PetitTintAutoBrush}"
+                                            ToolTip="巡逻移动仅在前台模式下生效。海岸巡逻：沿海岸线自动往返，遇礁石侧移、遇码头或尽头180度掉头；白线巡线：追踪湖岸铺设的白色地面贴图环路，丢线扩径寻线并在7秒超时后安全停机。">
+                                        <TextBlock HorizontalAlignment="Center"
+                                                   VerticalAlignment="Center"
+                                                   FontSize="10"
+                                                   FontWeight="Bold"
+                                                   Foreground="{DynamicResource PetitAccentTealBrush}"
+                                                   Text="?" />
+                                    </Border>
+                                </StackPanel>
+                                <ComboBox Grid.Column="1"
+                                          HorizontalAlignment="Stretch"
+                                          ItemsSource="{Binding PatrolModes}"
+                                          SelectedItem="{Binding SelectedPatrolMode, Mode=TwoWay}" />
+                                <TextBlock Grid.Column="3"
+                                           VerticalAlignment="Center"
+                                           Margin="0,0,6,0"
+                                           FontWeight="SemiBold"
+                                           Text="方向"
+                                           ToolTip="海岸巡逻初始海侧或白线寻线旋转方向（自动/向左/向右）" />
+                                <ComboBox Grid.Column="4"
+                                          HorizontalAlignment="Stretch"
+                                          IsEnabled="{Binding IsPatrolDirectionEnabled}"
+                                          ItemsSource="{Binding PatrolDirections}"
+                                          SelectedItem="{Binding SelectedPatrolDirection, Mode=TwoWay}" />
+                            </Grid>
+
                             <Rectangle Style="{StaticResource PetitDottedDividerStyle}" />
 
                             <Grid Margin="0,5">

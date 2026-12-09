@@ -27,9 +27,10 @@ namespace BetterPetitPlanet.GameTask.AutoFishing;
 /// Live auto-fishing assistant service (Part 1: Rod detection + Auto-Equip + Bite Hook + Normal/Fast Reeling).
 /// Runs a guarded background capture/perception loop with dynamic 33ms/8ms polling and guaranteed input release.
 /// </summary>
-public sealed class AutoFishingService : IAutoFishingService, IDisposable
+public sealed class AutoFishingService : IAutoFishingService, IAutoFishingPatrolService, IDisposable
 {
     private const int VkF12 = 0x7B;
+    private const int PatrolTickIntervalMs = 120;
 
     private readonly IConfigService _configService;
     private readonly GameProcessDetector _processDetector;
@@ -37,6 +38,8 @@ public sealed class AutoFishingService : IAutoFishingService, IDisposable
     private readonly ILogger<AutoFishingService> _logger;
     private readonly AutomationSceneCoordinator? _sceneCoordinator;
     private readonly InputOwner _inputOwner = new("AutoFishing");
+    private readonly FishingCatchSessionTracker _catchTracker = new();
+    private readonly HashSet<string> _heldPatrolKeys = new(StringComparer.OrdinalIgnoreCase);
     private readonly SemaphoreSlim _lifecycleLock = new(1, 1);
     private readonly object _stateLock = new();
 
@@ -70,6 +73,9 @@ public sealed class AutoFishingService : IAutoFishingService, IDisposable
     private bool _autoHookOnBiteEnabled;
     private bool _enableLineRegionLock;
     private bool _enableShadowDetection;
+    private FishingPatrolMode _patrolMode = FishingPatrolMode.FixedSpot;
+    private FishingPatrolDirection _patrolDirection = FishingPatrolDirection.Auto;
+    private string _patrolStatusText = "定点模式";
 
     public BetaModuleDescriptor Descriptor { get; } = new(
         "auto-fishing",
@@ -249,6 +255,33 @@ public sealed class AutoFishingService : IAutoFishingService, IDisposable
         set { _showRoiOverlay = value; NotifyStateChanged(); }
     }
 
+    public FishingPatrolMode PatrolMode
+    {
+        get => _patrolMode;
+        set
+        {
+            if (_patrolMode == value) return;
+            _patrolMode = value;
+            _patrolStatusText = FormatPatrolIdleStatus(value);
+            NotifyStateChanged();
+        }
+    }
+
+    public FishingPatrolDirection PatrolDirection
+    {
+        get => _patrolDirection;
+        set
+        {
+            if (_patrolDirection == value) return;
+            _patrolDirection = value;
+            NotifyStateChanged();
+        }
+    }
+
+    public string PatrolStatusText => Volatile.Read(ref _patrolStatusText);
+    public string CatchStatsSummaryText => _catchTracker.SummaryText;
+    public FishingCatchStats CatchStats => _catchTracker.Snapshot;
+
     public string StateMachineStage => Volatile.Read(ref _stateMachineStage);
     public string TensionStatusText => Volatile.Read(ref _tensionStatusText);
     public string DetectedToolText => Volatile.Read(ref _detectedToolText);
@@ -292,6 +325,8 @@ public sealed class AutoFishingService : IAutoFishingService, IDisposable
             _isRunning = true;
             _caughtCount = 0;
             _goldenShadowCount = 0;
+            _catchTracker.Reset();
+            _patrolStatusText = FormatPatrolIdleStatus(_patrolMode);
             _statusText = $"运行中 · {_fishingMode} · 按 F12 急停";
             _stateMachineStage = "监测鱼竿与咬钩";
             NotifyStateChanged();
@@ -326,6 +361,7 @@ public sealed class AutoFishingService : IAutoFishingService, IDisposable
                 catch { /* best effort */ }
             }
 
+            ReleaseAllPatrolKeys();
             ReleaseLeftMouseSafe();
             HardwareInputSimulator.ReleaseOwnedKeys(_inputOwner);
             _cts?.Dispose();
@@ -350,6 +386,7 @@ public sealed class AutoFishingService : IAutoFishingService, IDisposable
         Interlocked.Exchange(ref _closing, 1);
         _cts?.Cancel();
         ReleaseExclusiveCapture();
+        ReleaseAllPatrolKeys();
         ReleaseLeftMouseSafe();
         HardwareInputSimulator.ReleaseOwnedKeys(_inputOwner);
     }
@@ -403,17 +440,22 @@ public sealed class AutoFishingService : IAutoFishingService, IDisposable
                 enableLineRegionLock: _enableLineRegionLock,
                 yoloModels: _yoloModels);
             using var inputMonitor = new PlayerInputActivityMonitor();
+            using var coastlinePatrol = new CoastlinePatrolController(_patrolDirection);
+            var whiteLinePatrol = new WhiteLinePatrolController(_patrolDirection);
             var engine = new FishingReelAssistEngine(BuildCurrentOptions());
 
             var clock = Stopwatch.StartNew();
             int pollIntervalMs = 33;
             double emaLatency = 0.0;
             long lastUiNotifyMs = 0;
+            long lastPatrolTickMs = 0;
+            bool needsTopDownRestore = false;
+            bool whiteLineTimedOut = false;
             FishingAssistStage lastLoggedStage = engine.Stage;
 
             _logger.LogInformation(
-                "[AutoFishing] 启动自动钓鱼循环 | Mode={Mode} AutoCast={AutoCast} AutoHook={AutoHook} Shadow={Shadow} InputHook={InputHook}",
-                _fishingMode, _autoCastEnabled, _autoHookOnBiteEnabled, _enableShadowDetection, inputMonitor.IsHookActive);
+                "[AutoFishing] 启动自动钓鱼循环 | Mode={Mode} Patrol={Patrol}({Dir}) AutoCast={AutoCast} AutoHook={AutoHook} Shadow={Shadow} InputHook={InputHook}",
+                _fishingMode, _patrolMode, _patrolDirection, _autoCastEnabled, _autoHookOnBiteEnabled, _enableShadowDetection, inputMonitor.IsHookActive);
 
             while (!ct.IsCancellationRequested)
             {
@@ -431,6 +473,7 @@ public sealed class AutoFishingService : IAutoFishingService, IDisposable
                 if (!isFg)
                 {
                     ReleaseExclusiveCapture();
+                    ReleaseAllPatrolKeys();
                     _sceneCoordinator?.ReleaseTriggerLease(Descriptor.ModuleId);
                     if (_mouseLeftHeld)
                         ReleaseLeftMouseSafe();
@@ -440,11 +483,15 @@ public sealed class AutoFishingService : IAutoFishingService, IDisposable
                         if (c is FishingSetIntervalCommand si) pollIntervalMs = si.IntervalMs;
                     }
                     pipeline.ResetRound();
+                    coastlinePatrol.Reset();
+                    whiteLinePatrol.Reset();
 
                     if (clock.ElapsedMilliseconds - lastUiNotifyMs >= 250)
                     {
                         _stateMachineStage = hwnd == IntPtr.Zero ? "等待游戏启动" : "游戏未在前台 (已暂停输入)";
                         _tensionStatusText = "前台守护暂停";
+                        if (_patrolMode != FishingPatrolMode.FixedSpot)
+                            _patrolStatusText = "非前台 · 巡逻仅前台生效，已暂停";
                         lastUiNotifyMs = clock.ElapsedMilliseconds;
                         NotifyStateChanged();
                     }
@@ -455,6 +502,8 @@ public sealed class AutoFishingService : IAutoFishingService, IDisposable
 
                 var currentOpts = BuildCurrentOptions();
                 engine.Options = currentOpts;
+                coastlinePatrol.Direction = _patrolDirection;
+                whiteLinePatrol.Direction = _patrolDirection;
                 pipeline.ShadowDetector.PreferGolden = _targetShadowFilter != "五条小鱼群优先";
                 pipeline.PreferFiveSchool = _targetShadowFilter == "五条小鱼群优先";
 
@@ -473,7 +522,7 @@ public sealed class AutoFishingService : IAutoFishingService, IDisposable
                 var obs = pipeline.Analyze(
                     frame,
                     frameStartMs,
-                    detectShadow: _enableShadowDetection || _autoCastEnabled,
+                    detectShadow: _enableShadowDetection || _autoCastEnabled || _patrolMode != FishingPatrolMode.FixedSpot,
                     detectAimRing: engine.Stage is FishingAssistStage.Aiming or FishingAssistStage.Cancelling) with
                 {
                     IsManualInputBusy = manualBusy || blockedByOtherScene,
@@ -481,13 +530,16 @@ public sealed class AutoFishingService : IAutoFishingService, IDisposable
                 };
                 var cmds = engine.Step(obs);
 
+                // Observe collectible popups & auto-skip new-compendium / radiant celebration dialogue bubbles
+                _catchTracker.ObservePopup(frame, frameStartMs, ct);
+
                 // 提竿 / 收线属于毫秒级关键阶段：先置位独占采集闸门再执行键鼠指令，
                 // 让赶海 / 捉虫等后台循环在下一轮开头直接跳过 GDI 截图与视觉推理。
                 UpdateExclusiveCapture(engine.Stage);
 
                 bool hasActionCmd = cmds.Any(c => c is not FishingSetIntervalCommand);
                 bool canExecuteAction = true;
-                if (engine.Stage != FishingAssistStage.Idle || hasActionCmd)
+                if (engine.Stage != FishingAssistStage.Idle || hasActionCmd || _patrolMode != FishingPatrolMode.FixedSpot)
                 {
                     canExecuteAction = _sceneCoordinator is null ||
                         _sceneCoordinator.TryAcquireTriggerLease(Descriptor.ModuleId, ttlMs: 1200);
@@ -499,6 +551,12 @@ public sealed class AutoFishingService : IAutoFishingService, IDisposable
 
                 if (engine.Stage != lastLoggedStage)
                 {
+                    if (lastLoggedStage == FishingAssistStage.Settling &&
+                        engine.Stage == FishingAssistStage.Idle &&
+                        _patrolMode != FishingPatrolMode.FixedSpot)
+                    {
+                        needsTopDownRestore = true;
+                    }
                     _logger.LogInformation(
                         "[AutoFishing] 阶段切换: {From} -> {To} | Tool={Tool}(Tab={Tab},ActionUi={ActionUi}) Shadows={Shadows} AimRing={AimRing} ManualBusy={ManualBusy} Bite={Bite} Tension={Tension}",
                         lastLoggedStage,
@@ -514,6 +572,12 @@ public sealed class AutoFishingService : IAutoFishingService, IDisposable
                     lastLoggedStage = engine.Stage;
                 }
 
+                if (canExecuteAction &&
+                    _catchTracker.ShouldSkipCelebrationBubble(frame, engine.Stage, obs.CurrentTool, obs.Tension, frameStartMs))
+                {
+                    ExecuteActionCommand(new FishingKeyTapCommand("Space", 45), clientRect);
+                }
+
                 foreach (var cmd in cmds)
                 {
                     if (cmd is FishingSetIntervalCommand si)
@@ -524,6 +588,64 @@ public sealed class AutoFishingService : IAutoFishingService, IDisposable
                     {
                         ExecuteActionCommand(cmd, clientRect);
                     }
+                }
+
+                // Foreground-only patrol movement when Idle with FishingRod equipped and no sighting pause
+                if (_patrolMode == FishingPatrolMode.FixedSpot || engine.Stage != FishingAssistStage.Idle)
+                {
+                    ReleaseAllPatrolKeys();
+                    if (_patrolMode == FishingPatrolMode.FixedSpot)
+                        whiteLineTimedOut = false;
+                }
+                else if (obs.CurrentTool.Tool == FishingToolType.FishingRod &&
+                         obs.CurrentTool.TabVisible &&
+                         !obs.IsManualInputBusy &&
+                         !engine.ShouldPausePatrol &&
+                         canExecuteAction &&
+                         !whiteLineTimedOut)
+                {
+                    if (needsTopDownRestore)
+                    {
+                        SendRelativeMouseSmooth(0, 160);
+                        needsTopDownRestore = false;
+                    }
+
+                    if ((frameStartMs - lastPatrolTickMs) >= PatrolTickIntervalMs)
+                    {
+                        lastPatrolTickMs = frameStartMs;
+                        if (_patrolMode == FishingPatrolMode.CoastlinePatrol)
+                        {
+                            var decision = coastlinePatrol.Step(frame, frameStartMs);
+                            SyncPatrolKeys(decision.MoveKeys);
+                            if (decision.YawDeltaPx != 0)
+                                SendRelativeMouseSmooth(decision.YawDeltaPx, 0);
+                            _patrolStatusText = decision.StatusText;
+                        }
+                        else if (_patrolMode == FishingPatrolMode.WhiteLinePatrol)
+                        {
+                            var decision = whiteLinePatrol.Step(frame, frameStartMs);
+                            if (decision.Action == PatrolMoveAction.SafeStopTimeout)
+                            {
+                                ReleaseAllPatrolKeys();
+                                whiteLineTimedOut = true;
+                                _patrolStatusText = decision.StatusText;
+                                _statusText = decision.StatusText;
+                            }
+                            else
+                            {
+                                SyncPatrolKeys(decision.MoveKeys);
+                                if (decision.YawDeltaPx != 0)
+                                    SendRelativeMouseSmooth(decision.YawDeltaPx, 0);
+                                _patrolStatusText = decision.StatusText;
+                            }
+                        }
+                    }
+                }
+                else
+                {
+                    ReleaseAllPatrolKeys();
+                    if (engine.ShouldPausePatrol)
+                        _patrolStatusText = "发现鱼影 · 暂停巡逻瞄准";
                 }
 
                 double frameMs = clock.ElapsedMilliseconds - frameStartMs;
@@ -548,6 +670,7 @@ public sealed class AutoFishingService : IAutoFishingService, IDisposable
         finally
         {
             ReleaseExclusiveCapture();
+            ReleaseAllPatrolKeys();
             _sceneCoordinator?.ReleaseTriggerLease(Descriptor.ModuleId);
             ReleaseLeftMouseSafe();
             HardwareInputSimulator.ReleaseOwnedKeys(_inputOwner);
@@ -555,6 +678,62 @@ public sealed class AutoFishingService : IAutoFishingService, IDisposable
             NotifyStateChanged();
         }
     }
+
+    private void SyncPatrolKeys(IReadOnlyList<string> desiredKeys)
+    {
+        var desired = new HashSet<string>(desiredKeys, StringComparer.OrdinalIgnoreCase);
+        var toRelease = new List<string>();
+        foreach (string held in _heldPatrolKeys)
+        {
+            if (!desired.Contains(held))
+                toRelease.Add(held);
+        }
+        foreach (string key in toRelease)
+        {
+            SetPatrolKey(key, pressed: false);
+        }
+        foreach (string key in desired)
+        {
+            if (!_heldPatrolKeys.Contains(key))
+                SetPatrolKey(key, pressed: true);
+        }
+    }
+
+    private void ReleaseAllPatrolKeys()
+    {
+        if (_heldPatrolKeys.Count == 0)
+            return;
+        foreach (string key in _heldPatrolKeys.ToArray())
+            SetPatrolKey(key, pressed: false);
+    }
+
+    private void SetPatrolKey(string keyName, bool pressed)
+    {
+        ushort sc = HardwareInputSimulator.GetScancode(keyName);
+        ushort vk = HardwareInputSimulator.GetVirtualKey(keyName);
+        if (sc == 0 && vk == 0)
+            return;
+        if (pressed)
+        {
+            if (_processDetector.IsGameForeground() &&
+                HardwareInputSimulator.SendKey(_inputOwner, sc, vk, isKeyUp: false))
+            {
+                _heldPatrolKeys.Add(keyName);
+            }
+        }
+        else
+        {
+            HardwareInputSimulator.SendKey(_inputOwner, sc, vk, isKeyUp: true);
+            _heldPatrolKeys.Remove(keyName);
+        }
+    }
+
+    private static string FormatPatrolIdleStatus(FishingPatrolMode mode) => mode switch
+    {
+        FishingPatrolMode.CoastlinePatrol => "海岸巡逻 · 就绪 (仅前台)",
+        FishingPatrolMode.WhiteLinePatrol => "白线巡线 · 就绪 (仅前台)",
+        _ => "定点模式"
+    };
 
     private void UpdateExclusiveCapture(FishingAssistStage stage)
     {
@@ -578,7 +757,10 @@ public sealed class AutoFishingService : IAutoFishingService, IDisposable
         AutoEquipRodEnabled = false,
         AutoCastEnabled = _autoCastEnabled,
         AutoHookOnBiteEnabled = _autoHookOnBiteEnabled,
-        EnableLineRegionLock = _enableLineRegionLock
+        EnableLineRegionLock = _enableLineRegionLock,
+        UseTimeBasedSighting = true,
+        PatrolMode = _patrolMode,
+        PatrolDirection = _patrolDirection
     };
 
     private void UpdateLiveTelemetry(
@@ -850,6 +1032,10 @@ public sealed class AutoFishingService : IAutoFishingService, IDisposable
                         HardwareInputSimulator.SendKey(_inputOwner, sc, vk, isKeyUp: true);
                     }
                 }
+                break;
+
+            case FishingKeyHoldCommand hold:
+                SetPatrolKey(hold.KeyName, hold.Pressed);
                 break;
         }
     }
