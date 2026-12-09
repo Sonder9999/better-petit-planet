@@ -21,14 +21,17 @@ public enum StaminaGuardResult
 }
 
 /// <summary>
-/// Stamina & food guard controller (ported from lab SDD #04).
-/// When Z-key stamina hits red "0", waits for the configured trigger delay before pressing Z once
-/// and enforces a 10-second cooldown so eating animations / movement never trigger repeated Z presses or waste food.
+/// Stamina &amp; food guard controller (ported from lab SDD #04, jitter-tolerant delay absorbed from PR #18).
+/// When Z-key stamina hits red "0", observes for the configured delay (default 3s, tolerating 800ms single-frame drops)
+/// before pressing Z once and enforcing a 10-second cooldown so eating animations / movement never trigger repeated Z presses.
 /// </summary>
 public sealed class StaminaGuardController
 {
     public const long DefaultEatCooldownMs = 10_000;
-    public const long DefaultTriggerDelayMs = 1200;
+    public const long DefaultTriggerDelayMs = 3_000;
+
+    /// <summary>归零状态连续可见的中断容忍时长；超过该间隔视为新的一次触发，重新计时。</summary>
+    private const long ZeroDetectionGapResetMs = 800;
 
     private readonly GameProcessDetector _processDetector;
     private readonly InputOwner _inputOwner;
@@ -37,7 +40,8 @@ public sealed class StaminaGuardController
     private readonly long _defaultTriggerDelayMs;
     private readonly Func<long>? _triggerDelayMsProvider;
     private long _lastEatAttemptTickMs = long.MinValue;
-    private long _pendingEatSinceTickMs = long.MinValue;
+    private long _zeroFirstSeenTickMs = long.MinValue;
+    private long _lastZeroSeenTickMs = long.MinValue;
 
     public StaminaGuardController(
         GameProcessDetector processDetector,
@@ -58,7 +62,27 @@ public sealed class StaminaGuardController
     public void ResetCooldown()
     {
         _lastEatAttemptTickMs = long.MinValue;
-        _pendingEatSinceTickMs = long.MinValue;
+        ClearZeroTracking();
+    }
+
+    /// <summary>距离按下 Z 还剩多少毫秒；未处于等待状态或已恢复超时时返回 0。</summary>
+    public long PendingEatRemainingMs
+    {
+        get
+        {
+            long firstSeen = Volatile.Read(ref _zeroFirstSeenTickMs);
+            long lastSeen = Volatile.Read(ref _lastZeroSeenTickMs);
+            if (firstSeen == long.MinValue || lastSeen == long.MinValue)
+                return 0;
+
+            long now = Environment.TickCount64;
+            if (now - lastSeen > ZeroDetectionGapResetMs)
+                return 0;
+
+            long triggerDelayMs = Math.Clamp(_triggerDelayMsProvider?.Invoke() ?? _defaultTriggerDelayMs, 0, 30_000);
+            long waited = now - firstSeen;
+            return waited >= triggerDelayMs ? 0 : triggerDelayMs - waited;
+        }
     }
 
     public StaminaGuardResult EnsureStamina(IntPtr hwnd, StaminaWarningResult currentObservation, CancellationToken ct)
@@ -67,7 +91,7 @@ public sealed class StaminaGuardController
 
         if (currentObservation.IsNoFoodToast)
         {
-            _pendingEatSinceTickMs = long.MinValue;
+            ClearZeroTracking();
             if (_lastEatAttemptTickMs == long.MinValue || now - _lastEatAttemptTickMs >= _eatCooldownMs)
             {
                 _lastEatAttemptTickMs = now;
@@ -78,32 +102,50 @@ public sealed class StaminaGuardController
 
         if (!currentObservation.IsPouchEmptyIcon)
         {
-            _pendingEatSinceTickMs = long.MinValue;
+            long lastSeen = Volatile.Read(ref _lastZeroSeenTickMs);
+            if (lastSeen != long.MinValue && now - lastSeen > ZeroDetectionGapResetMs)
+            {
+                ClearZeroTracking();
+            }
             return StaminaGuardResult.Ready;
         }
 
         if (_lastEatAttemptTickMs != long.MinValue && now - _lastEatAttemptTickMs < _eatCooldownMs)
         {
-            _pendingEatSinceTickMs = long.MinValue;
+            ClearZeroTracking();
             return StaminaGuardResult.CooldownActive;
         }
 
         long triggerDelayMs = Math.Clamp(_triggerDelayMsProvider?.Invoke() ?? _defaultTriggerDelayMs, 0, 30_000);
         if (triggerDelayMs > 0)
         {
-            if (_pendingEatSinceTickMs == long.MinValue)
+            // 单帧抖动丢检不算中断：只有归零状态连续消失超过容忍时长，才重新计时
+            long prevLastSeen = Volatile.Read(ref _lastZeroSeenTickMs);
+            bool started = prevLastSeen == long.MinValue || now - prevLastSeen > ZeroDetectionGapResetMs;
+            if (started)
+                Volatile.Write(ref _zeroFirstSeenTickMs, now);
+            Volatile.Write(ref _lastZeroSeenTickMs, now);
+
+            long firstSeen = Volatile.Read(ref _zeroFirstSeenTickMs);
+            if (firstSeen == long.MinValue)
             {
-                _pendingEatSinceTickMs = now;
-                _logger.LogInformation("[StaminaGuard] 检测到力气归零 (redZero={Px}px)，等待 {DelayMs}ms 后按 Z 补食",
-                    currentObservation.RedZeroPixels1080p, triggerDelayMs);
-                return StaminaGuardResult.WaitingTriggerDelay;
+                firstSeen = now;
+                Volatile.Write(ref _zeroFirstSeenTickMs, now);
             }
 
-            if (now - _pendingEatSinceTickMs < triggerDelayMs)
+            long waitedMs = now - firstSeen;
+            if (waitedMs < triggerDelayMs)
+            {
+                if (started)
+                {
+                    _logger.LogInformation("[StaminaGuard] 检测到力气归零 (redZero={Px}px)，等待 {DelaySec:0.0}s 后按 Z 补食（期间恢复则取消）",
+                        currentObservation.RedZeroPixels1080p, triggerDelayMs / 1000.0);
+                }
                 return StaminaGuardResult.WaitingTriggerDelay;
+            }
         }
 
-        _pendingEatSinceTickMs = long.MinValue;
+        ClearZeroTracking();
         _lastEatAttemptTickMs = now;
         _logger.LogInformation("[StaminaGuard] 检测到力气归零 (redZero={Px}px, delay={DelayMs}ms)，按一次 Z 键进食并进入 {CooldownSec}s 冷却",
             currentObservation.RedZeroPixels1080p, triggerDelayMs, _eatCooldownMs / 1000);
@@ -138,6 +180,12 @@ public sealed class StaminaGuardController
 
         _logger.LogInformation("[StaminaGuard] 已发送一次 Z 键，等待进食动画与体力恢复（{CooldownSec}s 内不再重复按 Z）", _eatCooldownMs / 1000);
         return StaminaGuardResult.StillDepleted;
+    }
+
+    private void ClearZeroTracking()
+    {
+        Volatile.Write(ref _zeroFirstSeenTickMs, long.MinValue);
+        Volatile.Write(ref _lastZeroSeenTickMs, long.MinValue);
     }
 }
 
