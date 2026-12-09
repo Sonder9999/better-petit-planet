@@ -9,7 +9,8 @@ public enum AimRingState
 {
     None = 0,
     SolidLocked,
-    DashedNotLocked
+    DashedNotLocked,
+    InvalidTerrain
 }
 
 public readonly record struct AimRingResult(
@@ -186,7 +187,76 @@ public static class FishingAimRingDetector
             return new AimRingResult(AimRingState.DashedNotLocked, maxRingArc1080, bestRingDashCount, bestDashedBox, center);
         }
 
+        // Fallback: check for a red invalid-terrain cast ring (e.g. when dragging the ring onto shore to cancel).
+        var invalidRing = DetectInvalidTerrainRing(bgr, scale, lenScale);
+        if (invalidRing.State == AimRingState.InvalidTerrain)
+            return invalidRing;
+
         return new AimRingResult(AimRingState.None, maxRingArc1080, bestRingDashCount);
+    }
+
+    private static readonly FishingNormalizedRect InvalidRingRoi = new(0.200, 0.220, 0.800, 0.780);
+
+    private static AimRingResult DetectInvalidTerrainRing(Mat bgr, double areaScale, double lenScale)
+    {
+        var roiPx = InvalidRingRoi.ToPixelRect(bgr.Width, bgr.Height);
+        var roiRect = new Rect(roiPx.X, roiPx.Y, roiPx.Width, roiPx.Height);
+        using var roi = new Mat(bgr, roiRect);
+        using var hsv = new Mat();
+        Cv2.CvtColor(roi, hsv, ColorConversionCodes.BGR2HSV);
+
+        using var redLow = new Mat();
+        using var redHigh = new Mat();
+        using var redMask = new Mat();
+        Cv2.InRange(hsv, new Scalar(0, 110, 145), new Scalar(12, 255, 255), redLow);
+        Cv2.InRange(hsv, new Scalar(168, 110, 145), new Scalar(180, 255, 255), redHigh);
+        Cv2.BitwiseOr(redLow, redHigh, redMask);
+
+        using var kernel = Cv2.GetStructuringElement(MorphShapes.Ellipse, new Size(3, 3));
+        using var dilated = new Mat();
+        Cv2.Dilate(redMask, dilated, kernel);
+
+        using var labels = new Mat();
+        using var stats = new Mat();
+        using var centroids = new Mat();
+        int n = Cv2.ConnectedComponentsWithStats(dilated, labels, stats, centroids);
+
+        int bestArea1080 = 0;
+        Rect bestBox = default;
+        using var compMask = new Mat();
+
+        for (int i = 1; i < n; i++)
+        {
+            int rawArea = stats.At<int>(i, (int)ConnectedComponentsTypes.Area);
+            int left = stats.At<int>(i, (int)ConnectedComponentsTypes.Left);
+            int top = stats.At<int>(i, (int)ConnectedComponentsTypes.Top);
+            int w = stats.At<int>(i, (int)ConnectedComponentsTypes.Width);
+            int h = stats.At<int>(i, (int)ConnectedComponentsTypes.Height);
+            int area1080 = (int)Math.Round(rawArea / areaScale);
+            double w1080 = w / lenScale;
+            double h1080 = h / lenScale;
+            double fillRatio = rawArea / (double)Math.Max(1, w * h);
+
+            if (area1080 >= 180 && fillRatio <= 0.36 &&
+                w1080 is >= 60 and <= 280 &&
+                h1080 is >= 35 and <= 210 &&
+                area1080 > bestArea1080 &&
+                HasCurvature(labels, compMask, stats, i, w, h, 0.012))
+            {
+                bestArea1080 = area1080;
+                bestBox = new Rect(roiRect.X + left, roiRect.Y + top, w, h);
+            }
+        }
+
+        if (bestArea1080 >= 180)
+        {
+            var center = new FishingPoint2f(
+                (float)((bestBox.X + bestBox.Width * 0.5) / bgr.Width),
+                (float)((bestBox.Y + bestBox.Height * 0.5) / bgr.Height));
+            return new AimRingResult(AimRingState.InvalidTerrain, bestArea1080, 0, bestBox, center);
+        }
+
+        return default;
     }
 
     private static bool HasCurvature(Mat labels, Mat mask, Mat stats, int label, int width, int height, double minimum)

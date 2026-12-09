@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using BetterPetitPlanet.GameTask.Common;
 using BetterPetitPlanet.GameTask.Common.Yolo;
 using OpenCvSharp;
 
@@ -58,7 +59,12 @@ public sealed class FishingPerceptionPipeline : IDisposable
         _cachedYoloShadow = new ShadowResult();
     }
 
-    public FishingFrameObservation Analyze(Mat bgr, long nowMs = 0, bool matchWheelSlots = true, bool detectShadow = false)
+    public FishingFrameObservation Analyze(
+        Mat bgr,
+        long nowMs = 0,
+        bool matchWheelSlots = true,
+        bool detectShadow = false,
+        bool detectAimRing = false)
     {
         if (bgr is null || bgr.Empty())
         {
@@ -68,7 +74,8 @@ public sealed class FishingPerceptionPipeline : IDisposable
                 new ToolWheelResult(),
                 new BiteResult(),
                 new TensionResult(),
-                new ShadowResult());
+                new ShadowResult(),
+                default);
         }
 
         using Mat sharedHsv = new();
@@ -124,13 +131,23 @@ public sealed class FishingPerceptionPipeline : IDisposable
         }
 
         ShadowResult shadow;
-        if (!detectShadow || toolWheel.IsOpen || isActivelyReeling)
+        if ((!detectShadow && !detectAimRing) || toolWheel.IsOpen || isActivelyReeling)
         {
             shadow = new ShadowResult();
         }
         else
         {
-            shadow = DetectShadowWithYoloOrFallback(bgr, nowMs);
+            shadow = DetectShadowWithYoloOrFallback(
+                bgr,
+                nowMs,
+                allowCvShadowFallback: detectShadow,
+                fastYoloCadence: detectAimRing);
+        }
+
+        AimRingResult aimRing = default;
+        if (detectAimRing && !toolWheel.IsOpen && !isNonFishingTool && !isActivelyReeling)
+        {
+            aimRing = DetectAimRingFromYoloOrOpenCv(bgr, shadow);
         }
 
         return new FishingFrameObservation(
@@ -141,18 +158,25 @@ public sealed class FishingPerceptionPipeline : IDisposable
             toolWheel,
             bite,
             tension,
-            shadow);
+            shadow,
+            aimRing);
     }
 
-    private ShadowResult DetectShadowWithYoloOrFallback(Mat bgr, long nowMs)
+    private ShadowResult DetectShadowWithYoloOrFallback(
+        Mat bgr,
+        long nowMs,
+        bool allowCvShadowFallback = true,
+        bool fastYoloCadence = false)
     {
         if (_yoloModels is not null)
         {
             var yolo = _yoloModels.GetOrLoad(YoloModelKind.Fishing);
             if (yolo.IsAvailable)
             {
-                // Throttle 960px YOLO to ~10 FPS during 8ms high-frequency bite polling
-                if (nowMs > 0 && _lastYoloRunMs != long.MinValue && (nowMs - _lastYoloRunMs) < YoloMinIntervalMs)
+                // Throttle 960px YOLO to ~10 FPS during 8ms high-frequency bite polling,
+                // or ~30 FPS while actively aiming for fast SolidLocked ring confirmation.
+                long minInterval = fastYoloCadence ? 30 : YoloMinIntervalMs;
+                if (nowMs > 0 && _lastYoloRunMs != long.MinValue && (nowMs - _lastYoloRunMs) < minInterval)
                     return _cachedYoloShadow;
 
                 var detections = yolo.Detect(bgr);
@@ -163,7 +187,50 @@ public sealed class FishingPerceptionPipeline : IDisposable
             }
         }
 
-        return ShadowDetector.Detect(bgr);
+        return allowCvShadowFallback ? ShadowDetector.Detect(bgr) : new ShadowResult();
+    }
+
+    private static AimRingResult DetectAimRingFromYoloOrOpenCv(Mat bgr, ShadowResult shadow)
+    {
+        YoloDetection? bestSolid = null;
+        YoloDetection? bestDashed = null;
+
+        foreach (var d in shadow.SafeYoloDetections)
+        {
+            if (d.ClassId == 4 && (bestSolid is null || d.Confidence > bestSolid.Confidence))
+                bestSolid = d;
+            else if (d.ClassId == 5 && (bestDashed is null || d.Confidence > bestDashed.Confidence))
+                bestDashed = d;
+        }
+
+        if (bestSolid is not null && (bestDashed is null || bestSolid.Confidence >= bestDashed.Confidence - 0.05f))
+        {
+            return BuildAimRingFromYolo(bestSolid, AimRingState.SolidLocked, bgr.Width, bgr.Height);
+        }
+
+        if (bestDashed is not null)
+        {
+            return BuildAimRingFromYolo(bestDashed, AimRingState.DashedNotLocked, bgr.Width, bgr.Height);
+        }
+
+        return FishingAimRingDetector.Detect(bgr);
+    }
+
+    private static AimRingResult BuildAimRingFromYolo(YoloDetection d, AimRingState state, int frameW, int frameH)
+    {
+        int x = Math.Clamp((int)Math.Round(d.X1), 0, Math.Max(0, frameW - 1));
+        int y = Math.Clamp((int)Math.Round(d.Y1), 0, Math.Max(0, frameH - 1));
+        int w = Math.Max(1, Math.Min(frameW - x, (int)Math.Round(d.X2 - d.X1)));
+        int h = Math.Max(1, Math.Min(frameH - y, (int)Math.Round(d.Y2 - d.Y1)));
+        var center = new FishingPoint2f(
+            (float)Math.Clamp(d.NormX + d.NormW * 0.5, 0.0, 1.0),
+            (float)Math.Clamp(d.NormY + d.NormH * 0.5, 0.0, 1.0));
+        return new AimRingResult(
+            state,
+            SolidArcArea1080p: state == AimRingState.SolidLocked ? 400 : 0,
+            DashedSegmentCount: state == AimRingState.DashedNotLocked ? 16 : 0,
+            RingBox: new Rect(x, y, w, h),
+            NormalizedCenter: center);
     }
 
     private ShadowResult BuildYoloShadowResult(
