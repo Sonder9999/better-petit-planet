@@ -203,6 +203,14 @@ public sealed record LabModuleToggleItem(
     bool IsEnabled,
     string OverlayBoxId);
 
+public enum LabMoveDirection
+{
+    Forward,
+    Backward,
+    Left,
+    Right
+}
+
 public interface IVisionLabService : IBetaModuleService, IVisionPreviewProvider
 {
     IReadOnlyList<LabModuleToggleItem> GetModules();
@@ -210,7 +218,11 @@ public interface IVisionLabService : IBetaModuleService, IVisionPreviewProvider
     bool AutoSaveAnomalySnapshots { get; set; }
     string RegressionSummaryText { get; }
     string AvgFrameLatencyText { get; }
+    bool IsMovementTestRunning { get; }
+    string MovementTestStatusText { get; }
     Task Completion { get; }
     void RequestStop(long deadlineMs);
     Task<string> LoadTestVideoAsync(CancellationToken cancellationToken = default);
+    Task<string> RunMovementTestAsync(LabMoveDirection direction, double grids, bool sprint, CancellationToken cancellationToken = default);
+    void CancelMovementTest();
 }

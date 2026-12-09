@@ -120,6 +120,136 @@
                             </UniformGrid>
                         </StackPanel>
                     </Border>
+
+                    <Border Style="{StaticResource PetitCardStyle}" Margin="0,12,0,0">
+                        <StackPanel>
+                            <DockPanel Margin="0,0,0,8">
+                                <Border DockPanel.Dock="Right"
+                                        Background="{DynamicResource PetitTintPlantBrush}"
+                                        Style="{StaticResource PetitBadgeStyle}">
+                                    <TextBlock FontSize="10.5"
+                                               FontWeight="SemiBold"
+                                               Foreground="{DynamicResource PetitAccentGreenBrush}"
+                                               Text="206 / 144ms" />
+                                </Border>
+                                <TextBlock Style="{StaticResource PetitSectionTitleStyle}" Text="移动标定测试" />
+                            </DockPanel>
+
+                            <Grid Margin="0,2,0,8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock VerticalAlignment="Center"
+                                           FontSize="13"
+                                           FontWeight="Medium"
+                                           Text="疾跑模式"
+                                           ToolTip="关闭为步行(206ms/格)，开启为疾跑(144ms/格)，执行前自动右键对齐游戏状态" />
+                                <ui:ToggleSwitch Grid.Column="1" IsChecked="{Binding MoveUseSprint, Mode=TwoWay}" />
+                            </Grid>
+
+                            <Grid Margin="0,0,0,6">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock VerticalAlignment="Center"
+                                           Margin="0,0,10,0"
+                                           FontSize="13"
+                                           FontWeight="Medium"
+                                           Text="移动格数" />
+                                <ui:NumberBox Grid.Column="1"
+                                              Value="{Binding MoveGridCount, Mode=TwoWay}"
+                                              Minimum="0.5"
+                                              Maximum="50"
+                                              SmallChange="0.5"
+                                              LargeChange="5"
+                                              MaxDecimalPlaces="2" />
+                            </Grid>
+
+                            <UniformGrid Columns="4" Margin="0,0,0,8">
+                                <ui:Button Margin="0,0,4,0"
+                                           HorizontalAlignment="Stretch"
+                                           Height="28"
+                                           Padding="0"
+                                           Command="{Binding SetPresetGridsCommand}"
+                                           CommandParameter="1"
+                                           Content="1格"
+                                           Style="{StaticResource PetitSecondaryPillButtonStyle}" />
+                                <ui:Button Margin="2,0,2,0"
+                                           HorizontalAlignment="Stretch"
+                                           Height="28"
+                                           Padding="0"
+                                           Command="{Binding SetPresetGridsCommand}"
+                                           CommandParameter="5"
+                                           Content="5格"
+                                           Style="{StaticResource PetitSecondaryPillButtonStyle}" />
+                                <ui:Button Margin="2,0,2,0"
+                                           HorizontalAlignment="Stretch"
+                                           Height="28"
+                                           Padding="0"
+                                           Command="{Binding SetPresetGridsCommand}"
+                                           CommandParameter="10"
+                                           Content="10格"
+                                           Style="{StaticResource PetitSecondaryPillButtonStyle}" />
+                                <ui:Button Margin="4,0,0,0"
+                                           HorizontalAlignment="Stretch"
+                                           Height="28"
+                                           Padding="0"
+                                           Command="{Binding SetPresetGridsCommand}"
+                                           CommandParameter="16"
+                                           Content="16格"
+                                           Style="{StaticResource PetitSecondaryPillButtonStyle}" />
+                            </UniformGrid>
+
+                            <TextBlock Margin="0,0,0,8"
+                                       FontSize="11.5"
+                                       Opacity="0.75"
+                                       Text="{Binding EstimatedMoveDurationText}"
+                                       TextWrapping="Wrap" />
+
+                            <UniformGrid Columns="2" Margin="0,0,0,6">
+                                <ui:Button Margin="0,0,6,0"
+                                           HorizontalAlignment="Stretch"
+                                           Command="{Binding MoveForwardCommand}"
+                                           Content="向前 (W)"
+                                           Style="{StaticResource PetitPrimaryPillButtonStyle}" />
+                                <ui:Button Margin="6,0,0,0"
+                                           HorizontalAlignment="Stretch"
+                                           Command="{Binding MoveBackwardCommand}"
+                                           Content="向后 (S)"
+                                           Style="{StaticResource PetitPrimaryPillButtonStyle}" />
+                            </UniformGrid>
+
+                            <UniformGrid Columns="2" Margin="0,0,0,8">
+                                <ui:Button Margin="0,0,6,0"
+                                           HorizontalAlignment="Stretch"
+                                           Command="{Binding MoveLeftCommand}"
+                                           Content="向左 (A)"
+                                           Style="{StaticResource PetitPrimaryPillButtonStyle}" />
+                                <ui:Button Margin="6,0,0,0"
+                                           HorizontalAlignment="Stretch"
+                                           Command="{Binding MoveRightCommand}"
+                                           Content="向右 (D)"
+                                           Style="{StaticResource PetitPrimaryPillButtonStyle}" />
+                            </UniformGrid>
+
+                            <ui:Button HorizontalAlignment="Stretch"
+                                       Height="32"
+                                       CornerRadius="16"
+                                       FontWeight="SemiBold"
+                                       Background="{DynamicResource PetitAccentCoralBrush}"
+                                       Foreground="#FFFDF6"
+                                       Command="{Binding CancelMovementTestCommand}"
+                                       Content="停止移动 (F12)" />
+
+                            <TextBlock Margin="0,8,0,0"
+                                       FontSize="11.5"
+                                       Opacity="0.82"
+                                       Text="{Binding MovementTestStatusText}"
+                                       TextWrapping="Wrap" />
+                        </StackPanel>
+                    </Border>
                 </StackPanel>
 
                 <controls:VisionPreviewPanel Grid.Column="2"

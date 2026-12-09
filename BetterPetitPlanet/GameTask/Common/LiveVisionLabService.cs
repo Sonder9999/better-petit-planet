@@ -50,16 +50,22 @@ public sealed class LiveVisionLabService : IVisionLabService, IDisposable
     };
 
     private readonly CollectibleTracker _collectibleTracker = new();
+    private readonly InputOwner _moveInputOwner = new("VisionLabMove");
+    private readonly GridMovementController _movementController;
+    private readonly SemaphoreSlim _moveLock = new(1, 1);
 
     private CancellationTokenSource? _cts;
+    private CancellationTokenSource? _moveCts;
     private Task? _loopTask;
     private Task _completion = Task.CompletedTask;
     private int _closing;
 
     private volatile bool _isRunning;
+    private volatile bool _isMovementTestRunning;
     private volatile bool _showRoiOverlay = true;
     private volatile bool _autoSaveAnomalySnapshots;
     private string _statusText = "就绪 · 点击「启动实时预览」开始监测基础检测模块（纯只读，无键鼠输入）";
+    private string _movementTestStatusText = "就绪 · 206ms/格(步) / 144ms/格(跑) + 130ms 惯性";
     private string _avgFrameLatencyText = "待机";
     private VisionPreviewSnapshot _previewSnapshot;
     private Mat? _lastFrameClone;
@@ -75,7 +81,9 @@ public sealed class LiveVisionLabService : IVisionLabService, IDisposable
         true);
 
     public bool IsRunning => _isRunning;
+    public bool IsMovementTestRunning => _isMovementTestRunning;
     public string StatusText => Volatile.Read(ref _statusText);
+    public string MovementTestStatusText => Volatile.Read(ref _movementTestStatusText);
     public Task Completion => Volatile.Read(ref _completion);
     public string RegressionSummaryText => "基础 9 模块 + 3 YOLO 模型";
     public string AvgFrameLatencyText => Volatile.Read(ref _avgFrameLatencyText);
@@ -102,6 +110,7 @@ public sealed class LiveVisionLabService : IVisionLabService, IDisposable
         _processDetector = processDetector;
         _yoloModels = yoloModels;
         _logger = logger;
+        _movementController = new GridMovementController(processDetector, _moveInputOwner, logger);
         _previewSnapshot = BuildIdlePreview();
     }
 
@@ -225,6 +234,68 @@ public sealed class LiveVisionLabService : IVisionLabService, IDisposable
     {
         Interlocked.Exchange(ref _closing, 1);
         _cts?.Cancel();
+        CancelMovementTest();
+    }
+
+    public void CancelMovementTest()
+    {
+        try
+        {
+            _moveCts?.Cancel();
+        }
+        catch
+        {
+            // best effort
+        }
+    }
+
+    public async Task<string> RunMovementTestAsync(
+        LabMoveDirection direction,
+        double grids,
+        bool sprint,
+        CancellationToken cancellationToken = default)
+    {
+        if (Volatile.Read(ref _closing) != 0)
+            return "程序正在退出，无法执行移动测试。";
+
+        if (!await _moveLock.WaitAsync(0, cancellationToken).ConfigureAwait(false))
+            return "已有移动测试正在执行中，请先等待完成或点击停止移动。";
+
+        try
+        {
+            using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            _moveCts = linkedCts;
+            _isMovementTestRunning = true;
+            NotifyStateChanged();
+
+            string result = await Task.Run(() => _movementController.ExecuteMove(
+                direction,
+                grids,
+                sprint,
+                progress =>
+                {
+                    Volatile.Write(ref _movementTestStatusText, progress);
+                    NotifyStateChanged();
+                },
+                linkedCts.Token), CancellationToken.None).ConfigureAwait(false);
+
+            Volatile.Write(ref _movementTestStatusText, result);
+            return result;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "[VisionLab] 移动测试异常");
+            string err = $"移动测试异常：{ex.Message}";
+            Volatile.Write(ref _movementTestStatusText, err);
+            return err;
+        }
+        finally
+        {
+            _moveCts = null;
+            _isMovementTestRunning = false;
+            _moveLock.Release();
+            NotifyStateChanged();
+        }
     }
 
     public Task<string> CaptureSnapshotAsync(CancellationToken cancellationToken = default)

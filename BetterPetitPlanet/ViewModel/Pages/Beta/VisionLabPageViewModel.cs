@@ -52,8 +52,25 @@ public partial class VisionLabPageViewModel : ObservableObject
     [ObservableProperty] private bool _isRunning;
     [ObservableProperty] private VisionPreviewSnapshot _preview;
 
+    [ObservableProperty] private double _moveGridCount = 5.0;
+    [ObservableProperty] private bool _moveUseSprint;
+    [ObservableProperty] private bool _isMovementTestRunning;
+    [ObservableProperty] private string _movementTestStatusText;
+
     public string RegressionSummaryText => _service.RegressionSummaryText;
     public string AvgFrameLatencyText => _service.AvgFrameLatencyText;
+
+    public string EstimatedMoveDurationText
+    {
+        get
+        {
+            double grids = double.IsFinite(MoveGridCount) ? Math.Clamp(MoveGridCount, 0.25, 50.0) : 5.0;
+            int perGrid = MoveUseSprint ? 144 : 206;
+            int totalMs = 130 + (int)Math.Round(grids * perGrid, MidpointRounding.AwayFromZero);
+            string mode = MoveUseSprint ? "疾跑" : "步行";
+            return $"{mode} {perGrid}ms/格 + 130ms惯性 ≈ {totalMs}ms";
+        }
+    }
 
     public VisionLabPageViewModel(IVisionLabService service)
     {
@@ -62,6 +79,8 @@ public partial class VisionLabPageViewModel : ObservableObject
         _autoSaveAnomalySnapshots = service.AutoSaveAnomalySnapshots;
         _statusMessage = service.StatusText;
         _isRunning = service.IsRunning;
+        _isMovementTestRunning = service.IsMovementTestRunning;
+        _movementTestStatusText = service.MovementTestStatusText;
         _preview = service.GetPreviewSnapshot();
 
         foreach (var module in service.GetModules())
@@ -91,7 +110,9 @@ public partial class VisionLabPageViewModel : ObservableObject
     private void RefreshFromService()
     {
         IsRunning = _service.IsRunning;
+        IsMovementTestRunning = _service.IsMovementTestRunning;
         StatusMessage = _service.StatusText;
+        MovementTestStatusText = _service.MovementTestStatusText;
         Preview = _service.GetPreviewSnapshot();
         OnPropertyChanged(nameof(AvgFrameLatencyText));
         OnPropertyChanged(nameof(RegressionSummaryText));
@@ -99,6 +120,8 @@ public partial class VisionLabPageViewModel : ObservableObject
 
     partial void OnShowRoiOverlayChanged(bool value) => _service.ShowRoiOverlay = value;
     partial void OnAutoSaveAnomalySnapshotsChanged(bool value) => _service.AutoSaveAnomalySnapshots = value;
+    partial void OnMoveGridCountChanged(double value) => OnPropertyChanged(nameof(EstimatedMoveDurationText));
+    partial void OnMoveUseSprintChanged(bool value) => OnPropertyChanged(nameof(EstimatedMoveDurationText));
 
     [RelayCommand]
     private async Task StartLivePreviewAsync()
@@ -119,4 +142,38 @@ public partial class VisionLabPageViewModel : ObservableObject
 
     [RelayCommand]
     private async Task LoadTestVideoAsync() => StatusMessage = await _service.LoadTestVideoAsync();
+
+    [RelayCommand]
+    private void SetPresetGrids(string? value)
+    {
+        if (double.TryParse(value, System.Globalization.CultureInfo.InvariantCulture, out double grids))
+            MoveGridCount = grids;
+    }
+
+    [RelayCommand]
+    private Task MoveForwardAsync() => RunMoveAsync(LabMoveDirection.Forward);
+
+    [RelayCommand]
+    private Task MoveBackwardAsync() => RunMoveAsync(LabMoveDirection.Backward);
+
+    [RelayCommand]
+    private Task MoveLeftAsync() => RunMoveAsync(LabMoveDirection.Left);
+
+    [RelayCommand]
+    private Task MoveRightAsync() => RunMoveAsync(LabMoveDirection.Right);
+
+    [RelayCommand]
+    private void CancelMovementTest()
+    {
+        _service.CancelMovementTest();
+        RefreshFromService();
+    }
+
+    private async Task RunMoveAsync(LabMoveDirection direction)
+    {
+        double grids = double.IsFinite(MoveGridCount) ? Math.Clamp(MoveGridCount, 0.25, 50.0) : 5.0;
+        string msg = await _service.RunMovementTestAsync(direction, grids, MoveUseSprint);
+        MovementTestStatusText = msg;
+        RefreshFromService();
+    }
 }

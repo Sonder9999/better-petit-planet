@@ -335,8 +335,13 @@ public sealed class StubVisionLabService : BetaModuleStubBase, IVisionLabService
     public bool AutoSaveAnomalySnapshots { get; set; } = true;
     public string RegressionSummaryText => "282/282 PASS";
     public string AvgFrameLatencyText => "12.53 ms/帧";
+    public bool IsMovementTestRunning => false;
+    public string MovementTestStatusText => "就绪 · 206ms/格(步) / 144ms/格(跑) + 130ms 惯性";
     public Task Completion => Task.CompletedTask;
     public void RequestStop(long deadlineMs) { }
+    public Task<string> RunMovementTestAsync(LabMoveDirection direction, double grids, bool sprint, CancellationToken cancellationToken = default)
+        => Task.FromResult($"Stub 移动测试：{direction} {(sprint ? "疾跑" : "步行")} {grids:0.##} 格");
+    public void CancelMovementTest() { }
 
     public IReadOnlyList<LabModuleToggleItem> GetModules() => _modules;
 

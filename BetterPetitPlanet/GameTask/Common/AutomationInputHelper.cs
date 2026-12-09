@@ -71,6 +71,23 @@ public static class AutomationInputHelper
         return true;
     }
 
+    public static bool TryRightClick(GameProcessDetector processDetector, int holdMs = 35)
+    {
+        if (!processDetector.IsGameForeground())
+            return false;
+
+        SendMouseFlag(User32.MOUSEEVENTF.MOUSEEVENTF_RIGHTDOWN);
+        try
+        {
+            Thread.Sleep(Math.Clamp(holdMs, 20, 120));
+        }
+        finally
+        {
+            SendMouseFlag(User32.MOUSEEVENTF.MOUSEEVENTF_RIGHTUP);
+        }
+        return true;
+    }
+
     private static void SendMouseFlag(User32.MOUSEEVENTF flag)
     {
         var input = new User32.INPUT
