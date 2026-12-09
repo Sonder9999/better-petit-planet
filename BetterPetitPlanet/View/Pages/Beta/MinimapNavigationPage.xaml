@@ -38,6 +38,7 @@
                         </StackPanel>
                         <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
                             <ui:Button Margin="0,0,8,0" Content="加载最新地图" Command="{Binding ReloadLatestMapCommand}" />
+                            <ui:Button Margin="0,0,8,0" Content="缓存直出底图" Command="{Binding LoadFromGameCacheCommand}" />
                             <ui:Button Margin="0,0,8,0" Content="规划 TSP 路径" Command="{Binding PlanRouteCommand}" />
                             <ui:Button Content="保存截图" Command="{Binding SaveScreenshotCommand}" />
                         </StackPanel>

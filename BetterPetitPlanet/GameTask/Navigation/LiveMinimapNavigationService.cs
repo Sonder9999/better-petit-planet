@@ -10,6 +10,7 @@ using BetterPetitPlanet.Core.Beta;
 using BetterPetitPlanet.Core.Config;
 using BetterPetitPlanet.Core.Process;
 using BetterPetitPlanet.GameTask.MapScanner;
+using BetterPetitPlanet.GameTask.MapScanner.Reconstruct;
 using BetterPetitPlanet.GameTask.Music.Overlay;
 using BetterPetitPlanet.View.Windows;
 using Microsoft.Extensions.Logging;
@@ -246,6 +247,8 @@ public sealed class LiveMinimapNavigationService : IMinimapNavigationService, ID
         StopOverlayOnDispatcher();
     }
 
+    public const int MaxMapImageEdgePx = MapChunkGridDetector.MaxRectifiedEdgePx;
+
     public Task<string> ReloadLatestMapAsync(CancellationToken cancellationToken = default)
     {
         return Task.Run(() =>
@@ -256,14 +259,43 @@ public sealed class LiveMinimapNavigationService : IMinimapNavigationService, ID
                 string? imgPath = FindLatestMapImage(outDir);
                 string? terrainJson = FindLatestFile(outDir, "terrain_model.json");
 
+                if (imgPath is null && terrainJson is null)
+                {
+                    if (TryLoadFromGameCacheCore(out string cacheStatus))
+                        return cacheStatus;
+                }
+
                 int mapW = 0, mapH = 0;
+                double imgScale = 1.0;
                 if (imgPath is not null)
                 {
                     using var mat = Cv2.ImRead(imgPath, ImreadModes.Color);
                     if (!mat.Empty())
                     {
-                        mapW = mat.Width;
-                        mapH = mat.Height;
+                        int maxEdge = Math.Max(mat.Width, mat.Height);
+                        if (maxEdge > MaxMapImageEdgePx)
+                        {
+                            imgScale = MaxMapImageEdgePx / (double)maxEdge;
+                            int newW = Math.Max(64, (int)Math.Round(mat.Width * imgScale));
+                            int newH = Math.Max(64, (int)Math.Round(mat.Height * imgScale));
+                            using var resized = new Mat();
+                            Cv2.Resize(mat, resized, new OpenCvSharp.Size(newW, newH), 0, 0, InterpolationFlags.Area);
+                            string boundedDir = Path.Combine(AppContext.BaseDirectory, "data", "cache_minimap");
+                            Directory.CreateDirectory(boundedDir);
+                            string boundedPath = Path.Combine(boundedDir, "bounded_map_preview.png");
+                            Cv2.ImWrite(boundedPath, resized);
+                            imgPath = boundedPath;
+                            mapW = newW;
+                            mapH = newH;
+                            _logger.LogInformation(
+                                "[MinimapNav] Oversized map {OldW}x{OldH} downscaled to {NewW}x{NewH} (cap {Cap}px).",
+                                mat.Width, mat.Height, newW, newH, MaxMapImageEdgePx);
+                        }
+                        else
+                        {
+                            mapW = mat.Width;
+                            mapH = mat.Height;
+                        }
                     }
                 }
 
@@ -273,7 +305,7 @@ public sealed class LiveMinimapNavigationService : IMinimapNavigationService, ID
 
                 if (grid is null && mapW > 0 && mapH > 0)
                 {
-                    int cellPx = 24;
+                    int cellPx = Math.Max(8, (int)Math.Round(24 * imgScale));
                     int rows = Math.Max(4, mapH / cellPx);
                     int cols = Math.Max(4, mapW / cellPx);
                     var kinds = new TerrainCellKind[rows, cols];
@@ -299,12 +331,12 @@ public sealed class LiveMinimapNavigationService : IMinimapNavigationService, ID
 
                     _loadedMapName = imgPath is not null
                         ? $"{Path.GetFileName(imgPath)} ({mapW}×{mapH})"
-                        : "未找到扫描底图（请先在地图扫描页生成）";
+                        : "未找到扫描底图（请先在地图扫描页生成或使用缓存直出）";
 
                     _revision++;
                     _statusText = imgPath is not null
                         ? $"已加载底图：{_loadedMapName}" + (terrainJson is not null ? " + 分层地形栅格" : "（纯平回退栅格）")
-                        : "未找到地图扫描输出，已使用空白画布";
+                        : "未找到地图扫描输出与本地游戏缓存，已使用空白画布";
                     RebuildSnapshotCore();
                 }
 
@@ -320,6 +352,89 @@ public sealed class LiveMinimapNavigationService : IMinimapNavigationService, ID
                 return _statusText;
             }
         }, cancellationToken);
+    }
+
+    public Task<string> LoadFromGameCacheAsync(CancellationToken cancellationToken = default)
+    {
+        return Task.Run(() =>
+        {
+            if (TryLoadFromGameCacheCore(out string status))
+                return status;
+
+            _statusText = status;
+            NotifyStateChanged();
+            return status;
+        }, cancellationToken);
+    }
+
+    private bool TryLoadFromGameCacheCore(out string statusMessage)
+    {
+        try
+        {
+            string snapshotRoot = Path.Combine(AppContext.BaseDirectory, "data", "game_cache_snapshots");
+            var key = new MapKey();
+            var snapshot = GameCacheSnapshotService.SyncReadOnlySnapshot(
+                snapshotRoot,
+                gameExecutablePath: null,
+                key,
+                _logger);
+
+            var worldGrid = new WorldGrid();
+            var layers = BtidNvdbParser.LoadBtidMasks(snapshot, key, worldGrid);
+            byte[] nvdbBytes = File.ReadAllBytes(snapshot.NavmeshPath);
+            var polygons = BtidNvdbParser.ParseNvdb(nvdbBytes, surface: 0, key: key);
+            var nav = BtidNvdbParser.RasterizeNavmesh(polygons, worldGrid, samples: 2);
+
+            using var rendered = RenderAndSaveCacheMap(nav, layers, snapshot.Uid, out string pngPath, out int cellPx);
+            var fusion = GameCacheTerrainFuser.FuseToTerrainModel(snapshot, nav, layers, cellPx: cellPx);
+            var grid = WeightedNavigationGrid.FromTerrainModel(fusion.Model, worldGrid.MetersPerCell, applySoftHazardBuffer: true);
+
+            lock (_stateLock)
+            {
+                _mapImagePath = pngPath;
+                _mapWidthPx = rendered.Width;
+                _mapHeightPx = rendered.Height;
+                _grid = grid;
+
+                _metricField = MetricField.FromUniformCell(grid.CellSizePx, grid.CellSizePx, grid.MetersPerCell);
+                _calibration.MetersPerPixelX = _metricField.MetersPerPixelX;
+                _calibration.MetersPerPixelY = _metricField.MetersPerPixelY;
+                _poseEstimator = new PoseEstimator2D(_metricField, _calibration);
+                _poseEstimator.InitializePose(rendered.Width * 0.5, rendered.Height * 0.5, 0.0, yawKnown: false, source: "game_cache_init");
+
+                _loadedMapName = $"游戏缓存直出 UID {snapshot.Uid} ({rendered.Width}×{rendered.Height})";
+                _revision++;
+                _statusText = $"已从 BTID/NVDB 缓存直出底图（UID {snapshot.Uid} · {worldGrid.Width}×{worldGrid.Height} 格 · 无需扫图）";
+                RebuildSnapshotCore();
+                statusMessage = _statusText;
+            }
+
+            SyncOverlaySnapshot();
+            NotifyStateChanged();
+            return true;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogInformation("[MinimapNav] BTID/NVDB 缓存直出不可用：{Message}", ex.Message);
+            statusMessage = $"缓存直出失败：{ex.Message}";
+            return false;
+        }
+    }
+
+    private static Mat RenderAndSaveCacheMap(
+        NavGrid nav,
+        IReadOnlyDictionary<string, bool[,]> layers,
+        string uid,
+        out string pngPath,
+        out int effectiveCellPx)
+    {
+        var (img, cellPx) = GameCacheTerrainFuser.RenderTerrainGridMap(nav, layers, cellPx: 16, maxEdgePx: MaxMapImageEdgePx);
+        effectiveCellPx = cellPx;
+        string dir = Path.Combine(AppContext.BaseDirectory, "data", "cache_minimap");
+        Directory.CreateDirectory(dir);
+        pngPath = Path.Combine(dir, $"cache_terrain_{uid}.png");
+        Cv2.ImWrite(pngPath, img);
+        return img;
     }
 
     public Task<string> PlanRouteAsync(CancellationToken cancellationToken = default)

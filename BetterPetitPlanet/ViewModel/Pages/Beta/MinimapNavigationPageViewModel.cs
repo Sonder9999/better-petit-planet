@@ -80,6 +80,13 @@ public partial class MinimapNavigationPageViewModel : ObservableObject
     }
 
     [RelayCommand]
+    private async Task LoadFromGameCacheAsync()
+    {
+        StatusMessage = await _service.LoadFromGameCacheAsync();
+        SyncFromService();
+    }
+
+    [RelayCommand]
     private async Task PlanRouteAsync()
     {
         StatusMessage = await _service.PlanRouteAsync();

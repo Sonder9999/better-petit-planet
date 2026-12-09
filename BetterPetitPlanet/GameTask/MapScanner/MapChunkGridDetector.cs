@@ -13,6 +13,9 @@ namespace BetterPetitPlanet.GameTask.MapScanner;
 public static class MapChunkGridDetector
 {
     public const int ChunkSize = 16;
+    public const int MaxWorldChunksX = 13;
+    public const int MaxWorldChunksY = 9;
+    public const int MaxRectifiedEdgePx = 4096;
 
     public static Mat DetectGreenGridMask(Mat bgr)
     {
@@ -223,6 +226,14 @@ public static class MapChunkGridDetector
         }
 
         var grid = new ChunkGrid(xLines, yLines, dx, dy, ChunkSize);
+        if (grid.ChunksX > MaxWorldChunksX || grid.ChunksY > MaxWorldChunksY)
+        {
+            logger?.LogWarning(
+                "Rejected oversized chunk grid {Cx}x{Cy} (exceeds max world layout {MaxX}x{MaxY}).",
+                grid.ChunksX, grid.ChunksY, MaxWorldChunksX, MaxWorldChunksY);
+            return null;
+        }
+
         logger?.LogInformation(
             "Detected region-load chunk grid: {Cx}x{Cy} chunks ({CellsX}x{CellsY} cells), pitch={Dx:F1}x{Dy:F1} px (Y/X={Ratio:F3})",
             grid.ChunksX, grid.ChunksY, grid.CellsX, grid.CellsY, dx, dy, grid.AspectRatioYOverX);
@@ -243,13 +254,22 @@ public static class MapChunkGridDetector
         return map;
     }
 
+    public static int ComputeBoundedCellPx(ChunkGrid grid, int requestedCellPx, int maxEdgePx = MaxRectifiedEdgePx)
+    {
+        int maxCells = Math.Max(1, Math.Max(grid.CellsX, grid.CellsY));
+        int cap = Math.Max(256, maxEdgePx);
+        int maxAllowedCellPx = Math.Max(8, cap / maxCells);
+        return Math.Clamp(requestedCellPx, 8, maxAllowedCellPx);
+    }
+
     public static (Mat SquareBgr, Mat SquareValid, Mat GridLineMask) RectifyToSquareChunks(
         Mat stitchedBgr,
         ChunkGrid grid,
         int cellPx = 32,
         Mat? validMask = null)
     {
-        int chunkPx = grid.ChunkSize * cellPx;
+        int effectiveCellPx = ComputeBoundedCellPx(grid, cellPx);
+        int chunkPx = grid.ChunkSize * effectiveCellPx;
         float[] srcX = PiecewiseAxisMap(grid.XLines, chunkPx);
         float[] srcY = PiecewiseAxisMap(grid.YLines, chunkPx);
         int outW = srcX.Length;
@@ -303,7 +323,7 @@ public static class MapChunkGridDetector
         var gridLineMask = new Mat();
         Cv2.Remap(rawGridMask, gridLineMask, mapX, mapY, InterpolationFlags.Nearest, BorderTypes.Constant, Scalar.All(0));
 
-        int borderHalf = Math.Max(3, cellPx / 8);
+        int borderHalf = Math.Max(3, effectiveCellPx / 8);
         for (int k = 0; k <= grid.ChunksX; k++)
         {
             int x = k * chunkPx;

@@ -213,4 +213,62 @@ public sealed class NavigationBaseTests
         Assert.False(odometry.Update(blank, expectingMovement: true));
         Assert.False(odometry.IsHardStalled);
     }
+
+    [Fact]
+    public void GameCacheTerrainFuser_RenderTerrainGridMap_RendersBoundedWorldGridWithNavTint()
+    {
+        const int rows = 144, cols = 208;
+        var heights = new float[rows, cols];
+        var flags = new ushort[rows, cols];
+        var cov = new float[rows, cols];
+        var openArea = new bool[rows, cols];
+        var beach = new bool[rows, cols];
+
+        for (int r = 40; r < 100; r++)
+        {
+            for (int c = 50; c < 150; c++)
+            {
+                openArea[r, c] = true;
+                cov[r, c] = r < 70 ? 0.85f : 0.0f;
+            }
+        }
+        beach[100, 100] = true;
+
+        var nav = new BetterPetitPlanet.GameTask.MapScanner.Reconstruct.NavGrid(heights, flags, cov);
+        var layers = new Dictionary<string, bool[,]>
+        {
+            ["OpenArea"] = openArea,
+            ["Beach"] = beach
+        };
+
+        var (img, effectiveCellPx) = BetterPetitPlanet.GameTask.MapScanner.Reconstruct.GameCacheTerrainFuser
+            .RenderTerrainGridMap(nav, layers, cellPx: 32, maxEdgePx: 4096);
+        using (img)
+        {
+            Assert.True(img.Width <= 4096 && img.Height <= 4096);
+            Assert.Equal(cols * effectiveCellPx, img.Width);
+            Assert.Equal(rows * effectiveCellPx, img.Height);
+
+            // Walkable OpenArea cell (nav.Coverage > 0) should be brighter than non-walkable OpenArea cell.
+            var walkablePx = img.At<Vec3b>(50 * effectiveCellPx + 2, 80 * effectiveCellPx + 2);
+            var nonWalkablePx = img.At<Vec3b>(85 * effectiveCellPx + 2, 80 * effectiveCellPx + 2);
+            Assert.True(walkablePx.Item1 > nonWalkablePx.Item1);
+        }
+    }
+
+    [Fact]
+    public void MapChunkGridDetector_ComputeBoundedCellPx_CapsOutputAt4096Px()
+    {
+        var xLines = new double[14]; // 13 chunks = 208 cells
+        var yLines = new double[10]; // 9 chunks = 144 cells
+        for (int i = 0; i < xLines.Length; i++) xLines[i] = i * 200.0;
+        for (int i = 0; i < yLines.Length; i++) yLines[i] = i * 200.0;
+
+        var grid = new BetterPetitPlanet.GameTask.MapScanner.ChunkGrid(xLines, yLines, 200.0, 200.0, 16);
+        int bounded = BetterPetitPlanet.GameTask.MapScanner.MapChunkGridDetector.ComputeBoundedCellPx(grid, requestedCellPx: 32);
+
+        Assert.True(grid.CellsX * bounded <= BetterPetitPlanet.GameTask.MapScanner.MapChunkGridDetector.MaxRectifiedEdgePx);
+        Assert.True(grid.CellsY * bounded <= BetterPetitPlanet.GameTask.MapScanner.MapChunkGridDetector.MaxRectifiedEdgePx);
+        Assert.Equal(19, bounded);
+    }
 }

@@ -76,6 +76,7 @@ public interface IMinimapNavigationService : IBetaModuleService
     MotionCalibrationProfile CalibrationProfile { get; }
     Task Completion { get; }
     Task<string> ReloadLatestMapAsync(CancellationToken cancellationToken = default);
+    Task<string> LoadFromGameCacheAsync(CancellationToken cancellationToken = default);
     Task<string> PlanRouteAsync(CancellationToken cancellationToken = default);
     Task<string> SaveMinimapScreenshotAsync(CancellationToken cancellationToken = default);
     void TogglePoiExcluded(string poiId);

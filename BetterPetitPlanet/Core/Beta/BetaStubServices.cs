@@ -88,6 +88,7 @@ public sealed class StubMinimapNavigationService : BetaModuleStubBase, IMinimapN
     public GameTask.Navigation.MotionCalibrationProfile CalibrationProfile { get; } = new();
     public Task Completion => Task.CompletedTask;
     public Task<string> ReloadLatestMapAsync(CancellationToken cancellationToken = default) => Task.FromResult("未实现");
+    public Task<string> LoadFromGameCacheAsync(CancellationToken cancellationToken = default) => Task.FromResult("未实现");
     public Task<string> PlanRouteAsync(CancellationToken cancellationToken = default) => Task.FromResult("未实现");
     public Task<string> SaveMinimapScreenshotAsync(CancellationToken cancellationToken = default) => Task.FromResult("未实现");
     public void TogglePoiExcluded(string poiId) { }

@@ -293,4 +293,77 @@ public static class GameCacheTerrainFuser
                 mat.Set(r, c, mask[r, c] ? (byte)1 : (byte)0);
         return mat;
     }
+
+    /// <summary>
+    /// Renders a standalone terrain-only world-grid minimap directly from BTID/NVDB cache data
+    /// (zero M-map scan required), with navmesh coverage tinting and 16-cell chunk gridlines.
+    /// Automatically clamps cell pixel size so the rendered canvas never exceeds <paramref name="maxEdgePx"/>.
+    /// </summary>
+    public static (Mat ImageBgr, int EffectiveCellPx) RenderTerrainGridMap(
+        NavGrid nav,
+        IReadOnlyDictionary<string, bool[,]> layers,
+        int cellPx = 16,
+        int maxEdgePx = 4096)
+    {
+        int rows = nav.Height.GetLength(0);
+        int cols = nav.Height.GetLength(1);
+        int maxDim = Math.Max(1, Math.Max(rows, cols));
+        int boundedCap = Math.Max(256, maxEdgePx);
+        int px = Math.Clamp(cellPx, 2, Math.Max(2, boundedCap / maxDim));
+
+        int width = cols * px;
+        int height = rows * px;
+        var image = new Mat(height, width, MatType.CV_8UC3, new Scalar(62, 58, 50));
+
+        // Paint from broad base terrain to narrow coastal/elevation features.
+        (string Name, Scalar Bgr)[] palette =
+        [
+            ("OpenArea", new Scalar(86, 138, 86)),
+            ("Farmland", new Scalar(112, 152, 92)),
+            ("Beach", new Scalar(150, 205, 225)),
+            ("Cliff", new Scalar(112, 112, 122)),
+            ("RiverBank", new Scalar(166, 142, 102)),
+            ("Fishing", new Scalar(150, 130, 90)),
+            ("SeaCatchingArea", new Scalar(180, 190, 126))
+        ];
+
+        foreach (var (name, color) in palette)
+        {
+            if (!layers.TryGetValue(name, out var mask)) continue;
+            int mr = Math.Min(rows, mask.GetLength(0));
+            int mc = Math.Min(cols, mask.GetLength(1));
+            for (int r = 0; r < mr; r++)
+            {
+                for (int c = 0; c < mc; c++)
+                {
+                    if (mask[r, c])
+                        Cv2.Rectangle(image, new Rect(c * px, r * px, px, px), color, -1);
+                }
+            }
+        }
+
+        // Subtle brightness lift where NVDB navmesh coverage > 0 so walkable zones stand out.
+        for (int r = 0; r < rows; r++)
+        {
+            for (int c = 0; c < cols; c++)
+            {
+                if (nav.Coverage[r, c] > 0.0f)
+                {
+                    var cellRect = new Rect(c * px, r * px, px, px);
+                    using var roi = new Mat(image, cellRect);
+                    Cv2.Add(roi, new Scalar(18, 18, 18), roi);
+                }
+            }
+        }
+
+        // Draw 16-cell chunk gridlines (isomorphic with MapChunkGridDetector.ChunkSize).
+        int chunkStepPx = MapChunkGridDetector.ChunkSize * px;
+        var gridColor = new Scalar(92, 118, 92);
+        for (int x = 0; x < width; x += chunkStepPx)
+            Cv2.Line(image, new Point(x, 0), new Point(x, height - 1), gridColor, 1);
+        for (int y = 0; y < height; y += chunkStepPx)
+            Cv2.Line(image, new Point(0, y), new Point(width - 1, y), gridColor, 1);
+
+        return (image, px);
+    }
 }
