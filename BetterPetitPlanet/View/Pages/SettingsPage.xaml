@@ -81,6 +81,20 @@
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
+                        <StackPanel VerticalAlignment="Center" ToolTip="在游戏画面上直接叠加透明检测框（鼠标穿透，默认关闭以节省性能）">
+                            <TextBlock FontWeight="SemiBold" Text="屏幕检测框" />
+                            <TextBlock Margin="0,2,0,0" Style="{StaticResource PetitSubtitleStyle}" Text="画面叠加检测框 (有性能开销)" />
+                        </StackPanel>
+                        <ui:ToggleSwitch Grid.Column="1" IsChecked="{Binding EnableScreenVisionOverlay, Mode=TwoWay}" />
+                    </Grid>
+
+                    <Rectangle Style="{StaticResource PetitDottedDividerStyle}" />
+
+                    <Grid Margin="0,6">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
                         <StackPanel VerticalAlignment="Center" ToolTip="监测的目标游戏进程名称，默认 PetitPlanet.exe">
                             <TextBlock FontWeight="SemiBold" Text="游戏进程" />
                             <TextBlock Margin="0,2,0,0" Style="{StaticResource PetitSubtitleStyle}" Text="默认 PetitPlanet.exe" />
