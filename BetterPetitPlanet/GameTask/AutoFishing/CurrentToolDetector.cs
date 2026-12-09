@@ -30,9 +30,20 @@ public sealed class CurrentToolDetector
     public static readonly FishingNormalizedRect TabSearchRoi = FishingNormalizedRect.From1080p(1798, 898, 1856, 925);
     public static readonly FishingNormalizedRect IconSearchRoi = FishingNormalizedRect.From1080p(1790, 815, 1868, 898);
     public static readonly FishingNormalizedRect ActionSearchRoi = FishingNormalizedRect.From1080p(1693, 969, 1768, 1036);
+    public static readonly FishingNormalizedRect ActionFallbackRoi = FishingNormalizedRect.From1080p(1680, 910, 1895, 1065);
 
     private readonly Mat _tabTpl;
     private readonly (FishingToolType Tool, ToolTemplateEntry Entry)[] _tools;
+
+    public static bool IsNonFishingTool(FishingToolType tool) => tool is
+        FishingToolType.BugNet or
+        FishingToolType.BeachClamp or
+        FishingToolType.Axe or
+        FishingToolType.Pickaxe or
+        FishingToolType.Shovel or
+        FishingToolType.WateringCan or
+        FishingToolType.Hands or
+        FishingToolType.Empty;
 
     public CurrentToolDetector(FishingTemplateBank templates)
     {
@@ -51,7 +62,12 @@ public sealed class CurrentToolDetector
         using Mat tabPatch = Read1080pGray(bgr, TabSearchRoi);
         double tabScore = MatchBest(tabPatch, _tabTpl);
         if (tabScore < 0.82)
-            return new CurrentToolResult(FishingToolType.Unknown, 0.0, false);
+        {
+            // Fallback: even when Tab badge is hidden, detect non-fishing tool action/icon
+            // in the bottom-right HUD (e.g. BeachClamp while running on the beach) so we
+            // never misclassify it as a fishing reel wheel.
+            return DetectNonFishingToolFallback(bgr);
+        }
 
         using Mat iconPatch = Read1080pGray(bgr, IconSearchRoi);
         FishingToolType winnerTool = FishingToolType.Unknown;
@@ -88,6 +104,40 @@ public sealed class CurrentToolDetector
         }
 
         return new CurrentToolResult(winnerTool, bestScore, true, winnerEntry.FileName);
+    }
+
+    private CurrentToolResult DetectNonFishingToolFallback(Mat bgr)
+    {
+        using Mat fallbackPatch = Read1080pGray(bgr, ActionFallbackRoi);
+        FishingToolType bestNonRod = FishingToolType.Unknown;
+        ToolTemplateEntry? bestNonRodEntry = null;
+        double bestNonRodScore = 0.0;
+        double rodScore = 0.0;
+
+        foreach (var (toolEnum, entry) in _tools)
+        {
+            double score = MatchBest(fallbackPatch, entry.IconGray);
+            if (entry.ActionGray is not null)
+                score = Math.Max(score, MatchBest(fallbackPatch, entry.ActionGray));
+
+            if (toolEnum == FishingToolType.FishingRod)
+            {
+                if (score > rodScore) rodScore = score;
+            }
+            else if (IsNonFishingTool(toolEnum) && score > bestNonRodScore)
+            {
+                bestNonRodScore = score;
+                bestNonRod = toolEnum;
+                bestNonRodEntry = entry;
+            }
+        }
+
+        if (bestNonRodEntry is not null && bestNonRodScore >= 0.70 && (bestNonRodScore - rodScore) >= 0.06)
+        {
+            return new CurrentToolResult(bestNonRod, bestNonRodScore, false, bestNonRodEntry.FileName);
+        }
+
+        return new CurrentToolResult(FishingToolType.Unknown, 0.0, false);
     }
 
     private static Mat Read1080pGray(Mat bgr, FishingNormalizedRect roi)

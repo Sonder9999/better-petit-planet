@@ -760,7 +760,23 @@ public sealed class AutoFishingService : IAutoFishingService, IDisposable
 
     private static string FormatToolName(CurrentToolResult tool)
     {
-        if (!tool.TabVisible) return "抛竿/收杆中 (Tab 隐藏)";
+        if (!tool.TabVisible)
+        {
+            if (CurrentToolDetector.IsNonFishingTool(tool.Tool))
+            {
+                string nonRodName = tool.Tool switch
+                {
+                    FishingToolType.BugNet => "捕虫网",
+                    FishingToolType.BeachClamp => "赶海夹",
+                    FishingToolType.Axe => "斧头",
+                    FishingToolType.Hands => "空手",
+                    FishingToolType.Empty => "空槽位",
+                    _ => "非鱼竿工具"
+                };
+                return $"{nonRodName} (非钓鱼态 · 已拦截)";
+            }
+            return "抛竿/收杆中 (Tab 隐藏)";
+        }
         return tool.Tool switch
         {
             FishingToolType.FishingRod => $"鱼竿 ({tool.Confidence:P0})",
