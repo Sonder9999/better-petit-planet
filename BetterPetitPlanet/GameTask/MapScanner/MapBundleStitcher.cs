@@ -328,8 +328,10 @@ public static class MapBundleStitcher
 
             if (preferConsistentPatches && votes.Count >= 3)
             {
-                int cut = votes.Count / 2;
-                int countTop = votes.Count - cut;
+                // Use top ~40% of patches (at least 3) so drifting clouds covering up to ~55% of a tile
+                // cannot corrupt the ground alignment peak.
+                int countTop = Math.Min(votes.Count, Math.Max(3, (votes.Count * 2 + 2) / 5));
+                int cut = votes.Count - countTop;
                 var vals = new float[votes.Count];
                 unsafe
                 {
@@ -583,9 +585,9 @@ public static class MapBundleStitcher
             var edges = new List<(int I, int J, TileMatch Match, double Weight)>();
             var links = new List<string>();
 
-            TileMatch Measure(int i, int j, (int MinX, int MaxX, int MinY, int MaxY) bounds)
+            TileMatch Measure(int i, int j, (int MinX, int MaxX, int MinY, int MaxY) bounds, bool preferConsistentPatches = false)
             {
-                var coarse = MatchOverlap(half[i], half[j], bounds, 2);
+                var coarse = MatchOverlap(half[i], half[j], bounds, 2, preferConsistentPatches);
                 if (coarse.Score <= 0) return coarse;
                 int rx = (int)Math.Round(coarse.Dx);
                 int ry = (int)Math.Round(coarse.Dy);
@@ -593,7 +595,8 @@ public static class MapBundleStitcher
                     features[i], features[j],
                     (Math.Max(bounds.MinX, rx - 5), Math.Min(bounds.MaxX, rx + 5),
                      Math.Max(bounds.MinY, ry - 5), Math.Min(bounds.MaxY, ry + 5)),
-                    1);
+                    1,
+                    preferConsistentPatches);
             }
 
             void AddEdge(int i, int j, TileMatch m, double weight, string kind)
@@ -625,20 +628,45 @@ public static class MapBundleStitcher
             {
                 var ids = rowIds[r];
                 var matches = measuredRows[r];
+                var rowBounds = r % 2 == 0 ? (-3, maxX, -3, 3) : (-maxX, 3, -3, 3);
                 for (int k = 0; k < ids.Length - 1; k++)
                 {
                     int i = ids[k], j = ids[k + 1];
                     var result = matches[k];
                     if (increment is double inc && result.Score < 0.76)
                     {
-                        double nominal = Math.Round(result.Dx / inc) * inc;
+                        int baseMult = (int)Math.Round(result.Dx / inc);
+                        double nominal = baseMult * inc;
                         double drift = Math.Abs(result.Dx - nominal);
-                        if (nominal != 0 && drift < inc * 0.24 && (drift > 5.0 || result.Score < minScore))
+                        if (nominal != 0 && drift < inc * 0.38 && (drift > 5.0 || result.Score < minScore))
                         {
                             int rx = (int)Math.Round(nominal);
-                            var refined = MatchOverlap(features[i], features[j], (rx - 4, rx + 4, -3, 3), 1, preferConsistentPatches: true);
+                            var refined = MatchOverlap(features[i], features[j], (rx - 5, rx + 5, -3, 3), 1, preferConsistentPatches: true);
                             if (refined.Score >= minScore) result = refined;
                         }
+                        if (result.Score < minScore)
+                        {
+                            // Test candidate quantized camera steps (prevents drifting clouds from pulling dx off-grid)
+                            int dir = r % 2 == 0 ? 1 : -1;
+                            var bestCandidate = result;
+                            int maxMult = Math.Max(1, (int)Math.Floor(maxX / inc));
+                            for (int mult = 1; mult <= maxMult; mult++)
+                            {
+                                int rx = (int)Math.Round(dir * mult * inc);
+                                if (rx < rowBounds.Item1 || rx > rowBounds.Item2) continue;
+                                var cand = MatchOverlap(features[i], features[j], (rx - 5, rx + 5, -3, 3), 1, preferConsistentPatches: true);
+                                if (cand.Score > bestCandidate.Score)
+                                    bestCandidate = cand;
+                            }
+                            if (bestCandidate.Score >= minScore)
+                                result = bestCandidate;
+                        }
+                    }
+                    else if (increment is null && result.Score < minScore)
+                    {
+                        var consistent = Measure(i, j, rowBounds, preferConsistentPatches: true);
+                        if (consistent.Score > result.Score)
+                            result = consistent;
                     }
                     double weight = result.Score >= minScore ? Math.Max(0.025, result.Score * result.Score) : 0.025;
                     AddEdge(i, j, new TileMatch(result.Dx, 0.0, result.Score), weight, "horizontal");
@@ -732,7 +760,14 @@ public static class MapBundleStitcher
                 int ry = (int)Math.Round(dy);
                 foreach (var (i, j, rx) in yPairs)
                 {
-                    var res = Measure(i, j, (rx - 75, rx + 75, ry - 9, ry + 9));
+                    var crossBounds = (rx - 75, rx + 75, ry - 9, ry + 9);
+                    var res = Measure(i, j, crossBounds);
+                    if (!(res.Score >= minScore && Math.Abs(res.Dy - dy) < 5.5))
+                    {
+                        var consistent = Measure(i, j, crossBounds, preferConsistentPatches: true);
+                        if (consistent.Score >= minScore && Math.Abs(consistent.Dy - dy) < 5.5)
+                            res = consistent;
+                    }
                     if (res.Score >= minScore && Math.Abs(res.Dy - dy) < 5.5)
                         AddEdge(i, j, new TileMatch(res.Dx, dy, res.Score), res.Score * res.Score, "cross-row");
                 }
@@ -783,7 +818,109 @@ public static class MapBundleStitcher
                 }
             }
             if (visited.Count != activeCount)
+            {
+                // Second-pass recovery for heavily cloud-occluded tiles:
+                // Using the solved positions, test tight windows against already-verified neighbors
+                // (same-row and adjacent rows) with consistent-patch matching.
+                double recoveryMinScore = Math.Min(0.32, minScore * 0.7);
+                var tileToRow = new int[activeCount];
+                for (int r = 0; r < rowIds.Count; r++)
+                    foreach (int id in rowIds[r]) tileToRow[id] = r;
+
+                bool addedAny = false;
+                var unvisitedList = Enumerable.Range(0, activeCount).Where(id => !visited.Contains(id)).ToList();
+                foreach (int u in unvisitedList)
+                {
+                    int ur = tileToRow[u];
+                    for (int dr = -1; dr <= 1; dr++)
+                    {
+                        int nr = ur + dr;
+                        if (nr < 0 || nr >= rowIds.Count) continue;
+                        foreach (int nb in rowIds[nr])
+                        {
+                            if (nb == u || !visited.Contains(nb)) continue;
+                            double estDx = positions[u, 0] - positions[nb, 0];
+                            double estDy = positions[u, 1] - positions[nb, 1];
+                            if (Math.Abs(estDx) > w * 0.55 || Math.Abs(estDy) > h * 0.65)
+                                continue;
+
+                            int rx = (int)Math.Round(estDx);
+                            int ry = (int)Math.Round(estDy);
+                            int yWin = dr == 0 ? 3 : 6;
+                            var rec = MatchOverlap(
+                                features[nb], features[u],
+                                (rx - 14, rx + 14, ry - yWin, ry + yWin),
+                                1,
+                                preferConsistentPatches: true);
+                            double ex = rec.Dx - estDx;
+                            double ey = rec.Dy - estDy;
+                            double err = Math.Sqrt(ex * ex + ey * ey);
+                            if (rec.Score >= recoveryMinScore && err <= 6.0)
+                            {
+                                string kind = dr == 0 ? "horizontal" : "cross-row";
+                                AddEdge(nb, u, new TileMatch(rec.Dx, dr == 0 ? 0.0 : rec.Dy, rec.Score), Math.Max(0.05, rec.Score * rec.Score), kind);
+                                addedAny = true;
+                            }
+                        }
+                    }
+                }
+
+                if (addedAny)
+                {
+                    (positions, residuals) = SolvePositions(activeCount, edges);
+                    for (int k = 0; k < activeCount; k++) verified[k].Clear();
+                    for (int e = 0; e < edges.Count; e++)
+                    {
+                        var (i, j, m, _) = edges[e];
+                        if (links[e] == "boundary" || residuals[e] > 7.0) continue;
+                        if (m.Score >= minScore || links[e] == "turn" || (m.Score >= recoveryMinScore && residuals[e] <= 5.0))
+                        {
+                            verified[i].Add(j);
+                            verified[j].Add(i);
+                        }
+                    }
+                    visited.Clear();
+                    visited.Add(0);
+                    pending.Push(0);
+                    while (pending.Count > 0)
+                    {
+                        int cur = pending.Pop();
+                        foreach (int nb in verified[cur])
+                            if (visited.Add(nb)) pending.Push(nb);
+                    }
+                    if (visited.Count == activeCount)
+                    {
+                        logger?.LogInformation(
+                            "Recovered {Count} cloud-occluded tile(s) via second-pass consistent-patch alignment.",
+                            unvisitedList.Count);
+                    }
+                }
+            }
+
+            if (visited.Count != activeCount)
+            {
+                var tileToRowCol = new Dictionary<int, (int Row, int Col)>(activeCount);
+                for (int r = 0; r < rowIds.Count; r++)
+                {
+                    for (int c = 0; c < rowIds[r].Length; c++)
+                        tileToRowCol[rowIds[r][c]] = (r, c);
+                }
+
+                var unvisited = Enumerable.Range(0, activeCount).Where(id => !visited.Contains(id)).ToList();
+                var details = unvisited.Select(id =>
+                {
+                    var (r, c) = tileToRowCol[id];
+                    var incEdges = edges
+                        .Select((edge, idx) => (edge, link: links[idx], res: residuals[idx]))
+                        .Where(x => x.edge.I == id || x.edge.J == id)
+                        .Select(x => $"{x.link}({x.edge.I}->{x.edge.J},s={x.edge.Match.Score:F2},dx={x.edge.Match.Dx:F1},dy={x.edge.Match.Dy:F1},r={x.res:F1})");
+                    return $"#{id}(r{r:D2}c{c:D2},pureOcean={IsPureOceanTile(images[id])},topOcean={IsTopHalfOceanTile(images[id])})[{string.Join("; ", incEdges)}]";
+                });
+                logger?.LogWarning(
+                    "Map stitch connectivity failed: {Visited}/{Total} tiles connected. Unconnected ({Count}): {Details}",
+                    visited.Count, activeCount, unvisited.Count, string.Join(" | ", details));
                 throw new InvalidOperationException($"Only {visited.Count}/{activeCount} map tiles have a verified alignment path.");
+            }
 
             // Release feature pyramids before compositing to save RAM
             foreach (var f in features) f.Dispose();
