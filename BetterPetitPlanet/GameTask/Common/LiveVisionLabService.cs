@@ -7,7 +7,9 @@ using System.Threading.Tasks;
 using BetterPetitPlanet.Core.Beta;
 using BetterPetitPlanet.Core.Process;
 using BetterPetitPlanet.GameTask.AutoFishing;
+using BetterPetitPlanet.GameTask.AutoPick.Ocr;
 using BetterPetitPlanet.GameTask.Common.Yolo;
+using BetterPetitPlanet.GameTask.MapScanner;
 using Microsoft.Extensions.Logging;
 using OpenCvSharp;
 
@@ -22,6 +24,7 @@ public sealed class LiveVisionLabService : IVisionLabService, IDisposable
 {
     private readonly GameProcessDetector _processDetector;
     private readonly YoloModelManager _yoloModels;
+    private readonly IOcrEngine? _ocrEngine;
     private readonly ILogger<LiveVisionLabService> _logger;
     private readonly SemaphoreSlim _lifecycleLock = new(1, 1);
     private readonly object _stateLock = new();
@@ -44,6 +47,7 @@ public sealed class LiveVisionLabService : IVisionLabService, IDisposable
         ["scene"] = true,
         ["collectible"] = true,
         ["multiplayer"] = false,
+        ["map_player"] = true,
         ["yolo_fishing"] = false,
         ["yolo_tree"] = false,
         ["yolo_flower"] = false
@@ -51,21 +55,27 @@ public sealed class LiveVisionLabService : IVisionLabService, IDisposable
 
     private readonly CollectibleTracker _collectibleTracker = new();
     private readonly InputOwner _moveInputOwner = new("VisionLabMove");
+    private readonly InputOwner _mapLocateInputOwner = new("VisionLabMapLocate");
     private readonly GridMovementController _movementController;
+    private readonly MapPlayerNavigationController _mapPlayerController;
     private readonly SemaphoreSlim _moveLock = new(1, 1);
+    private readonly SemaphoreSlim _locateLock = new(1, 1);
 
     private CancellationTokenSource? _cts;
     private CancellationTokenSource? _moveCts;
+    private CancellationTokenSource? _locateCts;
     private Task? _loopTask;
     private Task _completion = Task.CompletedTask;
     private int _closing;
 
     private volatile bool _isRunning;
     private volatile bool _isMovementTestRunning;
+    private volatile bool _isPlayerLocateRunning;
     private volatile bool _showRoiOverlay = true;
     private volatile bool _autoSaveAnomalySnapshots;
     private string _statusText = "就绪 · 点击「启动实时预览」开始监测基础检测模块（纯只读，无键鼠输入）";
     private string _movementTestStatusText = "就绪 · 慢走 686 / 步行 201 / 疾跑 144 ms/格";
+    private string _playerLocateStatusText = "就绪 · 打开 M 大地图后点击「定位角色」自动移图并锁定橙色箭头";
     private string _avgFrameLatencyText = "待机";
     private VisionPreviewSnapshot _previewSnapshot;
     private Mat? _lastFrameClone;
@@ -82,10 +92,12 @@ public sealed class LiveVisionLabService : IVisionLabService, IDisposable
 
     public bool IsRunning => _isRunning;
     public bool IsMovementTestRunning => _isMovementTestRunning;
+    public bool IsPlayerLocateRunning => _isPlayerLocateRunning;
     public string StatusText => Volatile.Read(ref _statusText);
     public string MovementTestStatusText => Volatile.Read(ref _movementTestStatusText);
+    public string PlayerLocateStatusText => Volatile.Read(ref _playerLocateStatusText);
     public Task Completion => Volatile.Read(ref _completion);
-    public string RegressionSummaryText => "基础 9 模块 + 3 YOLO 模型";
+    public string RegressionSummaryText => "基础 10 模块 + 3 YOLO 模型";
     public string AvgFrameLatencyText => Volatile.Read(ref _avgFrameLatencyText);
 
     public bool ShowRoiOverlay
@@ -105,12 +117,15 @@ public sealed class LiveVisionLabService : IVisionLabService, IDisposable
     public LiveVisionLabService(
         GameProcessDetector processDetector,
         YoloModelManager yoloModels,
+        IOcrEngine ocrEngine,
         ILogger<LiveVisionLabService> logger)
     {
         _processDetector = processDetector;
         _yoloModels = yoloModels;
+        _ocrEngine = ocrEngine;
         _logger = logger;
         _movementController = new GridMovementController(processDetector, _moveInputOwner, logger);
+        _mapPlayerController = new MapPlayerNavigationController(processDetector, ocrEngine, _mapLocateInputOwner, logger);
         _previewSnapshot = BuildIdlePreview();
     }
 
@@ -128,7 +143,8 @@ public sealed class LiveVisionLabService : IVisionLabService, IDisposable
                 new("jump", "L2 导航", "黄色 Space 跳跃提示", "监测 Tab 上方跨河/翻越跳跃提示图标", _moduleEnabled["jump"], "jump"),
                 new("scene", "L1 守护", "场景与新品种弹窗检测", "区分世界态 / 轮盘 / 对话或新品种弹窗 / 菜单", _moduleEnabled["scene"], "scene_hud"),
                 new("collectible", "L1 底座", "收集物入账弹窗与 OCR", "检测左侧入账弹窗并异步识别收集物中文名与计数", _moduleEnabled["collectible"], "collectible_roi"),
-                new("multiplayer", "L1 底座", "联机状态横幅检测", "识别左上角联机横幅供防误判门控", _moduleEnabled["multiplayer"], "multiplayer")
+                new("multiplayer", "L1 底座", "联机状态横幅检测", "识别左上角联机横幅供防误判门控", _moduleEnabled["multiplayer"], "multiplayer"),
+                new("map_player", "L2 地图", "大地图角色定位", "M 大地图下实时识别角色名牌、橙色朝向箭头与视野外白箭头", _moduleEnabled["map_player"], "map_player")
             };
 
             foreach (var spec in LabYoloSpecs)
@@ -235,6 +251,88 @@ public sealed class LiveVisionLabService : IVisionLabService, IDisposable
         Interlocked.Exchange(ref _closing, 1);
         _cts?.Cancel();
         CancelMovementTest();
+        CancelPlayerLocate();
+    }
+
+    public void CancelPlayerLocate()
+    {
+        try
+        {
+            _locateCts?.Cancel();
+        }
+        catch
+        {
+            // best effort
+        }
+    }
+
+    public async Task<string> RunPlayerLocateAsync(
+        string? targetName = null,
+        CancellationToken cancellationToken = default)
+    {
+        if (Volatile.Read(ref _closing) != 0)
+            return "程序正在退出，无法执行地图角色定位。";
+
+        if (!await _locateLock.WaitAsync(0, cancellationToken).ConfigureAwait(false))
+            return "已有地图角色定位任务正在执行中，请先等待完成或点击停止定位。";
+
+        try
+        {
+            using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            _locateCts = linkedCts;
+            _isPlayerLocateRunning = true;
+            Volatile.Write(ref _playerLocateStatusText, "正在启动大地图角色定位...");
+            NotifyStateChanged();
+
+            var summary = await Task.Run(() => _mapPlayerController.ExecuteLocate(
+                targetName,
+                progress =>
+                {
+                    Volatile.Write(ref _playerLocateStatusText, progress.StatusText);
+                    if (progress.FrameClone is not null)
+                    {
+                        using (progress.FrameClone)
+                        {
+                            var boxes = progress.FrameResult is not null
+                                ? MapPlayerLocator.BuildOverlayBoxes(progress.FrameResult)
+                                : Array.Empty<VisionOverlayBox>();
+                            var bmp = AutomationFrameHelper.ToPreviewBitmapSource(progress.FrameClone, maxWidth: 960);
+                            lock (_stateLock)
+                            {
+                                _lastFrameClone?.Dispose();
+                                _lastFrameClone = progress.FrameClone.Clone();
+                                _lastBoxes = boxes;
+                                _lastStatusLine = progress.StatusText;
+                                _previewSnapshot = new VisionPreviewSnapshot(
+                                    $"大地图角色定位 ({progress.FrameClone.Width}×{progress.FrameClone.Height})",
+                                    progress.StatusText,
+                                    "自动跟踪白箭头 / 拉清边缘模糊 / 边界停滞检测 · 按 F12 可随时急停",
+                                    boxes,
+                                    bmp);
+                            }
+                        }
+                    }
+                    NotifyStateChanged();
+                },
+                linkedCts.Token), CancellationToken.None).ConfigureAwait(false);
+
+            Volatile.Write(ref _playerLocateStatusText, summary.Message);
+            return summary.Message;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "[VisionLab] 大地图角色定位异常");
+            string err = $"地图角色定位异常：{ex.Message}";
+            Volatile.Write(ref _playerLocateStatusText, err);
+            return err;
+        }
+        finally
+        {
+            _locateCts = null;
+            _isPlayerLocateRunning = false;
+            _locateLock.Release();
+            NotifyStateChanged();
+        }
     }
 
     public void CancelMovementTest()
@@ -390,6 +488,26 @@ public sealed class LiveVisionLabService : IVisionLabService, IDisposable
                 var boxes = new List<VisionOverlayBox>(
                     CommonPerceptionPipeline.BuildOverlayBoxes(result, mask, showIdleRois: true, lastCollectibleName: lastItem));
 
+                string mapPlayerTag = "";
+                bool mapPlayerEnabled;
+                lock (_stateLock) { mapPlayerEnabled = _moduleEnabled.TryGetValue("map_player", out bool mp) && mp; }
+                if (mapPlayerEnabled && MapUiInspector.InspectMapUi(frame, new MapUiConfig()).IsMapScreen)
+                {
+                    var mapRes = MapPlayerLocator.Locate(frame, targetName: null, ocrEngine: _ocrEngine, applyHudMask: true);
+                    boxes.AddRange(MapPlayerLocator.BuildOverlayBoxes(mapRes));
+                    if (mapRes.Primary is { } p)
+                    {
+                        string pName = string.IsNullOrWhiteSpace(p.NameText) ? "角色" : p.NameText!;
+                        mapPlayerTag = p.State == MapPlayerLocateState.InView
+                            ? $" | 地图:{pName}({p.PlayerPos.X:F0},{p.PlayerPos.Y:F0}) {p.OrangeArrow?.FacingAngleDeg:+0;-0}°"
+                            : $" | 地图:{pName}(视野外 {p.WhiteArrow?.CardinalDirection})";
+                    }
+                    else
+                    {
+                        mapPlayerTag = " | 地图:未检出角色";
+                    }
+                }
+
                 var activeYoloKinds = GetEnabledYoloKinds();
                 var yoloSummaryParts = new List<string>();
                 var yoloAsciiParts = new List<string>();
@@ -447,7 +565,7 @@ public sealed class LiveVisionLabService : IVisionLabService, IDisposable
                                $" | 场景:{CommonPerceptionPipeline.FormatSceneShort(result.Scene.State)} | " +
                                $"力气:{(result.Stamina.IsNoFoodToast ? "无食物!" : result.Stamina.IsPouchEmptyIcon ? "归零(0)!" : "正常")} | " +
                                $"疾跑:{(result.Sprint.IsSprintHighlighted ? "开" : "关")} | " +
-                               $"跳跃:{(result.Jump.CanJump ? "可跳" : "无")}{itemTag}{yoloTag}";
+                               $"跳跃:{(result.Jump.CanJump ? "可跳" : "无")}{itemTag}{mapPlayerTag}{yoloTag}";
 
                 string yoloAscii = yoloAsciiParts.Count > 0 ? $" YOLO={string.Join(";", yoloAsciiParts)}" : "";
                 string asciiStatus = $"Tool={result.Tool.Tool} Pin={result.HighlightPin.PinType}({result.HighlightPin.Confidence:F2}) " +

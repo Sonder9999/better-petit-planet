@@ -337,11 +337,16 @@ public sealed class StubVisionLabService : BetaModuleStubBase, IVisionLabService
     public string AvgFrameLatencyText => "12.53 ms/帧";
     public bool IsMovementTestRunning => false;
     public string MovementTestStatusText => "就绪 · 慢走 686 / 步行 201 / 疾跑 144 ms/格";
+    public bool IsPlayerLocateRunning => false;
+    public string PlayerLocateStatusText => "就绪 · 打开 M 大地图后点击「定位角色」自动移图锁定";
     public Task Completion => Task.CompletedTask;
     public void RequestStop(long deadlineMs) { }
     public Task<string> RunMovementTestAsync(LabMoveDirection direction, double grids, LabMoveMode mode, int? netOffsetMsOverride = null, CancellationToken cancellationToken = default)
         => Task.FromResult($"Stub 移动测试：{direction} {mode} {grids:0.##} 格 (偏移 {netOffsetMsOverride ?? 0}ms)");
     public void CancelMovementTest() { }
+    public Task<string> RunPlayerLocateAsync(string? targetName = null, CancellationToken cancellationToken = default)
+        => Task.FromResult($"Stub 地图角色定位：{targetName ?? "自动"}");
+    public void CancelPlayerLocate() { }
 
     public IReadOnlyList<LabModuleToggleItem> GetModules() => _modules;
 
