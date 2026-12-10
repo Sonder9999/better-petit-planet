@@ -31,12 +31,20 @@ public sealed class AutoFishingService : IAutoFishingService, IDisposable
 {
     private const int VkF12 = 0x7B;
 
+    /// <summary>体力图标检测降频间隔；8ms 高频阶段不做模板匹配。</summary>
+    private const int StaminaProbeIntervalMs = 150;
+
+    /// <summary>归零观测中断容忍窗口（与 StaminaGuardController 内部一致）：短于该间隔的丢检不重置 3s 计时。</summary>
+    private const long StaminaObservationGapToleranceMs = 800;
+
     private readonly IConfigService _configService;
     private readonly GameProcessDetector _processDetector;
     private readonly YoloModelManager _yoloModels;
     private readonly ILogger<AutoFishingService> _logger;
     private readonly AutomationSceneCoordinator? _sceneCoordinator;
     private readonly InputOwner _inputOwner = new("AutoFishing");
+    private readonly InputOwner _staminaOwner = new("AutoFishingStamina");
+    private readonly StaminaGuardController _staminaGuard;
     private readonly SemaphoreSlim _lifecycleLock = new(1, 1);
     private readonly object _stateLock = new();
 
@@ -98,6 +106,15 @@ public sealed class AutoFishingService : IAutoFishingService, IDisposable
         _logger = logger;
         _sceneCoordinator = sceneCoordinator;
         _sceneCoordinator?.RegisterScene(Descriptor.ModuleId, this);
+        // 守卫只负责按一次 Z + 10 秒冷却 + 无食物检测。
+        // 3 秒延迟改在钓鱼循环里自己计时（用于避开收杆后摇）：以「首次检测到归零的时刻」为起点，
+        // 用当前时间减去起点判断是否满 3 秒，中间漏检几次也不会重置计时。
+        // triggerDelayMs=0 让守卫跳过它内部基于「连续可见」的计时分支，接到调用就立即按 Z。
+        _staminaGuard = new StaminaGuardController(
+            processDetector,
+            _staminaOwner,
+            logger,
+            triggerDelayMs: 0);
 
         var cfg = _configService.Config.AutoFishing;
         var initialAlgo = FishingReelAlgorithmRegistry.ParseConfigKey(cfg.ReelMode);
@@ -120,7 +137,7 @@ public sealed class AutoFishingService : IAutoFishingService, IDisposable
         _enableLineRegionLock = cfg.EnableLineRegionLock;
         _enableShadowDetection = cfg.EnableShadowDetection;
         _landMaskStuckGuardEnabled = false;
-        _staminaGuardEnabled = false;
+        _staminaGuardEnabled = cfg.StaminaGuardEnabled;
 
         _previewSnapshot = BuildIdlePreview();
     }
@@ -240,7 +257,16 @@ public sealed class AutoFishingService : IAutoFishingService, IDisposable
     public bool StaminaGuardEnabled
     {
         get => _staminaGuardEnabled;
-        set { _staminaGuardEnabled = value; NotifyStateChanged(); }
+        set
+        {
+            if (_staminaGuardEnabled == value) return;
+            _staminaGuardEnabled = value;
+            _configService.Config.AutoFishing.StaminaGuardEnabled = value;
+            _configService.Save();
+            if (!value)
+                _staminaGuard.ResetCooldown();
+            NotifyStateChanged();
+        }
     }
 
     public bool ShowRoiOverlay
@@ -292,6 +318,7 @@ public sealed class AutoFishingService : IAutoFishingService, IDisposable
             _isRunning = true;
             _caughtCount = 0;
             _goldenShadowCount = 0;
+            _staminaGuard.ResetCooldown();
             _statusText = $"运行中 · {_fishingMode} · 按 F12 急停";
             _stateMachineStage = "监测鱼竿与咬钩";
             NotifyStateChanged();
@@ -328,6 +355,8 @@ public sealed class AutoFishingService : IAutoFishingService, IDisposable
 
             ReleaseLeftMouseSafe();
             HardwareInputSimulator.ReleaseOwnedKeys(_inputOwner);
+            HardwareInputSimulator.ReleaseOwnedKeys(_staminaOwner);
+            _staminaGuard.ResetCooldown();
             _cts?.Dispose();
             _cts = null;
             _loopTask = null;
@@ -352,6 +381,8 @@ public sealed class AutoFishingService : IAutoFishingService, IDisposable
         ReleaseExclusiveCapture();
         ReleaseLeftMouseSafe();
         HardwareInputSimulator.ReleaseOwnedKeys(_inputOwner);
+        HardwareInputSimulator.ReleaseOwnedKeys(_staminaOwner);
+        _staminaGuard.ResetCooldown();
     }
 
     public Task<string> CaptureSnapshotAsync(CancellationToken cancellationToken = default)
@@ -407,6 +438,11 @@ public sealed class AutoFishingService : IAutoFishingService, IDisposable
 
             var clock = Stopwatch.StartNew();
             int pollIntervalMs = 33;
+            long lastStaminaProbeMs = 0;
+            // 首次检测到力气归零的时刻（Stopwatch 毫秒）；long.MinValue 表示当前未处于归零观察期。
+            long staminaZeroFirstSeenMs = long.MinValue;
+            // 最近一次「看到归零」的时刻；用于容忍丢检，只有超过容忍窗口仍没看到才算恢复。
+            long staminaZeroLastSeenMs = long.MinValue;
             double emaLatency = 0.0;
             long lastUiNotifyMs = 0;
             FishingAssistStage lastLoggedStage = engine.Stage;
@@ -432,6 +468,8 @@ public sealed class AutoFishingService : IAutoFishingService, IDisposable
                 {
                     ReleaseExclusiveCapture();
                     _sceneCoordinator?.ReleaseTriggerLease(Descriptor.ModuleId);
+                    staminaZeroFirstSeenMs = long.MinValue;
+                    staminaZeroLastSeenMs = long.MinValue;
                     if (_mouseLeftHeld)
                         ReleaseLeftMouseSafe();
                     var resetCmds = engine.Reset();
@@ -487,10 +525,12 @@ public sealed class AutoFishingService : IAutoFishingService, IDisposable
 
                 bool hasActionCmd = cmds.Any(c => c is not FishingSetIntervalCommand);
                 bool canExecuteAction = true;
+                bool fishingHoldsLease = false;
                 if (engine.Stage != FishingAssistStage.Idle || hasActionCmd)
                 {
                     canExecuteAction = _sceneCoordinator is null ||
                         _sceneCoordinator.TryAcquireTriggerLease(Descriptor.ModuleId, ttlMs: 1200);
+                    fishingHoldsLease = canExecuteAction && _sceneCoordinator is not null;
                 }
                 else
                 {
@@ -535,6 +575,90 @@ public sealed class AutoFishingService : IAutoFishingService, IDisposable
                     NotifyStateChanged();
                 }
 
+                // 体力补食：与自动赶海 / 自动捉虫同一套语义 —— 检测到力气归零后持续观察 N 毫秒
+                //（默认 3s，容忍单帧丢检），满延迟就按一次 Z 进食，之后由守卫的 10 秒冷却防连吃。
+                // 关键点：只有「上次看到归零」已经超过容忍窗口，才判定为力气恢复并取消本轮；
+                // 单次漏检、或钓鱼循环本身卡顿造成的采样空档，都不会把计时清零（否则永远攒不满 3s）。
+                if (_staminaGuardEnabled &&
+                    !blockedByOtherScene &&
+                    clock.ElapsedMilliseconds - lastStaminaProbeMs >= StaminaProbeIntervalMs)
+                {
+                    lastStaminaProbeMs = clock.ElapsedMilliseconds;
+                    var stamina = StaminaWarningDetector.Detect(frame);
+                    bool zero = stamina.IsPouchEmptyIcon || stamina.IsNoFoodToast;
+                    long nowMs = clock.ElapsedMilliseconds;
+                    long delayMs = Math.Clamp(_configService.Config.General.AutoEatDelayMs, 0, 30_000);
+
+                    if (!zero)
+                    {
+                        // 短时丢检不算恢复：与 StaminaGuardController 的 800ms 容忍窗口保持一致
+                        if (staminaZeroFirstSeenMs != long.MinValue &&
+                            nowMs - staminaZeroLastSeenMs > StaminaObservationGapToleranceMs)
+                        {
+                            staminaZeroFirstSeenMs = long.MinValue;
+                            staminaZeroLastSeenMs = long.MinValue;
+                            _logger.LogInformation("[AutoFishing] 力气已恢复，取消补食");
+                        }
+                    }
+                    else
+                    {
+                        staminaZeroLastSeenMs = nowMs;
+                        if (staminaZeroFirstSeenMs == long.MinValue)
+                        {
+                            staminaZeroFirstSeenMs = nowMs;
+                            _logger.LogInformation("[AutoFishing] 检测到力气归零 (redZero={Px}px)，{Ms}ms 后按 Z 补食",
+                                stamina.RedZeroPixels1080p, delayMs);
+                        }
+
+                        long waitedMs = nowMs - staminaZeroFirstSeenMs;
+                        // 提竿/收线期间及玩家手动移动时不打断，等结束后立刻补食（计时不重置）
+                        bool criticalStage = engine.Stage is FishingAssistStage.Hooking or FishingAssistStage.Reeling;
+                        if ((stamina.IsNoFoodToast || waitedMs >= delayMs) && !criticalStage && !manualMoveHeld)
+                        {
+                            bool acquiredTemporaryLease = false;
+                            bool canPressEatKey = fishingHoldsLease || _sceneCoordinator is null;
+                            if (!canPressEatKey)
+                            {
+                                acquiredTemporaryLease = _sceneCoordinator!.TryAcquireTriggerLease(Descriptor.ModuleId, ttlMs: 1500);
+                                canPressEatKey = acquiredTemporaryLease;
+                            }
+
+                            if (canPressEatKey)
+                            {
+                                try
+                                {
+                                    // 交给守卫按一次 Z：内部 10 秒冷却防连吃、顶部无食物提示则中止
+                                    // 钓鱼循环对时效敏感（可能正在等咬钩），后置观察窗口收窄到 200ms，
+                                    // 无食物提示仍会在后续 150ms 周期的探测中被捕获。
+                                    var guard = _staminaGuard.EnsureStamina(hwnd, stamina, ct, settleCheckMs: 200);
+                                    staminaZeroFirstSeenMs = long.MinValue; // 重新观察，配合守卫冷却
+                                    staminaZeroLastSeenMs = long.MinValue;
+                                    switch (guard)
+                                    {
+                                        case StaminaGuardResult.OutOfFoodAbort:
+                                            _logger.LogWarning("[AutoFishing] 无食物，暂停补食");
+                                            break;
+                                        case StaminaGuardResult.Replenished:
+                                            _logger.LogInformation("[AutoFishing] 已按 Z 补食并恢复");
+                                            break;
+                                        case StaminaGuardResult.CooldownActive:
+                                            // 10 秒冷却内不重复按 Z，等冷却结束后的新一次归零再补
+                                            break;
+                                        default:
+                                            _logger.LogInformation("[AutoFishing] 已按 Z 补食，等待恢复 ({Result})", guard);
+                                            break;
+                                    }
+                                }
+                                finally
+                                {
+                                    if (acquiredTemporaryLease)
+                                        _sceneCoordinator?.ReleaseTriggerLease(Descriptor.ModuleId);
+                                }
+                            }
+                        }
+                    }
+                }
+
                 int sleepMs = Math.Max(1, pollIntervalMs - (int)(clock.ElapsedMilliseconds - frameStartMs));
                 Thread.Sleep(sleepMs);
             }
@@ -550,6 +674,8 @@ public sealed class AutoFishingService : IAutoFishingService, IDisposable
             _sceneCoordinator?.ReleaseTriggerLease(Descriptor.ModuleId);
             ReleaseLeftMouseSafe();
             HardwareInputSimulator.ReleaseOwnedKeys(_inputOwner);
+            HardwareInputSimulator.ReleaseOwnedKeys(_staminaOwner);
+            _staminaGuard.ResetCooldown();
             _isRunning = false;
             NotifyStateChanged();
         }

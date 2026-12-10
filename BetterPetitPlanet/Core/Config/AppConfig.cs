@@ -26,6 +26,9 @@ public sealed class AutoFishingConfig
     public bool EnableLineRegionLock { get; set; } = true;
     public bool EnableShadowDetection { get; set; } = true;
     public string ShadowFilter { get; set; } = "金色优先 + 全钓";
+
+    /// <summary>自动钓鱼待机时力气归零自动按 Z 补食（复用 General.AutoEatDelayMs 与 10 秒冷却）。</summary>
+    public bool StaminaGuardEnabled { get; set; } = true;
 }
 
 public sealed class MapScannerConfig
