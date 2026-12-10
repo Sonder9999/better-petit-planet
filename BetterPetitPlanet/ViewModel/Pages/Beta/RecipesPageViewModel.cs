@@ -2,9 +2,11 @@ using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using BetterPetitPlanet.Core.DataSources.Contracts;
 using BetterPetitPlanet.Core.DataSources.Gameta;
+using BetterPetitPlanet.Core.Helper;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 
@@ -16,6 +18,17 @@ public partial class RecipeGroupTabViewModel : ObservableObject
     public string Name { get; init; } = string.Empty;
     public int Count { get; init; }
     public string IconUrl { get; init; } = string.Empty;
+    public bool HasIcon => !string.IsNullOrWhiteSpace(IconUrl);
+
+    [ObservableProperty]
+    private bool _isSelected;
+}
+
+public partial class PantryIngredientOptionViewModel : ObservableObject
+{
+    public string Name { get; init; } = string.Empty;
+    public string IconUrl { get; init; } = string.Empty;
+    public int UsageCount { get; init; }
     public bool HasIcon => !string.IsNullOrWhiteSpace(IconUrl);
 
     [ObservableProperty]
@@ -44,8 +57,32 @@ public partial class RecipeCardViewModel : ObservableObject
     public bool HasEffect => Summary?.HasEffect ?? false;
     public int QualityRank => Summary?.QualityRank ?? 0;
 
+    /// <summary>
+    /// 标准化去重后的所需食材名集合（用于手头食材反查）。
+    /// </summary>
+    public IReadOnlyList<string> NormalizedIngredientNames { get; }
+
     [ObservableProperty]
     private bool _isUnlocked;
+
+    /// <summary>
+    /// 手头食材反查匹配等级：-1=未启用，0=可立即制作，1=缺 1 种食材。
+    /// </summary>
+    [ObservableProperty]
+    private int _pantryMatchTier = -1;
+
+    [ObservableProperty]
+    private string _missingIngredientName = string.Empty;
+
+    public bool HasPantryStatus => PantryMatchTier >= 0;
+    public bool IsPantryReady => PantryMatchTier == 0;
+    public bool IsPantryMissingOne => PantryMatchTier == 1;
+    public string PantryStatusLabel => PantryMatchTier switch
+    {
+        0 => "可立即制作",
+        1 => $"缺: {MissingIngredientName}",
+        _ => string.Empty
+    };
 
     public RecipeCardViewModel(GametaRecipeSummary summary, bool isUnlocked, Action<string, bool> onUnlockToggled)
     {
@@ -53,11 +90,17 @@ public partial class RecipeCardViewModel : ObservableObject
         Summary = summary;
         _isUnlocked = isUnlocked;
         _onUnlockToggled = onUnlockToggled;
+        NormalizedIngredientNames = summary.Ingredients
+            .Select(i => i.DisplayName)
+            .Where(n => !string.IsNullOrWhiteSpace(n))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToArray();
     }
 
     private RecipeCardViewModel()
     {
         IsSettingsCard = true;
+        NormalizedIngredientNames = [];
     }
 
     public static RecipeCardViewModel CreateSettingsCard() => new();
@@ -68,6 +111,22 @@ public partial class RecipeCardViewModel : ObservableObject
         _suppressCallback = true;
         IsUnlocked = value;
         _suppressCallback = false;
+    }
+
+    public void SetPantryMatch(int matchTier, string? missingName)
+    {
+        string normalizedMissing = missingName ?? string.Empty;
+        if (PantryMatchTier == matchTier && MissingIngredientName == normalizedMissing)
+        {
+            return;
+        }
+
+        PantryMatchTier = matchTier;
+        MissingIngredientName = normalizedMissing;
+        OnPropertyChanged(nameof(HasPantryStatus));
+        OnPropertyChanged(nameof(IsPantryReady));
+        OnPropertyChanged(nameof(IsPantryMissingOne));
+        OnPropertyChanged(nameof(PantryStatusLabel));
     }
 
     partial void OnIsUnlockedChanged(bool value)
@@ -81,16 +140,32 @@ public partial class RecipeCardViewModel : ObservableObject
 
 public partial class RecipesPageViewModel : ObservableObject
 {
+    private const double CardMinWidth = 276.0;
+    private const double CardHorizontalGap = 10.0;
+    private const int CardMaxColumns = 5;
+    private const int CollapsedPantryLimit = 24;
+    private const int ExpandedPantryLimit = 64;
+
     private readonly IGametaRichWikiService _wikiService;
     private readonly WikiUnlockStore _unlockStore;
     private readonly List<RecipeCardViewModel> _allCards = [];
+    private readonly List<PantryIngredientOptionViewModel> _allPantryIngredients = [];
+    private readonly HashSet<string> _selectedPantryIngredients = new(StringComparer.OrdinalIgnoreCase);
     private readonly RecipeCardViewModel _settingsCard = RecipeCardViewModel.CreateSettingsCard();
+    private CancellationTokenSource? _searchDebounceCts;
     private bool _initialized;
     private bool _suppressDetailUnlock;
+    private int _columnCount = 3;
+
+    public int SearchDebounceMs { get; set; } = 180;
+    public int ClearDebounceMs { get; set; } = 50;
+    public int FilterExecutionCount { get; private set; }
 
     public WikiDisplaySettingsStore DisplaySettings { get; }
     public ObservableCollection<RecipeGroupTabViewModel> GroupTabs { get; } = [];
-    public ObservableCollection<RecipeCardViewModel> FilteredRecipes { get; } = [];
+    public RangeObservableCollection<RecipeCardViewModel> FilteredRecipes { get; } = [];
+    public RangeObservableCollection<CardRow<RecipeCardViewModel>> RecipeRows { get; } = [];
+    public RangeObservableCollection<PantryIngredientOptionViewModel> VisiblePantryIngredients { get; } = [];
 
     [ObservableProperty]
     private string _selectedGroupSlug = string.Empty;
@@ -106,6 +181,21 @@ public partial class RecipesPageViewModel : ObservableObject
 
     [ObservableProperty]
     private bool _onlyWithEffect;
+
+    [ObservableProperty]
+    private bool _isPantryMode;
+
+    [ObservableProperty]
+    private bool _isPantryExpanded;
+
+    [ObservableProperty]
+    private string _pantryIngredientFilter = string.Empty;
+
+    [ObservableProperty]
+    private int _pantryReadyCount;
+
+    [ObservableProperty]
+    private int _pantryMissingOneCount;
 
     [ObservableProperty]
     private bool _isLoading;
@@ -137,6 +227,13 @@ public partial class RecipesPageViewModel : ObservableObject
     public int ActualRecipeCount => FilteredRecipes.Count(c => !c.IsSettingsCard);
     public string CountLabel => $"共 {ActualRecipeCount} 道菜谱";
     public string UnlockedSummaryLabel => $"已解锁 {_allCards.Count(c => c.IsUnlocked)}/{_allCards.Count}";
+    public int SelectedPantryCount => _selectedPantryIngredients.Count;
+    public bool HasSelectedPantryIngredients => _selectedPantryIngredients.Count > 0;
+    public bool CanExpandPantry => _allPantryIngredients.Count > CollapsedPantryLimit;
+    public string PantryExpandLabel => IsPantryExpanded ? "收起" : "更多食材";
+    public string PantryStatusSummary => SelectedPantryCount == 0
+        ? "勾选手头食材反查"
+        : $"已选{SelectedPantryCount}种 · 可做{PantryReadyCount} / 缺一{PantryMissingOneCount}";
 
     public bool IsFilterAll => UnlockFilter == "All";
     public bool IsFilterUnlocked => UnlockFilter == "Unlocked";
@@ -184,6 +281,19 @@ public partial class RecipesPageViewModel : ObservableObject
         await LoadCatalogAsync(forceRefresh: false);
     }
 
+    public void UpdateColumnsForWidth(double availableWidth)
+    {
+        int nextCols = CardRow<RecipeCardViewModel>.ComputeColumns(
+            availableWidth, CardMinWidth, CardHorizontalGap, CardMaxColumns);
+        if (nextCols == _columnCount)
+        {
+            return;
+        }
+
+        _columnCount = nextCols;
+        RebuildRows();
+    }
+
     private async Task LoadCatalogAsync(bool forceRefresh)
     {
         IsLoading = true;
@@ -196,6 +306,8 @@ public partial class RecipesPageViewModel : ObservableObject
             {
                 _allCards.Add(new RecipeCardViewModel(r, _unlockStore.IsRecipeUnlocked(r.Slug), OnCardUnlockToggled));
             }
+
+            RebuildPantryIngredientCatalog();
 
             GroupTabs.Clear();
             GroupTabs.Add(new RecipeGroupTabViewModel
@@ -233,6 +345,69 @@ public partial class RecipesPageViewModel : ObservableObject
         }
     }
 
+    private void RebuildPantryIngredientCatalog()
+    {
+        var freq = new Dictionary<string, (int Count, string IconUrl)>(StringComparer.OrdinalIgnoreCase);
+        foreach (var card in _allCards)
+        {
+            var seenInRecipe = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var ing in card.Ingredients)
+            {
+                string displayName = ing.DisplayName;
+                if (string.IsNullOrWhiteSpace(displayName) || !seenInRecipe.Add(displayName))
+                {
+                    continue;
+                }
+
+                if (freq.TryGetValue(displayName, out var existing))
+                {
+                    string icon = string.IsNullOrWhiteSpace(existing.IconUrl) ? ing.IconUrl : existing.IconUrl;
+                    freq[displayName] = (existing.Count + 1, icon);
+                }
+                else
+                {
+                    freq[displayName] = (1, ing.IconUrl);
+                }
+            }
+        }
+
+        _allPantryIngredients.Clear();
+        foreach (var kv in freq.OrderByDescending(x => x.Value.Count).ThenBy(x => x.Key, StringComparer.CurrentCulture))
+        {
+            _allPantryIngredients.Add(new PantryIngredientOptionViewModel
+            {
+                Name = kv.Key,
+                IconUrl = kv.Value.IconUrl,
+                UsageCount = kv.Value.Count,
+                IsSelected = _selectedPantryIngredients.Contains(kv.Key)
+            });
+        }
+
+        RefreshVisiblePantryIngredients();
+        OnPropertyChanged(nameof(CanExpandPantry));
+        OnPropertyChanged(nameof(PantryStatusSummary));
+    }
+
+    private void RefreshVisiblePantryIngredients()
+    {
+        IEnumerable<PantryIngredientOptionViewModel> source = _allPantryIngredients;
+        if (!string.IsNullOrWhiteSpace(PantryIngredientFilter))
+        {
+            string kw = PantryIngredientFilter.Trim();
+            source = source.Where(i => i.Name.Contains(kw, StringComparison.OrdinalIgnoreCase));
+        }
+
+        int limit = IsPantryExpanded ? ExpandedPantryLimit : CollapsedPantryLimit;
+        var ordered = source
+            .OrderByDescending(i => i.IsSelected)
+            .ThenByDescending(i => i.UsageCount)
+            .ThenBy(i => i.Name, StringComparer.CurrentCulture)
+            .Take(limit)
+            .ToList();
+
+        VisiblePantryIngredients.ReplaceRange(ordered);
+    }
+
     private void OnCardUnlockToggled(string slug, bool unlocked)
     {
         _unlockStore.SetRecipeUnlocked(slug, unlocked);
@@ -261,6 +436,67 @@ public partial class RecipesPageViewModel : ObservableObject
         {
             ApplyFilter();
         }
+    }
+
+    [RelayCommand]
+    private void TogglePantryMode()
+    {
+        IsPantryMode = !IsPantryMode;
+    }
+
+    [RelayCommand]
+    private void TogglePantryIngredient(PantryIngredientOptionViewModel? option)
+    {
+        if (option is null || string.IsNullOrWhiteSpace(option.Name)) return;
+        SetPantryIngredientSelected(option.Name, !option.IsSelected);
+    }
+
+    public void SetPantryIngredientSelected(string ingredientName, bool selected)
+    {
+        if (string.IsNullOrWhiteSpace(ingredientName)) return;
+        string key = ingredientName.Trim();
+        bool changed = selected
+            ? _selectedPantryIngredients.Add(key)
+            : _selectedPantryIngredients.Remove(key);
+
+        var opt = _allPantryIngredients.FirstOrDefault(i => string.Equals(i.Name, key, StringComparison.OrdinalIgnoreCase));
+        if (opt is not null)
+        {
+            opt.IsSelected = selected;
+        }
+
+        if (!changed) return;
+        OnPropertyChanged(nameof(SelectedPantryCount));
+        OnPropertyChanged(nameof(HasSelectedPantryIngredients));
+        RefreshVisiblePantryIngredients();
+        if (IsPantryMode)
+        {
+            ApplyFilter();
+        }
+    }
+
+    [RelayCommand]
+    private void ClearPantrySelection()
+    {
+        if (_selectedPantryIngredients.Count == 0) return;
+        _selectedPantryIngredients.Clear();
+        foreach (var opt in _allPantryIngredients)
+        {
+            opt.IsSelected = false;
+        }
+
+        OnPropertyChanged(nameof(SelectedPantryCount));
+        OnPropertyChanged(nameof(HasSelectedPantryIngredients));
+        RefreshVisiblePantryIngredients();
+        ApplyFilter();
+    }
+
+    [RelayCommand]
+    private void TogglePantryExpand()
+    {
+        IsPantryExpanded = !IsPantryExpanded;
+        OnPropertyChanged(nameof(PantryExpandLabel));
+        RefreshVisiblePantryIngredients();
     }
 
     [RelayCommand]
@@ -387,8 +623,41 @@ public partial class RecipesPageViewModel : ObservableObject
         }
     }
 
-    private void ApplyFilter()
+    private void ScheduleSearchFilter(string keyword)
     {
+        _searchDebounceCts?.Cancel();
+        _searchDebounceCts?.Dispose();
+        var cts = new CancellationTokenSource();
+        _searchDebounceCts = cts;
+        int delayMs = string.IsNullOrWhiteSpace(keyword) ? ClearDebounceMs : SearchDebounceMs;
+        _ = RunDebouncedFilterAsync(delayMs, cts);
+    }
+
+    private async Task RunDebouncedFilterAsync(int delayMs, CancellationTokenSource cts)
+    {
+        try
+        {
+            if (delayMs > 0)
+            {
+                await Task.Delay(delayMs, cts.Token);
+            }
+
+            if (cts.IsCancellationRequested || !ReferenceEquals(_searchDebounceCts, cts))
+            {
+                return;
+            }
+
+            ApplyFilter();
+        }
+        catch (OperationCanceledException)
+        {
+            // 防抖取消，忽略过期输入
+        }
+    }
+
+    public void ApplyFilter()
+    {
+        FilterExecutionCount++;
         IEnumerable<RecipeCardViewModel> query = _allCards;
 
         if (!string.IsNullOrWhiteSpace(SelectedGroupSlug))
@@ -421,26 +690,102 @@ public partial class RecipesPageViewModel : ObservableObject
                 || r.Ingredients.Any(i => i.Name.Contains(kw, StringComparison.OrdinalIgnoreCase)));
         }
 
-        if (SortMode == "QualityAsc")
+        bool pantryActive = IsPantryMode && _selectedPantryIngredients.Count > 0;
+        int readyCount = 0;
+        int missingOneCount = 0;
+
+        List<RecipeCardViewModel> matched;
+        if (pantryActive)
         {
-            query = query.OrderBy(r => r.QualityRank);
+            var candidates = new List<(RecipeCardViewModel Card, int Tier)>();
+            foreach (var card in query)
+            {
+                if (card.NormalizedIngredientNames.Count == 0)
+                {
+                    card.SetPantryMatch(-1, null);
+                    continue;
+                }
+
+                string? missingName = null;
+                int missingCount = 0;
+                foreach (var req in card.NormalizedIngredientNames)
+                {
+                    if (!_selectedPantryIngredients.Contains(req))
+                    {
+                        missingCount++;
+                        missingName ??= req;
+                        if (missingCount > 1) break;
+                    }
+                }
+
+                if (missingCount == 0)
+                {
+                    card.SetPantryMatch(0, null);
+                    candidates.Add((card, 0));
+                    readyCount++;
+                }
+                else if (missingCount == 1)
+                {
+                    card.SetPantryMatch(1, missingName);
+                    candidates.Add((card, 1));
+                    missingOneCount++;
+                }
+                else
+                {
+                    card.SetPantryMatch(-1, null);
+                }
+            }
+
+            IOrderedEnumerable<(RecipeCardViewModel Card, int Tier)> ordered = candidates.OrderBy(x => x.Tier);
+            ordered = SortMode switch
+            {
+                "QualityAsc" => ordered.ThenBy(x => x.Card.QualityRank),
+                "QualityDesc" => ordered.ThenByDescending(x => x.Card.QualityRank),
+                _ => ordered.ThenByDescending(x => x.Card.NormalizedIngredientNames.Count)
+            };
+            matched = ordered.Select(x => x.Card).ToList();
         }
-        else if (SortMode == "QualityDesc")
+        else
         {
-            query = query.OrderByDescending(r => r.QualityRank);
+            foreach (var card in _allCards)
+            {
+                card.SetPantryMatch(-1, null);
+            }
+
+            if (SortMode == "QualityAsc")
+            {
+                query = query.OrderBy(r => r.QualityRank);
+            }
+            else if (SortMode == "QualityDesc")
+            {
+                query = query.OrderByDescending(r => r.QualityRank);
+            }
+
+            matched = query.ToList();
         }
 
-        FilteredRecipes.Clear();
-        // 置顶第 1 张固定为“卡片展示设置”入口卡
-        FilteredRecipes.Add(_settingsCard);
-        foreach (var item in query)
+        PantryReadyCount = readyCount;
+        PantryMissingOneCount = missingOneCount;
+        OnPropertyChanged(nameof(PantryStatusSummary));
+
+        var finalItems = new List<RecipeCardViewModel>(matched.Count + 1)
         {
-            FilteredRecipes.Add(item);
-        }
+            _settingsCard
+        };
+        finalItems.AddRange(matched);
+
+        FilteredRecipes.ReplaceRange(finalItems);
+        RebuildRows();
 
         OnPropertyChanged(nameof(ActualRecipeCount));
         OnPropertyChanged(nameof(CountLabel));
         OnPropertyChanged(nameof(IsEmpty));
+    }
+
+    private void RebuildRows()
+    {
+        var rows = CardRow<RecipeCardViewModel>.BuildRows(FilteredRecipes, _columnCount);
+        RecipeRows.ReplaceRange(rows);
     }
 
     [RelayCommand]
@@ -462,12 +807,25 @@ public partial class RecipesPageViewModel : ObservableObject
 
     partial void OnSearchKeywordChanged(string value)
     {
-        if (_initialized) ApplyFilter();
+        if (_initialized)
+        {
+            ScheduleSearchFilter(value);
+        }
     }
 
     partial void OnOnlyWithEffectChanged(bool value)
     {
         if (_initialized) ApplyFilter();
+    }
+
+    partial void OnIsPantryModeChanged(bool value)
+    {
+        if (_initialized) ApplyFilter();
+    }
+
+    partial void OnPantryIngredientFilterChanged(string value)
+    {
+        RefreshVisiblePantryIngredients();
     }
 
     partial void OnIsConfigPreviewModeChanged(bool value)
