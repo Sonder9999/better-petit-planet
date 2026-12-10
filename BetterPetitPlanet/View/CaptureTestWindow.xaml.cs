@@ -14,7 +14,7 @@ namespace BetterPetitPlanet.View;
 
 public partial class CaptureTestWindow : FluentWindow
 {
-    private IGameCapture? _capture;
+    private IntPtr _hWnd;
     private readonly InstrumentDetector? _instrumentDetector;
     private OpenCvSharp.Size _cacheSize;
     private readonly Stopwatch _fpsStopwatch = new();
@@ -60,16 +60,7 @@ public partial class CaptureTestWindow : FluentWindow
             {
                 _instrumentDetector.DetectionUpdated -= OnInstrumentDetectionUpdated;
             }
-            try
-            {
-                _capture?.Stop();
-                _capture?.Dispose();
-                _capture = null;
-            }
-            catch
-            {
-                // Ignored
-            }
+            _hWnd = IntPtr.Zero;
         };
     }
 
@@ -99,13 +90,14 @@ public partial class CaptureTestWindow : FluentWindow
 
         try
         {
-            _capture = GameCaptureFactory.Create(captureMode);
-            var startSettings = BetterPetitPlanet.GameTask.Common.SharedGameCaptureService.BuildStartSettings(
-                captureMode,
-                BetterPetitPlanet.GameTask.Common.SharedGameCaptureService.Default.AutoFixWin11BitBlt);
-            _capture.Start(hWnd, startSettings);
+            _hWnd = hWnd;
+            var shared = BetterPetitPlanet.GameTask.Common.SharedGameCaptureService.Default;
+            if (!shared.EnsureStarted(hWnd, captureMode))
+            {
+                throw new InvalidOperationException("全局共享捕获启动失败");
+            }
 
-            TxtMode.Text = $"模式: {captureMode}";
+            TxtMode.Text = $"模式: {shared.ActiveCaptureMode} (全局共享)";
             _fpsStopwatch.Restart();
             CompositionTarget.Rendering += Loop;
         }
@@ -119,10 +111,11 @@ public partial class CaptureTestWindow : FluentWindow
 
     private void Loop(object? sender, EventArgs e)
     {
-        if (_capture == null) return;
+        if (_hWnd == IntPtr.Zero) return;
 
+        var shared = BetterPetitPlanet.GameTask.Common.SharedGameCaptureService.Default;
         var sw = Stopwatch.StartNew();
-        using var captureFrame = _capture.Capture();
+        using var captureFrame = shared.CaptureGameFrame(_hWnd);
         var mat = captureFrame?.Frame;
         sw.Stop();
 
@@ -141,12 +134,12 @@ public partial class CaptureTestWindow : FluentWindow
                 TxtResolution.Text = $"分辨率: {mat.Width} x {mat.Height}";
                 TxtCaptureTime.Text = $"耗时: {captureMs} ms";
                 TxtFps.Text = $"帧率: {_currentFps:F1} FPS";
+                TxtMode.Text = $"模式: {shared.ActiveCaptureMode} (全局共享)";
 
-                if (_capture is BetterPetitPlanet.GameCapture.Engines.PrintWindow.PrintWindowCapture pwCapture &&
-                    pwCapture.LastDiagnostics.LastFrameWasBlack &&
-                    !string.IsNullOrWhiteSpace(pwCapture.LastDiagnostics.DiagnosticHint))
+                if (shared.LastPrintWindowDiagnostics is { LastFrameWasBlack: true } diag &&
+                    !string.IsNullOrWhiteSpace(diag.DiagnosticHint))
                 {
-                    TxtMode.Text = pwCapture.LastDiagnostics.DiagnosticHint;
+                    TxtMode.Text = diag.DiagnosticHint;
                 }
             }
 

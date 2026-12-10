@@ -410,8 +410,18 @@ public partial class HomePageViewModel : ObservableObject
 
     partial void OnCaptureModeChanged(string value)
     {
-        _configService.Config.General.CaptureMode = value == "WGC" ? "WindowsGraphicsCapture" : value;
+        var resolved = value == "WGC" ? "WindowsGraphicsCapture" : value;
+        _configService.Config.General.CaptureMode = resolved;
         _configService.Save();
+        try
+        {
+            BetterPetitPlanet.GameTask.Common.SharedGameCaptureService.Default.ReplaceCapture(resolved.ToCaptureMode());
+            Log.Information("全局共享捕获模式已热切换为: {CaptureMode}", resolved);
+        }
+        catch (Exception ex)
+        {
+            Log.Warning(ex, "热切换全局共享捕获模式失败: {CaptureMode}", resolved);
+        }
     }
 
     partial void OnTriggerIntervalChanged(int value)

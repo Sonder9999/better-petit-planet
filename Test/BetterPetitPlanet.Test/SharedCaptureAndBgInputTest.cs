@@ -322,4 +322,33 @@ public sealed class SharedCaptureAndBgInputTest
         options.FocusLossPolicy = WindowFocusLossPolicy.BackgroundMouseOnly;
         Assert.True(options.CanUseBackgroundMouse);
     }
+
+    [Fact]
+    public void SharedCapture_CaptureGameFrameAndRoi_ReuseSingleEngineAndSliceRoi()
+    {
+        var created = new List<FakeGameCapture>();
+        using var service = new SharedGameCaptureService(
+            captureFactory: mode =>
+            {
+                var fake = new FakeGameCapture(mode, () => new GameCaptureFrame(new Mat(120, 200, MatType.CV_8UC3, new Scalar(30, 60, 90))));
+                created.Add(fake);
+                return fake;
+            },
+            staticFallbackProvider: _ => null,
+            pollIntervalMs: 250);
+
+        using var full = service.CaptureGameFrame((nint)0x4001);
+        Assert.NotNull(full);
+        Assert.Equal(200, full!.Frame.Width);
+        Assert.Equal(120, full.Frame.Height);
+
+        using var roi = service.CaptureRoi((nint)0x4001, new Rect(20, 10, 80, 50));
+        Assert.NotNull(roi);
+        Assert.Equal(80, roi!.Frame.Width);
+        Assert.Equal(50, roi.Frame.Height);
+        Assert.Equal(new Rect(20, 10, 80, 50), roi.RoiRect);
+
+        // Both full-frame and ROI must reuse the exact same single underlying capture instance.
+        Assert.Single(created);
+    }
 }

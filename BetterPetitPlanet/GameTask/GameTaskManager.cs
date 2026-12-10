@@ -81,7 +81,6 @@ public sealed class GameTaskManager : IDisposable
         if (Volatile.Read(ref _closing) != 0 || !Completion.IsCompleted || hwnd == IntPtr.Zero) return false;
         var finished = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         Volatile.Write(ref _completion, finished.Task);
-        IGameCapture? capture = null;
         CancellationTokenSource? cancellation = null;
         try
         {
@@ -90,26 +89,23 @@ public sealed class GameTaskManager : IDisposable
             cancellation = new CancellationTokenSource();
             Volatile.Write(ref _cts, cancellation);
             var captureMode = _configService.Config.General.CaptureMode.ToCaptureMode();
-            capture = GameCaptureFactory.Create(captureMode);
-            var startSettings = BetterPetitPlanet.GameTask.Common.SharedGameCaptureService.BuildStartSettings(
-                captureMode,
-                BetterPetitPlanet.GameTask.Common.SharedGameCaptureService.Default.AutoFixWin11BitBlt);
             if (Volatile.Read(ref _closing) != 0) cancellation.Cancel();
-            if (!cancellation.IsCancellationRequested) capture.Start(hwnd, startSettings);
+            if (!cancellation.IsCancellationRequested)
+            {
+                var shared = BetterPetitPlanet.GameTask.Common.SharedGameCaptureService.Default;
+                if (!shared.EnsureStarted(hwnd, captureMode))
+                {
+                    throw new InvalidOperationException($"Failed to start shared capture in mode {captureMode}");
+                }
+            }
             if (Volatile.Read(ref _closing) != 0) cancellation.Cancel();
             _isRunning = !cancellation.IsCancellationRequested;
-            var ownedCapture = capture;
             var ownedCancellation = cancellation;
             _ = Task.Run(async () =>
             {
-                try { await CaptureLoopAsync(hwnd, ownedCapture, ownedCancellation.Token); }
+                try { await CaptureLoopAsync(hwnd, ownedCancellation.Token); }
                 finally
                 {
-                    // OCR/callback and capture native calls have returned before resources are freed.
-                    try { ownedCapture.Stop(); }
-                    catch (Exception ex) { _logger?.LogWarning(ex, "Capture stop failed"); }
-                    try { ownedCapture.Dispose(); }
-                    catch (Exception ex) { _logger?.LogWarning(ex, "Capture dispose failed"); }
                     Interlocked.CompareExchange(ref _cts, null, ownedCancellation);
                     // RequestStop can concurrently hold a reference to this CTS; leave it alive.
                     _isRunning = false;
@@ -129,9 +125,6 @@ public sealed class GameTaskManager : IDisposable
         {
             _logger?.LogError(ex, "Failed to start GameTaskManager");
             _isRunning = false;
-            // Startup owns these resources until the worker is scheduled.
-            try { capture?.Stop(); } catch { }
-            try { capture?.Dispose(); } catch { }
             finished.TrySetResult();
             return false;
         }
@@ -158,19 +151,21 @@ public sealed class GameTaskManager : IDisposable
         StopInternal();
     }
 
-    private async Task CaptureLoopAsync(IntPtr hwnd, IGameCapture capture, CancellationToken token)
+    private async Task CaptureLoopAsync(IntPtr hwnd, CancellationToken token)
     {
         GameProcessDetector.EnsureDefaultDesktop();
+        var sharedCapture = BetterPetitPlanet.GameTask.Common.SharedGameCaptureService.Default;
         while (!token.IsCancellationRequested && _isRunning && Volatile.Read(ref _closing) == 0)
         {
             try
             {
                 if (!_processDetector.IsGameRunningCached()) { StopInternal(); break; }
-                if (capture.IsCapturing)
+                if (sharedCapture.IsReady)
                 {
                     var clientSize = _processDetector.GetClientSize(hwnd);
                     using var content = new CaptureContent(
-                        frameFactory: () => capture.Capture(), roiCaptureFunc: roi => capture.CaptureRoi(roi),
+                        frameFactory: () => sharedCapture.CaptureGameFrame(hwnd),
+                        roiCaptureFunc: roi => sharedCapture.CaptureRoi(hwnd, roi),
                         hwnd: hwnd, clientRect: clientSize,
                         windowSize: new OpenCvSharp.Size(clientSize.Width, clientSize.Height));
                     if (Volatile.Read(ref _closing) == 0 && !token.IsCancellationRequested && content.IsValid)

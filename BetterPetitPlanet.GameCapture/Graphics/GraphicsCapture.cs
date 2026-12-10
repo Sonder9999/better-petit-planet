@@ -82,7 +82,7 @@ public class GraphicsCapture(bool captureHdr = false) : IGameCapture
                 // 创建D3D设备
                 _d3dDevice = Direct3D11Helper.CreateDevice();
 
-                // 创建帧池 (使用 Create 兼容 Win10/Win11 WGC 帧回调；跨线程 Stop 通过 SafeWinRtCleanup / SyncContext 安全清理)
+                // 创建帧池：优先使用 CreateFreeThreaded，确保在无 DispatcherQueue 的后台线程启动时 FrameArrived 也能正常派发
                 try
                 {
                     if (!_isHdrEnabled)
@@ -91,7 +91,7 @@ public class GraphicsCapture(bool captureHdr = false) : IGameCapture
                     }
 
                     _pixelFormat = DirectXPixelFormat.R16G16B16A16Float;
-                    _captureFramePool = Direct3D11CaptureFramePool.Create(
+                    _captureFramePool = CreateFramePool(
                         _d3dDevice,
                         _pixelFormat,
                         2,
@@ -101,7 +101,7 @@ public class GraphicsCapture(bool captureHdr = false) : IGameCapture
                 {
                     // Fallback
                     _pixelFormat = DirectXPixelFormat.B8G8R8A8UIntNormalized;
-                    _captureFramePool = Direct3D11CaptureFramePool.Create(
+                    _captureFramePool = CreateFramePool(
                         _d3dDevice,
                         _pixelFormat,
                         2,
@@ -138,6 +138,30 @@ public class GraphicsCapture(bool captureHdr = false) : IGameCapture
                 throw;
             }
         }
+    }
+
+    private static Direct3D11CaptureFramePool CreateFramePool(
+        IDirect3DDevice device,
+        DirectXPixelFormat pixelFormat,
+        int numberOfBuffers,
+        Windows.Graphics.SizeInt32 size)
+    {
+        if (ApiInformation.IsMethodPresent(
+                "Windows.Graphics.Capture.Direct3D11CaptureFramePool",
+                nameof(Direct3D11CaptureFramePool.CreateFreeThreaded)))
+        {
+            return Direct3D11CaptureFramePool.CreateFreeThreaded(
+                device,
+                pixelFormat,
+                numberOfBuffers,
+                size);
+        }
+
+        return Direct3D11CaptureFramePool.Create(
+            device,
+            pixelFormat,
+            numberOfBuffers,
+            size);
     }
 
     /// <summary>

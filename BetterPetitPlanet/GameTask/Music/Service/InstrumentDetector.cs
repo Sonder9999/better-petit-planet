@@ -797,15 +797,10 @@ public sealed class InstrumentDetector : IDisposable
 
         try
         {
-            var captureMode = _configService?.Config.General.CaptureMode.ToCaptureMode() ?? CaptureModes.WindowsGraphicsCapture;
-            using var capture = GameCaptureFactory.Create(captureMode);
-            capture.Start(hwnd);
-            using var frame = capture.Capture();
-            capture.Stop();
-
-            if (frame != null && !frame.Frame.Empty())
+            using var frame = BetterPetitPlanet.GameTask.Common.AutomationFrameHelper.CaptureClientFrame(hwnd, out _);
+            if (frame != null && !frame.Empty())
             {
-                var res = DetectFull(frame.Frame);
+                var res = DetectFull(frame);
                 confidence = res.CombinedConfidence;
                 return res.IsDetected;
             }

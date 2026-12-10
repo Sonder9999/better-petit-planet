@@ -145,6 +145,7 @@ public sealed class SharedGameCaptureService : IDisposable
     private long _sequence;
     private long _lastPrimaryFrameAtMs;
     private long _lastFallbackAttemptAtMs;
+    private long _lastFallbackLogAtMs;
     private nint _targetHwnd;
     private CaptureModes _captureMode = CaptureModes.WindowsGraphicsCapture;
     private bool _autoFixWin11BitBlt;
@@ -378,6 +379,123 @@ public sealed class SharedGameCaptureService : IDisposable
             snapshot.CaptureMode,
             snapshot.IsFallback,
             isStale);
+    }
+
+    public bool IsReady => IsEngineReady();
+
+    /// <summary>
+    /// 统一全画幅取帧接口（保留 GameCaptureFrame 元数据，供 GameTaskManager / CaptureTestWindow 直接复用）。
+    /// 优先直接读取共享主引擎（WGC 内部按帧号缓存），若 WGC 暂无帧则回退至共享管道快照。
+    /// </summary>
+    public GameCaptureFrame? CaptureGameFrame(nint hwnd, bool allowFallback = true)
+    {
+        if (_disposed || hwnd == IntPtr.Zero)
+        {
+            return null;
+        }
+
+        EnsureStarted(hwnd);
+
+        IGameCapture? capture;
+        lock (_engineLock)
+        {
+            capture = _activeCapture;
+        }
+
+        if (capture != null && capture.IsCapturing)
+        {
+            try
+            {
+                var direct = capture.Capture();
+                if (direct != null && !direct.Frame.Empty())
+                {
+                    Volatile.Write(ref _lastPrimaryFrameAtMs, _clockMs());
+                    return direct;
+                }
+                direct?.Dispose();
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine($"[SharedGameCaptureService] CaptureGameFrame direct failed: {ex.Message}");
+            }
+        }
+
+        if (!allowFallback)
+        {
+            return null;
+        }
+
+        var fallbackMat = CaptureClientFrame(hwnd, allowScreenFallback: false);
+        if (fallbackMat == null || fallbackMat.Empty())
+        {
+            fallbackMat?.Dispose();
+            return null;
+        }
+
+        return new GameCaptureFrame(
+            fallbackMat,
+            captureRect: null,
+            roiRect: new Rect(0, 0, fallbackMat.Width, fallbackMat.Height),
+            originalWindowSize: new Size(fallbackMat.Width, fallbackMat.Height),
+            captureTimestamp: DateTime.UtcNow,
+            monotonicTimestampMs: Stopwatch.GetTimestamp() * 1000.0 / Stopwatch.Frequency);
+    }
+
+    /// <summary>
+    /// 统一局部 ROI 取帧接口：WGC 模式下直通 D3D11 GPU CopySubresourceRegion 零全屏回读，
+    /// 其余模式或主引擎暂无帧时自动回退至共享帧裁切。
+    /// </summary>
+    public GameCaptureFrame? CaptureRoi(nint hwnd, Rect roi)
+    {
+        if (_disposed || hwnd == IntPtr.Zero)
+        {
+            return null;
+        }
+
+        EnsureStarted(hwnd);
+
+        IGameCapture? capture;
+        lock (_engineLock)
+        {
+            capture = _activeCapture;
+        }
+
+        if (capture != null && capture.IsCapturing)
+        {
+            try
+            {
+                var directRoi = capture.CaptureRoi(roi);
+                if (directRoi != null && !directRoi.Frame.Empty())
+                {
+                    Volatile.Write(ref _lastPrimaryFrameAtMs, _clockMs());
+                    return directRoi;
+                }
+                directRoi?.Dispose();
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine($"[SharedGameCaptureService] CaptureRoi direct failed: {ex.Message}");
+            }
+        }
+
+        using var full = CaptureClientFrame(hwnd, allowScreenFallback: false);
+        if (full == null || full.Empty())
+        {
+            return null;
+        }
+
+        int x = Math.Clamp(roi.X, 0, full.Width - 1);
+        int y = Math.Clamp(roi.Y, 0, full.Height - 1);
+        int w = Math.Clamp(roi.Width, 1, full.Width - x);
+        int h = Math.Clamp(roi.Height, 1, full.Height - y);
+        using var sub = new Mat(full, new Rect(x, y, w, h));
+        return new GameCaptureFrame(
+            sub.Clone(),
+            captureRect: null,
+            roiRect: new Rect(x, y, w, h),
+            originalWindowSize: new Size(full.Width, full.Height),
+            captureTimestamp: DateTime.UtcNow,
+            monotonicTimestampMs: Stopwatch.GetTimestamp() * 1000.0 / Stopwatch.Frequency);
     }
 
     /// <summary>
@@ -648,6 +766,13 @@ public sealed class SharedGameCaptureService : IDisposable
         }
 
         Volatile.Write(ref _lastFallbackAttemptAtMs, now);
+
+        long lastLog = Volatile.Read(ref _lastFallbackLogAtMs);
+        if (lastLog == 0 || now - lastLog >= 10_000)
+        {
+            Volatile.Write(ref _lastFallbackLogAtMs, now);
+            Serilog.Log.Warning("[SharedGameCaptureService] WGC 主帧暂未到达，触发 PrintWindow 补帧兜底 (hwnd=0x{Hwnd:X}, mode={Mode})", (long)hwnd, ActiveCaptureMode);
+        }
 
         try
         {

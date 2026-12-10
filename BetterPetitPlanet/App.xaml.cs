@@ -96,6 +96,7 @@ public partial class App : Application
             new("Pickup", deadline => _pickup?.RequestStop(deadline), () => _pickup?.Completion ?? Task.CompletedTask),
             new("Auto dialogue", deadline => _autoDialogue?.RequestStop(deadline), () => _autoDialogue?.Completion ?? Task.CompletedTask),
             new("Capture", deadline => _capture?.RequestStop(deadline), () => _capture?.Completion ?? Task.CompletedTask),
+            new("Shared capture", _ => SharedGameCaptureService.Default.Stop(), () => Task.CompletedTask),
             new("Playback", deadline => _playback?.RequestShutdown(deadline), () => _playback?.Completion ?? Task.CompletedTask)
         ],
             () => new
@@ -324,6 +325,7 @@ public partial class App : Application
             await _host.StartAsync();
             await _host.Services.GetRequiredService<IConfigService>().InitializeAsync();
             _configuration = _host.Services.GetRequiredService<IConfigService>();
+            SharedGameCaptureService.Default.ConfigureFromAppConfig(_configuration);
             _host.Services.GetRequiredService<BetterPetitPlanet.Core.Services.IThemeService>().Initialize();
             _shutdownBudgetMs = Math.Clamp(_host.Services.GetRequiredService<IConfigService>().Config.General.ShutdownBudgetMs, 100, 30000);
 
