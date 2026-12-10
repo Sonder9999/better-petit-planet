@@ -1153,22 +1153,9 @@ public sealed class AutoFishingService : IAutoFishingService, IDisposable
 
     private static Mat? CaptureClientFrame(IntPtr hwnd, out NativeClientRect clientRect)
     {
-        clientRect = ReadClientRect(hwnd);
-        if (clientRect.Width <= 0 || clientRect.Height <= 0)
-            return null;
-
-        using var bmp = new Bitmap(clientRect.Width, clientRect.Height, System.Drawing.Imaging.PixelFormat.Format24bppRgb);
-        using (var g = Graphics.FromImage(bmp))
-        {
-            g.CopyFromScreen(
-                clientRect.Left,
-                clientRect.Top,
-                0,
-                0,
-                new System.Drawing.Size(clientRect.Width, clientRect.Height),
-                CopyPixelOperation.SourceCopy);
-        }
-        return BitmapConverter.ToMat(bmp);
+        var frame = AutomationFrameHelper.CaptureClientFrame(hwnd, out var helperRect);
+        clientRect = new NativeClientRect(helperRect.Left, helperRect.Top, helperRect.Width, helperRect.Height);
+        return frame;
     }
 
     private static NativeClientRect ReadClientRect(IntPtr hwnd)

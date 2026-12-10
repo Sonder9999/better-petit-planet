@@ -90,13 +90,14 @@ public sealed class LiveMapWindowAdapter : IMapWindowAdapter
 
     public Mat CaptureClientFrame()
     {
-        var rect = GetClientRect();
-        using var bmp = new Bitmap(rect.Width, rect.Height, PixelFormat.Format24bppRgb);
-        using (var g = Graphics.FromImage(bmp))
+        _ = GetClientRect();
+        var frame = BetterPetitPlanet.GameTask.Common.AutomationFrameHelper.CaptureClientFrame(_hwnd, out _);
+        if (frame == null || frame.Empty())
         {
-            g.CopyFromScreen(rect.Left, rect.Top, 0, 0, new System.Drawing.Size(rect.Width, rect.Height), CopyPixelOperation.SourceCopy);
+            frame?.Dispose();
+            throw new InvalidOperationException("无法从共享捕获通道获取游戏画面（窗口可能已最小化或未就绪）。");
         }
-        return BitmapConverter.ToMat(bmp);
+        return frame;
     }
 
     private static MapClientRect ReadClientRect(IntPtr hwnd)

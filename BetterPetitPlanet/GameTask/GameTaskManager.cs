@@ -89,9 +89,13 @@ public sealed class GameTaskManager : IDisposable
             if (Volatile.Read(ref _closing) != 0) { finished.TrySetResult(); return false; }
             cancellation = new CancellationTokenSource();
             Volatile.Write(ref _cts, cancellation);
-            capture = GameCaptureFactory.Create(_configService.Config.General.CaptureMode.ToCaptureMode());
+            var captureMode = _configService.Config.General.CaptureMode.ToCaptureMode();
+            capture = GameCaptureFactory.Create(captureMode);
+            var startSettings = BetterPetitPlanet.GameTask.Common.SharedGameCaptureService.BuildStartSettings(
+                captureMode,
+                BetterPetitPlanet.GameTask.Common.SharedGameCaptureService.Default.AutoFixWin11BitBlt);
             if (Volatile.Read(ref _closing) != 0) cancellation.Cancel();
-            if (!cancellation.IsCancellationRequested) capture.Start(hwnd);
+            if (!cancellation.IsCancellationRequested) capture.Start(hwnd, startSettings);
             if (Volatile.Read(ref _closing) != 0) cancellation.Cancel();
             _isRunning = !cancellation.IsCancellationRequested;
             var ownedCapture = capture;

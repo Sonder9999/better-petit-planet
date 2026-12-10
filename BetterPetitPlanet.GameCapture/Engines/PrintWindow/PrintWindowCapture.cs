@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Threading;
@@ -9,13 +9,45 @@ namespace BetterPetitPlanet.GameCapture.Engines.PrintWindow;
 
 public class PrintWindowCapture : IGameCapture
 {
-    public bool IsCapturing { get; private set; }
+    public const string AutoFixWin11BitBltSettingKey = "autoFixWin11BitBlt";
+    public const string PureBitBltSettingKey = "usePureBitBlt";
+
+    private readonly Action _applyWin11FixAction;
     private readonly Stopwatch _sizeCheckTimer = new();
     private readonly ReaderWriterLockSlim _lockSlim = new();
     private volatile nint _hWnd;
     private PrintWindowSession? _session;
     private RECT? _captureRect;
     private volatile bool _lastCaptureFailed;
+
+    public bool IsCapturing { get; private set; }
+    public bool UsePureBitBlt { get; private set; }
+    public bool AutoFixWin11BitBltApplied { get; private set; }
+    public PrintWindowDiagnostics LastDiagnostics { get; private set; }
+
+    public PrintWindowCapture() : this(usePureBitBlt: false, applyWin11FixAction: null)
+    {
+    }
+
+    public PrintWindowCapture(bool usePureBitBlt = false, Action? applyWin11FixAction = null)
+    {
+        UsePureBitBlt = usePureBitBlt;
+        _applyWin11FixAction = applyWin11FixAction ?? PrintWindowRegistryHelper.SetDirectXUserGlobalSettings;
+        LastDiagnostics = new PrintWindowDiagnostics(false, false, usePureBitBlt, false, null);
+    }
+
+    public static Dictionary<string, object> CreateStartSettings(bool autoFixWin11BitBlt, bool usePureBitBlt = false)
+    {
+        var settings = new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase)
+        {
+            [AutoFixWin11BitBltSettingKey] = autoFixWin11BitBlt
+        };
+        if (usePureBitBlt)
+        {
+            settings[PureBitBltSettingKey] = true;
+        }
+        return settings;
+    }
 
     public void Dispose()
     {
@@ -27,10 +59,24 @@ public class PrintWindowCapture : IGameCapture
 
     public void Start(nint hWnd, Dictionary<string, object>? settings = null)
     {
-        if (settings != null && settings.TryGetValue("autoFixWin11BitBlt", out var value) && value is true)
+        bool autoFixApplied = false;
+        if (settings != null &&
+            settings.TryGetValue(AutoFixWin11BitBltSettingKey, out var value) &&
+            value is true)
         {
-            PrintWindowRegistryHelper.SetDirectXUserGlobalSettings();
+            _applyWin11FixAction();
+            autoFixApplied = true;
         }
+
+        if (settings != null &&
+            settings.TryGetValue(PureBitBltSettingKey, out var pureBitBltValue) &&
+            pureBitBltValue is bool pureBitBlt)
+        {
+            UsePureBitBlt = pureBitBlt;
+        }
+
+        AutoFixWin11BitBltApplied = autoFixApplied;
+        LastDiagnostics = new PrintWindowDiagnostics(false, false, UsePureBitBlt, AutoFixWin11BitBltApplied, null);
 
         _lockSlim.EnterWriteLock();
         try
@@ -62,7 +108,7 @@ public class PrintWindowCapture : IGameCapture
 
         try
         {
-            if (_session is not null && (_session.Invalid || _lastCaptureFailed))
+            if (_session is not null && (_session.Invalid || _lastCaptureFailed || _session.UsePureBitBlt != UsePureBitBlt))
             {
                 _session.Dispose();
                 _session = null;
@@ -95,7 +141,7 @@ public class PrintWindowCapture : IGameCapture
                 _session.Dispose();
             }
 
-            _session = new PrintWindowSession(_hWnd, width, height);
+            _session = new PrintWindowSession(_hWnd, width, height, UsePureBitBlt);
         }
         catch (Exception e)
         {
@@ -140,6 +186,13 @@ public class PrintWindowCapture : IGameCapture
             }
 
             var mat = _session.GetImage();
+            LastDiagnostics = new PrintWindowDiagnostics(
+                _session.LastFrameWasBlack,
+                _session.UsedBitBltFallback,
+                _session.UsePureBitBlt,
+                AutoFixWin11BitBltApplied,
+                _session.LastDiagnosticHint);
+
             if (mat == null)
             {
                 _lastCaptureFailed = true;

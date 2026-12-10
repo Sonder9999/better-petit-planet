@@ -100,7 +100,10 @@ public partial class CaptureTestWindow : FluentWindow
         try
         {
             _capture = GameCaptureFactory.Create(captureMode);
-            _capture.Start(hWnd);
+            var startSettings = BetterPetitPlanet.GameTask.Common.SharedGameCaptureService.BuildStartSettings(
+                captureMode,
+                BetterPetitPlanet.GameTask.Common.SharedGameCaptureService.Default.AutoFixWin11BitBlt);
+            _capture.Start(hWnd, startSettings);
 
             TxtMode.Text = $"模式: {captureMode}";
             _fpsStopwatch.Restart();
@@ -138,6 +141,13 @@ public partial class CaptureTestWindow : FluentWindow
                 TxtResolution.Text = $"分辨率: {mat.Width} x {mat.Height}";
                 TxtCaptureTime.Text = $"耗时: {captureMs} ms";
                 TxtFps.Text = $"帧率: {_currentFps:F1} FPS";
+
+                if (_capture is BetterPetitPlanet.GameCapture.Engines.PrintWindow.PrintWindowCapture pwCapture &&
+                    pwCapture.LastDiagnostics.LastFrameWasBlack &&
+                    !string.IsNullOrWhiteSpace(pwCapture.LastDiagnostics.DiagnosticHint))
+                {
+                    TxtMode.Text = pwCapture.LastDiagnostics.DiagnosticHint;
+                }
             }
 
             if (_cacheSize != mat.Size())
