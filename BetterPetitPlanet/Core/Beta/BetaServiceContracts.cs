@@ -227,9 +227,13 @@ public interface IVisionLabService : IBetaModuleService, IVisionPreviewProvider
     string AvgFrameLatencyText { get; }
     bool IsMovementTestRunning { get; }
     string MovementTestStatusText { get; }
+    bool IsPlayerLocateRunning { get; }
+    string PlayerLocateStatusText { get; }
     Task Completion { get; }
     void RequestStop(long deadlineMs);
     Task<string> LoadTestVideoAsync(CancellationToken cancellationToken = default);
     Task<string> RunMovementTestAsync(LabMoveDirection direction, double grids, LabMoveMode mode, int? netOffsetMsOverride = null, CancellationToken cancellationToken = default);
     void CancelMovementTest();
+    Task<string> RunPlayerLocateAsync(string? targetName = null, CancellationToken cancellationToken = default);
+    void CancelPlayerLocate();
 }

@@ -57,6 +57,9 @@ public partial class VisionLabPageViewModel : ObservableObject
     [ObservableProperty] private double _moveNetOffsetMs = 80.0;
     [ObservableProperty] private bool _isMovementTestRunning;
     [ObservableProperty] private string _movementTestStatusText;
+    [ObservableProperty] private string _targetPlayerName = string.Empty;
+    [ObservableProperty] private bool _isPlayerLocateRunning;
+    [ObservableProperty] private string _playerLocateStatusText;
 
     public string RegressionSummaryText => _service.RegressionSummaryText;
     public string AvgFrameLatencyText => _service.AvgFrameLatencyText;
@@ -93,6 +96,8 @@ public partial class VisionLabPageViewModel : ObservableObject
         _isRunning = service.IsRunning;
         _isMovementTestRunning = service.IsMovementTestRunning;
         _movementTestStatusText = service.MovementTestStatusText;
+        _isPlayerLocateRunning = service.IsPlayerLocateRunning;
+        _playerLocateStatusText = service.PlayerLocateStatusText;
         _preview = service.GetPreviewSnapshot();
 
         foreach (var module in service.GetModules())
@@ -123,8 +128,10 @@ public partial class VisionLabPageViewModel : ObservableObject
     {
         IsRunning = _service.IsRunning;
         IsMovementTestRunning = _service.IsMovementTestRunning;
+        IsPlayerLocateRunning = _service.IsPlayerLocateRunning;
         StatusMessage = _service.StatusText;
         MovementTestStatusText = _service.MovementTestStatusText;
+        PlayerLocateStatusText = _service.PlayerLocateStatusText;
         Preview = _service.GetPreviewSnapshot();
         OnPropertyChanged(nameof(AvgFrameLatencyText));
         OnPropertyChanged(nameof(RegressionSummaryText));
@@ -184,6 +191,21 @@ public partial class VisionLabPageViewModel : ObservableObject
     private void CancelMovementTest()
     {
         _service.CancelMovementTest();
+        RefreshFromService();
+    }
+
+    [RelayCommand]
+    private async Task LocatePlayerOnMapAsync()
+    {
+        string msg = await _service.RunPlayerLocateAsync(TargetPlayerName);
+        PlayerLocateStatusText = msg;
+        RefreshFromService();
+    }
+
+    [RelayCommand]
+    private void CancelPlayerLocate()
+    {
+        _service.CancelPlayerLocate();
         RefreshFromService();
     }
 

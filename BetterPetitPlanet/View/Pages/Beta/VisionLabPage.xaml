@@ -130,6 +130,60 @@
                                     <TextBlock FontSize="10.5"
                                                FontWeight="SemiBold"
                                                Foreground="{DynamicResource PetitAccentGreenBrush}"
+                                               Text="M 大地图" />
+                                </Border>
+                                <TextBlock Style="{StaticResource PetitSectionTitleStyle}" Text="大地图角色定位" />
+                            </DockPanel>
+
+                            <Grid Margin="0,2,0,8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock VerticalAlignment="Center"
+                                           Margin="0,0,10,0"
+                                           FontSize="13"
+                                           FontWeight="Medium"
+                                           Text="目标角色"
+                                           ToolTip="留空自动定位当前角色；联机多人同岛时可填角色名精确过滤" />
+                                <ui:TextBox Grid.Column="1"
+                                            PlaceholderText="留空自动 / 联机填角色名"
+                                            Text="{Binding TargetPlayerName, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                            </Grid>
+
+                            <UniformGrid Columns="2" Margin="0,0,0,8">
+                                <ui:Button Margin="0,0,6,0"
+                                           HorizontalAlignment="Stretch"
+                                           Command="{Binding LocatePlayerOnMapCommand}"
+                                           Content="定位角色"
+                                           Style="{StaticResource PetitPrimaryPillButtonStyle}" />
+                                <ui:Button Margin="6,0,0,0"
+                                           HorizontalAlignment="Stretch"
+                                           Height="34"
+                                           CornerRadius="17"
+                                           FontWeight="SemiBold"
+                                           Background="{DynamicResource PetitAccentCoralBrush}"
+                                           Foreground="#FFFDF6"
+                                           Command="{Binding CancelPlayerLocateCommand}"
+                                           Content="停止定位 (F12)" />
+                            </UniformGrid>
+
+                            <TextBlock FontSize="11.5"
+                                       Opacity="0.82"
+                                       Text="{Binding PlayerLocateStatusText}"
+                                       TextWrapping="Wrap" />
+                        </StackPanel>
+                    </Border>
+
+                    <Border Style="{StaticResource PetitCardStyle}" Margin="0,12,0,0">
+                        <StackPanel>
+                            <DockPanel Margin="0,0,0,8">
+                                <Border DockPanel.Dock="Right"
+                                        Background="{DynamicResource PetitTintPlantBrush}"
+                                        Style="{StaticResource PetitBadgeStyle}">
+                                    <TextBlock FontSize="10.5"
+                                               FontWeight="SemiBold"
+                                               Foreground="{DynamicResource PetitAccentGreenBrush}"
                                                Text="686 / 201 / 144ms" />
                                 </Border>
                                 <TextBlock Style="{StaticResource PetitSectionTitleStyle}" Text="移动标定测试" />
