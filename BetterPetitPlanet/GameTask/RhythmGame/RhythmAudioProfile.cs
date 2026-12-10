@@ -28,6 +28,12 @@ public sealed record RhythmAudioProfile
     public double MagnitudeScale { get; init; } = 8;
     public int PeakLookaheadFrames { get; init; } = 3;
     public double RefractorySeconds { get; init; } = 0.22;
+    public bool HpssReviewEnabled { get; init; } = true;
+    public double HpssFloorDelta { get; init; } = 0.14;
+    public double HpssThresholdOffset { get; init; } = 0.0;
+    public int HpssTimeMedianFrames { get; init; } = 17;
+    public int HpssFreqMedianBins { get; init; } = 17;
+    public int HpssContextFrames { get; init; } = 12;
     public List<RhythmCueTemplate> Templates { get; init; } = [];
 
     public void Validate()
@@ -37,7 +43,11 @@ public sealed record RhythmAudioProfile
             FirstBin < 1 || LastBin > FftSize / 2 + 1 || LastBin <= FirstBin ||
             !double.IsFinite(MagnitudeScale) || MagnitudeScale <= 0 || MagnitudeScale > 1000 ||
             PeakLookaheadFrames is < 1 or > 20 || !double.IsFinite(RefractorySeconds) ||
-            RefractorySeconds is < 0.03 or > 2)
+            RefractorySeconds is < 0.03 or > 2 ||
+            !double.IsFinite(HpssFloorDelta) || HpssFloorDelta is < 0 or > 0.5 ||
+            !double.IsFinite(HpssThresholdOffset) || HpssThresholdOffset is < -0.3 or > 0.3 ||
+            HpssTimeMedianFrames is < 3 or > 61 || HpssFreqMedianBins is < 3 or > 61 ||
+            HpssContextFrames is < 2 or > 100)
         {
             throw new InvalidDataException("音频特征参数无效。");
         }

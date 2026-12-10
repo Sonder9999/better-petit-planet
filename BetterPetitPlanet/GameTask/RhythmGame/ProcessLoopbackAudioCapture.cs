@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Threading;
+using System.Threading.Channels;
 using System.Threading.Tasks;
 
 namespace BetterPetitPlanet.GameTask.RhythmGame;
@@ -41,7 +42,14 @@ public sealed class ProcessLoopbackAudioCapture : IRhythmAudioSource
     private readonly Action<string, string>? _logCallback;
     private readonly CancellationTokenSource _cancel = new();
     private readonly ManualResetEventSlim _startedEvent = new(false);
+    private readonly Channel<float[]> _pcmChannel = Channel.CreateBounded<float[]>(new BoundedChannelOptions(256)
+    {
+        SingleWriter = true,
+        SingleReader = true,
+        FullMode = BoundedChannelFullMode.DropOldest
+    });
     private Thread? _captureThread;
+    private Thread? _detectorThread;
     private Exception? _startupException;
     private int _disposed;
 
@@ -73,6 +81,13 @@ public sealed class ProcessLoopbackAudioCapture : IRhythmAudioSource
     {
         if (_captureThread is not null) return;
         _detector.Reset();
+        _detectorThread = new Thread(DetectorThreadEntry)
+        {
+            Name = "RhythmGame.AudioDetector",
+            IsBackground = true
+        };
+        _detectorThread.Start();
+
         _captureThread = new Thread(CaptureThreadEntry)
         {
             Name = "RhythmGame.WasapiCapture",
@@ -86,6 +101,32 @@ public sealed class ProcessLoopbackAudioCapture : IRhythmAudioSource
 
         if (_startupException is not null)
             throw new IOException($"WASAPI 音频采集启动失败: {_startupException.Message}", _startupException);
+    }
+
+    private void DetectorThreadEntry()
+    {
+        try
+        {
+            var reader = _pcmChannel.Reader;
+            while (reader.WaitToReadAsync(_cancel.Token).AsTask().GetAwaiter().GetResult())
+            {
+                while (reader.TryRead(out var chunk))
+                {
+                    if (_cancel.IsCancellationRequested) return;
+                    foreach (var cue in _detector.Push(chunk))
+                        CueDetected?.Invoke(cue);
+                }
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // Expected on shutdown.
+        }
+        catch (Exception ex)
+        {
+            if (!_cancel.IsCancellationRequested)
+                Failed?.Invoke(ex);
+        }
     }
 
     private void CaptureThreadEntry()
@@ -189,8 +230,7 @@ public sealed class ProcessLoopbackAudioCapture : IRhythmAudioSource
                             var resampled = resampler.Push(mono);
                             if (resampled.Length > 0)
                             {
-                                foreach (var cue in _detector.Push(resampled))
-                                    CueDetected?.Invoke(cue);
+                                _pcmChannel.Writer.TryWrite(resampled);
                             }
                         }
                     }
@@ -216,8 +256,7 @@ public sealed class ProcessLoopbackAudioCapture : IRhythmAudioSource
                         var resampled = resampler.Push(new float[silenceFrames]);
                         if (resampled.Length > 0)
                         {
-                            foreach (var cue in _detector.Push(resampled))
-                                CueDetected?.Invoke(cue);
+                            _pcmChannel.Writer.TryWrite(resampled);
                         }
                     }
                 }
@@ -454,10 +493,15 @@ public sealed class ProcessLoopbackAudioCapture : IRhythmAudioSource
     public ValueTask DisposeAsync()
     {
         if (Interlocked.Exchange(ref _disposed, 1) != 0) return ValueTask.CompletedTask;
+        _pcmChannel.Writer.TryComplete();
         _cancel.Cancel();
         if (_captureThread is { IsAlive: true } thread)
         {
             thread.Join(TimeSpan.FromSeconds(2));
+        }
+        if (_detectorThread is { IsAlive: true } detThread)
+        {
+            detThread.Join(TimeSpan.FromSeconds(2));
         }
         _startedEvent.Dispose();
         _cancel.Dispose();

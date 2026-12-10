@@ -17,6 +17,7 @@ public sealed class RhythmEngine
     private string _message = "等待主持人起始音 T";
     private bool _gate = true;
     private double _hostStart;
+    private double _playerStart;
     private double _latest = -1;
 
     public RhythmEngine(RhythmOptions options)
@@ -36,6 +37,7 @@ public sealed class RhythmEngine
     public RhythmEngineStatus Status => new(_phase, _recorded.ToArray(), _pending.ToArray(), _message);
 
     public double? HostStartSeconds => _recorded.Count > 0 || _phase == RhythmRoundPhase.Recording ? _hostStart : null;
+    public double? PlayerStartSeconds => _phase == RhythmRoundPhase.Replaying ? _playerStart : null;
 
     public IReadOnlyList<RhythmPlannedKey> Accept(RhythmAudioCue cue)
     {
@@ -91,14 +93,52 @@ public sealed class RhythmEngine
 
         if (cue.Kind != RhythmCueKind.L || _recorded.Count == 0) return [];
 
+        _playerStart = cue.TimeSeconds;
         _pending.AddRange(_recorded.Select(note => new RhythmPlannedKey(
             note.Kind,
-            cue.TimeSeconds + (note.TimeSeconds - _hostStart) + _options.CompensationSeconds,
+            _playerStart + (note.TimeSeconds - _hostStart) + _options.CompensationSeconds,
             note.TimeSeconds - _hostStart)));
         _pending.Sort((a, b) => a.DueSeconds.CompareTo(b.DueSeconds));
         _phase = RhythmRoundPhase.Replaying;
         _message = $"已识别 L：按录制偏移回放 ({_pending.Count} 键)";
         return _pending.ToArray();
+    }
+
+    /// <summary>
+    /// Appends a late-resolved LISTEN-bar note (e.g. from HPSS review or tail-beat latency)
+    /// while the engine is already in Replaying phase, scheduling it immediately into _pending.
+    /// </summary>
+    public bool TryAppendLateNote(RhythmAudioCue cue, out RhythmPlannedKey? plannedKey)
+    {
+        plannedKey = null;
+        if (!_gate || _phase != RhythmRoundPhase.Replaying ||
+            cue.Kind is not (RhythmCueKind.W or RhythmCueKind.A or RhythmCueKind.D) ||
+            !double.IsFinite(cue.TimeSeconds) ||
+            cue.TimeSeconds < _hostStart || cue.TimeSeconds >= _playerStart ||
+            cue.TimeSeconds - _hostStart > _options.MaximumRoundSeconds ||
+            !double.IsFinite(cue.Confidence) || cue.Confidence < _options.MinimumConfidence || cue.Confidence > 1 ||
+            _recorded.Count >= 512)
+        {
+            return false;
+        }
+
+        if (_recorded.Any(n => Math.Abs(n.TimeSeconds - cue.TimeSeconds) < _options.CooldownSeconds))
+        {
+            return false;
+        }
+
+        _recorded.Add(cue);
+        _recorded.Sort((a, b) => a.TimeSeconds.CompareTo(b.TimeSeconds));
+
+        double offset = cue.TimeSeconds - _hostStart;
+        plannedKey = new RhythmPlannedKey(
+            cue.Kind,
+            _playerStart + offset + _options.CompensationSeconds,
+            offset);
+        _pending.Add(plannedKey);
+        _pending.Sort((a, b) => a.DueSeconds.CompareTo(b.DueSeconds));
+        _message = $"已动态补录尾音 {cue.Kind}（待回放 {_pending.Count} 键）";
+        return true;
     }
 
     public bool TryInsertRecordedNote(RhythmAudioCue cue)
