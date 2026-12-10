@@ -65,7 +65,7 @@ public sealed class LiveVisionLabService : IVisionLabService, IDisposable
     private volatile bool _showRoiOverlay = true;
     private volatile bool _autoSaveAnomalySnapshots;
     private string _statusText = "就绪 · 点击「启动实时预览」开始监测基础检测模块（纯只读，无键鼠输入）";
-    private string _movementTestStatusText = "就绪 · 206ms/格(步) / 144ms/格(跑) + 130ms 惯性";
+    private string _movementTestStatusText = "就绪 · 慢走 686 / 步行 201 / 疾跑 144 ms/格";
     private string _avgFrameLatencyText = "待机";
     private VisionPreviewSnapshot _previewSnapshot;
     private Mat? _lastFrameClone;
@@ -252,7 +252,8 @@ public sealed class LiveVisionLabService : IVisionLabService, IDisposable
     public async Task<string> RunMovementTestAsync(
         LabMoveDirection direction,
         double grids,
-        bool sprint,
+        LabMoveMode mode,
+        int? netOffsetMsOverride = null,
         CancellationToken cancellationToken = default)
     {
         if (Volatile.Read(ref _closing) != 0)
@@ -271,7 +272,8 @@ public sealed class LiveVisionLabService : IVisionLabService, IDisposable
             string result = await Task.Run(() => _movementController.ExecuteMove(
                 direction,
                 grids,
-                sprint,
+                mode,
+                netOffsetMsOverride,
                 progress =>
                 {
                     Volatile.Write(ref _movementTestStatusText, progress);

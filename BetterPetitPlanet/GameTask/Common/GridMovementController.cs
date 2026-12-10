@@ -8,34 +8,68 @@ using Microsoft.Extensions.Logging;
 namespace BetterPetitPlanet.GameTask.Common;
 
 /// <summary>
-/// Grid movement timing profile calibrated in-game via 2-grid acoustic music-tile photogate + 60fps optical flow (2026-12-10).
+/// Grid movement timing profile calibrated via Unity Transform memory ground truth (0.6m/grid, 2026-12-10)
+/// and acoustic music-tile photogate verification:
+/// - SlowWalk (Ctrl): 0.875 m/s -> 686 ms/grid (685.7)
+/// - Walk: 2.989 m/s -> 201 ms/grid (200.7)
+/// - Sprint (Shift): 4.180 m/s -> 144 ms/grid (143.5)
+/// NetOffsetMs = StartupInertia - BrakeCoast (negative for Sprint because brake slide exceeds startup lag).
 /// </summary>
 public sealed record StepCalibrationProfile
 {
-    public int WalkMsPerGrid { get; init; } = 206;
+    public int SlowWalkMsPerGrid { get; init; } = 686;
+    public int WalkMsPerGrid { get; init; } = 201;
     public int SprintMsPerGrid { get; init; } = 144;
-    public int StartupInertiaMs { get; init; } = 130;
+
+    public int SlowWalkNetOffsetMs { get; init; } = 40;
+    public int WalkNetOffsetMs { get; init; } = 80;
+    public int SprintNetOffsetMs { get; init; } = -160;
 
     public static StepCalibrationProfile Default { get; } = new();
 
-    public int ComputeDurationMs(double grids, bool sprint)
+    public int GetMsPerGrid(LabMoveMode mode) => mode switch
+    {
+        LabMoveMode.SlowWalk => SlowWalkMsPerGrid,
+        LabMoveMode.Walk => WalkMsPerGrid,
+        LabMoveMode.Sprint => SprintMsPerGrid,
+        _ => WalkMsPerGrid
+    };
+
+    public int GetDefaultNetOffsetMs(LabMoveMode mode) => mode switch
+    {
+        LabMoveMode.SlowWalk => SlowWalkNetOffsetMs,
+        LabMoveMode.Walk => WalkNetOffsetMs,
+        LabMoveMode.Sprint => SprintNetOffsetMs,
+        _ => WalkNetOffsetMs
+    };
+
+    public int ComputeDurationMs(double grids, LabMoveMode mode, int? netOffsetMsOverride = null)
     {
         if (!double.IsFinite(grids) || grids <= 0)
             return 0;
-        int perGrid = sprint ? SprintMsPerGrid : WalkMsPerGrid;
-        return StartupInertiaMs + (int)Math.Round(grids * perGrid, MidpointRounding.AwayFromZero);
+
+        int perGrid = GetMsPerGrid(mode);
+        int rawOffset = netOffsetMsOverride ?? GetDefaultNetOffsetMs(mode);
+        // Scale negative brake-coast deduction smoothly for sub-2-grid micro-steps so tiny moves never collapse to 0.
+        double effectiveOffset = rawOffset < 0
+            ? rawOffset * Math.Min(1.0, grids / 2.0)
+            : rawOffset;
+
+        int total = (int)Math.Round(grids * perGrid + effectiveOffset, MidpointRounding.AwayFromZero);
+        return Math.Max(60, total);
     }
 }
 
 /// <summary>
 /// Calibrated grid movement controller for VisionLab live movement testing and L2 navigation.
-/// Activates the game window and holds W/S/A/D (plus LShift throughout the run when sprinting,
-/// since Petit Planet uses hold-to-sprint rather than tap-to-toggle) for StartupInertiaMs + grids * MsPerGrid
+/// Activates the game window and holds W/S/A/D (plus LCTRL for SlowWalk or LSHIFT for Sprint throughout the run)
 /// with F12/foreground/cancellation guards.
 /// </summary>
 public sealed class GridMovementController
 {
     private const string SprintHoldKey = "LSHIFT";
+    private const string SlowWalkHoldKey = "LCTRL";
+
     private readonly GameProcessDetector _processDetector;
     private readonly InputOwner _inputOwner;
     private readonly ILogger _logger;
@@ -58,7 +92,8 @@ public sealed class GridMovementController
     public string ExecuteMove(
         LabMoveDirection direction,
         double grids,
-        bool sprint,
+        LabMoveMode mode,
+        int? netOffsetMsOverride,
         Action<string>? onProgress,
         CancellationToken ct)
     {
@@ -72,7 +107,8 @@ public sealed class GridMovementController
 
         string dirLabel = DirectionLabel(direction);
         string key = KeyFor(direction);
-        string modeLabel = sprint ? "疾跑(长按Shift)" : "步行";
+        string modeLabel = ModeLabel(mode);
+        string? modifierKey = ModifierKeyFor(mode);
 
         onProgress?.Invoke("正在激活游戏窗口...");
         if (!_processDetector.IsGameForeground())
@@ -94,23 +130,23 @@ public sealed class GridMovementController
         if (!_processDetector.IsGameForeground())
             return "无法将《星布谷地》切换至前台，已取消移动测试。";
 
-        int targetMs = _calibration.ComputeDurationMs(clampedGrids, sprint);
+        int targetMs = _calibration.ComputeDurationMs(clampedGrids, mode, netOffsetMsOverride);
         onProgress?.Invoke($"移动中：{dirLabel}({key}) {modeLabel} {clampedGrids:0.##} 格（目标 {targetMs}ms，按 F12 急停）");
         _logger.LogInformation(
-            "[GridMove] 开始移动测试: dir={Dir}({Key}), mode={Mode}, grids={Grids:0.##}, targetMs={TargetMs}",
-            dirLabel, key, modeLabel, clampedGrids, targetMs);
+            "[GridMove] 开始移动测试: dir={Dir}({Key}), mode={Mode}, grids={Grids:0.##}, offset={OffsetMs}ms, targetMs={TargetMs}",
+            dirLabel, key, modeLabel, clampedGrids, netOffsetMsOverride ?? _calibration.GetDefaultNetOffsetMs(mode), targetMs);
 
-        bool shiftHeld = false;
+        bool modHeld = false;
         bool dirHeld = false;
         var sw = Stopwatch.StartNew();
         string? abortReason = null;
         try
         {
-            if (sprint)
+            if (modifierKey is not null)
             {
-                if (!AutomationInputHelper.TryKeyDown(_processDetector, _inputOwner, SprintHoldKey))
-                    return "游戏不在前台，未能按下疾跑键 (Left Shift)。";
-                shiftHeld = true;
+                if (!AutomationInputHelper.TryKeyDown(_processDetector, _inputOwner, modifierKey))
+                    return $"游戏不在前台，未能按下修饰键 ({modifierKey})。";
+                modHeld = true;
             }
 
             if (!AutomationInputHelper.TryKeyDown(_processDetector, _inputOwner, key))
@@ -149,8 +185,8 @@ public sealed class GridMovementController
         {
             if (dirHeld)
                 AutomationInputHelper.KeyUpSafe(_inputOwner, key);
-            if (shiftHeld)
-                AutomationInputHelper.KeyUpSafe(_inputOwner, SprintHoldKey);
+            if (modHeld && modifierKey is not null)
+                AutomationInputHelper.KeyUpSafe(_inputOwner, modifierKey);
         }
 
         long elapsedMs = sw.ElapsedMilliseconds;
@@ -182,5 +218,20 @@ public sealed class GridMovementController
         LabMoveDirection.Left => "向左",
         LabMoveDirection.Right => "向右",
         _ => "向前"
+    };
+
+    public static string ModeLabel(LabMoveMode mode) => mode switch
+    {
+        LabMoveMode.SlowWalk => "慢走(Ctrl)",
+        LabMoveMode.Walk => "步行",
+        LabMoveMode.Sprint => "疾跑(Shift)",
+        _ => "步行"
+    };
+
+    private static string? ModifierKeyFor(LabMoveMode mode) => mode switch
+    {
+        LabMoveMode.SlowWalk => SlowWalkHoldKey,
+        LabMoveMode.Sprint => SprintHoldKey,
+        _ => null
     };
 }

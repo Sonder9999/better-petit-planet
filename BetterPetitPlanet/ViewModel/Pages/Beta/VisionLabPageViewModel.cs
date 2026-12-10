@@ -53,22 +53,34 @@ public partial class VisionLabPageViewModel : ObservableObject
     [ObservableProperty] private VisionPreviewSnapshot _preview;
 
     [ObservableProperty] private double _moveGridCount = 5.0;
-    [ObservableProperty] private bool _moveUseSprint;
+    [ObservableProperty] private int _selectedMoveModeIndex = 1; // 0=慢走(Ctrl), 1=步行, 2=疾跑(Shift)
+    [ObservableProperty] private double _moveNetOffsetMs = 80.0;
     [ObservableProperty] private bool _isMovementTestRunning;
     [ObservableProperty] private string _movementTestStatusText;
 
     public string RegressionSummaryText => _service.RegressionSummaryText;
     public string AvgFrameLatencyText => _service.AvgFrameLatencyText;
 
+    public LabMoveMode SelectedMoveMode => SelectedMoveModeIndex switch
+    {
+        0 => LabMoveMode.SlowWalk,
+        2 => LabMoveMode.Sprint,
+        _ => LabMoveMode.Walk
+    };
+
     public string EstimatedMoveDurationText
     {
         get
         {
+            var cal = GameTask.Common.StepCalibrationProfile.Default;
+            var mode = SelectedMoveMode;
             double grids = double.IsFinite(MoveGridCount) ? Math.Clamp(MoveGridCount, 0.25, 50.0) : 5.0;
-            int perGrid = MoveUseSprint ? 144 : 206;
-            int totalMs = 130 + (int)Math.Round(grids * perGrid, MidpointRounding.AwayFromZero);
-            string mode = MoveUseSprint ? "疾跑" : "步行";
-            return $"{mode} {perGrid}ms/格 + 130ms惯性 ≈ {totalMs}ms";
+            int offset = double.IsFinite(MoveNetOffsetMs) ? (int)Math.Round(Math.Clamp(MoveNetOffsetMs, -500, 500)) : cal.GetDefaultNetOffsetMs(mode);
+            int perGrid = cal.GetMsPerGrid(mode);
+            int totalMs = cal.ComputeDurationMs(grids, mode, offset);
+            string modeName = GameTask.Common.GridMovementController.ModeLabel(mode);
+            string sign = offset >= 0 ? "+" : "";
+            return $"{modeName} {perGrid}ms/格 ({sign}{offset}ms偏移) ≈ {totalMs}ms";
         }
     }
 
@@ -121,7 +133,13 @@ public partial class VisionLabPageViewModel : ObservableObject
     partial void OnShowRoiOverlayChanged(bool value) => _service.ShowRoiOverlay = value;
     partial void OnAutoSaveAnomalySnapshotsChanged(bool value) => _service.AutoSaveAnomalySnapshots = value;
     partial void OnMoveGridCountChanged(double value) => OnPropertyChanged(nameof(EstimatedMoveDurationText));
-    partial void OnMoveUseSprintChanged(bool value) => OnPropertyChanged(nameof(EstimatedMoveDurationText));
+    partial void OnMoveNetOffsetMsChanged(double value) => OnPropertyChanged(nameof(EstimatedMoveDurationText));
+    partial void OnSelectedMoveModeIndexChanged(int value)
+    {
+        MoveNetOffsetMs = GameTask.Common.StepCalibrationProfile.Default.GetDefaultNetOffsetMs(SelectedMoveMode);
+        OnPropertyChanged(nameof(SelectedMoveMode));
+        OnPropertyChanged(nameof(EstimatedMoveDurationText));
+    }
 
     [RelayCommand]
     private async Task StartLivePreviewAsync()
@@ -172,7 +190,10 @@ public partial class VisionLabPageViewModel : ObservableObject
     private async Task RunMoveAsync(LabMoveDirection direction)
     {
         double grids = double.IsFinite(MoveGridCount) ? Math.Clamp(MoveGridCount, 0.25, 50.0) : 5.0;
-        string msg = await _service.RunMovementTestAsync(direction, grids, MoveUseSprint);
+        int offset = double.IsFinite(MoveNetOffsetMs)
+            ? (int)Math.Round(Math.Clamp(MoveNetOffsetMs, -500, 500))
+            : GameTask.Common.StepCalibrationProfile.Default.GetDefaultNetOffsetMs(SelectedMoveMode);
+        string msg = await _service.RunMovementTestAsync(direction, grids, SelectedMoveMode, offset);
         MovementTestStatusText = msg;
         RefreshFromService();
     }

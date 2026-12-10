@@ -211,6 +211,13 @@ public enum LabMoveDirection
     Right
 }
 
+public enum LabMoveMode
+{
+    SlowWalk,
+    Walk,
+    Sprint
+}
+
 public interface IVisionLabService : IBetaModuleService, IVisionPreviewProvider
 {
     IReadOnlyList<LabModuleToggleItem> GetModules();
@@ -223,6 +230,6 @@ public interface IVisionLabService : IBetaModuleService, IVisionPreviewProvider
     Task Completion { get; }
     void RequestStop(long deadlineMs);
     Task<string> LoadTestVideoAsync(CancellationToken cancellationToken = default);
-    Task<string> RunMovementTestAsync(LabMoveDirection direction, double grids, bool sprint, CancellationToken cancellationToken = default);
+    Task<string> RunMovementTestAsync(LabMoveDirection direction, double grids, LabMoveMode mode, int? netOffsetMsOverride = null, CancellationToken cancellationToken = default);
     void CancelMovementTest();
 }

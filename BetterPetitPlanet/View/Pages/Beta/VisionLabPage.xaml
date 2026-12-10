@@ -130,22 +130,48 @@
                                     <TextBlock FontSize="10.5"
                                                FontWeight="SemiBold"
                                                Foreground="{DynamicResource PetitAccentGreenBrush}"
-                                               Text="206 / 144ms" />
+                                               Text="686 / 201 / 144ms" />
                                 </Border>
                                 <TextBlock Style="{StaticResource PetitSectionTitleStyle}" Text="移动标定测试" />
                             </DockPanel>
 
                             <Grid Margin="0,2,0,8">
                                 <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
                                     <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
                                 </Grid.ColumnDefinitions>
                                 <TextBlock VerticalAlignment="Center"
+                                           Margin="0,0,10,0"
                                            FontSize="13"
                                            FontWeight="Medium"
-                                           Text="疾跑模式"
-                                           ToolTip="关闭为步行(206ms/格)，开启为疾跑(144ms/格)，移动期间全程长按 Left Shift" />
-                                <ui:ToggleSwitch Grid.Column="1" IsChecked="{Binding MoveUseSprint, Mode=TwoWay}" />
+                                           Text="移动模式"
+                                           ToolTip="慢走长按 Ctrl(686ms/格)、步行(201ms/格)、疾跑长按 Shift(144ms/格)" />
+                                <ComboBox Grid.Column="1"
+                                          SelectedIndex="{Binding SelectedMoveModeIndex, Mode=TwoWay}">
+                                    <ComboBoxItem Content="慢走 · Ctrl (686ms/格)" />
+                                    <ComboBoxItem Content="步行 (201ms/格)" />
+                                    <ComboBoxItem Content="疾跑 · Shift (144ms/格)" />
+                                </ComboBox>
+                            </Grid>
+
+                            <Grid Margin="0,0,0,6">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock VerticalAlignment="Center"
+                                           Margin="0,0,10,0"
+                                           FontSize="13"
+                                           FontWeight="Medium"
+                                           Text="净偏移(ms)"
+                                           ToolTip="起步惯性减去松键滑行；疾跑默认 -160ms，步行默认 +80ms，慢走默认 +40ms" />
+                                <ui:NumberBox Grid.Column="1"
+                                              Value="{Binding MoveNetOffsetMs, Mode=TwoWay}"
+                                              Minimum="-500"
+                                              Maximum="500"
+                                              SmallChange="10"
+                                              LargeChange="50"
+                                              MaxDecimalPlaces="0" />
                             </Grid>
 
                             <Grid Margin="0,0,0,6">
