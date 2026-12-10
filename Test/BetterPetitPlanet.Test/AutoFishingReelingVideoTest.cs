@@ -391,6 +391,105 @@ public sealed class AutoFishingReelingVideoTest(ITestOutputHelper output)
         Assert.Equal(FishingAssistStage.Cancelling, engine5.Stage);
     }
 
+    [Fact]
+    public void ReelAssistEngine_ChatOrHiddenHud_NeverEntersWaitingBiteOrClicksMouse()
+    {
+        var opts = new FishingControlOptions
+        {
+            AutoCastEnabled = true,
+            ShadowConfirmFrames = 1,
+            SolidLockConfirmMs = 40,
+            CastFlightGraceMs = 200,
+            WaitBiteTimeoutMs = 18000
+        };
+
+        var rodIdleObs = new FishingFrameObservation(
+            TimestampMs: 100,
+            FrameWidth: 1920,
+            FrameHeight: 1080,
+            CurrentTool: new CurrentToolResult(FishingToolType.FishingRod, 0.92, TabVisible: true, HasFishingActionUi: true),
+            ToolWheel: new ToolWheelResult(),
+            Bite: new BiteResult(),
+            Tension: new TensionResult());
+
+        var chatHiddenHudObs = rodIdleObs with
+        {
+            CurrentTool = new CurrentToolResult(FishingToolType.Unknown, 0.0, TabVisible: false, HasFishingActionUi: false),
+            Tension = new TensionResult(TensionLevel.WhiteSafe, IsReelIconPresent: false, HasLineEvidence: false)
+        };
+
+        var bobberInWaterObs = rodIdleObs with
+        {
+            CurrentTool = new CurrentToolResult(FishingToolType.FishingRod, 0.96, TabVisible: false, HasFishingActionUi: true),
+            Tension = new TensionResult(TensionLevel.WhiteSafe, IsReelIconPresent: false, HasLineEvidence: false)
+        };
+
+        // 1. Holding FishingRod then opening chat (bottom-right HUD completely hidden):
+        //    must stay in Idle and emit ZERO mouse clicks even past 18s WaitBiteTimeoutMs.
+        var engine1 = new FishingReelAssistEngine(opts);
+        engine1.Step(rodIdleObs);
+        Assert.Equal(FishingAssistStage.Idle, engine1.Stage);
+
+        for (long t = 500; t <= 40000; t += 500)
+        {
+            var cmds = engine1.Step(chatHiddenHudObs with { TimestampMs = t });
+            Assert.Equal(FishingAssistStage.Idle, engine1.Stage);
+            Assert.Empty(cmds.OfType<FishingMouseClickCommand>());
+            Assert.Empty(cmds.OfType<FishingMouseButtonCommand>());
+        }
+
+        // 2. Manual cast (Tab hidden + FishingRod action UI visible):
+        //    enters WaitingBite for bite monitoring, but NEVER auto-clicks on 18s timeout.
+        var engine2 = new FishingReelAssistEngine(opts);
+        engine2.Step(rodIdleObs);
+        var enterManualWait = engine2.Step(bobberInWaterObs with { TimestampMs = 500 });
+        Assert.Equal(FishingAssistStage.WaitingBite, engine2.Stage);
+        Assert.Empty(enterManualWait.OfType<FishingMouseClickCommand>());
+
+        var afterTimeoutManual = engine2.Step(bobberInWaterObs with { TimestampMs = 25000 });
+        Assert.Equal(FishingAssistStage.WaitingBite, engine2.Stage);
+        Assert.Empty(afterTimeoutManual.OfType<FishingMouseClickCommand>());
+
+        // 3. Auto-cast followed by opening chat (HUD disappears for >= 2s):
+        //    exits WaitingBite cleanly to Idle with ZERO mouse clicks.
+        var centeredShadow = new ShadowResult(
+            ShadowType.SingleShadow,
+            new FishingPoint2f(960f, 500f),
+            Candidates: [new ShadowCandidate(ShadowType.SingleShadow, new FishingPoint2f(960f, 500f), 20_000, 350)]);
+        var solidObs = bobberInWaterObs with
+        {
+            AimRing = new AimRingResult(AimRingState.SolidLocked, 420, 0, new Rect(900, 460, 140, 90), new FishingPoint2f(0.50f, 0.47f))
+        };
+
+        var engine3 = new FishingReelAssistEngine(opts);
+        engine3.Step(rodIdleObs with { TimestampMs = 100, Shadow = centeredShadow });
+        Assert.Equal(FishingAssistStage.Aiming, engine3.Stage);
+        engine3.Step(solidObs with { TimestampMs = 200 });
+        engine3.Step(solidObs with { TimestampMs = 250 });
+        Assert.Equal(FishingAssistStage.Casting, engine3.Stage);
+        engine3.Step(bobberInWaterObs with { TimestampMs = 500 });
+        Assert.Equal(FishingAssistStage.WaitingBite, engine3.Stage);
+
+        engine3.Step(chatHiddenHudObs with { TimestampMs = 1000 });
+        Assert.Equal(FishingAssistStage.WaitingBite, engine3.Stage);
+        var abortCmds = engine3.Step(chatHiddenHudObs with { TimestampMs = 3100 });
+        Assert.Equal(FishingAssistStage.Idle, engine3.Stage);
+        Assert.Empty(abortCmds.OfType<FishingMouseClickCommand>());
+
+        // 4. Auto-cast where fishing HUD stays visible and no bite arrives for 18s:
+        //    still retracts with a single left click and enters Settling.
+        var engine4 = new FishingReelAssistEngine(opts);
+        engine4.Step(rodIdleObs with { TimestampMs = 100, Shadow = centeredShadow });
+        engine4.Step(solidObs with { TimestampMs = 200 });
+        engine4.Step(solidObs with { TimestampMs = 250 });
+        engine4.Step(bobberInWaterObs with { TimestampMs = 500 });
+        Assert.Equal(FishingAssistStage.WaitingBite, engine4.Stage);
+
+        var retractCmds = engine4.Step(bobberInWaterObs with { TimestampMs = 19000 });
+        Assert.Equal(FishingAssistStage.Settling, engine4.Stage);
+        Assert.Single(retractCmds.OfType<FishingMouseClickCommand>());
+    }
+
     [LocalAssetFact(TestAssetKeys.FishingAssetsRoot, TestAssetKeys.FishingLabVideosRoot)]
     [Trait("Category", "VideoReplay")]
     public void Video_RodAndToolWheelDetection_MatchesFishingRodAcrossVideos()

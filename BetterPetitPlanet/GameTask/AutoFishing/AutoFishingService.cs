@@ -540,11 +540,12 @@ public sealed class AutoFishingService : IAutoFishingService, IDisposable
                 if (engine.Stage != lastLoggedStage)
                 {
                     _logger.LogInformation(
-                        "[AutoFishing] 阶段切换: {From} -> {To} | Tool={Tool}(Tab={Tab}) Shadows={Shadows} AimRing={AimRing} ManualBusy={ManualBusy} Bite={Bite} Tension={Tension}",
+                        "[AutoFishing] 阶段切换: {From} -> {To} | Tool={Tool}(Tab={Tab},ActionUi={ActionUi}) Shadows={Shadows} AimRing={AimRing} ManualBusy={ManualBusy} Bite={Bite} Tension={Tension}",
                         lastLoggedStage,
                         engine.Stage,
                         obs.CurrentTool.Tool,
                         obs.CurrentTool.TabVisible,
+                        obs.CurrentTool.HasFishingActionUi,
                         obs.SafeShadow.SafeCandidates.Count,
                         obs.AimRing.State,
                         obs.IsManualInputBusy,
