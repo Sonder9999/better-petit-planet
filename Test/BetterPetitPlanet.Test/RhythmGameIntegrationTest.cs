@@ -81,6 +81,135 @@ public sealed class RhythmGameIntegrationTest(ITestOutputHelper output)
     }
 
     [Fact]
+    public void RhythmEngine_AppendsLateListenTailNoteDuringReplaying()
+    {
+        var engine = new RhythmEngine(new RhythmOptions { CompensationSeconds = 0.0, CooldownSeconds = 0.12 });
+        Assert.Empty(engine.Accept(new RhythmAudioCue(RhythmCueKind.T, 10.000, 0.80)));
+        Assert.Empty(engine.Accept(new RhythmAudioCue(RhythmCueKind.W, 10.500, 0.85)));
+
+        var plan = engine.Accept(new RhythmAudioCue(RhythmCueKind.L, 12.000, 0.78));
+        Assert.Single(plan);
+
+        // Tail note at 11.700s (inside [10.0, 12.0)) arrives after L switched phase to Replaying.
+        Assert.True(engine.TryAppendLateNote(new RhythmAudioCue(RhythmCueKind.D, 11.700, 0.75), out var lateKey));
+        Assert.NotNull(lateKey);
+        Assert.Equal(RhythmCueKind.D, lateKey!.Kind);
+        Assert.Equal(13.700, lateKey.DueSeconds, 3);
+        Assert.Equal(1.700, lateKey.OffsetSeconds, 3);
+
+        // Duplicate within cooldown must be rejected.
+        Assert.False(engine.TryAppendLateNote(new RhythmAudioCue(RhythmCueKind.D, 11.750, 0.80), out _));
+
+        // Note timestamp >= playerStart (12.0s) belongs to PLAY phase and must be rejected.
+        Assert.False(engine.TryAppendLateNote(new RhythmAudioCue(RhythmCueKind.A, 12.100, 0.90), out _));
+
+        var dueW = engine.DrainDue(12.510, out _, out bool completedW);
+        Assert.Single(dueW);
+        Assert.Equal(RhythmCueKind.W, dueW[0].Kind);
+        Assert.False(completedW);
+
+        var dueD = engine.DrainDue(13.710, out _, out bool completedD);
+        Assert.Single(dueD);
+        Assert.Equal(RhythmCueKind.D, dueD[0].Kind);
+        Assert.True(completedD);
+    }
+
+    [Fact]
+    public void FusionCoordinator_PreGatePrerollRecoversAnchorTWhenGateOpens()
+    {
+        var logs = new List<string>();
+        var coord = new RhythmFusionCoordinator(
+            new RhythmOptions { CompensationSeconds = 0.0 },
+            firstBeatRecoveryEnabled: true,
+            logSink: (lvl, evt, detail) => logs.Add($"{lvl}:{evt}:{detail}"));
+
+        // Gate is closed while T cue arrives at t=1.50s
+        coord.OnVisionFrame(new RhythmVisionFrame(new RhythmVisionState(false, "等待画面", 0.20), null), 1.40);
+        coord.Tick(1.40, isTargetForeground: true, isAudioFresh: true);
+        Assert.False(coord.OnAudioCue(new RhythmAudioCue(RhythmCueKind.T, 1.50, 0.88), 1.65));
+
+        // Gate opens at t=1.80s (within 1.2s pre-roll window) and enters Host turn
+        coord.OnVisionFrame(new RhythmVisionFrame(new RhythmVisionState(true, "节奏游戏", 0.95), null, RhythmTurnState.Unknown), 1.80);
+        coord.Tick(1.80, isTargetForeground: true, isAudioFresh: true);
+        coord.OnVisionFrame(new RhythmVisionFrame(new RhythmVisionState(true, "示范回合", 0.95), null, RhythmTurnState.Host, HostBannerScore: 0.90), 1.85);
+
+        Assert.Contains(logs, l => l.Contains("audio.preroll.anchor_T", StringComparison.Ordinal));
+        Assert.Contains(logs, l => l.Contains("turn.host.cached_audio_anchor", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void FusionCoordinator_AppendsLateListenNoteDuringPlayerTurn()
+    {
+        var logs = new List<string>();
+        var coord = new RhythmFusionCoordinator(
+            new RhythmOptions { CompensationSeconds = 0.0, CooldownSeconds = 0.12 },
+            firstBeatRecoveryEnabled: true,
+            logSink: (lvl, evt, detail) => logs.Add($"{lvl}:{evt}:{detail}"));
+
+        // Open gate and enter Host turn
+        coord.OnVisionFrame(new RhythmVisionFrame(new RhythmVisionState(true, "节奏游戏", 0.95), null, RhythmTurnState.Host, HostBannerScore: 0.92), 10.00);
+        coord.Tick(10.00, isTargetForeground: true, isAudioFresh: true);
+        coord.OnAudioCue(new RhythmAudioCue(RhythmCueKind.T, 10.00, 0.90), 10.10);
+        coord.OnAudioCue(new RhythmAudioCue(RhythmCueKind.W, 10.50, 0.85), 10.70);
+
+        // Switch to Player turn and schedule via audio L
+        coord.OnVisionFrame(new RhythmVisionFrame(new RhythmVisionState(true, "演奏回合", 0.95), null, RhythmTurnState.Player, PlayerYellowGreenRatio: 0.30), 12.00);
+        coord.OnAudioCue(new RhythmAudioCue(RhythmCueKind.L, 12.00, 0.88), 12.10);
+
+        // Late-resolved tail note from LISTEN bar (t=11.60s) arrives during Player turn at 12.25s
+        coord.OnAudioCue(new RhythmAudioCue(RhythmCueKind.D, 11.60, 0.78), 12.25);
+
+        Assert.Contains(logs, l => l.Contains("audio.note.late_appended", StringComparison.Ordinal));
+
+        var tickW = coord.Tick(12.51, isTargetForeground: true, isAudioFresh: true);
+        Assert.Single(tickW.DueKeys);
+        Assert.Equal(RhythmCueKind.W, tickW.DueKeys[0].Kind);
+
+        var tickD = coord.Tick(13.61, isTargetForeground: true, isAudioFresh: true);
+        Assert.Single(tickD.DueKeys);
+        Assert.Equal(RhythmCueKind.D, tickD.DueKeys[0].Kind);
+        Assert.True(tickD.RoundCompleted);
+    }
+
+    [Fact]
+    public async Task TemplateDetector_HpssRecoversWeakPercussiveNoteMaskedByHarmonicTone()
+    {
+        string audioDir = Path.Combine(ResolveAssetsDir(), "audio");
+        string profilePath = Path.Combine(audioDir, "profile.json");
+        var detector = await RhythmTemplateDetector.LoadAsync(profilePath);
+        var wWave = await RhythmWaveFile.ReadAsync(Path.Combine(audioDir, "W.wav"));
+
+        int sr = detector.SampleRate;
+        int totalSamples = sr * 3; // 3 seconds
+        var mix = new float[totalSamples];
+
+        // Strong sustained harmonic chord bed (330Hz + 440Hz + 660Hz)
+        for (int i = 0; i < totalSamples; i++)
+        {
+            double t = (double)i / sr;
+            mix[i] = (float)(0.25 * Math.Sin(2 * Math.PI * 330 * t)
+                           + 0.25 * Math.Sin(2 * Math.PI * 440 * t)
+                           + 0.20 * Math.Sin(2 * Math.PI * 660 * t));
+        }
+
+        // Embed W template at t = 1.0s at reduced amplitude so harmonic bed masks it
+        int insertAt = sr;
+        for (int i = 0; i < wWave.Samples.Length && insertAt + i < totalSamples; i++)
+        {
+            mix[insertAt + i] += 0.38f * wWave.Samples[i];
+        }
+
+        var detected = new List<RhythmAudioCue>();
+        for (int pos = 0; pos < totalSamples; pos += 220)
+        {
+            int len = Math.Min(220, totalSamples - pos);
+            detected.AddRange(detector.Push(mix.AsSpan(pos, len)));
+        }
+
+        Assert.Contains(detected, c => c.Kind == RhythmCueKind.W && Math.Abs(c.TimeSeconds - 1.0) < 0.08);
+    }
+
+    [Fact]
     public void VisionAnalyzer_PreviewTargetsHostGestureRoiInsteadOfWasdButtons()
     {
         string visionDir = Path.Combine(ResolveAssetsDir(), "vision");

@@ -20,7 +20,12 @@ public sealed class RhythmFusionCoordinator
     private readonly RhythmEngine _engine;
     private readonly Action<string, string, string>? _logSink;
     private readonly Queue<RhythmAudioCue> _recentCues = [];
+    private readonly Queue<RhythmAudioCue> _preGateCues = [];
     private readonly List<RhythmGestureReading> _recentGestures = [];
+
+    private const double PreGateBufferSeconds = 2.6;
+    private const double PreGateHostAnchorWindowSeconds = 1.2;
+    private const double PreGatePlayerAnchorWindowSeconds = 0.5;
 
     private RhythmVisionState _vision = new(false, "等待画面", 0);
     private RhythmTurnState _currentTurn = RhythmTurnState.Unknown;
@@ -66,8 +71,18 @@ public sealed class RhythmFusionCoordinator
     {
         lock (_sync)
         {
-            // Scene-first gate: ignore all audio cues until game window is foreground AND bottom rhythm buttons match.
-            if (!_gateOpen) return false;
+            // Scene-first gate: buffer recent cues privately while closed so a T/L cue right before
+            // entering the stage is not lost, without exposing or logging anything while gated.
+            if (!_gateOpen)
+            {
+                _preGateCues.Enqueue(cue);
+                while (_preGateCues.Count > 32 ||
+                       (_preGateCues.Count > 0 && detectedAtSeconds - _preGateCues.Peek().TimeSeconds > PreGateBufferSeconds))
+                {
+                    _preGateCues.Dequeue();
+                }
+                return false;
+            }
 
             double detectionLatency = detectedAtSeconds - cue.TimeSeconds;
             if (cue.TimeSeconds < _gateSince)
@@ -151,6 +166,16 @@ public sealed class RhythmFusionCoordinator
                 }
                 else
                 {
+                    // Allow late-resolved LISTEN-bar notes (e.g. from HPSS review or tail-beat latency)
+                    // to be dynamically appended to the active Replaying schedule.
+                    if (_engine.Status.Phase == RhythmRoundPhase.Replaying &&
+                        _engine.TryAppendLateNote(cue, out var latePlanned))
+                    {
+                        Log("Info", "audio.note.late_appended",
+                            $"kind={cue.Kind} t={cue.TimeSeconds:F3}s due={latePlanned!.DueSeconds:F3}s offset=+{latePlanned.OffsetSeconds:F3}s conf={cue.Confidence:F2} lat={detectionLatency * 1000:F0}ms");
+                        return false;
+                    }
+
                     Log("Debug", "audio.note.ignored_in_player", $"kind={cue.Kind} t={cue.TimeSeconds:F3}s");
                     return false;
                 }
@@ -320,7 +345,26 @@ public sealed class RhythmFusionCoordinator
             }
 
             if (allowed && !_gateOpen)
+            {
                 _gateSince = nowSeconds;
+                // Pre-roll replay: recover a T or L anchor that arrived just before the visual gate opened.
+                while (_preGateCues.Count > 0)
+                {
+                    var pre = _preGateCues.Dequeue();
+                    double age = nowSeconds - pre.TimeSeconds;
+                    if (age < -0.05) continue;
+                    if (pre.Kind == RhythmCueKind.T && age <= PreGateHostAnchorWindowSeconds)
+                    {
+                        _lastAudioT = pre;
+                        Log("Info", "audio.preroll.anchor_T", $"t={pre.TimeSeconds:F3}s age={age * 1000:F0}ms conf={pre.Confidence:F2}");
+                    }
+                    else if (pre.Kind == RhythmCueKind.L && age <= PreGatePlayerAnchorWindowSeconds)
+                    {
+                        _lastAudioL = pre;
+                        Log("Info", "audio.preroll.anchor_L", $"t={pre.TimeSeconds:F3}s age={age * 1000:F0}ms conf={pre.Confidence:F2}");
+                    }
+                }
+            }
 
             _gateOpen = allowed;
 
