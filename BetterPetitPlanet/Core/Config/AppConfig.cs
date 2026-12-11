@@ -53,8 +53,10 @@ public sealed class MapScannerConfig
     public double PhaseResponseMin { get; set; } = 0.55;
     public int GridCellPx { get; set; } = 24;
     public bool EnableChunkGridRectification { get; set; } = true;
-    /// <summary>是否在前端暴露游戏缓存地形融合与 PetitMaker v3 存档导出功能（默认关闭，修改 config.json 为 true 开启）。</summary>
+    /// <summary>是否在「大地图扫描/离线重拼」时同时联动融合游戏本地缓存（默认关闭；本地缓存导出与生态诊断已独立，无需开启此项）。</summary>
     public bool ExposeDevCacheFusion { get; set; } = false;
+    /// <summary>单独导出本地缓存为 PetitMaker v3 存档时，是否一并导出建筑占位与全岛占格标注。</summary>
+    public bool IncludeFootprintsInCacheExport { get; set; } = true;
 }
 
 public sealed class RhythmGameConfig

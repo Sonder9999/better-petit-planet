@@ -8,6 +8,7 @@ using System.Windows;
 using System.Windows.Media.Imaging;
 using BetterPetitPlanet.Core.Beta;
 using BetterPetitPlanet.GameTask.MapScanner;
+using BetterPetitPlanet.GameTask.MapScanner.Reconstruct;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 
@@ -33,6 +34,8 @@ public partial class MapScannerPageViewModel : ObservableObject
     [ObservableProperty] private int _postMoveSettleMs;
     [ObservableProperty] private int _targetZoomClicks;
     [ObservableProperty] private bool _enableChunkGridRectification;
+    [ObservableProperty] private bool _includeFootprintsInCacheExport = true;
+    [ObservableProperty] private bool _useGameCacheDuringScan;
 
     [ObservableProperty] private bool _isRunning;
     [ObservableProperty] private string _statusMessage = string.Empty;
@@ -46,9 +49,9 @@ public partial class MapScannerPageViewModel : ObservableObject
     [ObservableProperty] private string _outputSummaryText = "暂无产物";
     [ObservableProperty] private string _elapsedText = "0.0 s";
 
-    [ObservableProperty] private string _selectedPreviewKind = "square";
+    [ObservableProperty] private string _selectedPreviewKind = "diagnostics";
     [ObservableProperty] private BitmapImage? _previewImage;
-    [ObservableProperty] private string _previewCaption = "启动实时扫描或离线重拼后，此处显示当前采集画面与拼接产物";
+    [ObservableProperty] private string _previewCaption = "点击「读取缓存并诊断」或启动扫描后显示预览";
     [ObservableProperty] private IReadOnlyList<string> _recentLogs = [];
 
     [ObservableProperty] private string? _stitchedImagePath;
@@ -56,21 +59,58 @@ public partial class MapScannerPageViewModel : ObservableObject
     [ObservableProperty] private string? _terrainPreviewPath;
     [ObservableProperty] private string? _gridComparisonPath;
     [ObservableProperty] private string? _petitMakerSavePath;
+    [ObservableProperty] private string? _diagnosticsPreviewPath;
+    [ObservableProperty] private string? _diagnosticsReportPath;
+    [ObservableProperty] private IslandDiagnosticsReport? _diagnosticsReport;
 
     public string RunningBadgeText => IsRunning ? StageText : "已就绪";
     public bool CanStart => !IsRunning;
     public bool CanStop => IsRunning;
     public bool IsDevTerrainExportEnabled => _service.IsDevTerrainExportEnabled;
-    public string ChunkGridOptionTitle => IsDevTerrainExportEnabled ? "16×16 区块网格矫正与导出" : "16×16 区块正方形矫正";
-    public string ChunkGridOptionDescription => IsDevTerrainExportEnabled
-        ? "生成正方形矫正图与 PetitMaker v3 存档"
+    public string ChunkGridOptionTitle => UseGameCacheDuringScan ? "16×16 区块网格矫正与联动融合" : "16×16 区块正方形矫正";
+    public string ChunkGridOptionDescription => UseGameCacheDuringScan
+        ? "生成正方形矫正图并联动融合本地缓存导出 PetitMaker v3"
         : "按 16×16 区域负荷网格将拼接图矫正为标准正方形";
     public bool HasPreviewImage => PreviewImage is not null;
     public bool HasStitchedOutput => !string.IsNullOrEmpty(StitchedImagePath) && File.Exists(StitchedImagePath);
     public bool HasSquareOutput => !string.IsNullOrEmpty(SquareStitchedPath) && File.Exists(SquareStitchedPath);
-    public bool HasTerrainOutput => IsDevTerrainExportEnabled && !string.IsNullOrEmpty(TerrainPreviewPath) && File.Exists(TerrainPreviewPath);
+    public bool HasDiagnosticsOutput => !string.IsNullOrEmpty(DiagnosticsPreviewPath) && File.Exists(DiagnosticsPreviewPath);
+    public bool HasTerrainOutput => !string.IsNullOrEmpty(TerrainPreviewPath) && File.Exists(TerrainPreviewPath);
     public bool HasComparisonOutput => IsDevTerrainExportEnabled && !string.IsNullOrEmpty(GridComparisonPath) && File.Exists(GridComparisonPath);
-    public bool HasPetitMakerOutput => IsDevTerrainExportEnabled && !string.IsNullOrEmpty(PetitMakerSavePath) && File.Exists(PetitMakerSavePath);
+    public bool HasPetitMakerOutput => !string.IsNullOrEmpty(PetitMakerSavePath) && File.Exists(PetitMakerSavePath);
+    public bool HasDiagnosticsReport => DiagnosticsReport is not null;
+    public bool HasInvalidWaterBodies => DiagnosticsReport is { InvalidFishingBodies: > 0 };
+    public IReadOnlyList<WaterBodyDiagnostic> WaterBodyItems => DiagnosticsReport?.WaterBodies ?? [];
+    public IReadOnlyList<string> DiagnosticAlerts => DiagnosticsReport?.Alerts ?? [];
+
+    public string WaterHealthHeadline => DiagnosticsReport is { } d
+        ? $"{d.ValidFishingBodies} / {d.TotalWaterBodies} 正常"
+        : "--";
+    public string WaterHealthSubtext => DiagnosticsReport is { } d
+        ? (d.InvalidFishingBodies > 0 ? $"异常 {d.InvalidFishingBodies} 处无刷鱼点" : $"共 {d.TotalFishingSpawnCells} 格有效刷鱼点")
+        : "等待缓存诊断";
+    public string WaterTypeBreakdownText => DiagnosticsReport is { } d
+        ? $"平地 {d.GroundPondCount} · 瀑布 {d.WaterfallPoolCount} · 高地 {d.HighlandPondCount}"
+        : "--";
+    public string WaterTypeSubtext => DiagnosticsReport is { } d
+        ? $"有效刷鱼格数：{d.TotalFishingSpawnCells} 格 (Fishing.bin)"
+        : "区分 1层平地 / 瀑布下游 / 高地水域";
+    public string BugFarmHeadline => DiagnosticsReport is { } d
+        ? $"{d.BugHabitat.PlantArrayCells} 格"
+        : "--";
+    public string BugFarmSubtext => DiagnosticsReport is { } d
+        ? $"树花阵 {d.BugHabitat.PlantArrayZoneCount} 片 ({d.BugHabitat.PlantArrayChunks}) · 空地 {d.BugHabitat.OpenGrassPercent:F1}%"
+        : "基于 Navmesh flag=16 与 OpenArea";
+    public string BuildingAndTemplateHeadline => DiagnosticsReport is { } d
+        ? $"{d.Buildings.Count} 栋建筑"
+        : "--";
+    public string BuildingAndTemplateSubtext => DiagnosticsReport is { } d
+        ? $"{d.MapKeyPrefix} · {(d.IsHexiaAligned ? "原生 Hexia 模板" : "自定义模板")}"
+        : "自动识别建筑空洞与岛屿模板";
+    public string BugHabitatDetailText => DiagnosticsReport is { } d
+        ? $"{d.BugHabitat.Advice}（河岸带 {d.BugHabitat.RiverBankCells} 格 · 沙滩 {d.BugHabitat.BeachCells} 格 · 赶海区 {d.BugHabitat.SeaCatchingCells} 格 · 围栏/障碍 {d.BugHabitat.ObstacleFenceCells} 格）"
+        : string.Empty;
+    public string BugHabitatSourceNote => DiagnosticsReport?.BugHabitat.DataSourceNote ?? string.Empty;
 
     public MapScannerPageViewModel(IMapScannerService service)
     {
@@ -82,6 +122,8 @@ public partial class MapScannerPageViewModel : ObservableObject
         _postMoveSettleMs = service.PostMoveSettleMs;
         _targetZoomClicks = service.TargetZoomClicks;
         _enableChunkGridRectification = service.EnableChunkGridRectification;
+        _includeFootprintsInCacheExport = service.IncludeFootprintsInCacheExport;
+        _useGameCacheDuringScan = service.UseGameCacheDuringScan;
         _suppressPresetSync = false;
 
         RefreshDetectedWindowResolution();
@@ -152,6 +194,15 @@ public partial class MapScannerPageViewModel : ObservableObject
 
     partial void OnTargetZoomClicksChanged(int value) => _service.TargetZoomClicks = value;
     partial void OnEnableChunkGridRectificationChanged(bool value) => _service.EnableChunkGridRectification = value;
+    partial void OnIncludeFootprintsInCacheExportChanged(bool value) => _service.IncludeFootprintsInCacheExport = value;
+    partial void OnUseGameCacheDuringScanChanged(bool value)
+    {
+        _service.UseGameCacheDuringScan = value;
+        OnPropertyChanged(nameof(IsDevTerrainExportEnabled));
+        OnPropertyChanged(nameof(ChunkGridOptionTitle));
+        OnPropertyChanged(nameof(ChunkGridOptionDescription));
+        OnPropertyChanged(nameof(HasComparisonOutput));
+    }
 
     private void MarkCustomPresetIfManual()
     {
@@ -193,6 +244,24 @@ public partial class MapScannerPageViewModel : ObservableObject
     partial void OnTerrainPreviewPathChanged(string? value) => OnPropertyChanged(nameof(HasTerrainOutput));
     partial void OnGridComparisonPathChanged(string? value) => OnPropertyChanged(nameof(HasComparisonOutput));
     partial void OnPetitMakerSavePathChanged(string? value) => OnPropertyChanged(nameof(HasPetitMakerOutput));
+    partial void OnDiagnosticsPreviewPathChanged(string? value) => OnPropertyChanged(nameof(HasDiagnosticsOutput));
+    partial void OnDiagnosticsReportChanged(IslandDiagnosticsReport? value)
+    {
+        OnPropertyChanged(nameof(HasDiagnosticsReport));
+        OnPropertyChanged(nameof(HasInvalidWaterBodies));
+        OnPropertyChanged(nameof(WaterBodyItems));
+        OnPropertyChanged(nameof(DiagnosticAlerts));
+        OnPropertyChanged(nameof(WaterHealthHeadline));
+        OnPropertyChanged(nameof(WaterHealthSubtext));
+        OnPropertyChanged(nameof(WaterTypeBreakdownText));
+        OnPropertyChanged(nameof(WaterTypeSubtext));
+        OnPropertyChanged(nameof(BugFarmHeadline));
+        OnPropertyChanged(nameof(BugFarmSubtext));
+        OnPropertyChanged(nameof(BuildingAndTemplateHeadline));
+        OnPropertyChanged(nameof(BuildingAndTemplateSubtext));
+        OnPropertyChanged(nameof(BugHabitatDetailText));
+        OnPropertyChanged(nameof(BugHabitatSourceNote));
+    }
 
     private void OnServiceStateChanged(object? sender, EventArgs e)
     {
@@ -261,6 +330,9 @@ public partial class MapScannerPageViewModel : ObservableObject
         TerrainPreviewPath = snap.TerrainPreviewPath;
         GridComparisonPath = snap.GridComparisonPath;
         PetitMakerSavePath = snap.PetitMakerSavePath;
+        DiagnosticsPreviewPath = snap.DiagnosticsPreviewPath;
+        DiagnosticsReportPath = snap.DiagnosticsReportPath;
+        DiagnosticsReport = snap.DiagnosticsReport;
 
         if (snap.IsRunning && snap.LivePreviewPng is { Length: > 0 })
         {
@@ -279,10 +351,12 @@ public partial class MapScannerPageViewModel : ObservableObject
     {
         string? targetPath = SelectedPreviewKind switch
         {
+            "diagnostics" when HasDiagnosticsOutput => DiagnosticsPreviewPath,
             "square" when HasSquareOutput => SquareStitchedPath,
             "stitched" when HasStitchedOutput => StitchedImagePath,
             "terrain" when HasTerrainOutput => TerrainPreviewPath,
             "comparison" when HasComparisonOutput => GridComparisonPath,
+            _ when HasDiagnosticsOutput => DiagnosticsPreviewPath,
             _ when HasSquareOutput => SquareStitchedPath,
             _ when HasStitchedOutput => StitchedImagePath,
             _ when HasTerrainOutput => TerrainPreviewPath,
@@ -294,6 +368,7 @@ public partial class MapScannerPageViewModel : ObservableObject
             PreviewImage = DecodeBitmapFromFile(targetPath);
             PreviewCaption = SelectedPreviewKind switch
             {
+                "diagnostics" when HasDiagnosticsOutput => $"本地缓存水域刷鱼点与捕虫生态诊断图 ({Path.GetFileName(targetPath)})",
                 "square" when HasSquareOutput => $"16×16 正方形区块矫正全图 ({Path.GetFileName(targetPath)})",
                 "terrain" => $"2.5D 高程与地形分类预览 ({Path.GetFileName(targetPath)})",
                 "comparison" => $"16×16 正方形区块矫正对比图 ({Path.GetFileName(targetPath)})",
@@ -332,6 +407,39 @@ public partial class MapScannerPageViewModel : ObservableObject
             return bmp;
         }
         catch { return null; }
+    }
+
+    [RelayCommand]
+    private async Task ExportGameCacheAsync()
+    {
+        SelectedPreviewKind = "diagnostics";
+        StatusMessage = await _service.ExportFromGameCacheAsync();
+        ApplySnapshot(_service.CurrentSnapshot);
+    }
+
+    [RelayCommand]
+    private async Task SaveGameCacheJsonAsAsync()
+    {
+        string defaultName = DiagnosticsReport is { } d
+            ? $"petitmaker_{d.MapKeyPrefix}_{(d.IsHexiaAligned ? "hexia" : "custom")}.json"
+            : $"petitmaker_cache_{DateTime.Now:yyyyMMdd_HHmmss}.json";
+
+        using var dialog = new System.Windows.Forms.SaveFileDialog
+        {
+            Title = "导出 PetitMaker v3 JSON 存档",
+            Filter = "PetitMaker JSON (*.json)|*.json|所有文件 (*.*)|*.*",
+            FileName = defaultName,
+            InitialDirectory = Directory.Exists(_service.OutputDirectoryPath)
+                ? _service.OutputDirectoryPath
+                : AppContext.BaseDirectory,
+        };
+
+        if (dialog.ShowDialog() != System.Windows.Forms.DialogResult.OK || string.IsNullOrWhiteSpace(dialog.FileName))
+            return;
+
+        SelectedPreviewKind = "diagnostics";
+        StatusMessage = await _service.ExportFromGameCacheAsync(customJsonOutputPath: dialog.FileName);
+        ApplySnapshot(_service.CurrentSnapshot);
     }
 
     [RelayCommand]
@@ -384,8 +492,10 @@ public partial class MapScannerPageViewModel : ObservableObject
     [RelayCommand]
     private void OpenStitchedImage()
     {
-        if (HasSquareOutput) OpenShellPath(SquareStitchedPath!, createIfDir: false);
+        if (SelectedPreviewKind == "diagnostics" && HasDiagnosticsOutput) OpenShellPath(DiagnosticsPreviewPath!, createIfDir: false);
+        else if (HasSquareOutput) OpenShellPath(SquareStitchedPath!, createIfDir: false);
         else if (HasStitchedOutput) OpenShellPath(StitchedImagePath!, createIfDir: false);
+        else if (HasDiagnosticsOutput) OpenShellPath(DiagnosticsPreviewPath!, createIfDir: false);
     }
 
     [RelayCommand]

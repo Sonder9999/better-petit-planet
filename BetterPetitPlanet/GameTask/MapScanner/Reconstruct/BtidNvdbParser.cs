@@ -7,21 +7,47 @@ using OpenCvSharp;
 
 namespace BetterPetitPlanet.GameTask.MapScanner.Reconstruct;
 
+/// <summary>
+/// Canonical chunk-aligned island grid covering 13x12 chunks (208x192 cells, gx=[320..527], gz=[128..319]).
+/// Matches official PetitMaker Hexia/Taffeh chunkGrid (13 columns x 12 rows, origin (-15, -23)).
+/// </summary>
 public sealed record WorldGrid(
     int GxMin = 320,
     int GzMin = 128,
     int Width = 208,
-    int Height = 144,
+    int Height = 192,
     double MetersPerCell = 0.6,
     double OriginGx = 416.0,
     double OriginGz = 208.0)
 {
+    public int GxMaxExclusive => GxMin + Width;
+    public int GzMaxExclusive => GzMin + Height;
+
+    /// <summary>Maps an integer BTID cell (gx, gz) to its (Col, Row) index.</summary>
     public (double Col, double Row) GridPosition(double gx, double gz) =>
         (gx - GxMin, GzMin + Height - 1 - gz);
+
+    /// <summary>
+    /// Maps a continuous world point (x, z) into continuous cell-edge coordinates where
+    /// integer BTID cell (c, r) spans [c, c + 1) in X and [r, r + 1) in Y.
+    /// </summary>
+    public (double ColEdge, double RowEdge) WorldToCellEdge(double x, double z) =>
+        (x / MetersPerCell + OriginGx - GxMin, GzMaxExclusive - (z / MetersPerCell + OriginGz));
 
     public (double Col, double Row) WorldPosition(double x, double z) =>
         GridPosition(x / MetersPerCell + OriginGx, z / MetersPerCell + OriginGz);
 }
+
+public sealed record BtidRegion(
+    ushort Id,
+    ushort Type,
+    short MinX,
+    short MinZ,
+    short MaxX,
+    short MaxZ,
+    float CenterX,
+    float CenterZ,
+    (short Gx, short Gz)[] Cells);
 
 public sealed record NavPolygon((float X, float Y, float Z)[] Vertices, ushort Flags);
 
@@ -29,11 +55,26 @@ public sealed record NavGrid(float[,] Height, ushort[,] Flags, float[,] Coverage
 
 /// <summary>
 /// Pure binary parser for Petit Planet BTID (BlockTerrainInfo) and NVDB (Navmesh) files,
-/// plus multi-sample navmesh height rasterization onto the 208x144 WorldGrid.
+/// plus cell-aligned multi-sample navmesh height/flag rasterization onto the 208x192 WorldGrid.
 /// </summary>
 public static class BtidNvdbParser
 {
     public static (short Gx, short Gz)[] ParseBtid(ReadOnlySpan<byte> data, MapKey? key = null)
+    {
+        var regions = ParseBtidRegions(data, key);
+        int total = 0;
+        foreach (var reg in regions) total += reg.Cells.Length;
+        var all = new (short Gx, short Gz)[total];
+        int dst = 0;
+        foreach (var reg in regions)
+        {
+            Array.Copy(reg.Cells, 0, all, dst, reg.Cells.Length);
+            dst += reg.Cells.Length;
+        }
+        return all;
+    }
+
+    public static List<BtidRegion> ParseBtidRegions(ReadOnlySpan<byte> data, MapKey? key = null)
     {
         if (data.Length < 24) throw new InvalidDataException("Truncated BTID header.");
         if (data[0] != (byte)'B' || data[1] != (byte)'T' || data[2] != (byte)'I' || data[3] != (byte)'D')
@@ -42,54 +83,76 @@ public static class BtidNvdbParser
         uint version = BinaryPrimitives.ReadUInt32LittleEndian(data[4..8]);
         uint scene = BinaryPrimitives.ReadUInt32LittleEndian(data[8..12]);
         uint mapId = BinaryPrimitives.ReadUInt32LittleEndian(data[12..16]);
-        uint regions = BinaryPrimitives.ReadUInt32LittleEndian(data[20..24]);
+        uint regionCount = BinaryPrimitives.ReadUInt32LittleEndian(data[20..24]);
 
         if (version != 2) throw new InvalidDataException($"Unsupported BTID version: {version}");
         if (key is not null && (scene != key.Scene || mapId != key.MapId))
             throw new InvalidDataException($"BTID belongs to {scene}_{mapId}, expected {key.Prefix}.");
 
         int offset = 24;
-        var cells = new List<(short, short)>();
-        for (int r = 0; r < regions; r++)
+        var regions = new List<BtidRegion>((int)regionCount);
+        for (int r = 0; r < regionCount; r++)
         {
             if (offset + 24 > data.Length) throw new InvalidDataException("Truncated BTID region header.");
+            ushort id = BinaryPrimitives.ReadUInt16LittleEndian(data[offset..(offset + 2)]);
+            ushort type = BinaryPrimitives.ReadUInt16LittleEndian(data[(offset + 2)..(offset + 4)]);
+            short minX = BinaryPrimitives.ReadInt16LittleEndian(data[(offset + 4)..(offset + 6)]);
+            short minZ = BinaryPrimitives.ReadInt16LittleEndian(data[(offset + 6)..(offset + 8)]);
+            short maxX = BinaryPrimitives.ReadInt16LittleEndian(data[(offset + 8)..(offset + 10)]);
+            short maxZ = BinaryPrimitives.ReadInt16LittleEndian(data[(offset + 10)..(offset + 12)]);
+            float cx = BinaryPrimitives.ReadSingleLittleEndian(data[(offset + 12)..(offset + 16)]);
+            float cz = BinaryPrimitives.ReadSingleLittleEndian(data[(offset + 16)..(offset + 20)]);
             uint count = BinaryPrimitives.ReadUInt32LittleEndian(data[(offset + 20)..(offset + 24)]);
             offset += 24;
+
             int byteLen = checked((int)count * 4);
             if (offset + byteLen > data.Length) throw new InvalidDataException("Truncated BTID region cells.");
 
+            var cells = new (short Gx, short Gz)[count];
             for (int i = 0; i < count; i++)
             {
                 short gx = BinaryPrimitives.ReadInt16LittleEndian(data[(offset + i * 4)..(offset + i * 4 + 2)]);
                 short gz = BinaryPrimitives.ReadInt16LittleEndian(data[(offset + i * 4 + 2)..(offset + i * 4 + 4)]);
-                cells.Add((gx, gz));
+                cells[i] = (gx, gz);
             }
             offset += byteLen;
+            regions.Add(new BtidRegion(id, type, minX, minZ, maxX, maxZ, cx, cz, cells));
         }
 
         if (offset != data.Length) throw new InvalidDataException("Unexpected trailing bytes after BTID regions.");
-        return [.. cells];
+        return regions;
     }
 
-    public static Dictionary<string, bool[,]> LoadBtidMasks(GameCacheSnapshot snapshot, MapKey key, WorldGrid grid)
+    public static Dictionary<string, bool[,]> LoadBtidMasks(GameCacheSnapshot snapshot, MapKey? key, WorldGrid grid)
     {
+        var effectiveKey = key ?? snapshot.MapKey;
         var masks = new Dictionary<string, bool[,]>(StringComparer.Ordinal);
-        foreach (var (name, path) in snapshot.LayerPaths)
+        foreach (string layerName in GameCacheSnapshotService.KnownLayers)
         {
-            byte[] bytes = File.ReadAllBytes(path);
-            var cells = ParseBtid(bytes, key);
             var mask = new bool[grid.Height, grid.Width];
-            foreach (var (gx, gz) in cells)
+            if (snapshot.LayerPaths.TryGetValue(layerName, out string? path) && File.Exists(path))
             {
-                var (cx, ry) = grid.GridPosition(gx, gz);
-                int ix = (int)Math.Round(cx);
-                int iy = (int)Math.Round(ry);
-                if ((uint)ix < (uint)grid.Width && (uint)iy < (uint)grid.Height)
-                    mask[iy, ix] = true;
+                byte[] bytes = File.ReadAllBytes(path);
+                var cells = ParseBtid(bytes, effectiveKey);
+                foreach (var (gx, gz) in cells)
+                {
+                    var (cx, ry) = grid.GridPosition(gx, gz);
+                    int ix = (int)Math.Round(cx);
+                    int iy = (int)Math.Round(ry);
+                    if ((uint)ix < (uint)grid.Width && (uint)iy < (uint)grid.Height)
+                        mask[iy, ix] = true;
+                }
             }
-            masks[name] = mask;
+            masks[layerName] = mask;
         }
         return masks;
+    }
+
+    public static (short Gx, short Gz)[] LoadBtidLayerCells(GameCacheSnapshot snapshot, string layerName, MapKey? key = null)
+    {
+        if (!snapshot.LayerPaths.TryGetValue(layerName, out string? path) || !File.Exists(path))
+            return [];
+        return ParseBtid(File.ReadAllBytes(path), key ?? snapshot.MapKey);
     }
 
     public static List<NavPolygon> ParseNvdb(ReadOnlySpan<byte> data, int surface = 0, MapKey? key = null)
@@ -200,10 +263,11 @@ public static class BtidNvdbParser
             for (int i = 0; i < n; i++)
             {
                 var (vx, vy, vz) = poly.Vertices[i];
-                var (cx, cy) = grid.WorldPosition(vx, vz);
-                xy[i] = (cx, cy);
-                int px = (int)Math.Round((cx + 0.5) * samples - 0.5);
-                int py = (int)Math.Round((cy + 0.5) * samples - 0.5);
+                var (ex, ey) = grid.WorldToCellEdge(vx, vz);
+                xy[i] = (ex, ey);
+                // Cell (c, r) covers [c, c+1) x [r, r+1) -> pixel [c*samples, (c+1)*samples)
+                int px = (int)Math.Round(ex * samples - 0.5);
+                int py = (int)Math.Round(ey * samples - 0.5);
                 pts[i] = new Point(px, py);
                 if (px < minPx) minPx = px;
                 if (py < minPy) minPy = py;
@@ -226,7 +290,6 @@ public static class BtidNvdbParser
             using var mask = new Mat(bottom - top, right - left, MatType.CV_8UC1, Scalar.All(0));
             Cv2.FillPoly(mask, [localPts], Scalar.All(1));
 
-            // Fit plane y = a*x + b*z + c
             bool hasPlane = TryFitPlane(xy, poly.Vertices, out double a, out double b, out double c);
             float avgY = (float)(sumY / n);
 
@@ -239,7 +302,7 @@ public static class BtidNvdbParser
                 {
                     byte* mRow = mPtr + dy * mStep;
                     int py = top + dy;
-                    double gy = (py + 0.5) / samples - 0.5;
+                    double gy = (py + 0.5) / samples;
                     for (int dx = 0; dx < mw; dx++)
                     {
                         if (mRow[dx] == 0) continue;
@@ -247,7 +310,7 @@ public static class BtidNvdbParser
                         float val;
                         if (hasPlane)
                         {
-                            double gx = (px + 0.5) / samples - 0.5;
+                            double gx = (px + 0.5) / samples;
                             val = (float)Math.Clamp(gx * a + gy * b + c, minY, maxY);
                         }
                         else

@@ -28,6 +28,8 @@ public interface IMapScannerService : IBetaModuleService
     int PostMoveSettleMs { get; set; }
     int TargetZoomClicks { get; set; }
     bool EnableChunkGridRectification { get; set; }
+    bool IncludeFootprintsInCacheExport { get; set; }
+    bool UseGameCacheDuringScan { get; set; }
     bool IsDevTerrainExportEnabled { get; }
     string OutputDirectoryPath { get; }
     string CapturesDirectoryPath { get; }
@@ -35,6 +37,7 @@ public interface IMapScannerService : IBetaModuleService
     Task Completion { get; }
     (int Width, int Height, string SuggestedPreset) DetectGameWindowResolution();
     Task<string> StitchDirectoryAsync(string capturesDirectory, CancellationToken cancellationToken = default);
+    Task<string> ExportFromGameCacheAsync(string? customJsonOutputPath = null, CancellationToken cancellationToken = default);
     void RequestStop(long deadlineMs);
 }
 
