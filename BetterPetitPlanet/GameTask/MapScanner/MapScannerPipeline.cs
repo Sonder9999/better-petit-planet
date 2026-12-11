@@ -507,6 +507,101 @@ public sealed partial class MapScannerPipeline
         }
     }
 
+    /// <summary>
+    /// Standalone read-only local game cache export and ecological diagnostics (water bodies,
+    /// Fishing.bin spawn validation, bug habitat analysis, building footprints, PetitMaker v3 JSON).
+    /// Completely independent of M-map live scanning and image stitching.
+    /// </summary>
+    public static Task<CacheExportReport> ExportFromGameCacheAsync(
+        string outputDir,
+        string snapshotDir,
+        string? gameExecutablePath = null,
+        bool includeFootprintsAndBuildings = true,
+        string? customJsonOutputPath = null,
+        Action<MapScannerProgressUpdate>? onProgress = null,
+        ILogger? logger = null,
+        CancellationToken cancellationToken = default)
+    {
+        return Task.Run(() =>
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            Directory.CreateDirectory(outputDir);
+
+            onProgress?.Invoke(new MapScannerProgressUpdate(
+                MapScannerStage.ModelingTerrain, 15, "正在只读拷贝本地 BTID/NVDB 游戏地形缓存..."));
+
+            var snapshot = GameCacheSnapshotService.SyncReadOnlySnapshot(
+                snapshotDir, gameExecutablePath, key: null, logger);
+            var grid = new WorldGrid();
+
+            onProgress?.Invoke(new MapScannerProgressUpdate(
+                MapScannerStage.ModelingTerrain, 40, $"已定位 {snapshot.MapKey.Prefix} (UID {snapshot.Uid})，正在解析地形与寻路网格..."));
+
+            var masks = BtidNvdbParser.LoadBtidMasks(snapshot, snapshot.MapKey, grid);
+            var polygons = BtidNvdbParser.ParseNvdb(File.ReadAllBytes(snapshot.NavmeshPath), surface: 0, key: snapshot.MapKey);
+            if (polygons.Count == 0)
+                throw new InvalidDataException($"Navmesh surface is empty: {snapshot.NavmeshPath}");
+
+            cancellationToken.ThrowIfCancellationRequested();
+            var nav = BtidNvdbParser.RasterizeNavmesh(polygons, grid);
+            var fused = GameCacheTerrainFuser.FuseToTerrainModel(snapshot, nav, masks, cellPx: 32, grid: grid);
+
+            onProgress?.Invoke(new MapScannerProgressUpdate(
+                MapScannerStage.ModelingTerrain, 70, "正在诊断水域刷鱼点、捕虫栖息区与建筑占位..."));
+
+            var diagnostics = IslandTerrainDiagnostics.Analyze(fused);
+
+            onProgress?.Invoke(new MapScannerProgressUpdate(
+                MapScannerStage.Exporting, 85, "正在渲染生态诊断图并导出 PetitMaker v3 JSON..."));
+
+            string diagImgPath = Path.Combine(outputDir, "cache_diagnostics_map.png");
+            string terrainPreviewPath = Path.Combine(outputDir, "cache_terrain_preview.png");
+            string diagJsonPath = Path.Combine(outputDir, "cache_diagnostics_report.json");
+            string pmSavePath = Path.Combine(outputDir, "cache_petitmaker_save.json");
+
+            using var diagMat = IslandTerrainDiagnostics.RenderDiagnosticsMap(fused, diagnostics, scale: 6);
+            if (!Cv2.ImWrite(diagImgPath, diagMat))
+                throw new IOException($"无法保存生态诊断图: {diagImgPath}");
+
+            using var terrainPreviewMat = MapTerrainModeler.RenderModelPreview(fused.Model, scale: 6, chunkSize: MapChunkGridDetector.ChunkSize);
+            if (!Cv2.ImWrite(terrainPreviewPath, terrainPreviewMat))
+                throw new IOException($"无法保存地形预览图: {terrainPreviewPath}");
+
+            string pmJson = PetitMakerCacheExporter.ExportJson(fused, diagnostics, includeFootprintsAndBuildings, indented: false);
+            File.WriteAllText(pmSavePath, pmJson);
+
+            string? savedCustomPath = null;
+            if (!string.IsNullOrWhiteSpace(customJsonOutputPath))
+            {
+                string? customDir = Path.GetDirectoryName(customJsonOutputPath);
+                if (!string.IsNullOrEmpty(customDir)) Directory.CreateDirectory(customDir);
+                File.WriteAllText(customJsonOutputPath, pmJson);
+                savedCustomPath = customJsonOutputPath;
+            }
+
+            File.WriteAllText(diagJsonPath, JsonConvert.SerializeObject(diagnostics, Formatting.Indented));
+
+            onProgress?.Invoke(new MapScannerProgressUpdate(
+                MapScannerStage.Completed, 100,
+                $"缓存诊断完成：{diagnostics.MapKeyPrefix} · 有效刷鱼水域 {diagnostics.ValidFishingBodies}/{diagnostics.TotalWaterBodies} · 捕虫阵 {diagnostics.BugHabitat.PlantArrayCells} 格",
+                PreviewMat: diagMat));
+
+            logger?.LogInformation(
+                "Standalone cache export completed: Map={Map}, UID={Uid}, Ponds={Valid}/{Total}, FishCells={Fish}, BugFarm={Bug}, Buildings={Bldg}",
+                diagnostics.MapKeyPrefix, diagnostics.Uid, diagnostics.ValidFishingBodies, diagnostics.TotalWaterBodies,
+                diagnostics.TotalFishingSpawnCells, diagnostics.BugHabitat.PlantArrayCells, diagnostics.Buildings.Count);
+
+            return new CacheExportReport(
+                Diagnostics: diagnostics,
+                OutputDirectory: outputDir,
+                DiagnosticsImagePath: diagImgPath,
+                DiagnosticsJsonPath: diagJsonPath,
+                TerrainPreviewPath: terrainPreviewPath,
+                PetitMakerSavePath: pmSavePath,
+                CustomSavedJsonPath: savedCustomPath);
+        }, cancellationToken);
+    }
+
     private TerrainModel? TryBuildGameCacheTerrainModel(
         int cellPx,
         Action<MapScannerProgressUpdate>? onProgress,
@@ -527,22 +622,21 @@ public sealed partial class MapScannerPipeline
                 "正在只读拷贝本地 BTID/NVDB 游戏地形缓存并融合重建...",
                 CapturedTiles: tileCount));
 
-            var key = new MapKey();
             var grid = new WorldGrid();
             var snapshot = GameCacheSnapshotService.SyncReadOnlySnapshot(
-                snapRoot, _options.GameExecutablePath, key, _logger);
-            var masks = BtidNvdbParser.LoadBtidMasks(snapshot, key, grid);
-            var polygons = BtidNvdbParser.ParseNvdb(File.ReadAllBytes(snapshot.NavmeshPath), surface: 0, key: key);
+                snapRoot, _options.GameExecutablePath, key: null, _logger);
+            var masks = BtidNvdbParser.LoadBtidMasks(snapshot, snapshot.MapKey, grid);
+            var polygons = BtidNvdbParser.ParseNvdb(File.ReadAllBytes(snapshot.NavmeshPath), surface: 0, key: snapshot.MapKey);
             if (polygons.Count == 0)
                 throw new InvalidDataException($"Navmesh surface is empty: {snapshot.NavmeshPath}");
 
             var nav = BtidNvdbParser.RasterizeNavmesh(polygons, grid);
-            var fused = GameCacheTerrainFuser.FuseToTerrainModel(snapshot, nav, masks, cellPx: cellPx);
+            var fused = GameCacheTerrainFuser.FuseToTerrainModel(snapshot, nav, masks, cellPx: cellPx, grid: grid);
 
-            notes.Add($"game_cache_fusion=btid_nvdb(uid={fused.Uid}, beach={fused.BeachCells}, fishing={fused.FishingCells}, cliff={fused.CliffCells}, farmland={fused.FarmlandCells})");
+            notes.Add($"game_cache_fusion=btid_nvdb(map={snapshot.MapKey.Prefix}, uid={fused.Uid}, beach={fused.BeachCells}, water={fused.InlandWaterCells}, fishing={fused.FishingCells}, cliff={fused.CliffCells}, farmland={fused.FarmlandCells})");
             _logger?.LogInformation(
-                "BTID/NVDB fusion succeeded: UID={Uid}, beach={Beach}, fishing={Fishing}, cliff={Cliff}, farmland={Farmland}",
-                fused.Uid, fused.BeachCells, fused.FishingCells, fused.CliffCells, fused.FarmlandCells);
+                "BTID/NVDB fusion succeeded: Map={Map}, UID={Uid}, beach={Beach}, water={Water}, fishing={Fishing}, cliff={Cliff}, farmland={Farmland}",
+                snapshot.MapKey.Prefix, fused.Uid, fused.BeachCells, fused.InlandWaterCells, fused.FishingCells, fused.CliffCells, fused.FarmlandCells);
             return fused.Model;
         }
         catch (Exception ex)

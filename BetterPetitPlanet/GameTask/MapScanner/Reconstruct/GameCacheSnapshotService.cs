@@ -9,7 +9,7 @@ using Microsoft.Extensions.Logging;
 
 namespace BetterPetitPlanet.GameTask.MapScanner.Reconstruct;
 
-public sealed record MapKey(int Scene = 2, int MapId = 10000031)
+public sealed record MapKey(int Scene = 2, int MapId = 10000030)
 {
     public string Prefix => $"{Scene}_{MapId}";
 }
@@ -18,20 +18,28 @@ public sealed record GameCacheSnapshot(
     string SnapshotRoot,
     string Uid,
     string NavmeshPath,
-    IReadOnlyDictionary<string, string> LayerPaths);
+    IReadOnlyDictionary<string, string> LayerPaths,
+    MapKey MapKey);
 
 /// <summary>
 /// Discovers the local Petit Planet BTID/NVDB terrain cache and copies an immutable
 /// read-only snapshot (FileShare.ReadWrite) into BetterPetitPlanet's private data folder.
+/// Supports auto-discovering any Scene-2 home island MapId (e.g. 2_10000030 / 2_10000031 / 2_10000041)
+/// and gracefully handles absent optional BTID layers (such as Farmland or SeaCatchingArea).
 /// Never modifies or locks any game files.
 /// </summary>
 public static partial class GameCacheSnapshotService
 {
-    public static readonly string[] RequiredLayers =
+    public static readonly string[] KnownLayers =
         ["Beach", "Cliff", "Farmland", "Fishing", "OpenArea", "RiverBank", "SeaCatchingArea"];
+
+    public static readonly string[] RequiredLayers = KnownLayers;
 
     [GeneratedRegex(@"^Uid_([0-9]+)$", RegexOptions.CultureInvariant)]
     private static partial Regex UidDirRegex();
+
+    [GeneratedRegex(@"^navmesh_([0-9]+)_([0-9]+)_[-0-9]+\.nav$", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase)]
+    private static partial Regex NavmeshFileRegex();
 
     public static GameCacheSnapshot SyncReadOnlySnapshot(
         string destinationRoot,
@@ -39,7 +47,6 @@ public static partial class GameCacheSnapshotService
         MapKey? key = null,
         ILogger? logger = null)
     {
-        key ??= new MapKey();
         var candidateRoots = CollectCandidateCacheRoots(gameExecutablePath);
         if (candidateRoots.Count == 0)
         {
@@ -56,11 +63,12 @@ public static partial class GameCacheSnapshotService
 
         if (discovered.Count == 0)
         {
+            string targetHint = key is not null ? key.Prefix : "自己星球 (Scene 2)";
             throw new FileNotFoundException(
-                $"在本地缓存中未找到完整的 {key.Prefix} 地形数据（BTID 7 层 + Navmesh）。请先进入自己星球加载地图后再试。");
+                $"在本地缓存中未找到有效的 {targetHint} 地形数据（Navmesh + BTID）。请先进入自己星球加载地图后再试。");
         }
 
-        // Pick the newest matching navmesh across all discovered UIDs/folders
+        // Pick the newest matching navmesh across all discovered UIDs/folders/mapIds
         var latest = discovered
             .OrderByDescending(item => File.GetLastWriteTimeUtc(item.NavmeshPath).Ticks)
             .First();
@@ -71,7 +79,7 @@ public static partial class GameCacheSnapshotService
             throw new InvalidOperationException($"快照目标目录不能与游戏缓存目录重叠: {destFull}");
 
         var inputPaths = new List<string> { latest.NavmeshPath };
-        inputPaths.AddRange(latest.LayerPaths.Values);
+        inputPaths.AddRange(latest.LayerPaths.OrderBy(kv => kv.Key, StringComparer.Ordinal).Select(kv => kv.Value));
 
         var relPaths = inputPaths.Select(p => Path.GetRelativePath(srcFull, p)).ToList();
         var beforeMeta = inputPaths.Select(p =>
@@ -85,8 +93,15 @@ public static partial class GameCacheSnapshotService
 
         if (Directory.Exists(publishedDir) && relPaths.All(r => File.Exists(Path.Combine(publishedDir, r))))
         {
-            logger?.LogInformation("Reusing existing read-only cache snapshot for UID {Uid}: {Dir}", latest.Uid, publishedDir);
-            return BuildSnapshotFromRoot(publishedDir, latest.Uid, Path.GetRelativePath(srcFull, latest.NavmeshPath), key);
+            logger?.LogInformation(
+                "Reusing existing read-only cache snapshot for UID {Uid} ({MapKey}): {Dir}",
+                latest.Uid, latest.MapKey.Prefix, publishedDir);
+            return BuildSnapshotFromRoot(
+                publishedDir,
+                latest.Uid,
+                Path.GetRelativePath(srcFull, latest.NavmeshPath),
+                latest.LayerPaths.Keys,
+                latest.MapKey);
         }
 
         Directory.CreateDirectory(destFull);
@@ -116,10 +131,15 @@ public static partial class GameCacheSnapshotService
             Directory.Move(stagingDir, publishedDir);
 
             logger?.LogInformation(
-                "Copied read-only BTID/NVDB snapshot for UID {Uid} ({Count} files) to {Dir}",
-                latest.Uid, inputPaths.Count, publishedDir);
+                "Copied read-only BTID/NVDB snapshot for UID {Uid} ({MapKey}, {Count} files) to {Dir}",
+                latest.Uid, latest.MapKey.Prefix, inputPaths.Count, publishedDir);
 
-            return BuildSnapshotFromRoot(publishedDir, latest.Uid, Path.GetRelativePath(srcFull, latest.NavmeshPath), key);
+            return BuildSnapshotFromRoot(
+                publishedDir,
+                latest.Uid,
+                Path.GetRelativePath(srcFull, latest.NavmeshPath),
+                latest.LayerPaths.Keys,
+                latest.MapKey);
         }
         finally
         {
@@ -189,7 +209,7 @@ public static partial class GameCacheSnapshotService
         catch { }
     }
 
-    private static IEnumerable<GameCacheSnapshot> EnumerateValidSets(string root, MapKey key)
+    private static IEnumerable<GameCacheSnapshot> EnumerateValidSets(string root, MapKey? filterKey)
     {
         string navRoot = Path.Combine(root, "Navmesh");
         string btidRoot = Path.Combine(root, "BlockTerrainInfo");
@@ -205,29 +225,49 @@ public static partial class GameCacheSnapshotService
             string layerDir = Path.Combine(btidRoot, dirName);
             if (!Directory.Exists(layerDir)) continue;
 
-            var layers = new Dictionary<string, string>(StringComparer.Ordinal);
-            bool allPresent = true;
-            foreach (string layer in RequiredLayers)
+            string navPattern = filterKey is not null ? $"navmesh_{filterKey.Prefix}_*.nav" : "navmesh_2_*.nav";
+            foreach (string nav in Directory.GetFiles(uidDir, navPattern))
             {
-                string path = Path.Combine(layerDir, $"{key.Prefix}_{layer}.bin");
-                if (!File.Exists(path)) { allPresent = false; break; }
-                layers[layer] = path;
-            }
-            if (!allPresent) continue;
+                var navMatch = NavmeshFileRegex().Match(Path.GetFileName(nav));
+                if (!navMatch.Success) continue;
+                int scene = int.Parse(navMatch.Groups[1].Value);
+                int mapId = int.Parse(navMatch.Groups[2].Value);
+                var key = new MapKey(scene, mapId);
+                if (filterKey is not null && (key.Scene != filterKey.Scene || key.MapId != filterKey.MapId))
+                    continue;
 
-            foreach (string nav in Directory.GetFiles(uidDir, $"navmesh_{key.Prefix}_*.nav"))
-            {
-                yield return new GameCacheSnapshot(root, uid, nav, layers);
+                var layers = new Dictionary<string, string>(StringComparer.Ordinal);
+                foreach (string layer in KnownLayers)
+                {
+                    string path = Path.Combine(layerDir, $"{key.Prefix}_{layer}.bin");
+                    if (File.Exists(path))
+                        layers[layer] = path;
+                }
+
+                // Require at least one core ground layer (Beach or OpenArea) alongside Navmesh.
+                if (!layers.ContainsKey("Beach") && !layers.ContainsKey("OpenArea"))
+                    continue;
+
+                yield return new GameCacheSnapshot(root, uid, nav, layers, key);
             }
         }
     }
 
-    private static GameCacheSnapshot BuildSnapshotFromRoot(string root, string uid, string navRelPath, MapKey key)
+    private static GameCacheSnapshot BuildSnapshotFromRoot(
+        string root,
+        string uid,
+        string navRelPath,
+        IEnumerable<string> presentLayers,
+        MapKey key)
     {
         var layers = new Dictionary<string, string>(StringComparer.Ordinal);
-        foreach (string layer in RequiredLayers)
-            layers[layer] = Path.Combine(root, "BlockTerrainInfo", $"Uid_{uid}", $"{key.Prefix}_{layer}.bin");
-        return new GameCacheSnapshot(root, uid, Path.Combine(root, navRelPath), layers);
+        foreach (string layer in presentLayers)
+        {
+            string p = Path.Combine(root, "BlockTerrainInfo", $"Uid_{uid}", $"{key.Prefix}_{layer}.bin");
+            if (File.Exists(p))
+                layers[layer] = p;
+        }
+        return new GameCacheSnapshot(root, uid, Path.Combine(root, navRelPath), layers, key);
     }
 
     private static void CopyReadOnlyShared(string sourcePath, string destinationPath)

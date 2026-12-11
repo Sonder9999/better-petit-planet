@@ -8,7 +8,9 @@ using BetterPetitPlanet.Core.Beta;
 using BetterPetitPlanet.Core.Config;
 using BetterPetitPlanet.Core.Process;
 using BetterPetitPlanet.GameTask.AutoPick.Ocr;
+using BetterPetitPlanet.GameTask.MapScanner.Reconstruct;
 using Microsoft.Extensions.Logging;
+using Newtonsoft.Json;
 using OpenCvSharp;
 
 namespace BetterPetitPlanet.GameTask.MapScanner;
@@ -190,6 +192,30 @@ public sealed class MapScannerService : IMapScannerService
         }
     }
 
+    public bool IncludeFootprintsInCacheExport
+    {
+        get => _configService.Config.MapScanner.IncludeFootprintsInCacheExport;
+        set
+        {
+            if (_configService.Config.MapScanner.IncludeFootprintsInCacheExport == value) return;
+            _configService.Config.MapScanner.IncludeFootprintsInCacheExport = value;
+            _configService.Save();
+            RecordLog("Info", $"缓存导出包含建筑占位与占格标注: {(value ? "已开启" : "已关闭")}");
+        }
+    }
+
+    public bool UseGameCacheDuringScan
+    {
+        get => _configService.Config.MapScanner.ExposeDevCacheFusion;
+        set
+        {
+            if (_configService.Config.MapScanner.ExposeDevCacheFusion == value) return;
+            _configService.Config.MapScanner.ExposeDevCacheFusion = value;
+            _configService.Save();
+            RecordLog("Info", $"大地图扫描时联动融合本地缓存: {(value ? "已开启" : "已关闭")}");
+        }
+    }
+
     public bool IsDevTerrainExportEnabled => IsDevCacheFusionEnabled();
 
     private bool IsDevCacheFusionEnabled() =>
@@ -200,6 +226,139 @@ public sealed class MapScannerService : IMapScannerService
 
     public Task<string> StitchDirectoryAsync(string capturesDirectory, CancellationToken cancellationToken = default) =>
         StartWorkflowAsync(isOfflineStitch: true, capturesDir: capturesDirectory, cancellationToken);
+
+    public async Task<string> ExportFromGameCacheAsync(
+        string? customJsonOutputPath = null,
+        CancellationToken cancellationToken = default)
+    {
+        if (Volatile.Read(ref _closing) != 0)
+            return "应用正在退出，无法执行缓存诊断。";
+
+        await _lifecycleLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            if (_isRunning)
+                return "当前已有地图扫描或缓存导出任务在运行中。";
+
+            var cts = new CancellationTokenSource();
+            _runCts = cts;
+            _isRunning = true;
+            _statusText = "正在只读读取本地游戏缓存...";
+            RecordLog("Info", "开始独立缓存导出与生态诊断（无需扫描大地图）");
+
+            var sw = Stopwatch.StartNew();
+            UpdateSnapshot(_snapshot with
+            {
+                IsRunning = true,
+                Stage = MapScannerStage.ModelingTerrain,
+                StatusMessage = _statusText,
+                ProgressPercent = 5,
+                ElapsedSeconds = 0,
+                RecentLogs = GetRecentLogsSnapshot(),
+            });
+
+            string snapDir = Path.Combine(AppContext.BaseDirectory, "data", "map_scanner", "cache_snapshot");
+            string? gameExe = _configService.Config.General.GameExecutablePath;
+            bool includeFootprints = _configService.Config.MapScanner.IncludeFootprintsInCacheExport;
+
+            var runTask = Task.Run(async () =>
+            {
+                try
+                {
+                    void HandleProgress(MapScannerProgressUpdate update)
+                    {
+                        byte[]? png = update.PreviewMat is not null ? EncodeThumbnailPng(update.PreviewMat) : _snapshot.LivePreviewPng;
+                        _statusText = update.Message;
+                        RecordLog("Info", update.Message);
+                        UpdateSnapshot(_snapshot with
+                        {
+                            IsRunning = true,
+                            Stage = update.Stage,
+                            StatusMessage = update.Message,
+                            ProgressPercent = update.ProgressPercent,
+                            ElapsedSeconds = sw.Elapsed.TotalSeconds,
+                            LivePreviewPng = png,
+                            RecentLogs = GetRecentLogsSnapshot(),
+                        });
+                    }
+
+                    var report = await MapScannerPipeline.ExportFromGameCacheAsync(
+                        OutputDirectoryPath,
+                        snapDir,
+                        gameExecutablePath: gameExe,
+                        includeFootprintsAndBuildings: includeFootprints,
+                        customJsonOutputPath: customJsonOutputPath,
+                        onProgress: HandleProgress,
+                        logger: _logger,
+                        cancellationToken: cts.Token).ConfigureAwait(false);
+
+                    var d = report.Diagnostics;
+                    string savedNote = !string.IsNullOrWhiteSpace(report.CustomSavedJsonPath)
+                        ? $" · 已另存 {Path.GetFileName(report.CustomSavedJsonPath)}"
+                        : string.Empty;
+                    _statusText = d.InvalidFishingBodies > 0
+                        ? $"缓存诊断完成 ({d.MapKeyPrefix}) · 正常刷鱼 {d.ValidFishingBodies}/{d.TotalWaterBodies} · 异常 {d.InvalidFishingBodies} 处{savedNote}"
+                        : $"缓存诊断完成 ({d.MapKeyPrefix}) · 全部 {d.ValidFishingBodies} 处水域刷鱼正常{savedNote}";
+                    RecordLog("Info", _statusText);
+
+                    UpdateSnapshot(_snapshot with
+                    {
+                        IsRunning = false,
+                        Stage = MapScannerStage.Completed,
+                        StatusMessage = _statusText,
+                        ProgressPercent = 100,
+                        ChunkGridSummary = d.IsHexiaAligned ? "Hexia 169×140（13×12 区块对齐）" : "208×192 自定义区块网格",
+                        ElapsedSeconds = sw.Elapsed.TotalSeconds,
+                        TerrainPreviewPath = report.TerrainPreviewPath,
+                        PetitMakerSavePath = report.CustomSavedJsonPath ?? report.PetitMakerSavePath,
+                        DiagnosticsPreviewPath = report.DiagnosticsImagePath,
+                        DiagnosticsReportPath = report.DiagnosticsJsonPath,
+                        DiagnosticsReport = d,
+                        RecentLogs = GetRecentLogsSnapshot(),
+                    });
+                }
+                catch (OperationCanceledException)
+                {
+                    _statusText = "已取消本地缓存诊断";
+                    RecordLog("Warn", _statusText);
+                    UpdateSnapshot(_snapshot with
+                    {
+                        IsRunning = false,
+                        Stage = MapScannerStage.Cancelled,
+                        StatusMessage = _statusText,
+                        ElapsedSeconds = sw.Elapsed.TotalSeconds,
+                        RecentLogs = GetRecentLogsSnapshot(),
+                    });
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogError(ex, "[MapScanner] 本地缓存导出与诊断失败");
+                    _statusText = $"缓存读取失败：{ex.Message}";
+                    RecordLog("Error", _statusText);
+                    UpdateSnapshot(_snapshot with
+                    {
+                        IsRunning = false,
+                        Stage = MapScannerStage.Failed,
+                        StatusMessage = _statusText,
+                        ElapsedSeconds = sw.Elapsed.TotalSeconds,
+                        RecentLogs = GetRecentLogsSnapshot(),
+                    });
+                }
+                finally
+                {
+                    _isRunning = false;
+                    cts.Dispose();
+                }
+            }, CancellationToken.None);
+
+            Volatile.Write(ref _completion, runTask);
+            return _statusText;
+        }
+        finally
+        {
+            _lifecycleLock.Release();
+        }
+    }
 
     private async Task<string> StartWorkflowAsync(bool isOfflineStitch, string? capturesDir, CancellationToken cancellationToken)
     {
@@ -447,9 +606,23 @@ public sealed class MapScannerService : IMapScannerService
         bool devExport = IsDevTerrainExportEnabled;
         string stitched = Path.Combine(OutputDirectoryPath, "live_stitched.png");
         string square = Path.Combine(OutputDirectoryPath, "live_stitched_square.png");
-        string preview = Path.Combine(OutputDirectoryPath, "live_terrain_preview.png");
+        string preview = Path.Combine(OutputDirectoryPath, "cache_terrain_preview.png");
+        if (!File.Exists(preview)) preview = Path.Combine(OutputDirectoryPath, "live_terrain_preview.png");
         string comparison = Path.Combine(OutputDirectoryPath, "live_grid_comparison.png");
-        string pmSave = Path.Combine(OutputDirectoryPath, "live_petitmaker_save.json");
+        string pmSave = Path.Combine(OutputDirectoryPath, "cache_petitmaker_save.json");
+        if (!File.Exists(pmSave)) pmSave = Path.Combine(OutputDirectoryPath, "live_petitmaker_save.json");
+        string diagImg = Path.Combine(OutputDirectoryPath, "cache_diagnostics_map.png");
+        string diagJson = Path.Combine(OutputDirectoryPath, "cache_diagnostics_report.json");
+
+        IslandDiagnosticsReport? cachedDiag = null;
+        if (File.Exists(diagJson))
+        {
+            try
+            {
+                cachedDiag = JsonConvert.DeserializeObject<IslandDiagnosticsReport>(File.ReadAllText(diagJson));
+            }
+            catch { }
+        }
 
         return new MapScannerSnapshot(
             IsRunning: false,
@@ -463,16 +636,21 @@ public sealed class MapScannerService : IMapScannerService
             MedianResidualPx: 0,
             CanvasWidth: 0,
             CanvasHeight: 0,
-            ChunkGridSummary: "尚未运行",
+            ChunkGridSummary: cachedDiag is not null
+                ? (cachedDiag.IsHexiaAligned ? $"Hexia 169×140 ({cachedDiag.MapKeyPrefix})" : $"208×192 ({cachedDiag.MapKeyPrefix})")
+                : "尚未运行",
             ElapsedSeconds: 0,
             ActiveCapturesDirectory: Directory.Exists(CapturesDirectoryPath) ? CapturesDirectoryPath : null,
             StitchedImagePath: File.Exists(stitched) ? stitched : null,
             SquareStitchedPath: File.Exists(square) ? square : null,
-            TerrainPreviewPath: devExport && File.Exists(preview) ? preview : null,
+            TerrainPreviewPath: File.Exists(preview) ? preview : null,
             GridComparisonPath: devExport && File.Exists(comparison) ? comparison : null,
-            PetitMakerSavePath: devExport && File.Exists(pmSave) ? pmSave : null,
+            PetitMakerSavePath: File.Exists(pmSave) ? pmSave : null,
             LivePreviewPng: null,
-            RecentLogs: ["日志将同步写入 data/logs/better_petit_planet.log"]);
+            RecentLogs: ["日志将同步写入 data/logs/better_petit_planet.log"],
+            DiagnosticsPreviewPath: File.Exists(diagImg) ? diagImg : null,
+            DiagnosticsReportPath: File.Exists(diagJson) ? diagJson : null,
+            DiagnosticsReport: cachedDiag);
     }
 
     private void RecordLog(string level, string message)

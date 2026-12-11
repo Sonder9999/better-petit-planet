@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
+using BetterPetitPlanet.GameTask.MapScanner.Reconstruct;
 using OpenCvSharp;
 
 namespace BetterPetitPlanet.GameTask.MapScanner;
@@ -206,6 +207,15 @@ public enum MapScannerStage
     Failed = 10
 }
 
+public sealed record CacheExportReport(
+    IslandDiagnosticsReport Diagnostics,
+    string OutputDirectory,
+    string DiagnosticsImagePath,
+    string DiagnosticsJsonPath,
+    string TerrainPreviewPath,
+    string PetitMakerSavePath,
+    string? CustomSavedJsonPath);
+
 public sealed record MapScannerSnapshot(
     bool IsRunning,
     MapScannerStage Stage,
@@ -227,7 +237,10 @@ public sealed record MapScannerSnapshot(
     string? GridComparisonPath,
     string? PetitMakerSavePath,
     byte[]? LivePreviewPng,
-    IReadOnlyList<string> RecentLogs);
+    IReadOnlyList<string> RecentLogs,
+    string? DiagnosticsPreviewPath = null,
+    string? DiagnosticsReportPath = null,
+    IslandDiagnosticsReport? DiagnosticsReport = null);
 
 /// <summary>
 /// Abstraction over game window discovery and client-area frame capture.

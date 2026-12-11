@@ -1,41 +1,56 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using OpenCvSharp;
 
 namespace BetterPetitPlanet.GameTask.MapScanner.Reconstruct;
 
 public sealed record GameCacheFusionResult(
     TerrainModel Model,
+    GameCacheSnapshot Snapshot,
+    WorldGrid Grid,
+    NavGrid Nav,
+    IReadOnlyDictionary<string, bool[,]> Layers,
+    byte[,] CoastGround,
+    bool[,] InlandWaterMask,
+    int[,] WaterElevationGrid,
+    int[,] LandElevationGrid,
     string Uid,
     string NavmeshName,
     int BeachCells,
     int FishingCells,
+    int InlandWaterCells,
     int CliffCells,
     int FarmlandCells,
     int GrassCells);
 
 /// <summary>
 /// Fuses read-only BTID (BlockTerrainInfo) and NVDB (Navmesh) game cache data
-/// into an exact, snow/shadow-immune 2.5D TerrainModel (aligned to the 208x144 island grid).
+/// into an exact, snow/shadow-immune 2.5D TerrainModel (aligned to the 208x192 13x12 island grid),
+/// preserving all inland water bodies (RiverBank enclosed holes + waterfall drop beds + Fishing spawns)
+/// and exact multi-tier land &amp; water elevations (0..9, 0.6m per tier).
 /// </summary>
 public static class GameCacheTerrainFuser
 {
-    private const byte ZoneSea = 0;
-    private const byte ZoneBeach = 1;
-    private const byte ZoneGrass = 2;
+    public const byte ZoneSea = 0;
+    public const byte ZoneBeach = 1;
+    public const byte ZoneGrass = 2;
+
+    private const double MetersPerTier = 0.6;
+    private const float SubmergedWaterfallBedMeters = -0.35f;
 
     public static byte[,] ComputeCoastGround(NavGrid nav, IReadOnlyDictionary<string, bool[,]> layers)
     {
         int rows = nav.Height.GetLength(0);
         int cols = nav.Height.GetLength(1);
 
-        var catching = layers["SeaCatchingArea"];
-        var rawBeach = layers["Beach"];
-        var openArea = layers["OpenArea"];
-        var riverBank = layers["RiverBank"];
-        var cliff = layers["Cliff"];
-        var farmland = layers["Farmland"];
-        var fishing = layers["Fishing"];
+        var catching = GetLayerOrEmpty(layers, "SeaCatchingArea", rows, cols);
+        var rawBeach = GetLayerOrEmpty(layers, "Beach", rows, cols);
+        var openArea = GetLayerOrEmpty(layers, "OpenArea", rows, cols);
+        var riverBank = GetLayerOrEmpty(layers, "RiverBank", rows, cols);
+        var cliff = GetLayerOrEmpty(layers, "Cliff", rows, cols);
+        var farmland = GetLayerOrEmpty(layers, "Farmland", rows, cols);
+        var fishing = GetLayerOrEmpty(layers, "Fishing", rows, cols);
 
         var beach = new bool[rows, cols];
         var coast = new bool[rows, cols];
@@ -109,50 +124,129 @@ public static class GameCacheTerrainFuser
         return ground;
     }
 
+    /// <summary>
+    /// Reconstructs all inland water cells from BTID RiverBank enclosed holes,
+    /// adjacent submerged waterfall drop beds (NVDB Y &lt;= -0.35m), and BTID Fishing cells.
+    /// </summary>
+    public static bool[,] DetectInlandWater(
+        byte[,] ground,
+        NavGrid nav,
+        IReadOnlyDictionary<string, bool[,]> layers)
+    {
+        int rows = ground.GetLength(0);
+        int cols = ground.GetLength(1);
+        var riverBank = GetLayerOrEmpty(layers, "RiverBank", rows, cols);
+        var openArea = GetLayerOrEmpty(layers, "OpenArea", rows, cols);
+        var fishing = GetLayerOrEmpty(layers, "Fishing", rows, cols);
+
+        // 1. Enclosed holes inside BTID RiverBank (captures every pond/river regardless of Fishing.bin)
+        using var padded = new Mat(rows + 2, cols + 2, MatType.CV_8UC1, Scalar.All(1));
+        for (int r = 0; r < rows; r++)
+            for (int c = 0; c < cols; c++)
+                padded.Set(r + 1, c + 1, riverBank[r, c] ? (byte)0 : (byte)1);
+        Cv2.FloodFill(padded, new Point(0, 0), Scalar.All(0), out _, Scalar.All(0), Scalar.All(0), FloodFillFlags.Link4);
+
+        var water = new bool[rows, cols];
+        for (int r = 0; r < rows; r++)
+        {
+            for (int c = 0; c < cols; c++)
+            {
+                if (ground[r, c] != ZoneGrass) continue;
+                if (padded.Get<byte>(r + 1, c + 1) != 0 && !openArea[r, c])
+                    water[r, c] = true;
+            }
+        }
+
+        // 2. Grow into directly adjacent submerged waterfall drop beds (Y <= -0.35m)
+        using var waterMat = BoolToMat(water);
+        using var box3 = Cv2.GetStructuringElement(MorphShapes.Rect, new Size(3, 3));
+        using var waterDil = new Mat();
+        Cv2.Dilate(waterMat, waterDil, box3);
+
+        var submerged = new bool[rows, cols];
+        bool anySubmerged = false;
+        for (int r = 0; r < rows; r++)
+        {
+            for (int c = 0; c < cols; c++)
+            {
+                float h = nav.Height[r, c];
+                if (ground[r, c] == ZoneGrass && !float.IsNaN(h) && h <= SubmergedWaterfallBedMeters)
+                {
+                    submerged[r, c] = true;
+                    anySubmerged = true;
+                }
+            }
+        }
+
+        if (anySubmerged)
+        {
+            using var subMat = BoolToMat(submerged);
+            using var subLabels = new Mat();
+            Cv2.ConnectedComponents(subMat, subLabels, PixelConnectivity.Connectivity4);
+            var validSub = new HashSet<int>();
+            for (int r = 0; r < rows; r++)
+                for (int c = 0; c < cols; c++)
+                    if (submerged[r, c] && waterDil.Get<byte>(r, c) > 0)
+                        validSub.Add(subLabels.Get<int>(r, c));
+
+            for (int r = 0; r < rows; r++)
+                for (int c = 0; c < cols; c++)
+                    if (submerged[r, c] && validSub.Contains(subLabels.Get<int>(r, c)))
+                        water[r, c] = true;
+        }
+
+        // 3. Always include any BTID Fishing cell inside grass
+        for (int r = 0; r < rows; r++)
+            for (int c = 0; c < cols; c++)
+                if (ground[r, c] == ZoneGrass && fishing[r, c])
+                    water[r, c] = true;
+
+        return water;
+    }
+
     public static GameCacheFusionResult FuseToTerrainModel(
         GameCacheSnapshot snapshot,
         NavGrid nav,
         IReadOnlyDictionary<string, bool[,]> layers,
-        int cellPx = 32)
+        int cellPx = 32,
+        WorldGrid? grid = null)
     {
         int rows = nav.Height.GetLength(0);
         int cols = nav.Height.GetLength(1);
+        grid ??= new WorldGrid(Width: cols, Height: rows);
+
         var ground = ComputeCoastGround(nav, layers);
+        var inlandWater = DetectInlandWater(ground, nav, layers);
 
-        var fishing = layers["Fishing"];
-        var cliffLayer = layers["Cliff"];
-        var farmlandLayer = layers["Farmland"];
-        var riverBank = layers["RiverBank"];
-        var catching = layers["SeaCatchingArea"];
+        var fishing = GetLayerOrEmpty(layers, "Fishing", rows, cols);
+        var cliffLayer = GetLayerOrEmpty(layers, "Cliff", rows, cols);
+        var farmlandLayer = GetLayerOrEmpty(layers, "Farmland", rows, cols);
+        var catching = GetLayerOrEmpty(layers, "SeaCatchingArea", rows, cols);
 
-        // 1. Quantize NVDB heights into tiers 0..3 (matching thresholds [0.30, 1.00, 1.50] m)
-        //    In TerrainModel convention: Layer 1 = base grass (elev=1), Layer 2 = elev=2, Layer 3 = elev=3
-        var level = new int[rows, cols];
+        // 1. Quantize non-water land NVDB heights into PetitMaker tiers 0..9 (0.60m per layer)
+        var landElev = new int[rows, cols];
         var known = new bool[rows, cols];
 
         for (int r = 0; r < rows; r++)
         {
             for (int c = 0; c < cols; c++)
             {
-                if (ground[r, c] != ZoneGrass) continue;
+                if (ground[r, c] != ZoneGrass || inlandWater[r, c]) continue;
                 float h = nav.Height[r, c];
-                bool isKnown = !float.IsNaN(h) && h >= -0.05f && nav.Coverage[r, c] >= 0.35f && !fishing[r, c];
-                if (isKnown)
+                if (!float.IsNaN(h) && h >= -0.15f && nav.Coverage[r, c] >= 0.35f)
                 {
                     known[r, c] = true;
-                    int tier = h >= 1.50f ? 3 : h >= 1.00f ? 2 : h >= 0.30f ? 2 : 1;
-                    // Align to PetitMaker mountain tiers:
-                    // <0.30m -> Layer 1 (base), 0.30..1.00m -> Layer 2 (t1:1), 1.00..1.50m -> Layer 3 (t1:2), >=1.50m -> Layer 4 (t1:3)
-                    level[r, c] = h >= 1.50f ? 4 : h >= 1.00f ? 3 : h >= 0.30f ? 2 : 1;
-                    _ = tier;
+                    landElev[r, c] = Math.Clamp((int)Math.Floor(h / MetersPerTier + 0.5), 0, 9);
                 }
             }
         }
 
-        // Fill small interior height gaps (under buildings/trees) via nearest known neighbor within 4 cells
-        FillHeightGaps(level, known, ground, fishing, maxDistance: 4.0);
+        FillHeightGaps(landElev, known, ground, inlandWater, maxDistance: 10);
 
-        // Build TerrainModel grids
+        // 2. Determine each inland water body's surrounding bank elevation tier (e.g. 0=ground, 3=layer-4 highland)
+        var waterElev = ComputeWaterElevations(inlandWater, landElev, known, ground);
+
+        // 3. Build TerrainModel grids (keeping legacy TerrainModel layer_0..layer_3 compatibility)
         var terrain = new int[rows, cols];
         var elevation = new int[rows, cols];
         var cliffMask = new int[rows, cols];
@@ -165,7 +259,7 @@ public static class GameCacheTerrainFuser
             ["layer_0"] = 0, ["layer_1"] = 0, ["layer_2"] = 0, ["layer_3"] = 0
         };
 
-        int beachCount = 0, fishingCount = 0, cliffCount = 0, farmlandCount = 0, grassCount = 0;
+        int beachCount = 0, fishingCount = 0, inlandWaterCount = 0, cliffCount = 0, farmlandCount = 0, grassCount = 0;
 
         for (int r = 0; r < rows; r++)
         {
@@ -174,12 +268,12 @@ public static class GameCacheTerrainFuser
                 byte z = ground[r, c];
                 if (z == ZoneSea)
                 {
-                    terrain[r, c] = catching[r, c] ? 1 : 0; // shallow catching sea vs deep ocean
+                    terrain[r, c] = catching[r, c] ? 1 : 0;
                     elevation[r, c] = 0;
                 }
                 else if (z == ZoneBeach)
                 {
-                    terrain[r, c] = 2; // sand
+                    terrain[r, c] = 2;
                     elevation[r, c] = 0;
                     walkable[r, c] = 1;
                     beachCount++;
@@ -187,28 +281,29 @@ public static class GameCacheTerrainFuser
                 else
                 {
                     grassCount++;
-                    int elev = Math.Clamp(level[r, c] > 0 ? level[r, c] : 1, 1, 3);
-                    if (fishing[r, c])
+                    if (fishing[r, c]) fishingCount++;
+                    if (farmlandLayer[r, c]) farmlandCount++;
+
+                    if (inlandWater[r, c])
                     {
-                        terrain[r, c] = 1; // inland shallow water
-                        elevation[r, c] = 0;
-                        walkable[r, c] = 1;
-                        fishingCount++;
+                        terrain[r, c] = 1; // inland water
+                        elevation[r, c] = Math.Clamp(waterElev[r, c], 0, 3);
+                        walkable[r, c] = 0;
+                        inlandWaterCount++;
                     }
                     else if (cliffLayer[r, c])
                     {
                         terrain[r, c] = 5; // cliff_wall
-                        elevation[r, c] = Math.Max(2, elev);
+                        elevation[r, c] = Math.Clamp(Math.Max(2, landElev[r, c] + 1), 1, 3);
                         cliffMask[r, c] = 1;
                         cliffCount++;
                     }
                     else
                     {
                         terrain[r, c] = 3; // grass
-                        elevation[r, c] = elev;
-                        walkable[r, c] = 1;
+                        elevation[r, c] = Math.Clamp(landElev[r, c] + 1, 1, 3);
+                        walkable[r, c] = nav.Coverage[r, c] >= 0.35f && nav.Flags[r, c] != 8 ? 1 : 0;
                     }
-                    if (farmlandLayer[r, c]) farmlandCount++;
                 }
 
                 int cls = terrain[r, c];
@@ -222,10 +317,12 @@ public static class GameCacheTerrainFuser
         {
             ["source"] = "btid_nvdb_fusion",
             ["uid"] = snapshot.Uid,
-            ["navmesh"] = System.IO.Path.GetFileName(snapshot.NavmeshPath),
+            ["map_key"] = snapshot.MapKey.Prefix,
+            ["navmesh"] = Path.GetFileName(snapshot.NavmeshPath),
             ["class_counts"] = classCounts,
             ["elevation_counts"] = elevCounts,
-            ["inland_water_cells"] = fishingCount,
+            ["inland_water_cells"] = inlandWaterCount,
+            ["fishing_spawn_cells"] = fishingCount,
             ["farmland_cells"] = farmlandCount,
             ["cliff_cells"] = cliffCount,
         };
@@ -237,16 +334,81 @@ public static class GameCacheTerrainFuser
 
         return new GameCacheFusionResult(
             model,
+            snapshot,
+            grid,
+            nav,
+            layers,
+            ground,
+            inlandWater,
+            waterElev,
+            landElev,
             snapshot.Uid,
-            System.IO.Path.GetFileName(snapshot.NavmeshPath),
+            Path.GetFileName(snapshot.NavmeshPath),
             beachCount,
             fishingCount,
+            inlandWaterCount,
             cliffCount,
             farmlandCount,
             grassCount);
     }
 
-    private static void FillHeightGaps(int[,] level, bool[,] known, byte[,] ground, bool[,] fishing, double maxDistance)
+    private static int[,] ComputeWaterElevations(bool[,] water, int[,] landElev, bool[,] known, byte[,] ground)
+    {
+        int rows = water.GetLength(0);
+        int cols = water.GetLength(1);
+        var result = new int[rows, cols];
+
+        using var waterMat = BoolToMat(water);
+        using var labels = new Mat();
+        int numLabels = Cv2.ConnectedComponents(waterMat, labels, PixelConnectivity.Connectivity4);
+        if (numLabels <= 1) return result;
+
+        var ringHist = new Dictionary<int, int>[numLabels];
+        for (int i = 1; i < numLabels; i++) ringHist[i] = new Dictionary<int, int>();
+
+        ReadOnlySpan<(int Dy, int Dx)> dirs8 =
+            [(-1, -1), (-1, 0), (-1, 1), (0, -1), (0, 1), (1, -1), (1, 0), (1, 1)];
+
+        for (int r = 0; r < rows; r++)
+        {
+            for (int c = 0; c < cols; c++)
+            {
+                int lbl = labels.Get<int>(r, c);
+                if (lbl <= 0) continue;
+                var hist = ringHist[lbl];
+                foreach (var (dy, dx) in dirs8)
+                {
+                    int ny = r + dy, nx = c + dx;
+                    if ((uint)ny >= (uint)rows || (uint)nx >= (uint)cols) continue;
+                    if (ground[ny, nx] != ZoneGrass || water[ny, nx] || !known[ny, nx]) continue;
+                    int lv = landElev[ny, nx];
+                    hist[lv] = hist.GetValueOrDefault(lv) + 1;
+                }
+            }
+        }
+
+        var modeElev = new int[numLabels];
+        for (int i = 1; i < numLabels; i++)
+        {
+            int bestLv = 0, bestCnt = -1;
+            foreach (var kv in ringHist[i])
+            {
+                if (kv.Value > bestCnt) { bestCnt = kv.Value; bestLv = kv.Key; }
+            }
+            modeElev[i] = bestLv;
+        }
+
+        for (int r = 0; r < rows; r++)
+            for (int c = 0; c < cols; c++)
+            {
+                int lbl = labels.Get<int>(r, c);
+                if (lbl > 0) result[r, c] = modeElev[lbl];
+            }
+
+        return result;
+    }
+
+    private static void FillHeightGaps(int[,] level, bool[,] known, byte[,] ground, bool[,] water, int maxDistance)
     {
         int rows = level.GetLength(0);
         int cols = level.GetLength(1);
@@ -265,23 +427,25 @@ public static class GameCacheTerrainFuser
             }
         }
 
-        int maxSteps = (int)Math.Floor(maxDistance);
         ReadOnlySpan<(int Dy, int Dx)> dirs = [(-1, 0), (1, 0), (0, -1), (0, 1)];
         while (queue.Count > 0)
         {
             var (r, c, dist, tier) = queue.Dequeue();
-            if (dist >= maxSteps) continue;
+            if (dist >= maxDistance) continue;
             foreach (var (dy, dx) in dirs)
             {
                 int ny = r + dy, nx = c + dx;
                 if ((uint)ny >= (uint)rows || (uint)nx >= (uint)cols || visited[ny, nx]) continue;
-                if (ground[ny, nx] != ZoneGrass || fishing[ny, nx]) continue;
+                if (ground[ny, nx] != ZoneGrass || water[ny, nx]) continue;
                 visited[ny, nx] = true;
                 level[ny, nx] = tier;
                 queue.Enqueue((ny, nx, dist + 1, tier));
             }
         }
     }
+
+    private static bool[,] GetLayerOrEmpty(IReadOnlyDictionary<string, bool[,]> layers, string name, int rows, int cols) =>
+        layers.TryGetValue(name, out var mask) ? mask : new bool[rows, cols];
 
     private static Mat BoolToMat(bool[,] mask)
     {
