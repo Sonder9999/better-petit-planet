@@ -535,19 +535,18 @@ public sealed partial class MapScannerPipeline
             var grid = new WorldGrid();
 
             onProgress?.Invoke(new MapScannerProgressUpdate(
-                MapScannerStage.ModelingTerrain, 40, $"已定位 {snapshot.MapKey.Prefix} (UID {snapshot.Uid})，正在解析地形与寻路网格..."));
+                MapScannerStage.ModelingTerrain, 40, $"已定位 {snapshot.MapKey.Prefix} (UID {snapshot.Uid})，正在解析 UBLK/BTID 与双层 Navmesh..."));
 
             var masks = BtidNvdbParser.LoadBtidMasks(snapshot, snapshot.MapKey, grid);
-            var polygons = BtidNvdbParser.ParseNvdb(File.ReadAllBytes(snapshot.NavmeshPath), surface: 0, key: snapshot.MapKey);
-            if (polygons.Count == 0)
-                throw new InvalidDataException($"Navmesh surface is empty: {snapshot.NavmeshPath}");
+            var ublk = UblkTerrainParser.TryParseFile(snapshot.UblkCachePath, grid);
+            var nav = BtidNvdbParser.RasterizeDualSurfaceNavmesh(
+                File.ReadAllBytes(snapshot.NavmeshPath), grid, snapshot.MapKey);
 
             cancellationToken.ThrowIfCancellationRequested();
-            var nav = BtidNvdbParser.RasterizeNavmesh(polygons, grid);
-            var fused = GameCacheTerrainFuser.FuseToTerrainModel(snapshot, nav, masks, cellPx: 32, grid: grid);
+            var fused = GameCacheTerrainFuser.FuseToTerrainModel(snapshot, nav, masks, cellPx: 32, grid: grid, ublk: ublk);
 
             onProgress?.Invoke(new MapScannerProgressUpdate(
-                MapScannerStage.ModelingTerrain, 70, "正在诊断水域刷鱼点、捕虫栖息区与建筑占位..."));
+                MapScannerStage.ModelingTerrain, 70, "正在诊断水域刷鱼点、可穿过花田、5cm 物理碰撞与铺路..."));
 
             var diagnostics = IslandTerrainDiagnostics.Analyze(fused);
 
@@ -587,9 +586,9 @@ public sealed partial class MapScannerPipeline
                 PreviewMat: diagMat));
 
             logger?.LogInformation(
-                "Standalone cache export completed: Map={Map}, UID={Uid}, Ponds={Valid}/{Total}, FishCells={Fish}, BugFarm={Bug}, Buildings={Bldg}",
-                diagnostics.MapKeyPrefix, diagnostics.Uid, diagnostics.ValidFishingBodies, diagnostics.TotalWaterBodies,
-                diagnostics.TotalFishingSpawnCells, diagnostics.BugHabitat.PlantArrayCells, diagnostics.Buildings.Count);
+                "Standalone cache export completed: Map={Map}, UID={Uid}, UBLK={Ublk}, Ponds={Valid}/{Total}, FishCells={Fish}, Flowers={Flowers}, Colliders={Col}, Roads={Roads}, Buildings={Bldg}",
+                diagnostics.MapKeyPrefix, diagnostics.Uid, diagnostics.HasUblkTerrain, diagnostics.ValidFishingBodies, diagnostics.TotalWaterBodies,
+                diagnostics.TotalFishingSpawnCells, diagnostics.BugHabitat.PlantArrayCells, diagnostics.PhysicalColliderCells, diagnostics.RoadCells, diagnostics.Buildings.Count);
 
             return new CacheExportReport(
                 Diagnostics: diagnostics,
@@ -626,17 +625,15 @@ public sealed partial class MapScannerPipeline
             var snapshot = GameCacheSnapshotService.SyncReadOnlySnapshot(
                 snapRoot, _options.GameExecutablePath, key: null, _logger);
             var masks = BtidNvdbParser.LoadBtidMasks(snapshot, snapshot.MapKey, grid);
-            var polygons = BtidNvdbParser.ParseNvdb(File.ReadAllBytes(snapshot.NavmeshPath), surface: 0, key: snapshot.MapKey);
-            if (polygons.Count == 0)
-                throw new InvalidDataException($"Navmesh surface is empty: {snapshot.NavmeshPath}");
+            var ublk = UblkTerrainParser.TryParseFile(snapshot.UblkCachePath, grid);
+            var nav = BtidNvdbParser.RasterizeDualSurfaceNavmesh(
+                File.ReadAllBytes(snapshot.NavmeshPath), grid, snapshot.MapKey);
+            var fused = GameCacheTerrainFuser.FuseToTerrainModel(snapshot, nav, masks, cellPx: cellPx, grid: grid, ublk: ublk);
 
-            var nav = BtidNvdbParser.RasterizeNavmesh(polygons, grid);
-            var fused = GameCacheTerrainFuser.FuseToTerrainModel(snapshot, nav, masks, cellPx: cellPx, grid: grid);
-
-            notes.Add($"game_cache_fusion=btid_nvdb(map={snapshot.MapKey.Prefix}, uid={fused.Uid}, beach={fused.BeachCells}, water={fused.InlandWaterCells}, fishing={fused.FishingCells}, cliff={fused.CliffCells}, farmland={fused.FarmlandCells})");
+            notes.Add($"game_cache_fusion={(ublk is not null ? "ublk_btid_nvdb" : "btid_nvdb")}(map={snapshot.MapKey.Prefix}, uid={fused.Uid}, beach={fused.BeachCells}, water={fused.InlandWaterCells}, fishing={fused.FishingCells}, roads={fused.RoadCells}, colliders={fused.PhysicalColliderCells}, flowers={fused.PassableFlowerCells})");
             _logger?.LogInformation(
-                "BTID/NVDB fusion succeeded: Map={Map}, UID={Uid}, beach={Beach}, water={Water}, fishing={Fishing}, cliff={Cliff}, farmland={Farmland}",
-                snapshot.MapKey.Prefix, fused.Uid, fused.BeachCells, fused.InlandWaterCells, fused.FishingCells, fused.CliffCells, fused.FarmlandCells);
+                "Game cache fusion succeeded: Map={Map}, UID={Uid}, UBLK={Ublk}, beach={Beach}, water={Water}, fishing={Fishing}, roads={Roads}, colliders={Col}, flowers={Flw}",
+                snapshot.MapKey.Prefix, fused.Uid, ublk is not null, fused.BeachCells, fused.InlandWaterCells, fused.FishingCells, fused.RoadCells, fused.PhysicalColliderCells, fused.PassableFlowerCells);
             return fused.Model;
         }
         catch (Exception ex)

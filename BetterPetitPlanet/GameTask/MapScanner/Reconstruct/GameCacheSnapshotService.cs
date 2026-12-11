@@ -19,7 +19,8 @@ public sealed record GameCacheSnapshot(
     string Uid,
     string NavmeshPath,
     IReadOnlyDictionary<string, string> LayerPaths,
-    MapKey MapKey);
+    MapKey MapKey,
+    string? UblkCachePath = null);
 
 /// <summary>
 /// Discovers the local Petit Planet BTID/NVDB terrain cache and copies an immutable
@@ -80,6 +81,12 @@ public static partial class GameCacheSnapshotService
 
         var inputPaths = new List<string> { latest.NavmeshPath };
         inputPaths.AddRange(latest.LayerPaths.OrderBy(kv => kv.Key, StringComparer.Ordinal).Select(kv => kv.Value));
+        string? ublkRelPath = null;
+        if (!string.IsNullOrWhiteSpace(latest.UblkCachePath) && File.Exists(latest.UblkCachePath))
+        {
+            inputPaths.Add(latest.UblkCachePath);
+            ublkRelPath = Path.GetRelativePath(srcFull, latest.UblkCachePath);
+        }
 
         var relPaths = inputPaths.Select(p => Path.GetRelativePath(srcFull, p)).ToList();
         var beforeMeta = inputPaths.Select(p =>
@@ -101,7 +108,8 @@ public static partial class GameCacheSnapshotService
                 latest.Uid,
                 Path.GetRelativePath(srcFull, latest.NavmeshPath),
                 latest.LayerPaths.Keys,
-                latest.MapKey);
+                latest.MapKey,
+                ublkRelPath);
         }
 
         Directory.CreateDirectory(destFull);
@@ -139,7 +147,8 @@ public static partial class GameCacheSnapshotService
                 latest.Uid,
                 Path.GetRelativePath(srcFull, latest.NavmeshPath),
                 latest.LayerPaths.Keys,
-                latest.MapKey);
+                latest.MapKey,
+                ublkRelPath);
         }
         finally
         {
@@ -248,9 +257,43 @@ public static partial class GameCacheSnapshotService
                 if (!layers.ContainsKey("Beach") && !layers.ContainsKey("OpenArea"))
                     continue;
 
-                yield return new GameCacheSnapshot(root, uid, nav, layers, key);
+                string? ublkPath = FindMatchingUblkCache(root, uid, key);
+                yield return new GameCacheSnapshot(root, uid, nav, layers, key, ublkPath);
             }
         }
+    }
+
+    private static string? FindMatchingUblkCache(string root, string uidText, MapKey key)
+    {
+        if (!uint.TryParse(uidText, out uint uid))
+            return null;
+
+        string ugcDir = Path.Combine(root, "SceneCache", "SceneUgcCache");
+        if (!Directory.Exists(ugcDir))
+            return null;
+
+        string? bestPath = null;
+        long bestTicks = long.MinValue;
+        try
+        {
+            foreach (string file in Directory.GetFiles(ugcDir, "*.cache"))
+            {
+                if (!UblkTerrainParser.TryReadHeaderFromFile(file, out var hdr))
+                    continue;
+                if (hdr.Scene == (uint)key.Scene && hdr.MapId == (uint)key.MapId && hdr.Uid == uid)
+                {
+                    long ticks = File.GetLastWriteTimeUtc(file).Ticks;
+                    if (ticks > bestTicks)
+                    {
+                        bestTicks = ticks;
+                        bestPath = file;
+                    }
+                }
+            }
+        }
+        catch { }
+
+        return bestPath;
     }
 
     private static GameCacheSnapshot BuildSnapshotFromRoot(
@@ -258,7 +301,8 @@ public static partial class GameCacheSnapshotService
         string uid,
         string navRelPath,
         IEnumerable<string> presentLayers,
-        MapKey key)
+        MapKey key,
+        string? ublkRelPath = null)
     {
         var layers = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (string layer in presentLayers)
@@ -267,7 +311,13 @@ public static partial class GameCacheSnapshotService
             if (File.Exists(p))
                 layers[layer] = p;
         }
-        return new GameCacheSnapshot(root, uid, Path.Combine(root, navRelPath), layers, key);
+        string? ublkFull = !string.IsNullOrWhiteSpace(ublkRelPath)
+            ? Path.Combine(root, ublkRelPath)
+            : null;
+        if (ublkFull is not null && !File.Exists(ublkFull))
+            ublkFull = null;
+
+        return new GameCacheSnapshot(root, uid, Path.Combine(root, navRelPath), layers, key, ublkFull);
     }
 
     private static void CopyReadOnlyShared(string sourcePath, string destinationPath)

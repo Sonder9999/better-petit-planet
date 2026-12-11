@@ -234,26 +234,42 @@ public sealed class MapScannerIntegrationTest(ITestOutputHelper output)
             }
 
             var masks = BtidNvdbParser.LoadBtidMasks(snapshot, snapshot.MapKey, grid);
-            var polygons = BtidNvdbParser.ParseNvdb(File.ReadAllBytes(snapshot.NavmeshPath), surface: 0, key: snapshot.MapKey);
-            Assert.NotEmpty(polygons);
+            var ublk = UblkTerrainParser.TryParseFile(snapshot.UblkCachePath, grid);
+            var nav = BtidNvdbParser.RasterizeDualSurfaceNavmesh(
+                File.ReadAllBytes(snapshot.NavmeshPath), grid, snapshot.MapKey);
 
-            var nav = BtidNvdbParser.RasterizeNavmesh(polygons, grid);
-            var fused = GameCacheTerrainFuser.FuseToTerrainModel(snapshot, nav, masks, cellPx: 32, grid: grid);
+            var fused = GameCacheTerrainFuser.FuseToTerrainModel(snapshot, nav, masks, cellPx: 32, grid: grid, ublk: ublk);
             var diag = IslandTerrainDiagnostics.Analyze(fused);
 
-            output.WriteLine($"Map={snapshot.MapKey.Prefix}, UID={fused.Uid}, Nav={fused.NavmeshName}, Polygons={polygons.Count}");
-            output.WriteLine($"Grass={fused.GrassCells}, Beach={fused.BeachCells}, InlandWater={fused.InlandWaterCells}, Fishing={fused.FishingCells}, Cliff={fused.CliffCells}, Farmland={fused.FarmlandCells}");
+            output.WriteLine($"Map={snapshot.MapKey.Prefix}, UID={fused.Uid}, Nav={fused.NavmeshName}, UBLK={diag.HasUblkTerrain} (chunks={ublk?.ChunkCount ?? 0}, roads={fused.RoadCells})");
+            output.WriteLine($"Grass={fused.GrassCells}, Beach={fused.BeachCells}, InlandWater={fused.InlandWaterCells}, Fishing={fused.FishingCells}, Colliders={fused.PhysicalColliderCells}, Flowers={fused.PassableFlowerCells}");
             output.WriteLine($"WaterBodies={diag.TotalWaterBodies} (Valid={diag.ValidFishingBodies}, Invalid={diag.InvalidFishingBodies}, Ground={diag.GroundPondCount}, Waterfall={diag.WaterfallPoolCount}, Highland={diag.HighlandPondCount})");
-            output.WriteLine($"BugHabitat: f16={diag.BugHabitat.PlantArrayCells} ({diag.BugHabitat.PlantArrayZoneCount} zones, {diag.BugHabitat.PlantArrayChunks}), openGrass={diag.BugHabitat.OpenGrassCells} ({diag.BugHabitat.OpenGrassPercent}%), rb={diag.BugHabitat.RiverBankCells}");
+            output.WriteLine($"BugHabitat: flowers={diag.BugHabitat.PlantArrayCells} ({diag.BugHabitat.PlantArrayZoneCount} zones, {diag.BugHabitat.PlantArrayChunks}), flowerBuf={diag.BugHabitat.PassableFlowerBufferCells}, colliders={diag.BugHabitat.PhysicalColliderCells}, openGrass={diag.BugHabitat.OpenGrassCells} ({diag.BugHabitat.OpenGrassPercent}%), roads={diag.BugHabitat.RoadCells}");
             output.WriteLine($"Buildings={diag.Buildings.Count}, HexiaAligned={diag.IsHexiaAligned}");
             foreach (var wb in diag.WaterBodies)
-                output.WriteLine($"  {wb.Id} [{wb.ChunkLabel}] {wb.KindLabel} {wb.Width}x{wb.Height} (clear {wb.ClearWidth}x{wb.ClearHeight}) fish={wb.FishingSpawnCells} -> {wb.StatusLabel} | {wb.Advice}");
+                output.WriteLine($"  {wb.Id} [{wb.ChunkLabel}] {wb.KindLabel} {wb.Width}x{wb.Height} (spout={wb.HasWaterfallSpout}, ublk={wb.UsesUblkDimensions}) fish={wb.FishingSpawnCells} -> {wb.StatusLabel} | {wb.Advice}");
 
             Assert.Equal(192, fused.Model.Rows);
             Assert.Equal(208, fused.Model.Cols);
             Assert.True(fused.GrassCells > 1000);
             Assert.True(fused.BeachCells > 100);
             Assert.True(diag.TotalWaterBodies > 0);
+            Assert.NotNull(nav.Surface1Coverage);
+            Assert.NotNull(nav.SubcellColliderMap);
+
+            // Verify passable flowers and clean flower buffers stay walkable while physical colliders are blocked
+            for (int r = 0; r < fused.Model.Rows; r++)
+            {
+                for (int c = 0; c < fused.Model.Cols; c++)
+                {
+                    if (fused.PassableFlowerMask![r, c])
+                        Assert.Equal(1, fused.Model.WalkableGrid[r, c]);
+                    if (fused.FlowerBufferMask![r, c])
+                        Assert.Equal(1, fused.Model.WalkableGrid[r, c]);
+                    if (fused.PhysicalColliderMask![r, c])
+                        Assert.Equal(0, fused.Model.WalkableGrid[r, c]);
+                }
+            }
         }
         finally
         {
@@ -299,6 +315,9 @@ public sealed class MapScannerIntegrationTest(ITestOutputHelper output)
             if (report.Diagnostics.MapKeyPrefix == "2_10000030")
             {
                 Assert.True(report.Diagnostics.IsHexiaAligned);
+                Assert.True(report.Diagnostics.HasUblkTerrain);
+                Assert.True(report.Diagnostics.RoadCells > 1500);
+                Assert.True(report.Diagnostics.PhysicalColliderCells > 100);
                 Assert.Equal("hexia", summary.TemplateId);
                 Assert.Equal(20, report.Diagnostics.TotalWaterBodies);
                 Assert.Equal(16, report.Diagnostics.ValidFishingBodies);
@@ -306,7 +325,25 @@ public sealed class MapScannerIntegrationTest(ITestOutputHelper output)
                 Assert.Equal(8, report.Diagnostics.HighlandPondCount);
                 Assert.Equal(4, report.Diagnostics.WaterfallPoolCount);
                 Assert.Equal(8, report.Diagnostics.GroundPondCount);
+                Assert.All(report.Diagnostics.WaterBodies, wb =>
+                {
+                    Assert.True(wb.UsesUblkDimensions);
+                    if (wb.IsFishingValid)
+                    {
+                        Assert.Equal(6, wb.Width);
+                        Assert.Equal(6, wb.Height);
+                    }
+                    else
+                    {
+                        Assert.Equal(WaterBodyKind.WaterfallPool, wb.Kind);
+                        Assert.True(wb.HasWaterfallSpout);
+                        Assert.Equal(6, wb.Width);
+                        Assert.Equal(5, wb.Height);
+                    }
+                });
                 Assert.True(report.Diagnostics.BugHabitat.PlantArrayCells > 500);
+                Assert.True(report.Diagnostics.BugHabitat.PassableFlowerBufferCells > 500);
+                Assert.True(summary.ObjectCount > 1000); // buildings + UBLK paved roads
                 Assert.NotNull(root["annotations"]);
             }
         }

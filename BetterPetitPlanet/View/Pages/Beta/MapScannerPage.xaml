@@ -411,7 +411,7 @@
                                 Background="{DynamicResource ControlFillColorSecondaryBrush}"
                                 BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1">
                             <StackPanel>
-                                <TextBlock FontSize="11" Foreground="{DynamicResource TextFillColorTertiaryBrush}" Text="树花 / 捕虫阵列" />
+                                <TextBlock FontSize="11" Foreground="{DynamicResource TextFillColorTertiaryBrush}" Text="可穿过花田 / 硬碰撞" />
                                 <TextBlock Margin="0,4,0,2" FontSize="15" FontWeight="SemiBold"
                                            Foreground="{DynamicResource TextFillColorPrimaryBrush}"
                                            Text="{Binding BugFarmHeadline}" />
@@ -423,7 +423,7 @@
                                 Background="{DynamicResource ControlFillColorSecondaryBrush}"
                                 BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1">
                             <StackPanel>
-                                <TextBlock FontSize="11" Foreground="{DynamicResource TextFillColorTertiaryBrush}" Text="建筑占位与导出模板" />
+                                <TextBlock FontSize="11" Foreground="{DynamicResource TextFillColorTertiaryBrush}" Text="建筑 / 铺路 / 模板" />
                                 <TextBlock Margin="0,4,0,2" FontSize="15" FontWeight="SemiBold"
                                            Foreground="{DynamicResource TextFillColorPrimaryBrush}"
                                            Text="{Binding BuildingAndTemplateHeadline}" />
@@ -468,7 +468,7 @@
                                     <TextBlock Grid.Column="0" FontSize="11.5" FontWeight="SemiBold" Text="编号" />
                                     <TextBlock Grid.Column="1" FontSize="11.5" FontWeight="SemiBold" Text="区块" />
                                     <TextBlock Grid.Column="2" FontSize="11.5" FontWeight="SemiBold" Text="水域类型" />
-                                    <TextBlock Grid.Column="3" FontSize="11.5" FontWeight="SemiBold" Text="尺寸(格)" />
+                                    <TextBlock Grid.Column="3" FontSize="11.5" FontWeight="SemiBold" Text="尺寸(地形格)" />
                                     <TextBlock Grid.Column="4" FontSize="11.5" FontWeight="SemiBold" Text="刷鱼点" />
                                     <TextBlock Grid.Column="5" FontSize="11.5" FontWeight="SemiBold" Text="状态" />
                                     <TextBlock Grid.Column="6" FontSize="11.5" FontWeight="SemiBold" Text="诊断与建议" />
