@@ -244,9 +244,54 @@ public static class PetitMakerCacheExporter
                     bldgCover[y, x] = true;
         }
 
-        // 2. BTID Farmland cells -> path-tilled-soil objects
+        // 2. UBLK Field 8 paved roads -> native PetitMaker road objects (path-*)
+        var seenRoadOrFarm = new HashSet<(int X, int Y)>();
+        var roadGrid = fused.RoadGrid;
+        if (roadGrid is not null)
+        {
+            int roadIdx = 1;
+            for (int y = 0; y < outH; y++)
+            {
+                int r = oy + y;
+                for (int x = 0; x < outW; x++)
+                {
+                    int c = ox + x;
+                    byte roadMat = roadGrid[r, c];
+                    if (roadMat == 0) continue;
+                    if (bldgCover[y, x]) continue;
+                    if (useHexia &&
+                        x >= IslandTerrainDiagnostics.PlazaHexiaX && x < IslandTerrainDiagnostics.PlazaHexiaX + IslandTerrainDiagnostics.PlazaWidth &&
+                        y >= IslandTerrainDiagnostics.PlazaHexiaY && y < IslandTerrainDiagnostics.PlazaHexiaY + IslandTerrainDiagnostics.PlazaHeight)
+                        continue;
+
+                    // PetitMaker road objects (1x1 surfaceCoating) require uniform flat dry grass under their 4 terrain corners
+                    if (!TryGetUniformDryElevation(zones, isWater, landElev, outW, outH, x, y, out int roadElev))
+                        continue;
+
+                    if (!seenRoadOrFarm.Add((x, y))) continue;
+                    string catalogId = roadMat switch
+                    {
+                        9 => "path-cobblestone",
+                        10 => "path-park-stone",
+                        19 => "path-garden-stone",
+                        _ => "path-simple-brick",
+                    };
+                    objects.Add(new Dictionary<string, object>
+                    {
+                        ["id"] = $"road_{roadIdx:D4}",
+                        ["catalogId"] = catalogId,
+                        ["x"] = x,
+                        ["y"] = y,
+                        ["rotation"] = 0,
+                        ["elevation"] = roadElev,
+                    });
+                    roadIdx++;
+                }
+            }
+        }
+
+        // 3. BTID Farmland cells -> path-tilled-soil objects
         var farmlandCells = BtidNvdbParser.LoadBtidLayerCells(fused.Snapshot, "Farmland", fused.Snapshot.MapKey);
-        var seenFarm = new HashSet<(int X, int Y)>();
         int farmIdx = 1;
         foreach (var (gx, gz) in farmlandCells)
         {
@@ -254,10 +299,12 @@ public static class PetitMakerCacheExporter
             int x = (int)Math.Round(col) - ox;
             int y = (int)Math.Round(row) - oy;
             if ((uint)x >= (uint)outW || (uint)y >= (uint)outH) continue;
-            if (zones[y, x] != ZoneGrass || isWater[y, x] || bldgCover[y, x] || !seenFarm.Add((x, y))) continue;
+            if (bldgCover[y, x] || !seenRoadOrFarm.Add((x, y))) continue;
             if (useHexia &&
                 x >= IslandTerrainDiagnostics.PlazaHexiaX && x <= IslandTerrainDiagnostics.PlazaHexiaX + IslandTerrainDiagnostics.PlazaWidth &&
                 y >= IslandTerrainDiagnostics.PlazaHexiaY && y <= IslandTerrainDiagnostics.PlazaHexiaY + IslandTerrainDiagnostics.PlazaHeight)
+                continue;
+            if (!TryGetUniformDryElevation(zones, isWater, landElev, outW, outH, x, y, out int farmElev))
                 continue;
 
             objects.Add(new Dictionary<string, object>
@@ -267,17 +314,21 @@ public static class PetitMakerCacheExporter
                 ["x"] = x,
                 ["y"] = y,
                 ["rotation"] = 0,
-                ["elevation"] = landElev[y, x],
+                ["elevation"] = farmElev,
             });
             farmIdx++;
         }
 
-        // 3. Occupied footprint & invalid-water annotation zones
+        // 4. Occupied footprint, physical collider, passable flower, & invalid-water annotation zones
         int rows = fused.InlandWaterMask.GetLength(0);
         int cols = fused.InlandWaterMask.GetLength(1);
         var openArea = fused.Layers.TryGetValue("OpenArea", out var oa) ? oa : new bool[rows, cols];
         var riverBank = fused.Layers.TryGetValue("RiverBank", out var rb) ? rb : new bool[rows, cols];
         var cliff = fused.Layers.TryGetValue("Cliff", out var cl) ? cl : new bool[rows, cols];
+        var flowers = fused.PassableFlowerMask;
+        var flowerBuf = fused.FlowerBufferMask;
+        var colliders = fused.PhysicalColliderMask;
+        var spouts = fused.WaterfallSpoutMask;
 
         var plazaMask = IslandTerrainDiagnostics.BuildPlazaMask(rows, cols, useHexia);
         var slopeMask = IslandTerrainDiagnostics.BuildSlopeMask(fused.LandElevationGrid, cliff);
@@ -323,17 +374,22 @@ public static class PetitMakerCacheExporter
             {
                 int c = ox + x;
                 if (zones[y, x] != ZoneGrass || isWater[y, x] || waterDil.Get<byte>(r, c) > 0 ||
+                    (spouts is not null && spouts[r, c]) ||
                     plazaMask[r, c] || slopeMask[r, c] || bldgCover[y, x])
                     continue;
 
-                ushort flag = fused.Nav.Flags[r, c];
-                bool isHole = float.IsNaN(fused.Nav.Height[r, c]) || fused.Nav.Coverage[r, c] < 0.35f;
+                bool isFlower = flowers is not null ? flowers[r, c] : (fused.Nav.Flags[r, c] == 16 && fused.Nav.Coverage[r, c] >= 0.35f);
+                bool isCollider = colliders is not null
+                    ? colliders[r, c]
+                    : (float.IsNaN(fused.Nav.Height[r, c]) || fused.Nav.Coverage[r, c] < 0.35f);
+                bool isFlowerBuf = flowerBuf is not null ? flowerBuf[r, c] : (!isCollider && fused.Nav.Flags[r, c] == 8);
+                bool isRoad = roadGrid is not null && roadGrid[r, c] != 0;
 
-                if (flag == 16)
+                if (isFlower)
                     f16Cells.Add(new Dictionary<string, int> { ["x"] = x, ["y"] = y });
-                else if (isHole || flag == 8)
+                else if (isCollider)
                     obsCells.Add(new Dictionary<string, int> { ["x"] = x, ["y"] = y });
-                else if (!openArea[r, c] && !riverBank[r, c] && slopeDil.Get<byte>(r, c) == 0)
+                else if (!isFlowerBuf && !isRoad && !openArea[r, c] && !riverBank[r, c] && slopeDil.Get<byte>(r, c) == 0)
                     othCells.Add(new Dictionary<string, int> { ["x"] = x, ["y"] = y });
             }
         }
@@ -364,9 +420,9 @@ public static class PetitMakerCacheExporter
         }
 
         AddZone(badWaterCells, "#EC4899", "custom:t_bad_water", "异常无刷鱼水域", "zn_badw");
-        AddZone(f16Cells, "#8B5CF6", "custom:t_farm_grid", "树阵/种植/捕虫区", "zn_f16");
-        AddZone(obsCells, "#EF4444", "custom:t_obstacle", "围栏/树干/障碍", "zn_obs");
-        AddZone(othCells, "#F59E0B", "custom:t_occupied", "其他占用格", "zn_oth");
+        AddZone(f16Cells, "#A855F7", "custom:t_flower_area", "花朵/种植区(可穿过)", "zn_flw");
+        AddZone(obsCells, "#EF4444", "custom:t_collider", "硬碰撞障碍(树干/围栏/摆件)", "zn_col");
+        AddZone(othCells, "#F59E0B", "custom:t_occupied", "其他软占用格", "zn_oth");
 
         annotations = items.Count > 0
             ? new Dictionary<string, object>
@@ -377,6 +433,32 @@ public static class PetitMakerCacheExporter
                 ["locked"] = false,
             }
             : null;
+    }
+
+    private static bool TryGetUniformDryElevation(
+        int[,] zones,
+        bool[,] isWater,
+        int[,] landElev,
+        int w,
+        int h,
+        int x,
+        int y,
+        out int elev)
+    {
+        elev = 0;
+        if (x < 0 || y < 0 || x + 1 >= w || y + 1 >= h) return false;
+        int e0 = landElev[y, x];
+        for (int dy = 0; dy <= 1; dy++)
+        {
+            for (int dx = 0; dx <= 1; dx++)
+            {
+                int ny = y + dy, nx = x + dx;
+                if (zones[ny, nx] != ZoneGrass || isWater[ny, nx] || landElev[ny, nx] != e0)
+                    return false;
+            }
+        }
+        elev = e0;
+        return true;
     }
 
     private static bool Has3x3Base(

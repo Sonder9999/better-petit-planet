@@ -96,19 +96,19 @@ public partial class MapScannerPageViewModel : ObservableObject
         ? $"有效刷鱼格数：{d.TotalFishingSpawnCells} 格 (Fishing.bin)"
         : "区分 1层平地 / 瀑布下游 / 高地水域";
     public string BugFarmHeadline => DiagnosticsReport is { } d
-        ? $"{d.BugHabitat.PlantArrayCells} 格"
+        ? $"{d.BugHabitat.PlantArrayCells} 格花田"
         : "--";
     public string BugFarmSubtext => DiagnosticsReport is { } d
-        ? $"树花阵 {d.BugHabitat.PlantArrayZoneCount} 片 ({d.BugHabitat.PlantArrayChunks}) · 空地 {d.BugHabitat.OpenGrassPercent:F1}%"
-        : "基于 Navmesh flag=16 与 OpenArea";
+        ? $"硬碰撞 {d.PhysicalColliderCells} 格 · 空地 {d.BugHabitat.OpenGrassPercent:F1}%"
+        : "双层 Navmesh 分离可穿过花朵与 5cm 碰撞体";
     public string BuildingAndTemplateHeadline => DiagnosticsReport is { } d
-        ? $"{d.Buildings.Count} 栋建筑"
+        ? $"{d.Buildings.Count} 栋 · {d.RoadCells} 路"
         : "--";
     public string BuildingAndTemplateSubtext => DiagnosticsReport is { } d
-        ? $"{d.MapKeyPrefix} · {(d.IsHexiaAligned ? "原生 Hexia 模板" : "自定义模板")}"
-        : "自动识别建筑空洞与岛屿模板";
+        ? $"{d.MapKeyPrefix} · {(d.HasUblkTerrain ? "UBLK 精确地形" : "BTID/NVDB")} · {(d.IsHexiaAligned ? "Hexia" : "自定义")}"
+        : "自动识别建筑、UBLK 铺路与岛屿模板";
     public string BugHabitatDetailText => DiagnosticsReport is { } d
-        ? $"{d.BugHabitat.Advice}（河岸带 {d.BugHabitat.RiverBankCells} 格 · 沙滩 {d.BugHabitat.BeachCells} 格 · 赶海区 {d.BugHabitat.SeaCatchingCells} 格 · 围栏/障碍 {d.BugHabitat.ObstacleFenceCells} 格）"
+        ? $"{d.BugHabitat.Advice}（铺路 {d.BugHabitat.RoadCells} 格 · 河岸带 {d.BugHabitat.RiverBankCells} 格 · 沙滩 {d.BugHabitat.BeachCells} 格 · 花间缓冲 {d.BugHabitat.PassableFlowerBufferCells} 格[可穿过]）"
         : string.Empty;
     public string BugHabitatSourceNote => DiagnosticsReport?.BugHabitat.DataSourceNote ?? string.Empty;
 
