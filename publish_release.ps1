@@ -136,15 +136,34 @@ foreach ($songFile in $ReleaseSongs) {
     }
 }
 
-# 2.1 Copy music skins
+# 2.1 Copy music skins (release includes only default Nahida skin + shared UI/hold assets)
 $SkinsSource = Join-Path $ProjectRoot "data\music-skins"
 $SkinsDest = Join-Path $ReleaseDir "data\music-skins"
 if (Test-Path $SkinsSource) {
-    Write-Host "Copying music skins from $SkinsSource to $SkinsDest..." -ForegroundColor Yellow
+    Write-Host "Copying release default music skin (nahida + shared UI/hold) from $SkinsSource to $SkinsDest..." -ForegroundColor Yellow
     if (Test-Path $SkinsDest) {
         Remove-Item -Path $SkinsDest -Recurse -Force -ErrorAction SilentlyContinue
     }
-    Copy-Item -Path $SkinsSource -Destination $SkinsDest -Recurse -Force
+    $skinsSourceRoot = (Resolve-Path $SkinsSource).Path.TrimEnd('\', '/')
+    $copiedSkinCount = 0
+    Get-ChildItem -Path $SkinsSource -Recurse -File | ForEach-Object {
+        $rel = $_.FullName.Substring($skinsSourceRoot.Length + 1).Replace('\', '/')
+        $includeSkinFile = (
+            ($rel -match '(?i)nahida') -or
+            ($rel -match '^assets/ui/') -or
+            ($rel -match '^assets/hold/[^/]+$')
+        )
+        if ($includeSkinFile) {
+            $destFile = Join-Path $SkinsDest $rel.Replace('/', '\')
+            $destParent = Split-Path -Path $destFile -Parent
+            if (-not (Test-Path $destParent)) {
+                New-Item -ItemType Directory -Path $destParent -Force | Out-Null
+            }
+            Copy-Item -Path $_.FullName -Destination $destFile -Force
+            $copiedSkinCount++
+        }
+    }
+    Write-Host "Copied $copiedSkinCount default music skin files." -ForegroundColor Yellow
 } else {
     Write-Host "Warning: Music skins directory not found at $SkinsSource" -ForegroundColor DarkYellow
 }
