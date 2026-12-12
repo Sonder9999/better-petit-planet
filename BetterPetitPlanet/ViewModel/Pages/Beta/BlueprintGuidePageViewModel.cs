@@ -14,6 +14,25 @@ using CommunityToolkit.Mvvm.Input;
 
 namespace BetterPetitPlanet.ViewModel.Pages.Beta;
 
+public sealed partial class BlueprintLayerTabItem : ObservableObject
+{
+    public int LayerNumber { get; }
+    public string Label { get; }
+    public string SwatchHex { get; }
+    public IRelayCommand SelectLayerCommand { get; }
+
+    [ObservableProperty] private bool _isSelected;
+
+    public BlueprintLayerTabItem(int layerNumber, string swatchHex, IRelayCommand selectLayerCommand, bool isSelected)
+    {
+        LayerNumber = layerNumber;
+        Label = $"{layerNumber}层";
+        SwatchHex = swatchHex;
+        SelectLayerCommand = selectLayerCommand;
+        _isSelected = isSelected;
+    }
+}
+
 public partial class BlueprintGuidePageViewModel : ObservableObject
 {
     private readonly IBlueprintGuideService _service;
@@ -25,6 +44,9 @@ public partial class BlueprintGuidePageViewModel : ObservableObject
     private BlueprintDiffResult? _currentDiff;
 
     public ObservableCollection<DiscoveredCacheSet> AvailableCacheSets { get; } = [];
+    public ObservableCollection<BlueprintLayerTabItem> LayerTabs { get; } = [];
+
+    [ObservableProperty] private int _maxElevationLayer = BlueprintDiffEngine.DefaultMaxElevationLayer;
 
     [ObservableProperty] private DiscoveredCacheSet? _selectedCacheSet;
     [ObservableProperty] private string _manualCacheDirOverride = string.Empty;
@@ -125,22 +147,10 @@ public partial class BlueprintGuidePageViewModel : ObservableObject
     public bool HasManualCacheDir => !string.IsNullOrWhiteSpace(ManualCacheDirOverride);
     public string WatchButtonText => IsWatching ? "停止监听" : "实时监听";
     public string FocusedZoneLabel => SelectedZone is not null ? SelectedZone.Name : "全岛总览";
-    public string ActiveLayerLabel => ActiveLayerFilter switch
-    {
-        BlueprintLayerFilter.Layer1 => "1层",
-        BlueprintLayerFilter.Layer2 => "2层",
-        BlueprintLayerFilter.Layer3 => "3层",
-        BlueprintLayerFilter.Layer4 => "4层",
-        BlueprintLayerFilter.Water => "水体",
-        _ => "总览差值",
-    };
+    public string ActiveLayerLabel => ActiveLayerFilter.Label;
 
-    public bool IsDeltaOverview => ActiveLayerFilter == BlueprintLayerFilter.DeltaOverview;
-    public bool IsLayer1 => ActiveLayerFilter == BlueprintLayerFilter.Layer1;
-    public bool IsLayer2 => ActiveLayerFilter == BlueprintLayerFilter.Layer2;
-    public bool IsLayer3 => ActiveLayerFilter == BlueprintLayerFilter.Layer3;
-    public bool IsLayer4 => ActiveLayerFilter == BlueprintLayerFilter.Layer4;
-    public bool IsWater => ActiveLayerFilter == BlueprintLayerFilter.Water;
+    public bool IsDeltaOverview => ActiveLayerFilter.IsOverview;
+    public bool IsWater => ActiveLayerFilter.IsWater;
 
     public BlueprintDiffResult? CurrentDiff => _currentDiff;
     public GridRect? MiniOverlayCropRect { get; private set; }
@@ -151,6 +161,8 @@ public partial class BlueprintGuidePageViewModel : ObservableObject
         _configService = configService;
         _service.LiveCacheUpdated += OnLiveCacheUpdated;
         _service.WatcherError += OnWatcherError;
+
+        RebuildLayerTabs(MaxElevationLayer);
 
         bool accepted = _configService.Config.General.BlueprintGuideDisclaimerAccepted;
         _isDisclaimerVisible = !accepted;
@@ -260,11 +272,8 @@ public partial class BlueprintGuidePageViewModel : ObservableObject
     {
         OnPropertyChanged(nameof(ActiveLayerLabel));
         OnPropertyChanged(nameof(IsDeltaOverview));
-        OnPropertyChanged(nameof(IsLayer1));
-        OnPropertyChanged(nameof(IsLayer2));
-        OnPropertyChanged(nameof(IsLayer3));
-        OnPropertyChanged(nameof(IsLayer4));
         OnPropertyChanged(nameof(IsWater));
+        SyncLayerTabSelection();
         ReRenderVisuals();
     }
 
@@ -397,18 +406,24 @@ public partial class BlueprintGuidePageViewModel : ObservableObject
         try
         {
             var grid = PetitMakerBlueprintParser.ParseJsonFile(dialog.FileName);
-            _targetBlueprint = grid;
-            _previousDiff = null;
-            SelectedZone = null;
-            HasBlueprint = true;
-            BlueprintTitleText = $"{grid.Name} ({grid.Width}x{grid.Height})";
-            RecomputeDiff(DateTime.Now);
-            ResetViewRequested?.Invoke(this, EventArgs.Empty);
+            LoadBlueprintGrid(grid);
         }
         catch (Exception ex)
         {
             BlueprintTitleText = $"蓝图导入失败: {ex.Message}";
         }
+    }
+
+    public void LoadBlueprintGrid(BlueprintGrid grid)
+    {
+        _targetBlueprint = grid;
+        _previousDiff = null;
+        SelectedZone = null;
+        HasBlueprint = true;
+        BlueprintTitleText = $"{grid.Name} ({grid.Width}x{grid.Height})";
+        UpdateMaxElevationLayer();
+        RecomputeDiff(DateTime.Now);
+        ResetViewRequested?.Invoke(this, EventArgs.Empty);
     }
 
     [RelayCommand]
@@ -462,29 +477,57 @@ public partial class BlueprintGuidePageViewModel : ObservableObject
     [RelayCommand]
     private void SelectLayerFilter(string? filterName)
     {
-        ActiveLayerFilter = filterName switch
+        if (string.IsNullOrWhiteSpace(filterName) ||
+            string.Equals(filterName, "Delta", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(filterName, "Overview", StringComparison.OrdinalIgnoreCase))
         {
-            "L1" => BlueprintLayerFilter.Layer1,
-            "L2" => BlueprintLayerFilter.Layer2,
-            "L3" => BlueprintLayerFilter.Layer3,
-            "L4" => BlueprintLayerFilter.Layer4,
-            "Water" => BlueprintLayerFilter.Water,
-            _ => BlueprintLayerFilter.DeltaOverview,
-        };
+            ActiveLayerFilter = BlueprintLayerFilter.DeltaOverview;
+            return;
+        }
+
+        if (string.Equals(filterName, "Water", StringComparison.OrdinalIgnoreCase))
+        {
+            ActiveLayerFilter = BlueprintLayerFilter.Water;
+            return;
+        }
+
+        ReadOnlySpan<char> span = filterName.AsSpan().Trim();
+        if (span.Length > 1 && (span[0] == 'L' || span[0] == 'l'))
+            span = span[1..];
+
+        if (int.TryParse(span, out int layerNum) && layerNum >= 1)
+        {
+            SelectElevationLayer(layerNum);
+            return;
+        }
+
+        ActiveLayerFilter = BlueprintLayerFilter.DeltaOverview;
+    }
+
+    public void SelectElevationLayer(int layerNumber)
+    {
+        int clamped = Math.Clamp(layerNumber, 1, Math.Max(1, MaxElevationLayer));
+        ActiveLayerFilter = BlueprintLayerFilter.Layer(clamped);
     }
 
     [RelayCommand]
     private void CycleLayerFilter()
     {
-        ActiveLayerFilter = ActiveLayerFilter switch
+        int maxLayer = Math.Max(1, MaxElevationLayer);
+        if (ActiveLayerFilter.IsOverview)
         {
-            BlueprintLayerFilter.DeltaOverview => BlueprintLayerFilter.Layer1,
-            BlueprintLayerFilter.Layer1 => BlueprintLayerFilter.Layer2,
-            BlueprintLayerFilter.Layer2 => BlueprintLayerFilter.Layer3,
-            BlueprintLayerFilter.Layer3 => BlueprintLayerFilter.Layer4,
-            BlueprintLayerFilter.Layer4 => BlueprintLayerFilter.Water,
-            _ => BlueprintLayerFilter.DeltaOverview,
-        };
+            ActiveLayerFilter = BlueprintLayerFilter.Layer(1);
+        }
+        else if (ActiveLayerFilter.IsElevation)
+        {
+            ActiveLayerFilter = ActiveLayerFilter.LayerNumber < maxLayer
+                ? BlueprintLayerFilter.Layer(ActiveLayerFilter.LayerNumber + 1)
+                : BlueprintLayerFilter.Water;
+        }
+        else
+        {
+            ActiveLayerFilter = BlueprintLayerFilter.DeltaOverview;
+        }
     }
 
     public string FormatOverlayHoverText(int gx, int gy)
@@ -737,11 +780,12 @@ public partial class BlueprintGuidePageViewModel : ObservableObject
         else dispatcher.BeginInvoke(Apply);
     }
 
-    private void ApplyLiveCacheResult(LiveCacheLoadResult result)
+    public void ApplyLiveCacheResult(LiveCacheLoadResult result)
     {
         _latestLiveCache = result;
         _liveGrid = result.LiveGrid;
         HasLiveCache = true;
+        UpdateMaxElevationLayer();
         CacheStatusText = $"UID {result.Diagnostics.Uid} · {result.Diagnostics.MapKeyPrefix} ({result.SyncedAt:HH:mm:ss})";
 
         var diag = result.Diagnostics;
@@ -811,6 +855,55 @@ public partial class BlueprintGuidePageViewModel : ObservableObject
         SavePulseText = pulse.SummaryText;
         HasSavePulse = true;
         ReRenderVisuals();
+    }
+
+    private void UpdateMaxElevationLayer()
+    {
+        int nextMax = BlueprintDiffEngine.DetectMaxElevationLayer(
+            _liveGrid,
+            _targetBlueprint,
+            BlueprintDiffEngine.DefaultMaxElevationLayer);
+        MaxElevationLayer = nextMax;
+        RebuildLayerTabs(nextMax);
+
+        if (ActiveLayerFilter.IsElevation && ActiveLayerFilter.LayerNumber > nextMax)
+        {
+            ActiveLayerFilter = BlueprintLayerFilter.Layer(nextMax);
+        }
+        else
+        {
+            SyncLayerTabSelection();
+        }
+    }
+
+    private void RebuildLayerTabs(int maxLayer)
+    {
+        int targetCount = Math.Max(1, maxLayer);
+        if (LayerTabs.Count == targetCount)
+        {
+            SyncLayerTabSelection();
+            return;
+        }
+
+        LayerTabs.Clear();
+        for (int n = 1; n <= targetCount; n++)
+        {
+            int layer = n;
+            bool selected = ActiveLayerFilter.IsElevation && ActiveLayerFilter.LayerNumber == layer;
+            LayerTabs.Add(new BlueprintLayerTabItem(
+                layerNumber: layer,
+                swatchHex: BlueprintDiffRenderer.GetLandElevationHex(layer),
+                selectLayerCommand: new RelayCommand(() => SelectElevationLayer(layer)),
+                isSelected: selected));
+        }
+    }
+
+    private void SyncLayerTabSelection()
+    {
+        foreach (var tab in LayerTabs)
+        {
+            tab.IsSelected = ActiveLayerFilter.IsElevation && ActiveLayerFilter.LayerNumber == tab.LayerNumber;
+        }
     }
 
     private void ReRenderVisuals()

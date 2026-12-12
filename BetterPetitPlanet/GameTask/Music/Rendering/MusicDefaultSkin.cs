@@ -253,10 +253,12 @@ public static class MusicDefaultSkin
             if (path == null || !File.Exists(path)) return null;
 
             using var diagnostic = MusicOverlayDiagnostics.Measure(MusicOverlayDiagnostics.Metric.StaticDecodeMs);
+            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
             var image = new BitmapImage();
             image.BeginInit();
+            image.CreateOptions = BitmapCreateOptions.IgnoreColorProfile;
             image.CacheOption = BitmapCacheOption.OnLoad;
-            image.UriSource = new Uri(path, UriKind.Absolute);
+            image.StreamSource = stream;
             image.EndInit();
             image.Freeze();
             return image;

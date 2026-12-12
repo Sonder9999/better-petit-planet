@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.Linq;
 using BetterPetitPlanet.Core.DailyTodo;
+using BetterPetitPlanet.Core.DataSources.Gameta;
 using BetterPetitPlanet.ViewModel.Pages.Beta;
 using Xunit;
 
@@ -201,6 +202,139 @@ public sealed class DailyTodoTest : IDisposable
         Assert.True(vm.Items[0].IsCompleted);
         var history = store.LoadHistory();
         Assert.Single(history.Days["2026-12-12"].Completions);
+    }
+
+    [Fact]
+    public void SettledNeighbors_MarkAndUnmark_PersistsAndReloadsCleanly()
+    {
+        string unlockPath = Path.Combine(_tempRoot, "data", "wiki_unlocks.json");
+        var store = new WikiUnlockStore(unlockPath);
+
+        string? lastKind = null;
+        string? lastKey = null;
+        bool? lastState = null;
+        store.UnlockChanged += (kind, key, state) =>
+        {
+            lastKind = kind;
+            lastKey = key;
+            lastState = state;
+        };
+
+        store.SetNeighborSettled("yunguo", true, "云果", "闲果儿", "https://example.invalid/yunguo.png");
+        store.SetNeighborSettled("izaki", true, "伊佐奇", "小虎郎", "https://example.invalid/izaki.png");
+
+        Assert.Equal("neighbor", lastKind);
+        Assert.Equal("izaki", lastKey);
+        Assert.True(lastState);
+        Assert.True(store.IsNeighborSettled("yunguo"));
+        Assert.True(store.IsNeighborSettled("izaki"));
+        Assert.Equal(2, store.SettledNeighborCount);
+
+        // Reload from disk with a fresh instance
+        var reloaded = new WikiUnlockStore(unlockPath);
+        Assert.Equal(2, reloaded.SettledNeighborCount);
+        var snapshot = reloaded.GetSettledNeighborsSnapshot();
+        Assert.Contains(snapshot, n => n.Slug == "yunguo" && n.Name == "云果" && n.Nickname == "闲果儿");
+        Assert.Contains(snapshot, n => n.Slug == "izaki" && n.Name == "伊佐奇" && n.Nickname == "小虎郎");
+
+        // Unmark one neighbor and verify persistence
+        reloaded.SetNeighborSettled("izaki", false);
+        var reloadedAgain = new WikiUnlockStore(unlockPath);
+        Assert.Single(reloadedAgain.GetSettledNeighborsSnapshot());
+        Assert.True(reloadedAgain.IsNeighborSettled("yunguo"));
+        Assert.False(reloadedAgain.IsNeighborSettled("izaki"));
+    }
+
+    [Fact]
+    public void DailyRoutine_ReadsSettledNeighborsAndUpdatesLiveOnStoreChange()
+    {
+        var clock = new FixedTimeProvider(new DateTimeOffset(2026, 12, 12, 11, 0, 0, TimeSpan.FromHours(8)));
+        var todoStore = new DailyTodoStore(_tempRoot, clock);
+        var unlockStore = new WikiUnlockStore(Path.Combine(_tempRoot, "data", "wiki_unlocks.json"));
+
+        var vm = new DailyRoutinePageViewModel(todoStore, unlockStore);
+        var neighborTodo = Assert.Single(vm.Items, item => item.Id == "neighbor-talk-gift");
+
+        Assert.True(neighborTodo.IsNeighborInteraction);
+        Assert.Empty(neighborTodo.SettledNeighbors);
+        Assert.False(neighborTodo.ShowNeighborsPanel);
+        Assert.Equal("未标记入驻友邻", neighborTodo.ExtensionBadge);
+        Assert.Equal("请在「友邻图鉴」标记当前星球已入驻友邻", neighborTodo.DisplayNotes);
+
+        // Mark settled neighbors in WikiUnlockStore and verify live linkage
+        unlockStore.SetNeighborSettled("yunguo", true, "云果", "闲果儿");
+        unlockStore.SetNeighborSettled("izaki", true, "伊佐奇", "小虎郎");
+
+        Assert.Equal(2, neighborTodo.SettledNeighbors.Count);
+        Assert.True(neighborTodo.ShowNeighborsPanel);
+        Assert.Equal("已入驻 2 位", neighborTodo.ExtensionBadge);
+        Assert.Equal("对话 0/2 · 送礼 0/2", neighborTodo.DisplayNotes);
+    }
+
+    [Fact]
+    public void DailyRoutine_PerNeighborTalkAndGift_PersistsPerDayAndSyncsParentCompletion()
+    {
+        var clock = new FixedTimeProvider(new DateTimeOffset(2026, 12, 12, 15, 0, 0, TimeSpan.FromHours(8)));
+        var todoStore = new DailyTodoStore(_tempRoot, clock);
+        var unlockStore = new WikiUnlockStore(Path.Combine(_tempRoot, "data", "wiki_unlocks.json"));
+        unlockStore.SetNeighborSettled("yunguo", true, "云果", "闲果儿");
+        unlockStore.SetNeighborSettled("izaki", true, "伊佐奇", "小虎郎");
+
+        var vm = new DailyRoutinePageViewModel(todoStore, unlockStore);
+        var neighborTodo = Assert.Single(vm.Items, item => item.Id == "neighbor-talk-gift");
+        var yunguo = Assert.Single(neighborTodo.SettledNeighbors, n => n.NeighborSlug == "yunguo");
+        var izaki = Assert.Single(neighborTodo.SettledNeighbors, n => n.NeighborSlug == "izaki");
+
+        yunguo.Talked = true;
+        yunguo.Gifted = true;
+        izaki.Talked = true;
+
+        Assert.False(neighborTodo.IsCompleted);
+        Assert.Equal("对话 2/2 · 送礼 1/2", neighborTodo.DisplayNotes);
+        Assert.Equal("已完成 0 / 10", vm.ProgressSummary);
+
+        // Checking the final gift auto-completes the parent todo
+        izaki.Gifted = true;
+        Assert.True(neighborTodo.IsCompleted);
+        Assert.Equal("对话 2/2 · 送礼 2/2", neighborTodo.DisplayNotes);
+        Assert.Equal("已完成 1 / 10", vm.ProgressSummary);
+
+        // Reload in a new ViewModel instance on the same day -> state persists
+        var reloadedVm = new DailyRoutinePageViewModel(todoStore, unlockStore);
+        var reloadedParent = Assert.Single(reloadedVm.Items, item => item.Id == "neighbor-talk-gift");
+        Assert.True(reloadedParent.IsCompleted);
+        Assert.All(reloadedParent.SettledNeighbors, n =>
+        {
+            Assert.True(n.Talked);
+            Assert.True(n.Gifted);
+        });
+
+        // Unchecking one child auto-unmarks parent completion
+        reloadedParent.SettledNeighbors[0].Gifted = false;
+        Assert.False(reloadedParent.IsCompleted);
+        Assert.Equal("已完成 0 / 10", reloadedVm.ProgressSummary);
+
+        // Manually checking parent marks all settled neighbors done
+        reloadedParent.IsCompleted = true;
+        Assert.True(reloadedParent.IsCompleted);
+        Assert.All(reloadedParent.SettledNeighbors, n =>
+        {
+            Assert.True(n.Talked);
+            Assert.True(n.Gifted);
+        });
+        Assert.Equal("已完成 1 / 10", reloadedVm.ProgressSummary);
+
+        // Advance to next day -> today's neighbor checks reset cleanly
+        clock.Advance(TimeSpan.FromHours(12));
+        reloadedVm.OnNavigatedTo();
+        var nextDayParent = Assert.Single(reloadedVm.Items, item => item.Id == "neighbor-talk-gift");
+        Assert.False(nextDayParent.IsCompleted);
+        Assert.Equal("对话 0/2 · 送礼 0/2", nextDayParent.DisplayNotes);
+        Assert.All(nextDayParent.SettledNeighbors, n =>
+        {
+            Assert.False(n.Talked);
+            Assert.False(n.Gifted);
+        });
     }
 
     private sealed class FixedTimeProvider : TimeProvider

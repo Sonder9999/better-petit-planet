@@ -732,6 +732,187 @@ public sealed class BlueprintGuideTest
         Assert.Equal(rows * 4, bpBmp.PixelHeight);
     }
 
+    [Fact]
+    public void DynamicMaxLayerDetection_HandlesCacheOnlyJsonOnlyAndCombinedMax()
+    {
+        // Nothing loaded falls back to default (4)
+        Assert.Equal(4, BlueprintDiffEngine.DetectMaxElevationLayer(null, null));
+
+        // Cache-only: 2 layers
+        var cache2 = MakeElevationGrid(8, 8, maxElev: 2);
+        Assert.Equal(2, BlueprintDiffEngine.DetectMaxElevationLayer(cache2, null));
+
+        // Cache-only: 6 layers (also verifies FromLiveCache does not clamp to 4)
+        var fused6 = MakeSyntheticFusedWithElevation(10, 10, maxElev: 6);
+        var report6 = IslandTerrainDiagnostics.Analyze(fused6);
+        var liveGrid6 = PetitMakerBlueprintParser.FromLiveCache(fused6, report6, preferHexiaFrame: false);
+        Assert.Equal((byte)6, liveGrid6.Cells[2, 2].Elevation);
+        Assert.Equal(6, BlueprintDiffEngine.DetectMaxElevationLayer(liveGrid6, null));
+
+        // JSON-only: 5 layers parsed from PetitMaker v3 JSON
+        var tokens = Enumerable.Repeat("_", 16).ToArray();
+        tokens[5] = "t1:5";
+        string json5 = JsonConvert.SerializeObject(new
+        {
+            version = 3,
+            templateId = "custom-5",
+            template = new { id = "custom-5", name = "FiveLayer", width = 4, height = 4 },
+            cells = PetitMakerExporter.RleEncode(tokens),
+            objects = Array.Empty<object>(),
+        });
+        var bp5 = PetitMakerBlueprintParser.ParseJson(json5);
+        Assert.Equal(5, BlueprintDiffEngine.DetectMaxElevationLayer(null, bp5));
+
+        // Combined cache + JSON takes max of both
+        Assert.Equal(5, BlueprintDiffEngine.DetectMaxElevationLayer(cache2, bp5));
+        Assert.Equal(6, BlueprintDiffEngine.DetectMaxElevationLayer(liveGrid6, bp5));
+
+        // Flat terrain (all 0) falls back to minimum 1 layer
+        var flat = MakeElevationGrid(6, 6, maxElev: 0);
+        Assert.Equal(1, BlueprintDiffEngine.DetectMaxElevationLayer(flat, null));
+    }
+
+    [Fact]
+    public void ViewModelDynamicLayers_ClampsSelectionAndCyclesThroughAllDetectedLayers()
+    {
+        var configService = new InMemoryTestConfigService();
+        configService.Config.General.BlueprintGuideDisclaimerAccepted = true;
+        var spyService = new SpyBlueprintGuideService();
+        var vm = new BlueprintGuidePageViewModel(spyService, configService);
+
+        // Before anything is loaded: default 1..4
+        Assert.Equal(4, vm.MaxElevationLayer);
+        Assert.Equal(new[] { "1层", "2层", "3层", "4层" }, vm.LayerTabs.Select(t => t.Label).ToArray());
+
+        // Load 6-layer blueprint -> tabs expand to 1..6
+        var bp6 = MakeElevationGrid(10, 10, maxElev: 6);
+        vm.LoadBlueprintGrid(bp6);
+        Assert.Equal(6, vm.MaxElevationLayer);
+        Assert.Equal(new[] { "1层", "2层", "3层", "4层", "5层", "6层" }, vm.LayerTabs.Select(t => t.Label).ToArray());
+
+        // CycleLayerFilter walks DeltaOverview -> 1层..6层 -> 水体 -> DeltaOverview
+        var visitedLabels = new List<string> { vm.ActiveLayerLabel };
+        for (int i = 0; i < 8; i++)
+        {
+            vm.CycleLayerFilterCommand.Execute(null);
+            visitedLabels.Add(vm.ActiveLayerLabel);
+        }
+        Assert.Equal(
+            new[] { "总览差值", "1层", "2层", "3层", "4层", "5层", "6层", "水体", "总览差值" },
+            visitedLabels);
+
+        // Select 6层 via dynamic tab command
+        vm.LayerTabs[5].SelectLayerCommand.Execute(null);
+        Assert.Equal(BlueprintLayerFilter.Layer(6), vm.ActiveLayerFilter);
+        Assert.True(vm.LayerTabs[5].IsSelected);
+
+        // Switch to 2-layer blueprint -> MaxElevationLayer shrinks to 2 and selection clamps from 6层 to 2层
+        var bp2 = MakeElevationGrid(10, 10, maxElev: 2);
+        vm.LoadBlueprintGrid(bp2);
+        Assert.Equal(2, vm.MaxElevationLayer);
+        Assert.Equal(new[] { "1层", "2层" }, vm.LayerTabs.Select(t => t.Label).ToArray());
+        Assert.Equal(BlueprintLayerFilter.Layer(2), vm.ActiveLayerFilter);
+        Assert.Equal("2层", vm.ActiveLayerLabel);
+        Assert.True(vm.LayerTabs[1].IsSelected);
+        Assert.False(vm.LayerTabs[0].IsSelected);
+
+        // Combine with 7-layer live cache -> takes max(2, 7) = 7
+        var fused7 = MakeSyntheticFusedWithElevation(10, 10, maxElev: 7);
+        var diag7 = IslandTerrainDiagnostics.Analyze(fused7);
+        var live7 = PetitMakerBlueprintParser.FromLiveCache(fused7, diag7, preferHexiaFrame: false);
+        vm.ApplyLiveCacheResult(new LiveCacheLoadResult(live7, fused7, diag7, DateTime.Now));
+        Assert.Equal(7, vm.MaxElevationLayer);
+        Assert.Equal(7, vm.LayerTabs.Count);
+        Assert.Equal("7层", vm.LayerTabs[6].Label);
+    }
+
+    [Fact]
+    public void DiffRendererAndEngine_RenderLayersAbove4WithDistinctColorsAndExactFiltering()
+    {
+        var cells = MakeUniformCells(12, 8, new BlueprintCell(0, 0, true));
+        for (int elev = 1; elev <= 8; elev++)
+        {
+            cells[2, elev] = new BlueprintCell(1, (byte)elev, true);
+            cells[3, elev] = new BlueprintCell(1, (byte)elev, true);
+        }
+
+        var grid = new BlueprintGrid(12, 8, "custom-tall", "TallMountain", cells, PlazaRect: null);
+        var diff = BlueprintDiffEngine.ComputeDiff(grid, live: null);
+
+        // Verify zones preserve exact layer tags > 4 (not clamped to 4层)
+        Assert.Contains(diff.Zones, z => z.LayerFilter == BlueprintLayerFilter.Layer(5) && z.LayerTag == "5层");
+        Assert.Contains(diff.Zones, z => z.LayerFilter == BlueprintLayerFilter.Layer(6) && z.LayerTag == "6层");
+        Assert.Contains(diff.Zones, z => z.LayerFilter == BlueprintLayerFilter.Layer(8) && z.LayerTag == "8层");
+
+        // Verify exact layer matching for Layer 4 vs Layer 5
+        var cellL4 = diff.Cells[2, 4];
+        var cellL5 = diff.Cells[2, 5];
+        Assert.True(BlueprintDiffEngine.MatchesLayerFilter(cellL4, BlueprintLayerFilter.Layer4));
+        Assert.False(BlueprintDiffEngine.MatchesLayerFilter(cellL5, BlueprintLayerFilter.Layer4));
+        Assert.True(BlueprintDiffEngine.MatchesLayerFilter(cellL5, BlueprintLayerFilter.Layer(5)));
+
+        // Verify topographic colors for layers 1..12 are all distinct (no clamping to layer 4)
+        var colors = Enumerable.Range(1, 12)
+            .Select(BlueprintDiffRenderer.GetLandElevationColor)
+            .ToList();
+        Assert.Equal(12, colors.Distinct().Count());
+        Assert.NotEqual(BlueprintDiffRenderer.GetLandElevationColor(4), BlueprintDiffRenderer.GetLandElevationColor(5));
+        Assert.NotEqual(BlueprintDiffRenderer.GetLandElevationColor(5), BlueprintDiffRenderer.GetLandElevationColor(6));
+
+        // Verify rendering bitmaps for layers > 4 does not throw
+        var bmpOverview = BlueprintDiffRenderer.RenderBlueprintOnlyBitmap(grid, BlueprintLayerFilter.DeltaOverview, cellPx: 4);
+        var bmpL6 = BlueprintDiffRenderer.RenderBlueprintOnlyBitmap(grid, BlueprintLayerFilter.Layer(6), cellPx: 4);
+        var bmpDiffL8 = BlueprintDiffRenderer.RenderDiffBitmap(diff, BlueprintLayerFilter.Layer(8), cellPx: 4);
+        Assert.Equal(12 * 4, bmpOverview.PixelWidth);
+        Assert.Equal(8 * 4, bmpL6.PixelHeight);
+        Assert.Equal(12 * 4, bmpDiffL8.PixelWidth);
+    }
+
+    private static BlueprintGrid MakeElevationGrid(int w, int h, int maxElev)
+    {
+        var cells = MakeUniformCells(w, h, new BlueprintCell(0, 0, true));
+        for (int e = 1; e <= maxElev; e++)
+        {
+            int x = Math.Min(w - 1, e);
+            cells[1, x] = new BlueprintCell(1, (byte)e, true);
+        }
+        return new BlueprintGrid(w, h, $"custom-e{maxElev}", $"TestL{maxElev}", cells, PlazaRect: null);
+    }
+
+    private static GameCacheFusionResult MakeSyntheticFusedWithElevation(int w, int h, int maxElev)
+    {
+        var height = new float[h, w];
+        var flags = new ushort[h, w];
+        var cov = new float[h, w];
+        var openArea = new bool[h, w];
+
+        for (int r = 0; r < h; r++)
+        {
+            for (int c = 0; c < w; c++)
+            {
+                cov[r, c] = 1.0f;
+                openArea[r, c] = true;
+                height[r, c] = 0.0f;
+            }
+        }
+
+        height[2, 2] = maxElev * 0.6f;
+
+        var snapshot = new GameCacheSnapshot(
+            "test-root",
+            "test-uid",
+            "test.nav",
+            new Dictionary<string, string>(),
+            new MapKey(2, 10000030));
+
+        return GameCacheTerrainFuser.FuseToTerrainModel(
+            snapshot,
+            new NavGrid(height, flags, cov),
+            new Dictionary<string, bool[,]> { ["OpenArea"] = openArea },
+            grid: new WorldGrid(Width: w, Height: h),
+            alignBtidWaterToVertexLattice: true);
+    }
+
     private sealed class InMemoryTestConfigService : IConfigService
     {
         public AppConfig Config { get; } = new();

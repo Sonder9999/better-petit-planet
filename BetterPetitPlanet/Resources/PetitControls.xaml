@@ -115,6 +115,56 @@
         </Setter>
     </Style>
 
+    <!-- 胶囊按钮模板：完整支持 Icon、CornerRadius、悬停与禁用状态 -->
+    <ControlTemplate x:Key="PetitUiButtonTemplate" TargetType="{x:Type ui:Button}">
+        <Border x:Name="ContentBorder"
+                Background="{TemplateBinding Background}"
+                BorderBrush="{TemplateBinding BorderBrush}"
+                BorderThickness="{TemplateBinding BorderThickness}"
+                CornerRadius="{TemplateBinding CornerRadius}"
+                Padding="{TemplateBinding Padding}"
+                SnapsToDevicePixels="True">
+            <StackPanel Orientation="Horizontal"
+                        HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                        VerticalAlignment="{TemplateBinding VerticalContentAlignment}">
+                <ContentPresenter x:Name="IconPresenter"
+                                  Content="{TemplateBinding Icon}"
+                                  VerticalAlignment="Center"
+                                  HorizontalAlignment="Center"
+                                  Margin="0,0,6,0"
+                                  Focusable="False" />
+                <ContentPresenter x:Name="TextPresenter"
+                                  Content="{TemplateBinding Content}"
+                                  ContentTemplate="{TemplateBinding ContentTemplate}"
+                                  ContentStringFormat="{TemplateBinding ContentStringFormat}"
+                                  VerticalAlignment="Center"
+                                  HorizontalAlignment="Center"
+                                  RecognizesAccessKey="True"
+                                  Focusable="False" />
+            </StackPanel>
+        </Border>
+        <ControlTemplate.Triggers>
+            <Trigger Property="Icon" Value="{x:Null}">
+                <Setter TargetName="IconPresenter" Property="Visibility" Value="Collapsed" />
+            </Trigger>
+            <Trigger Property="Content" Value="{x:Null}">
+                <Setter TargetName="TextPresenter" Property="Visibility" Value="Collapsed" />
+                <Setter TargetName="IconPresenter" Property="Margin" Value="0" />
+            </Trigger>
+            <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="ContentBorder" Property="Background" Value="{Binding MouseOverBackground, RelativeSource={RelativeSource TemplatedParent}}" />
+                <Setter TargetName="ContentBorder" Property="BorderBrush" Value="{Binding MouseOverBorderBrush, RelativeSource={RelativeSource TemplatedParent}}" />
+            </Trigger>
+            <Trigger Property="IsPressed" Value="True">
+                <Setter TargetName="ContentBorder" Property="Background" Value="{Binding PressedBackground, RelativeSource={RelativeSource TemplatedParent}}" />
+                <Setter TargetName="ContentBorder" Property="TextElement.Foreground" Value="{Binding PressedForeground, RelativeSource={RelativeSource TemplatedParent}}" />
+            </Trigger>
+            <Trigger Property="IsEnabled" Value="False">
+                <Setter TargetName="ContentBorder" Property="Opacity" Value="0.45" />
+            </Trigger>
+        </ControlTemplate.Triggers>
+    </ControlTemplate>
+
     <!-- 胶囊按钮 -->
     <Style x:Key="PetitPrimaryPillButtonStyle" TargetType="{x:Type ui:Button}">
         <Setter Property="Height" Value="34" />
@@ -122,11 +172,18 @@
         <Setter Property="CornerRadius" Value="17" />
         <Setter Property="FontWeight" Value="SemiBold" />
         <Setter Property="FontSize" Value="13" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="HorizontalContentAlignment" Value="Center" />
+        <Setter Property="VerticalContentAlignment" Value="Center" />
         <Setter Property="Background" Value="{DynamicResource PetitAccentYellowBrush}" />
         <Setter Property="MouseOverBackground" Value="#EBB844" />
         <Setter Property="PressedBackground" Value="#DCA634" />
         <Setter Property="Foreground" Value="#3B332D" />
+        <Setter Property="PressedForeground" Value="#3B332D" />
+        <Setter Property="BorderBrush" Value="Transparent" />
+        <Setter Property="MouseOverBorderBrush" Value="Transparent" />
         <Setter Property="BorderThickness" Value="0" />
+        <Setter Property="Template" Value="{StaticResource PetitUiButtonTemplate}" />
     </Style>
 
     <Style x:Key="PetitSecondaryPillButtonStyle" TargetType="{x:Type ui:Button}">
@@ -134,11 +191,18 @@
         <Setter Property="Padding" Value="14,0" />
         <Setter Property="CornerRadius" Value="17" />
         <Setter Property="FontSize" Value="13" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="HorizontalContentAlignment" Value="Center" />
+        <Setter Property="VerticalContentAlignment" Value="Center" />
         <Setter Property="Background" Value="{DynamicResource PetitCardBrush}" />
         <Setter Property="MouseOverBackground" Value="{DynamicResource PetitSubtleBrush}" />
+        <Setter Property="PressedBackground" Value="{DynamicResource PetitBorderBrush}" />
         <Setter Property="Foreground" Value="{DynamicResource PetitTextPrimaryBrush}" />
+        <Setter Property="PressedForeground" Value="{DynamicResource PetitTextPrimaryBrush}" />
         <Setter Property="BorderBrush" Value="{DynamicResource PetitBorderBrush}" />
+        <Setter Property="MouseOverBorderBrush" Value="{DynamicResource PetitAccentYellowBrush}" />
         <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="Template" Value="{StaticResource PetitUiButtonTemplate}" />
     </Style>
 
     <Style x:Key="PetitDarkPillButtonStyle" TargetType="{x:Type ui:Button}">
@@ -147,10 +211,18 @@
         <Setter Property="CornerRadius" Value="16" />
         <Setter Property="FontSize" Value="12" />
         <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="HorizontalContentAlignment" Value="Center" />
+        <Setter Property="VerticalContentAlignment" Value="Center" />
         <Setter Property="Background" Value="{DynamicResource PetitDarkPillBrush}" />
         <Setter Property="MouseOverBackground" Value="{DynamicResource PetitSidebarHoverBrush}" />
+        <Setter Property="PressedBackground" Value="{DynamicResource PetitSidebarHoverBrush}" />
         <Setter Property="Foreground" Value="{DynamicResource PetitDarkPillTextBrush}" />
+        <Setter Property="PressedForeground" Value="{DynamicResource PetitDarkPillTextBrush}" />
+        <Setter Property="BorderBrush" Value="Transparent" />
+        <Setter Property="MouseOverBorderBrush" Value="Transparent" />
         <Setter Property="BorderThickness" Value="0" />
+        <Setter Property="Template" Value="{StaticResource PetitUiButtonTemplate}" />
     </Style>
 
     <!-- 侧边栏导航按钮 (星布谷地深可可 + 奶油黄选中胶囊) -->

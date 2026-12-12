@@ -138,7 +138,7 @@ public static class PetitMakerBlueprintParser
                     : token.AsSpan(firstColon + 1);
                 if (int.TryParse(elevSpan, out int elev))
                 {
-                    return ((byte)Math.Clamp(tType, 0, 2), (byte)Math.Clamp(elev, 0, 9));
+                    return ((byte)Math.Clamp(tType, 0, 2), (byte)Math.Clamp(elev, 0, byte.MaxValue));
                 }
             }
         }
@@ -182,12 +182,12 @@ public static class PetitMakerBlueprintParser
 
                 if (fused.InlandWaterMask[r, c])
                 {
-                    byte we = (byte)Math.Clamp(fused.WaterElevationGrid[r, c], 0, 4);
+                    byte we = (byte)Math.Clamp(fused.WaterElevationGrid[r, c], 0, byte.MaxValue);
                     cells[y, x] = new BlueprintCell(2, we, IsBuildable: true);
                 }
                 else
                 {
-                    byte le = (byte)Math.Clamp(fused.LandElevationGrid[r, c], 0, 4);
+                    byte le = (byte)Math.Clamp(fused.LandElevationGrid[r, c], 0, byte.MaxValue);
                     cells[y, x] = le > 0
                         ? new BlueprintCell(1, le, IsBuildable: true)
                         : new BlueprintCell(0, 0, IsBuildable: true);
