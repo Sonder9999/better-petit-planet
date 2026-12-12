@@ -26,6 +26,7 @@ public sealed class AutoPickTrigger : ITaskTrigger, IDisposable
     private long _totalCaptureFrames;
     private bool _lastForegroundState = true;
     private readonly object _lifecycleGate = new();
+    private AutoPickHoldSession? _activeHoldSession;
     private int _inputGeneration;
     private int _closing;
     private int _disposed;
@@ -46,6 +47,7 @@ public sealed class AutoPickTrigger : ITaskTrigger, IDisposable
                 Interlocked.Increment(ref _inputGeneration);
                 if (value)
                 {
+                    _activeHoldSession = null;
                     _inputChannel.ForceReleaseAll();
                     _stateTracker.Reset();
                     _logger?.LogInformation("AutoPick: 音乐演奏活跃，自动拾取已静音让行");
@@ -70,6 +72,7 @@ public sealed class AutoPickTrigger : ITaskTrigger, IDisposable
                 Interlocked.Increment(ref _inputGeneration);
                 if (!value)
                 {
+                    _activeHoldSession = null;
                     _inputChannel.ForceReleaseAll();
                     _stateTracker.Reset();
                     _taskManager?.ReleaseSession("AutoPick");
@@ -80,8 +83,8 @@ public sealed class AutoPickTrigger : ITaskTrigger, IDisposable
                     _taskManager?.AcquireSession("AutoPick");
                     var cfg = _configService.Config.AutoPick;
                     _logger?.LogInformation(
-                        "自动拾取功能已开启: 触发键='{Key}', 间隔={Cooldown}ms, 按下时长={PressMs}ms, 预筛选={Prescreen}, OCR引擎='{Ocr}'",
-                        cfg.PickKey, cfg.CooldownMs, cfg.PressDurationMs, cfg.FastPrescreenEnabled ? "开启" : "关闭", cfg.OcrEngine);
+                        "自动拾取功能已开启: 模式={Mode}, 触发键='{Key}', 间隔={Cooldown}ms, 按下时长={PressMs}ms, 预筛选={Prescreen}, OCR引擎='{Ocr}'",
+                        cfg.TriggerMode, cfg.PickKey, cfg.CooldownMs, cfg.PressDurationMs, cfg.FastPrescreenEnabled ? "开启" : "关闭", cfg.OcrEngine);
                 }
                 StateChanged?.Invoke(_isEnabled);
             }
@@ -162,12 +165,21 @@ public sealed class AutoPickTrigger : ITaskTrigger, IDisposable
                     _totalCaptureFrames, _pickCount, isForeground, config.PickKey, config.FastPrescreenEnabled);
             }
 
-            // 1. 若原子按键通道正处于物理按下或执行中，直接跳过当前帧
+            // 1. 若原子按键通道正处于物理按下或执行中，长按态下实时监测黄色进度条闭环松手
             if (_inputChannel.IsBusy)
             {
-                _logger?.LogDebug("AutoPick [帧 #{Frame}]: 按键通道正在执行中，跳过当前帧", _totalCaptureFrames);
+                if (_inputChannel.IsHolding)
+                {
+                    MonitorActiveHold(content, config);
+                }
+                else
+                {
+                    _logger?.LogDebug("AutoPick [帧 #{Frame}]: 按键通道正在执行中，跳过当前帧", _totalCaptureFrames);
+                }
                 return;
             }
+
+            _activeHoldSession = null;
 
             // Calculate ROI based on actual captured frame dimensions for resolution & DPI invariance
             int frameWidth = content.Width;
@@ -285,18 +297,41 @@ public sealed class AutoPickTrigger : ITaskTrigger, IDisposable
                 _totalCaptureFrames, recognizedText, matchedKeyword ?? "拾取", config.PickKey);
 
             // 7. 原子串行按键注入（保证 KeyDown -> Hold -> KeyUp 严格时序与松开后冷却起算）
+            bool useHold = _stateTracker.ShouldUseHold(
+                config.TriggerMode,
+                config.SmartClusterWindowMs,
+                config.SmartClusterDecayMs);
+
             bool triggered;
             lock (_lifecycleGate)
             {
                 // OCR may finish after a disable/suppress/re-enable cycle. Do not let
                 // that old frame enqueue a fresh task in the new input generation.
                 if (Volatile.Read(ref _closing) != 0 || inputGeneration != _inputGeneration || MusicSuppressed || !IsEnabled) return;
-                triggered = _inputChannel.TryTrigger(
-                    config.PickKey,
-                    config.PressDurationMs,
-                    config.CooldownMs,
-                    content.Hwnd,
-                    _configService.Config.General.RunInBackground);
+                if (useHold)
+                {
+                    _activeHoldSession = new AutoPickHoldSession();
+                    triggered = _inputChannel.TryTriggerHold(
+                        config.PickKey,
+                        config.HoldMaxDurationMs,
+                        config.CooldownMs,
+                        content.Hwnd,
+                        _configService.Config.General.RunInBackground);
+                    if (!triggered)
+                    {
+                        _activeHoldSession = null;
+                    }
+                }
+                else
+                {
+                    _activeHoldSession = null;
+                    triggered = _inputChannel.TryTrigger(
+                        config.PickKey,
+                        config.PressDurationMs,
+                        config.CooldownMs,
+                        content.Hwnd,
+                        _configService.Config.General.RunInBackground);
+                }
             }
 
             if (triggered)
@@ -304,8 +339,14 @@ public sealed class AutoPickTrigger : ITaskTrigger, IDisposable
                 _pickCount++;
                 _stateTracker.RecordTrigger();
                 _logger?.LogInformation(
-                    "AutoPick [帧 #{Frame}]: 成功触发拾取按键 '{Key}' (持续: {PressMs}ms, 冷却: {CooldownMs}ms)! 累计拾取: {Count} 次",
-                    _totalCaptureFrames, config.PickKey, config.PressDurationMs, config.CooldownMs, _pickCount);
+                    "AutoPick [帧 #{Frame}]: 成功触发{Action}拾取按键 '{Key}' (模式={Mode}, 上限/时长={DurationMs}ms, 冷却={CooldownMs}ms)! 累计拾取: {Count} 次",
+                    _totalCaptureFrames,
+                    useHold ? "长按" : "单次",
+                    config.PickKey,
+                    config.TriggerMode,
+                    useHold ? config.HoldMaxDurationMs : config.PressDurationMs,
+                    config.CooldownMs,
+                    _pickCount);
 
                 // Optional diagnostics only: key injection is already queued above.
                 if (Volatile.Read(ref _closing) == 0 && content.Frame != null)
@@ -324,6 +365,49 @@ public sealed class AutoPickTrigger : ITaskTrigger, IDisposable
         }
     }
 
+    private void MonitorActiveHold(CaptureContent content, AutoPickConfig config)
+    {
+        var session = _activeHoldSession;
+        if (session == null)
+        {
+            return;
+        }
+
+        int frameWidth = content.Width;
+        int frameHeight = content.Height;
+        var roiRect = PetitRoiCalculator.Calculate(frameWidth, frameHeight);
+        if (roiRect.Width <= 0 || roiRect.Height <= 0)
+        {
+            return;
+        }
+
+        int x = Math.Clamp(roiRect.X, 0, frameWidth - 1);
+        int y = Math.Clamp(roiRect.Y, 0, frameHeight - 1);
+        int w = Math.Clamp(roiRect.Width, 1, frameWidth - x);
+        int h = Math.Clamp(roiRect.Height, 1, frameHeight - y);
+
+        using var roiFrame = content.GetRoi(new Rect(x, y, w, h));
+        if (roiFrame == null || roiFrame.Frame.Empty())
+        {
+            return;
+        }
+
+        var decision = session.EvaluateFrame(
+            roiFrame.Frame,
+            config.HoldNoProgressTimeoutMs,
+            config.HoldMaxDurationMs);
+
+        if (decision.ShouldRelease)
+        {
+            _activeHoldSession = null;
+            _inputChannel.NotifyHoldComplete();
+            _logger?.LogInformation(
+                "AutoPick [帧 #{Frame}]: 长按拾取视觉闭环松手 ({Reason})",
+                _totalCaptureFrames,
+                decision.Reason);
+        }
+    }
+
     public void Dispose()
     {
         if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
@@ -335,6 +419,7 @@ public sealed class AutoPickTrigger : ITaskTrigger, IDisposable
         if (Interlocked.Exchange(ref _closing, 1) != 0) return;
         _isEnabled = false;
         _musicSuppressed = true;
+        _activeHoldSession = null;
         Interlocked.Increment(ref _inputGeneration);
         _inputChannel.RequestStop(deadlineMs);
     }

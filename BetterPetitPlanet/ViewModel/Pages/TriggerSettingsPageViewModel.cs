@@ -21,8 +21,15 @@ public partial class TriggerSettingsPageViewModel : ObservableObject, IDisposabl
     private bool _isSyncingFromTrigger;
     private bool _isLoading;
 
+    private const string TriggerModeSmartLabel = "智能拾取";
+    private const string TriggerModeSingleTapLabel = "单次拾取";
+    private const string TriggerModeAlwaysHoldLabel = "长按拾取";
+
     [ObservableProperty]
     private bool _autoPickEnabled;
+
+    [ObservableProperty]
+    private string _selectedTriggerMode = TriggerModeSmartLabel;
 
     [ObservableProperty]
     private bool _autoDialogueEnabled;
@@ -65,6 +72,7 @@ public partial class TriggerSettingsPageViewModel : ObservableObject, IDisposabl
 
     public List<string> AvailableOcrEngines { get; } = ["DirectML", "Paddle", "Rapid*"];
     public List<string> AvailablePickKeys { get; } = ["F", "E", "G", "空格"];
+    public List<string> AvailableTriggerModes { get; } = [TriggerModeSmartLabel, TriggerModeSingleTapLabel, TriggerModeAlwaysHoldLabel];
 
     public TriggerSettingsPageViewModel(
         IConfigService configService,
@@ -179,6 +187,12 @@ public partial class TriggerSettingsPageViewModel : ObservableObject, IDisposabl
         {
             var cfg = _configService.Config.AutoPick;
             AutoPickEnabled = cfg.Enabled;
+            SelectedTriggerMode = cfg.TriggerMode switch
+            {
+                AutoPickTriggerMode.SingleTap => TriggerModeSingleTapLabel,
+                AutoPickTriggerMode.AlwaysHold => TriggerModeAlwaysHoldLabel,
+                _ => TriggerModeSmartLabel
+            };
             FastPrescreenEnabled = cfg.FastPrescreenEnabled;
             ItemNameRecognitionEnabled = cfg.ItemNameRecognition.Enabled;
             if (cfg.OcrEngine.StartsWith("Rapid", System.StringComparison.OrdinalIgnoreCase))
@@ -249,6 +263,12 @@ public partial class TriggerSettingsPageViewModel : ObservableObject, IDisposabl
 
         var cfg = _configService.Config.AutoPick;
         cfg.Enabled = AutoPickEnabled;
+        cfg.TriggerMode = SelectedTriggerMode switch
+        {
+            TriggerModeSingleTapLabel => AutoPickTriggerMode.SingleTap,
+            TriggerModeAlwaysHoldLabel => AutoPickTriggerMode.AlwaysHold,
+            _ => AutoPickTriggerMode.Smart
+        };
         cfg.FastPrescreenEnabled = FastPrescreenEnabled;
         cfg.ItemNameRecognition.Enabled = ItemNameRecognitionEnabled;
         cfg.OcrEngine = SelectedOcrEngine.Replace("*", "").Trim();
@@ -367,6 +387,7 @@ public partial class TriggerSettingsPageViewModel : ObservableObject, IDisposabl
     partial void OnDialogueClickIntervalMsChanged(int value) { if (!_isLoading) SaveToConfig(); }
     partial void OnDialogueMaxConsecutiveClicksChanged(int value) { if (!_isLoading) SaveToConfig(); }
     partial void OnFastPrescreenEnabledChanged(bool value) { if (!_isLoading) SaveToConfig(); }
+    partial void OnSelectedTriggerModeChanged(string value) { if (!_isLoading) SaveToConfig(); }
     partial void OnSelectedOcrEngineChanged(string value) { if (!_isLoading) SaveToConfig(); }
     partial void OnItemNameRecognitionEnabledChanged(bool value) { if (!_isLoading) SaveToConfig(); }
     partial void OnSelectedPickKeyChanged(string value) { if (!_isLoading) SaveToConfig(); }
