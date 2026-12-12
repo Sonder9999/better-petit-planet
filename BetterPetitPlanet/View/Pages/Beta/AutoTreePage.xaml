@@ -7,7 +7,8 @@
     <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
         <StackPanel Margin="{StaticResource PagePadding}">
             <controls:BetaBannerBar Message="{Binding StatusMessage}"
-                                    ContractHint="树木实时检测画框预览" />
+                                    ContractHint="实时识别大树、中树、竹子与仙人掌（仅识别预览）"
+                                    StatusBadge="识别预览" />
 
             <Grid>
                 <Grid.ColumnDefinitions>
@@ -19,10 +20,10 @@
                 <StackPanel Grid.Column="0">
                     <Border Style="{StaticResource PetitCardStyle}" Margin="0,0,0,12">
                         <StackPanel>
-                            <TextBlock Style="{StaticResource PetitSectionTitleStyle}" Text="树木感知" />
+                            <TextBlock Style="{StaticResource PetitSectionTitleStyle}" Text="树木识别" />
                             <TextBlock Margin="0,3,0,12"
                                        Style="{StaticResource PetitSubtitleStyle}"
-                                       Text="实时框选画面中可交互树木" />
+                                       Text="实时识别大树、竹子与仙人掌" />
 
                             <UniformGrid Columns="2" Margin="0,0,0,8">
                                 <ui:Button Margin="0,0,6,0"

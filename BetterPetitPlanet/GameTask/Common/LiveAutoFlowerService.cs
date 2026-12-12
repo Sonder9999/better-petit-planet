@@ -36,7 +36,7 @@ public sealed class LiveAutoFlowerService : IAutoFlowerService, IDisposable
     private int _budCount;
     private int _seedlingCount;
     private double _avgFrameLatencyMs;
-    private string _statusText = "就绪 · 点击「启动预览」查看三阶段花卉识别画框";
+    private string _statusText = "就绪 · 点击「启动预览」查看三阶段花卉识别";
     private VisionPreviewSnapshot _previewSnapshot;
     private Mat? _lastFrameClone;
     private IReadOnlyList<VisionOverlayBox> _lastBoxes = Array.Empty<VisionOverlayBox>();
@@ -44,9 +44,9 @@ public sealed class LiveAutoFlowerService : IAutoFlowerService, IDisposable
 
     public BetaModuleDescriptor Descriptor { get; } = new(
         "auto-flower",
-        "自动花田",
-        "Beta · 日常自动化",
-        "已接入 · 花卉感知",
+        "花田识别",
+        "日常辅助",
+        "识别预览",
         "BetterPetitPlanet.GameTask.Common",
         true);
 
@@ -90,7 +90,7 @@ public sealed class LiveAutoFlowerService : IAutoFlowerService, IDisposable
     public async Task<string> StartAsync(CancellationToken cancellationToken = default)
     {
         if (Volatile.Read(ref _closing) != 0)
-            return "程序正在退出，无法启动自动花田感知。";
+            return "程序正在退出，无法启动花田识别。";
 
         if (_isRunning)
             return StatusText;
@@ -114,7 +114,7 @@ public sealed class LiveAutoFlowerService : IAutoFlowerService, IDisposable
 
             _cts = new CancellationTokenSource();
             _isRunning = true;
-            _statusText = "实时花卉检测运行中（flower_v2 · 纯只读画框，无键鼠输入）";
+            _statusText = "花卉识别预览运行中（仅识别标注，不执行操作）";
             NotifyStateChanged();
 
             var token = _cts.Token;
@@ -135,7 +135,7 @@ public sealed class LiveAutoFlowerService : IAutoFlowerService, IDisposable
         {
             if (!_isRunning && _loopTask is null)
             {
-                _statusText = "已停止 · 自动花田待机中";
+                _statusText = "已停止 · 花田识别待机中";
                 NotifyStateChanged();
                 return _statusText;
             }
@@ -277,8 +277,8 @@ public sealed class LiveAutoFlowerService : IAutoFlowerService, IDisposable
 
                 var previewBmp = AutomationFrameHelper.ToPreviewBitmapSource(frame, maxWidth: 960);
                 string strip = detector.IsAvailable
-                    ? $"LIVE · {frame.Width}×{frame.Height} · 盛开:{bloom} / 花苞:{bud} / 花苗:{seedling} · {emaMs:F1}ms ({provider})"
-                    : "未找到 Assets/Models/Yolo/flower_v2.onnx";
+                    ? $"盛开 {bloom} · 花苞 {bud} · 花苗 {seedling}"
+                    : "花卉识别模型未就绪";
                 string asciiLine = $"Bloom={bloom} Bud={bud} Seedling={seedling} Provider={provider} {emaMs:F1}ms";
 
                 string sig = $"{bloom}|{bud}|{seedling}";
@@ -295,9 +295,9 @@ public sealed class LiveAutoFlowerService : IAutoFlowerService, IDisposable
                     _lastBoxes = boxes;
                     _lastStatusLine = asciiLine;
                     _previewSnapshot = new VisionPreviewSnapshot(
-                        $"实时花卉识别画框预览 ({frame.Width}×{frame.Height})",
+                        "花田实时识别预览",
                         strip,
-                        $"flower_v2.onnx (960px · 盛开/花苞/花苗 mAP50 80.7%) · 平均耗时 {emaMs:F1}ms",
+                        "仅识别标注盛开 / 花苞 / 花苗，不自动操作",
                         boxes,
                         previewBmp);
                 }
@@ -309,7 +309,8 @@ public sealed class LiveAutoFlowerService : IAutoFlowerService, IDisposable
                 _statusText = strip;
                 NotifyStateChanged();
 
-                Thread.Sleep(50);
+                int sleepMs = Math.Max(10, 50 - (int)elapsedMs);
+                Thread.Sleep(sleepMs);
             }
         }
         catch (Exception ex)
@@ -325,8 +326,8 @@ public sealed class LiveAutoFlowerService : IAutoFlowerService, IDisposable
     }
 
     private static VisionPreviewSnapshot BuildIdlePreview() => new(
-        "实时花卉识别画框预览",
-        "待机 · 点击左侧「启动预览」查看三阶段花卉检测画框",
+        "花田实时识别预览",
+        "待机 · 点击「启动预览」查看花卉识别",
         string.Empty,
         Array.Empty<VisionOverlayBox>());
 

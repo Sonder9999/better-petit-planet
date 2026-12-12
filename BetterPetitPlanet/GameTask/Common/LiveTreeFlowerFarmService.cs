@@ -44,7 +44,7 @@ public sealed class LiveTreeFlowerFarmService : ITreeFlowerFarmService, IDisposa
     private bool _dedupAndEscUnstuckEnabled = true;
     private bool _flowerBatchWateringEnabled = true;
     private bool _cropHarvestWhitelistEnabled = true;
-    private string _statusText = "就绪 · 已接入 tree_v2 / flower_v2 / general_v1 DirectML 模型，点击「启动实时预览」查看实机画框";
+    private string _statusText = "就绪 · 点击「启动预览」查看树木、花田与矿石识别";
     private string _detectionSummaryText = "待机";
     private VisionPreviewSnapshot _previewSnapshot;
     private Mat? _lastFrameClone;
@@ -53,9 +53,9 @@ public sealed class LiveTreeFlowerFarmService : ITreeFlowerFarmService, IDisposa
 
     public BetaModuleDescriptor Descriptor { get; } = new(
         "tree-flower-farm",
-        "树木、花田与农田",
-        "Beta · 日常自动化",
-        "已接入 · YOLO 实时感知",
+        "林花识别",
+        "日常辅助",
+        "识别预览",
         "BetterPetitPlanet.GameTask.Common",
         true);
 
@@ -66,9 +66,9 @@ public sealed class LiveTreeFlowerFarmService : ITreeFlowerFarmService, IDisposa
 
     public string ActiveModelBadge => ResolveModelSpec(_activeSubMode) switch
     {
-        var spec when spec.Kind == YoloModelKind.Tree => "tree_v2 · 640px · DirectML",
-        var spec when spec.Kind == YoloModelKind.Flower => "flower_v2 · 960px · DirectML",
-        _ => "general_v1 (矿石) · 640px · DirectML"
+        var spec when spec.Kind == YoloModelKind.Tree => "树木识别",
+        var spec when spec.Kind == YoloModelKind.Flower => "花卉识别",
+        _ => "矿石识别"
     };
 
     public string ActiveSubMode
@@ -173,7 +173,7 @@ public sealed class LiveTreeFlowerFarmService : ITreeFlowerFarmService, IDisposa
 
             _cts = new CancellationTokenSource();
             _isRunning = true;
-            _statusText = $"实时 YOLO 感知运行中 · 当前模式：{ActiveSubMode}（纯只读画框，无键鼠操作）";
+            _statusText = $"识别预览运行中 · 当前模式：{ActiveSubMode}（仅识别标注，不执行操作）";
             NotifyStateChanged();
 
             var token = _cts.Token;
@@ -313,7 +313,7 @@ public sealed class LiveTreeFlowerFarmService : ITreeFlowerFarmService, IDisposa
 
                 if (!detector.IsAvailable)
                 {
-                    summary = $"未找到模型 {spec.FileName}";
+                    summary = "识别模型未就绪";
                     asciiSummary = $"{spec.Id}=unavailable";
                 }
                 else
@@ -327,14 +327,14 @@ public sealed class LiveTreeFlowerFarmService : ITreeFlowerFarmService, IDisposa
 
                     if (filtered.Count == 0)
                     {
-                        summary = $"未检测到目标 ({spec.Id} · {detector.ExecutionProviderName})";
+                        summary = "未检测到目标";
                         asciiSummary = $"{spec.Id}[0]";
                     }
                     else
                     {
                         var cnGroups = filtered.GroupBy(d => d.DisplayName).Select(g => $"{g.Key}×{g.Count()}");
                         var enGroups = filtered.GroupBy(d => d.Key).Select(g => $"{g.Key}:{g.Count()}");
-                        summary = $"{string.Join(" / ", cnGroups)} ({detector.ExecutionProviderName})";
+                        summary = string.Join(" / ", cnGroups);
                         asciiSummary = $"{spec.Id}[{string.Join(",", enGroups)}]";
                     }
                 }
@@ -343,7 +343,7 @@ public sealed class LiveTreeFlowerFarmService : ITreeFlowerFarmService, IDisposa
                 emaMs = emaMs <= 0 ? elapsedMs : emaMs * 0.8 + elapsedMs * 0.2;
 
                 var previewBmp = AutomationFrameHelper.ToPreviewBitmapSource(frame, maxWidth: 960);
-                string strip = $"模式: {subMode} | {summary} | {emaMs:F1}ms";
+                string strip = $"{subMode} · {summary}";
                 string asciiLine = $"SubMode={subMode} {asciiSummary} {emaMs:F1}ms";
 
                 string sig = $"{subMode}|{asciiSummary}";
@@ -360,9 +360,9 @@ public sealed class LiveTreeFlowerFarmService : ITreeFlowerFarmService, IDisposa
                     _lastBoxes = boxes;
                     _lastStatusLine = asciiLine;
                     _previewSnapshot = new VisionPreviewSnapshot(
-                        $"实时 YOLO 画框预览 ({subMode} · {frame.Width}×{frame.Height})",
+                        $"实时识别预览（{subMode}）",
                         strip,
-                        $"模型 {spec.FileName} ({spec.InputSize}px) · 平均耗时 {emaMs:F1}ms · 点击「截图留档」可保存原图+画框图",
+                        "仅识别标注目标，不自动操作",
                         boxes,
                         previewBmp);
                 }
@@ -371,7 +371,8 @@ public sealed class LiveTreeFlowerFarmService : ITreeFlowerFarmService, IDisposa
                 _statusText = strip;
                 NotifyStateChanged();
 
-                Thread.Sleep(50);
+                int sleepMs = Math.Max(10, 50 - (int)elapsedMs);
+                Thread.Sleep(sleepMs);
             }
         }
         catch (Exception ex)
@@ -410,11 +411,10 @@ public sealed class LiveTreeFlowerFarmService : ITreeFlowerFarmService, IDisposa
 
     private VisionPreviewSnapshot BuildIdlePreview()
     {
-        var spec = ResolveModelSpec(_activeSubMode);
         return new VisionPreviewSnapshot(
-            $"实时 YOLO 画框预览 ({_activeSubMode})",
-            $"待机 · 当前绑定模型 {spec.FileName} ({spec.InputSize}px · DirectML)",
-            "切换上方模式芯片将自动切换对应 YOLO 模型（砍树→tree_v2，收花/农田→flower_v2，挖矿→general_v1）",
+            $"实时识别预览（{_activeSubMode}）",
+            $"待机 · 当前模式：{ActiveModelBadge}",
+            "切换上方模式将自动对应树木、花卉或矿石识别",
             Array.Empty<VisionOverlayBox>());
     }
 

@@ -7,8 +7,8 @@
     <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
         <StackPanel Margin="{StaticResource PagePadding}">
             <controls:BetaBannerBar Message="{Binding StatusMessage}"
-                                    ContractHint="前台焦点守护 · F12 急停 · 手持赶海夹检出黄色高亮标自动下钳"
-                                    StatusBadge="半自动瞬发" />
+                                    ContractHint="手持赶海夹跑图，检出赶海高亮标自动下钳（F12 急停）"
+                                    StatusBadge="半自动辅助" />
 
             <Grid>
                 <Grid.ColumnDefinitions>
@@ -20,17 +20,17 @@
                 <StackPanel Grid.Column="0">
                     <Border Style="{StaticResource PetitCardStyle}" Margin="0,0,0,12">
                         <StackPanel>
-                            <TextBlock Style="{StaticResource PetitSectionTitleStyle}" Text="赶海控制" />
+                            <TextBlock Style="{StaticResource PetitSectionTitleStyle}" Text="赶海辅助" />
                             <TextBlock Margin="0,3,0,12"
                                        Style="{StaticResource PetitSubtitleStyle}"
-                                       Text="手持赶海夹自动瞬发下钳"
-                                       ToolTip="检出赶海生物黄色高亮标自动下钳，力气归零按 Z 补食" />
+                                       Text="检出赶海高亮标自动下钳"
+                                       ToolTip="手动手持赶海夹跑图，出现赶海生物高亮标自动下钳，力气归零按 Z 补食" />
 
                             <UniformGrid Columns="2">
                                 <ui:Button Margin="0,0,6,0"
                                            HorizontalAlignment="Stretch"
                                            Command="{Binding StartBeachcombingCommand}"
-                                           Content="启动赶海"
+                                           Content="启动辅助"
                                            Style="{StaticResource PetitPrimaryPillButtonStyle}" />
                                 <ui:Button Margin="6,0,0,0"
                                            HorizontalAlignment="Stretch"

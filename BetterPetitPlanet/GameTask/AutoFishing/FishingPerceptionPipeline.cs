@@ -29,8 +29,10 @@ public sealed class FishingPerceptionPipeline : IDisposable
     private readonly bool _ownsTemplates;
     private long _lastYoloRunMs = long.MinValue;
     private ShadowResult _cachedYoloShadow = new();
+    private bool _yoloConfirmedValid;
 
     public bool PreferFiveSchool { get; set; }
+    public bool HasFishingYolo => _yoloModels?.GetOrLoad(YoloModelKind.Fishing).IsAvailable == true;
 
     public FishingPerceptionPipeline(
         FishingTemplateBank? templates = null,
@@ -183,11 +185,17 @@ public sealed class FishingPerceptionPipeline : IDisposable
                 var result = BuildYoloShadowResult(detections, yolo.ExecutionProviderName, bgr.Width, bgr.Height);
                 _lastYoloRunMs = nowMs;
                 _cachedYoloShadow = result;
+                _yoloConfirmedValid = true;
                 return result;
             }
         }
 
-        return allowCvShadowFallback ? ShadowDetector.Detect(bgr) : new ShadowResult();
+        // Once YOLO has successfully produced predictions in this session, never fall back to OpenCV
+        // dark-blob detection on grassland/land frames.
+        if (_yoloConfirmedValid || !allowCvShadowFallback)
+            return new ShadowResult();
+
+        return ShadowDetector.Detect(bgr);
     }
 
     private static AimRingResult DetectAimRingFromYoloOrOpenCv(Mat bgr, ShadowResult shadow)
