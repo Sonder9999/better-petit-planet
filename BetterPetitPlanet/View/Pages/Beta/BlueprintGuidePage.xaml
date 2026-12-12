@@ -153,22 +153,21 @@
                                      IsChecked="{Binding IsDeltaOverview, Mode=OneWay}"
                                      Command="{Binding SelectLayerFilterCommand}" CommandParameter="Delta"
                                      Content="总览" />
-                        <RadioButton GroupName="BlueprintLayerFilter" Style="{StaticResource PetitSegmentTabStyle}"
-                                     IsChecked="{Binding IsLayer1, Mode=OneWay}"
-                                     Command="{Binding SelectLayerFilterCommand}" CommandParameter="L1"
-                                     Content="1层" />
-                        <RadioButton GroupName="BlueprintLayerFilter" Style="{StaticResource PetitSegmentTabStyle}"
-                                     IsChecked="{Binding IsLayer2, Mode=OneWay}"
-                                     Command="{Binding SelectLayerFilterCommand}" CommandParameter="L2"
-                                     Content="2层" />
-                        <RadioButton GroupName="BlueprintLayerFilter" Style="{StaticResource PetitSegmentTabStyle}"
-                                     IsChecked="{Binding IsLayer3, Mode=OneWay}"
-                                     Command="{Binding SelectLayerFilterCommand}" CommandParameter="L3"
-                                     Content="3层" />
-                        <RadioButton GroupName="BlueprintLayerFilter" Style="{StaticResource PetitSegmentTabStyle}"
-                                     IsChecked="{Binding IsLayer4, Mode=OneWay}"
-                                     Command="{Binding SelectLayerFilterCommand}" CommandParameter="L4"
-                                     Content="4层" />
+                        <ItemsControl ItemsSource="{Binding LayerTabs}">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <StackPanel Orientation="Horizontal" />
+                                </ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <RadioButton GroupName="BlueprintLayerFilter" Style="{StaticResource PetitSegmentTabStyle}"
+                                                 IsChecked="{Binding IsSelected, Mode=OneWay}"
+                                                 Command="{Binding SelectLayerCommand}"
+                                                 Content="{Binding Label}" />
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
                         <RadioButton GroupName="BlueprintLayerFilter" Style="{StaticResource PetitSegmentTabStyle}"
                                      IsChecked="{Binding IsWater, Mode=OneWay}"
                                      Command="{Binding SelectLayerFilterCommand}" CommandParameter="Water"
@@ -370,53 +369,11 @@
                                                        Foreground="{DynamicResource PetitTextMutedBrush}"
                                                        Text="{Binding BoundsText}"
                                                        TextTrimming="CharacterEllipsis" />
-                                            <Border Grid.Column="1" CornerRadius="9" Padding="7,1.5" VerticalAlignment="Center">
-                                                <Border.Style>
-                                                    <Style TargetType="Border">
-                                                        <Setter Property="Background" Value="#243B82F6" />
-                                                        <Style.Triggers>
-                                                            <DataTrigger Binding="{Binding LayerFilter}" Value="Water">
-                                                                <Setter Property="Background" Value="#2418C6DA" />
-                                                            </DataTrigger>
-                                                            <DataTrigger Binding="{Binding LayerFilter}" Value="Layer1">
-                                                                <Setter Property="Background" Value="#2422C55E" />
-                                                            </DataTrigger>
-                                                            <DataTrigger Binding="{Binding LayerFilter}" Value="Layer2">
-                                                                <Setter Property="Background" Value="#24F59E0B" />
-                                                            </DataTrigger>
-                                                            <DataTrigger Binding="{Binding LayerFilter}" Value="Layer3">
-                                                                <Setter Property="Background" Value="#24F97316" />
-                                                            </DataTrigger>
-                                                            <DataTrigger Binding="{Binding LayerFilter}" Value="Layer4">
-                                                                <Setter Property="Background" Value="#24A855F7" />
-                                                            </DataTrigger>
-                                                        </Style.Triggers>
-                                                    </Style>
-                                                </Border.Style>
-                                                <TextBlock FontSize="10" FontWeight="SemiBold" Text="{Binding LayerTag}">
-                                                    <TextBlock.Style>
-                                                        <Style TargetType="TextBlock">
-                                                            <Setter Property="Foreground" Value="#60A5FA" />
-                                                            <Style.Triggers>
-                                                                <DataTrigger Binding="{Binding LayerFilter}" Value="Water">
-                                                                    <Setter Property="Foreground" Value="#22D3EE" />
-                                                                </DataTrigger>
-                                                                <DataTrigger Binding="{Binding LayerFilter}" Value="Layer1">
-                                                                    <Setter Property="Foreground" Value="#4ADE80" />
-                                                                </DataTrigger>
-                                                                <DataTrigger Binding="{Binding LayerFilter}" Value="Layer2">
-                                                                    <Setter Property="Foreground" Value="#FBBF24" />
-                                                                </DataTrigger>
-                                                                <DataTrigger Binding="{Binding LayerFilter}" Value="Layer3">
-                                                                    <Setter Property="Foreground" Value="#FB923C" />
-                                                                </DataTrigger>
-                                                                <DataTrigger Binding="{Binding LayerFilter}" Value="Layer4">
-                                                                    <Setter Property="Foreground" Value="#C084FC" />
-                                                                </DataTrigger>
-                                                            </Style.Triggers>
-                                                        </Style>
-                                                    </TextBlock.Style>
-                                                </TextBlock>
+                                            <Border Grid.Column="1" CornerRadius="9" Padding="7,1.5" VerticalAlignment="Center"
+                                                    Background="{Binding LayerBadgeBackground}">
+                                                <TextBlock FontSize="10" FontWeight="SemiBold"
+                                                           Foreground="{Binding LayerBadgeForeground}"
+                                                           Text="{Binding LayerTag}" />
                                             </Border>
                                         </Grid>
 
@@ -826,12 +783,21 @@
                             </StackPanel.Style>
                             <Border Width="9" Height="9" CornerRadius="2" Background="#4A6648" Margin="6,0,3,0" />
                             <TextBlock FontSize="10.5" Foreground="{DynamicResource PetitTextMutedBrush}" Text="0层" />
-                            <Border Width="9" Height="9" CornerRadius="2" Background="#689254" Margin="7,0,3,0" />
-                            <TextBlock FontSize="10.5" Foreground="{DynamicResource PetitTextMutedBrush}" Text="1层" />
-                            <Border Width="9" Height="9" CornerRadius="2" Background="#B2AE5C" Margin="7,0,3,0" />
-                            <TextBlock FontSize="10.5" Foreground="{DynamicResource PetitTextMutedBrush}" Text="2层" />
-                            <Border Width="9" Height="9" CornerRadius="2" Background="#D69054" Margin="7,0,3,0" />
-                            <TextBlock FontSize="10.5" Foreground="{DynamicResource PetitTextMutedBrush}" Text="3层" />
+                            <ItemsControl ItemsSource="{Binding LayerTabs}">
+                                <ItemsControl.ItemsPanel>
+                                    <ItemsPanelTemplate>
+                                        <StackPanel Orientation="Horizontal" />
+                                    </ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                            <Border Width="9" Height="9" CornerRadius="2" Background="{Binding SwatchHex}" Margin="7,0,3,0" />
+                                            <TextBlock FontSize="10.5" Foreground="{DynamicResource PetitTextMutedBrush}" Text="{Binding Label}" />
+                                        </StackPanel>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
                             <Border Width="9" Height="9" CornerRadius="2" Background="#2C86C4" Margin="7,0,3,0" />
                             <TextBlock FontSize="10.5" Foreground="{DynamicResource PetitTextMutedBrush}" Text="水体" />
                             <Border Width="9" Height="9" CornerRadius="2" Background="#F4C85D" Margin="7,0,3,0" />
