@@ -13,10 +13,28 @@ namespace BetterPetitPlanet.GameTask.Music.Skins;
 public static class MusicReferenceSkinCatalog
 {
     private static readonly Lazy<ReferenceSkinDefinition[]> Catalog = new(() =>
-        JsonSerializer.Deserialize<ReferenceSkinDefinition[]>(File.ReadAllText(Path.Combine(AssetRoot, "catalog.json")),
-            new JsonSerializerOptions { PropertyNameCaseInsensitive = true }) ?? []);
+    {
+        string? root = TryResolveAssetRoot();
+        if (string.IsNullOrWhiteSpace(root))
+        {
+            return [];
+        }
 
-    internal static string AssetRoot => Path.GetDirectoryName(MusicDefaultSkin.ResolveAssetPath("Reference/catalog.json"))
+        string catalogPath = Path.Combine(root, "catalog.json");
+        if (!File.Exists(catalogPath))
+        {
+            return [];
+        }
+
+        return JsonSerializer.Deserialize<ReferenceSkinDefinition[]>(
+            File.ReadAllText(catalogPath),
+            new JsonSerializerOptions { PropertyNameCaseInsensitive = true }) ?? [];
+    });
+
+    internal static string? TryResolveAssetRoot() =>
+        Path.GetDirectoryName(MusicDefaultSkin.ResolveAssetPath("Reference/catalog.json"));
+
+    internal static string AssetRoot => TryResolveAssetRoot()
         ?? throw new FileNotFoundException("内置音游皮肤资源缺失");
     public static IReadOnlyList<ReferenceSkinDefinition> Definitions => Catalog.Value;
     public static string SelectionId(ReferenceSkinDefinition definition) => definition.Id == "nahida" ? "default" : "builtin:" + definition.Id;

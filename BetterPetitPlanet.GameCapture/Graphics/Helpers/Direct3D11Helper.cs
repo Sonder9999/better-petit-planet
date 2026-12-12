@@ -35,15 +35,54 @@ public static class Direct3D11Helper
         return CreateDevice(false);
     }
 
+    private static readonly object DeviceLock = new();
     private static Device? d3dDevice;
 
     public static IDirect3DDevice CreateDevice(bool useWARP)
     {
-        d3dDevice ??= new Device(
-            useWARP ? SharpDX.Direct3D.DriverType.Software : SharpDX.Direct3D.DriverType.Hardware,
-            DeviceCreationFlags.BgraSupport);
-        var device = CreateDirect3DDeviceFromSharpDXDevice(d3dDevice);
-        return device;
+        lock (DeviceLock)
+        {
+            if (d3dDevice == null || d3dDevice.IsDisposed || IsDeviceRemoved(d3dDevice))
+            {
+                try { d3dDevice?.Dispose(); } catch { }
+                d3dDevice = new Device(
+                    useWARP ? SharpDX.Direct3D.DriverType.Software : SharpDX.Direct3D.DriverType.Hardware,
+                    DeviceCreationFlags.BgraSupport);
+
+                try
+                {
+                    using var multithread = d3dDevice.QueryInterfaceOrNull<Multithread>();
+                    multithread?.SetMultithreadProtected(true);
+                }
+                catch
+                {
+                    // Best-effort: some software adapters may not expose ID3D10Multithread.
+                }
+            }
+
+            return CreateDirect3DDeviceFromSharpDXDevice(d3dDevice);
+        }
+    }
+
+    public static void ResetDevice()
+    {
+        lock (DeviceLock)
+        {
+            try { d3dDevice?.Dispose(); } catch { }
+            d3dDevice = null;
+        }
+    }
+
+    private static bool IsDeviceRemoved(Device device)
+    {
+        try
+        {
+            return device.DeviceRemovedReason.Failure;
+        }
+        catch
+        {
+            return true;
+        }
     }
 
     public static IDirect3DDevice CreateDirect3DDeviceFromSharpDXDevice(Device d3dDevice)

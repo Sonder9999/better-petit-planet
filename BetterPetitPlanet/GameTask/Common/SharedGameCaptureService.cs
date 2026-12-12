@@ -5,7 +5,9 @@ using System.Threading;
 using BetterPetitPlanet.Core.Config;
 using BetterPetitPlanet.GameCapture;
 using BetterPetitPlanet.GameCapture.Engines.PrintWindow;
+using BetterPetitPlanet.GameCapture.Graphics;
 using OpenCvSharp;
+using Vanara.PInvoke;
 
 namespace BetterPetitPlanet.GameTask.Common;
 
@@ -125,6 +127,12 @@ public sealed class SharedCaptureFrameResult : IDisposable
 /// </summary>
 public sealed class SharedGameCaptureService : IDisposable
 {
+    static SharedGameCaptureService()
+    {
+        GraphicsCapture.DiagnosticLog ??= message =>
+            Serilog.Log.Warning("[GraphicsCapture] {Message}", message);
+    }
+
     private static readonly Lazy<SharedGameCaptureService> LazyDefault = new(
         () => new SharedGameCaptureService(),
         LazyThreadSafetyMode.ExecutionAndPublication);
@@ -133,6 +141,7 @@ public sealed class SharedGameCaptureService : IDisposable
 
     private readonly Func<CaptureModes, IGameCapture> _captureFactory;
     private readonly Func<nint, Mat?> _staticFallbackProvider;
+    private readonly Func<nint, bool> _windowValidator;
     private readonly Func<long> _clockMs;
     private readonly object _lifecycleLock = new();
     private readonly object _engineLock = new();
@@ -157,10 +166,14 @@ public sealed class SharedGameCaptureService : IDisposable
         Func<long>? clockMs = null,
         TimeSpan? maximumFrameAge = null,
         TimeSpan? staticFallbackThreshold = null,
-        int pollIntervalMs = 16)
+        int pollIntervalMs = 16,
+        Func<nint, bool>? windowValidator = null)
     {
         _captureFactory = captureFactory ?? GameCaptureFactory.Create;
         _staticFallbackProvider = staticFallbackProvider ?? CaptureSinglePrintWindowFrame;
+        _windowValidator = windowValidator ?? (captureFactory == null
+            ? static hwnd => hwnd != IntPtr.Zero && User32.IsWindow(hwnd)
+            : static hwnd => hwnd != IntPtr.Zero);
         _clockMs = clockMs ?? (() => Environment.TickCount64);
         MaximumFrameAge = maximumFrameAge ?? TimeSpan.FromMilliseconds(1000);
         StaticFallbackThreshold = staticFallbackThreshold ?? TimeSpan.FromMilliseconds(120);
@@ -252,7 +265,7 @@ public sealed class SharedGameCaptureService : IDisposable
 
     public bool EnsureStarted(nint hwnd, CaptureModes? captureMode = null, bool? autoFixWin11BitBlt = null)
     {
-        if (_disposed || hwnd == IntPtr.Zero)
+        if (_disposed || hwnd == IntPtr.Zero || !_windowValidator(hwnd))
         {
             return false;
         }
@@ -663,14 +676,15 @@ public sealed class SharedGameCaptureService : IDisposable
     {
         IGameCapture? oldCapture;
         IGameCapture? newCapture = null;
+        nint effectiveHwnd = hwnd != IntPtr.Zero && _windowValidator(hwnd) ? hwnd : IntPtr.Zero;
 
-        if (hwnd != IntPtr.Zero)
+        if (effectiveHwnd != IntPtr.Zero)
         {
             newCapture = _captureFactory(captureMode);
             var settings = BuildStartSettings(captureMode, autoFixWin11BitBlt);
             try
             {
-                newCapture.Start(hwnd, settings);
+                newCapture.Start(effectiveHwnd, settings);
             }
             catch
             {
@@ -684,7 +698,7 @@ public sealed class SharedGameCaptureService : IDisposable
             oldCapture = _activeCapture;
             _activeCapture = newCapture;
             _captureMode = captureMode;
-            _targetHwnd = hwnd;
+            _targetHwnd = effectiveHwnd;
             _autoFixWin11BitBlt = autoFixWin11BitBlt;
             Volatile.Write(ref _lastPrimaryFrameAtMs, 0);
             Volatile.Write(ref _lastFallbackAttemptAtMs, 0);
