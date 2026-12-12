@@ -13,6 +13,7 @@
                 <ResourceDictionary Source="pack://application:,,,/Resources/PetitControls.xaml" />
                 <ResourceDictionary Source="pack://application:,,,/Resources/PetitPlanningControls.xaml" />
                 <ResourceDictionary Source="pack://application:,,,/Resources/PetitInstrumentControls.xaml" />
+                <ResourceDictionary Source="pack://application:,,,/Resources/PetitWikiControls.xaml" />
             </ResourceDictionary.MergedDictionaries>
 
             <!-- Converters -->
@@ -20,6 +21,9 @@
             <converters:BooleanToVisibilityRevertConverter x:Key="BooleanToVisibilityRevertConverter" />
             <converters:InverseBooleanConverter x:Key="InverseBooleanConverter" />
             <converters:MillisecondsToTimeConverter x:Key="MillisecondsToTimeConverter" />
+            <converters:GametaQualityBrushConverter x:Key="GametaQualityBrushConverter" />
+            <converters:HexColorToBrushConverter x:Key="HexColorToBrushConverter" />
+            <converters:StringNotEmptyToVisibilityConverter x:Key="StringNotEmptyToVisibilityConverter" />
         </ResourceDictionary>
     </Application.Resources>
 </Application>

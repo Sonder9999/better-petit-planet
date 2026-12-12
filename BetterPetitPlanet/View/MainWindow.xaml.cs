@@ -67,7 +67,7 @@ public partial class MainWindow : FluentWindow
             ["Wiki"] = (typeof(RecipesPage), "菜谱图鉴", "全 166 道菜肴、食材与食用效果", NavWiki),
             ["Neighbors"] = (typeof(NeighborsPage), "友邻图鉴", "友邻立绘、亲密度奖励与喜好", NavNeighbors),
             ["StarseaMap"] = (typeof(StarseaMapPage), "星海地图", "星域星屿特产、生物与擅长友邻", NavStarseaMap),
-            ["Compendium"] = (typeof(CompendiumPage), "物产图鉴", "星海特产、鱼类、昆虫与海岸生物收集进度", NavCompendium),
+            ["Compendium"] = (typeof(CompendiumPage), "万象收藏", "生物、植物、家具、服饰与材料全收集图鉴", NavCompendium),
             ["FlowerBreeding"] = (typeof(FlowerBreedingPage), "鲜花杂交", "12+ 种鲜花杂交颜色谱系图", NavFlowerBreeding),
             ["Trigger"] = (typeof(TriggerSettingsPage), "实时触发", "自动拾取与关键词过滤", NavTrigger),
             ["Music"] = (typeof(MusicPage), "自动演奏", "曲谱管理与乐器演奏", NavMusic),

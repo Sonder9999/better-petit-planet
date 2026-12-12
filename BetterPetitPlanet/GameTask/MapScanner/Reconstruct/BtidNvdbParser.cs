@@ -129,27 +129,46 @@ public static class BtidNvdbParser
         return regions;
     }
 
-    public static Dictionary<string, bool[,]> LoadBtidMasks(GameCacheSnapshot snapshot, MapKey? key, WorldGrid grid)
+    internal static WorldGrid InferGrid(IEnumerable<(short Gx, short Gz)> cells, IEnumerable<NavPolygon> polygons)
     {
-        var effectiveKey = key ?? snapshot.MapKey;
+        var full = new WorldGrid();
+        const int initialHeight = 9 * MapChunkGridDetector.ChunkSize;
+        int north = full.GzMin + initialHeight;
+        foreach (var (x, z) in cells)
+            if (x >= full.GxMin && x < full.GxMaxExclusive && z >= north && z < full.GzMaxExclusive)
+                return full;
+
+        // NVDB vertices describe edges, so the exact northern edge still belongs to the initial island.
+        foreach (var polygon in polygons)
+            foreach (var (x, _, z) in polygon.Vertices)
+            {
+                var (col, row) = full.WorldToCellEdge(x, z);
+                if (col >= -0.001 && col <= full.Width + 0.001 && row >= -0.001 && row < full.Height - initialHeight - 0.001)
+                    return full;
+            }
+        return full with { Height = initialHeight };
+    }
+
+    public static Dictionary<string, bool[,]> LoadBtidMasks(GameCacheSnapshot snapshot, MapKey? key, WorldGrid grid) =>
+        BuildMasks(ReadLayers(snapshot, key), grid);
+
+    internal static Dictionary<string, (short Gx, short Gz)[]> ReadLayers(GameCacheSnapshot snapshot, MapKey? key) =>
+        GameCacheSnapshotService.KnownLayers.ToDictionary(name => name, name => LoadBtidLayerCells(snapshot, name, key), StringComparer.Ordinal);
+
+    internal static Dictionary<string, bool[,]> BuildMasks(Dictionary<string, (short Gx, short Gz)[]> layers, WorldGrid grid)
+    {
         var masks = new Dictionary<string, bool[,]>(StringComparer.Ordinal);
-        foreach (string layerName in GameCacheSnapshotService.KnownLayers)
+        foreach (var (name, cells) in layers)
         {
             var mask = new bool[grid.Height, grid.Width];
-            if (snapshot.LayerPaths.TryGetValue(layerName, out string? path) && File.Exists(path))
+            foreach (var (gx, gz) in cells)
             {
-                byte[] bytes = File.ReadAllBytes(path);
-                var cells = ParseBtid(bytes, effectiveKey);
-                foreach (var (gx, gz) in cells)
-                {
-                    var (cx, ry) = grid.GridPosition(gx, gz);
-                    int ix = (int)Math.Round(cx);
-                    int iy = (int)Math.Round(ry);
-                    if ((uint)ix < (uint)grid.Width && (uint)iy < (uint)grid.Height)
-                        mask[iy, ix] = true;
-                }
+                int ix = gx - grid.GxMin;
+                int iy = grid.GzMaxExclusive - 1 - gz;
+                if ((uint)ix < (uint)grid.Width && (uint)iy < (uint)grid.Height)
+                    mask[iy, ix] = true;
             }
-            masks[layerName] = mask;
+            masks[name] = mask;
         }
         return masks;
     }
@@ -179,9 +198,17 @@ public static class BtidNvdbParser
         WorldGrid grid,
         MapKey? key = null,
         int heightSamples = 6,
+        bool vertexAligned = false) =>
+        RasterizeSurfaces(nvdbData, grid, key, ParseNvdb(nvdbData, surface: 0, key: key), heightSamples, vertexAligned);
+
+    internal static NavGrid RasterizeSurfaces(
+        ReadOnlySpan<byte> nvdbData,
+        WorldGrid grid,
+        MapKey? key,
+        IReadOnlyList<NavPolygon> s0Polys,
+        int heightSamples = 6,
         bool vertexAligned = false)
     {
-        var s0Polys = ParseNvdb(nvdbData, surface: 0, key: key);
         if (s0Polys.Count == 0)
             throw new InvalidDataException("Navmesh Surface_0 is empty.");
 

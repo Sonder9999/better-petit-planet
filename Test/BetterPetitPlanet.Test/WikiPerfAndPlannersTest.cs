@@ -50,6 +50,12 @@ public sealed class WikiPerfAndPlannersTest
 
         public Task<GametaFlowerBreedingCatalog> GetFlowerBreedingAsync(bool forceRefresh = false, CancellationToken ct = default) =>
             Task.FromResult(new GametaFlowerBreedingCatalog(string.Empty, [], DateTimeOffset.UtcNow, true));
+
+        public Task<GametaCollectionCatalog> GetCollectionCatalogAsync(string kind, bool forceRefresh = false, CancellationToken ct = default) =>
+            Task.FromResult(new GametaCollectionCatalog(kind, kind, string.Empty, [], [], DateTimeOffset.UtcNow, true));
+
+        public Task<GametaCollectionDetail?> GetCollectionDetailAsync(string kind, string slug, bool forceRefresh = false, CancellationToken ct = default) =>
+            Task.FromResult<GametaCollectionDetail?>(null);
     }
 
     private static (RecipesPageViewModel Vm, string TempDir) CreateRecipesVm(IReadOnlyList<GametaRecipeSummary> recipes)

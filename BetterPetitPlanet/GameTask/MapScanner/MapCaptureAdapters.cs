@@ -61,7 +61,8 @@ public sealed class LiveMapWindowAdapter : IMapWindowAdapter
             return true;
         }
 
-        _processDetector.ActivateGameWindow();
+        if (!WindowActivator.TryActivate(_hwnd))
+            _processDetector.ActivateGameWindow();
         long deadline = Environment.TickCount64 + Math.Max(200, timeoutMs);
         while (Environment.TickCount64 < deadline)
         {
@@ -91,13 +92,18 @@ public sealed class LiveMapWindowAdapter : IMapWindowAdapter
     public Mat CaptureClientFrame()
     {
         _ = GetClientRect();
-        var frame = BetterPetitPlanet.GameTask.Common.AutomationFrameHelper.CaptureClientFrame(_hwnd, out _);
-        if (frame == null || frame.Empty())
+        long deadline = Environment.TickCount64 + 450;
+        while (true)
         {
+            var frame = BetterPetitPlanet.GameTask.Common.AutomationFrameHelper.CaptureClientFrame(_hwnd, out _);
+            if (frame is not null && !frame.Empty())
+                return frame;
             frame?.Dispose();
-            throw new InvalidOperationException("无法从共享捕获通道获取游戏画面（窗口可能已最小化或未就绪）。");
+
+            if (Environment.TickCount64 >= deadline)
+                throw new InvalidOperationException("无法从共享捕获通道获取游戏画面（窗口可能已最小化或未就绪）。");
+            Thread.Sleep(15);
         }
-        return frame;
     }
 
     private static MapClientRect ReadClientRect(IntPtr hwnd)

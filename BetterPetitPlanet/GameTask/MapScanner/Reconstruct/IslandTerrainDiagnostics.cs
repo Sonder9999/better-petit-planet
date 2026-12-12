@@ -78,7 +78,11 @@ public sealed record IslandDiagnosticsReport(
     IReadOnlyList<string> AvailableLayers,
     bool HasUblkTerrain = false,
     int RoadCells = 0,
-    int PhysicalColliderCells = 0);
+    int PhysicalColliderCells = 0)
+{
+    // Keep component membership for the exporter without changing the diagnostics JSON.
+    internal bool[,]? InvalidFishingMask { get; init; }
+}
 
 /// <summary>
 /// Analyzes fused BTID/NVDB island cache data to diagnose fishing water bodies (ground, waterfall,
@@ -115,7 +119,7 @@ public static class IslandTerrainDiagnostics
         var plazaMask = BuildPlazaMask(rows, cols, isHexia);
         var slopeMask = BuildSlopeMask(fused.LandElevationGrid, cliff);
 
-        var waterBodies = AnalyzeWaterBodies(fused, fishing, cliff);
+        var waterBodies = AnalyzeWaterBodies(fused, fishing, cliff, out var invalidFishingMask);
         var buildings = DetectBuildings(fused, plazaMask, slopeMask, isHexia);
         var bugHabitat = AnalyzeBugHabitat(fused, openArea, riverBank, beach, catching, plazaMask, slopeMask, buildings);
 
@@ -179,7 +183,10 @@ public static class IslandTerrainDiagnostics
             AvailableLayers: availableLayers,
             HasUblkTerrain: hasUblk,
             RoadCells: fused.RoadCells,
-            PhysicalColliderCells: bugHabitat.PhysicalColliderCells);
+            PhysicalColliderCells: bugHabitat.PhysicalColliderCells)
+        {
+            InvalidFishingMask = invalidFishingMask,
+        };
     }
 
     public static Mat RenderDiagnosticsMap(GameCacheFusionResult fused, IslandDiagnosticsReport report, int scale = 6) =>
@@ -195,8 +202,10 @@ public static class IslandTerrainDiagnostics
     private static List<WaterBodyDiagnostic> AnalyzeWaterBodies(
         GameCacheFusionResult fused,
         bool[,] fishing,
-        bool[,] cliff)
+        bool[,] cliff,
+        out bool[,]? invalidFishingMask)
     {
+        invalidFishingMask = null;
         int rows = fused.InlandWaterMask.GetLength(0);
         int cols = fused.InlandWaterMask.GetLength(1);
         var list = new List<WaterBodyDiagnostic>();
@@ -230,10 +239,12 @@ public static class IslandTerrainDiagnostics
         var spouts = fused.WaterfallSpoutMask;
         ReadOnlySpan<(int Dy, int Dx)> dirs4 = [(-1, 0), (1, 0), (0, -1), (0, 1)];
         int index = 1;
+        var invalidLabels = new bool[num];
+        var elevationCounts = new Dictionary<int, int>();
         foreach (var item in rawItems)
         {
             int fishCnt = 0;
-            int waterElev = 0;
+            elevationCounts.Clear();
             bool hasSubmergedDrop = false;
             bool touchesHighCliff = false;
             bool hasWaterfallSpout = false;
@@ -245,7 +256,8 @@ public static class IslandTerrainDiagnostics
                 for (int c = item.Col; c < item.Col + item.Width; c++)
                 {
                     if (labels.Get<int>(r, c) != item.Label) continue;
-                    waterElev = fused.WaterElevationGrid[r, c];
+                    int cellElev = fused.WaterElevationGrid[r, c];
+                    elevationCounts[cellElev] = elevationCounts.GetValueOrDefault(cellElev) + 1;
                     if (fishing[r, c]) fishCnt++;
 
                     float navH = fused.Nav.Height[r, c];
@@ -270,7 +282,7 @@ public static class IslandTerrainDiagnostics
                         if (spouts is not null && spouts[ny, nx])
                             hasWaterfallSpout = true;
                         if (fused.InlandWaterMask[ny, nx]) continue;
-                        if (cliff[ny, nx] || fused.LandElevationGrid[ny, nx] >= waterElev + 2)
+                        if (cliff[ny, nx] || fused.LandElevationGrid[ny, nx] >= cellElev + 2)
                             touchesHighCliff = true;
                     }
                 }
@@ -279,6 +291,7 @@ public static class IslandTerrainDiagnostics
             int clearW = clearCells > 0 ? (cMaxC - cMinC + 1) : 0;
             int clearH = clearCells > 0 ? (cMaxR - cMinR + 1) : 0;
 
+            int waterElev = elevationCounts.MaxBy(pair => pair.Value).Key;
             WaterBodyKind kind = waterElev >= 1
                 ? WaterBodyKind.HighlandPond
                 : (hasWaterfallSpout || hasSubmergedDrop || touchesHighCliff)
@@ -293,6 +306,7 @@ public static class IslandTerrainDiagnostics
             };
 
             bool isValid = fishCnt > 0;
+            invalidLabels[item.Label] = !isValid;
             string statusLabel = isValid ? "正常刷鱼" : "异常：无刷鱼点";
             string dimTag = usesUblk ? "UBLK 地形格" : "BTID 格";
             string advice;
@@ -333,6 +347,14 @@ public static class IslandTerrainDiagnostics
                 HasWaterfallSpout: hasWaterfallSpout,
                 UsesUblkDimensions: usesUblk));
             index++;
+        }
+
+        if (fused.Snapshot.LayerPaths.ContainsKey("Fishing") && invalidLabels.Contains(true))
+        {
+            invalidFishingMask = new bool[rows, cols];
+            for (int r = 0; r < rows; r++)
+                for (int c = 0; c < cols; c++)
+                    invalidFishingMask[r, c] = invalidLabels[labels.Get<int>(r, c)];
         }
 
         return list;
@@ -408,30 +430,20 @@ public static class IslandTerrainDiagnostics
         var result = new List<DetectedBuildingFootprint>();
         foreach (var cand in candidates)
         {
-            string cid;
             int fw, fh;
             if ((cand.W >= 6 || cand.Area >= 21) && i65 < pavilions6x5.Length)
-            {
-                cid = pavilions6x5[i65++];
-                fw = 6; fh = 5;
-            }
+                (fw, fh) = (6, 5);
             else if ((cand.W >= 5 || cand.Area >= 17) && i55 < cabins5x5.Length)
-            {
-                cid = cabins5x5[i55++];
-                fw = 5; fh = 5;
-            }
+                (fw, fh) = (5, 5);
             else if (i54 < cabins5x4.Length)
-            {
-                cid = cabins5x4[i54++];
-                fw = 5; fh = 4;
-            }
+                (fw, fh) = (5, 4);
             else
-            {
                 continue;
-            }
 
+            if (cols < fw || rows < fh + 2) continue;
             int ax = Math.Clamp((int)Math.Round(cand.Col + (cand.W - fw) / 2.0), 0, cols - fw);
             int ay = Math.Clamp(cand.Row + cand.H - fh, 0, rows - fh);
+            if (ay + fh + 2 > rows) continue;
 
             // Require uniform grass & no water under footprint and 2-cell south door strip
             int baseElev = fused.LandElevationGrid[ay, ax];
@@ -444,14 +456,19 @@ public static class IslandTerrainDiagnostics
                     { ok = false; break; }
 
             if (!ok) continue;
-            int doorEnd = Math.Min(rows, ay + fh + 2);
-            for (int r = ay + fh; r < doorEnd && ok; r++)
+            for (int r = ay + fh; r < ay + fh + 2 && ok; r++)
                 for (int c = ax; c < ax + fw; c++)
                     if (fused.InlandWaterMask[r, c] || fused.LandElevationGrid[r, c] != baseElev)
                     { ok = false; break; }
 
             if (!ok) continue;
 
+            string cid = (fw, fh) switch
+            {
+                (6, 5) => pavilions6x5[i65++],
+                (5, 5) => cabins5x5[i55++],
+                _ => cabins5x4[i54++],
+            };
             result.Add(new DetectedBuildingFootprint(
                 Id: $"cache_bldg_{result.Count + 1:D2}",
                 SuggestedCatalogId: cid,

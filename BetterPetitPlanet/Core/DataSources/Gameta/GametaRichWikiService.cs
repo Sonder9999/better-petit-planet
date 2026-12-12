@@ -21,10 +21,11 @@ namespace BetterPetitPlanet.Core.DataSources.Gameta;
 /// 结合 Nuxt 预渲染 HTML（提取 100% 命中的精确 IPX 图片 URL）与 _payload.json 结构化数据，
 /// 实现高保真数据结构与稳定远端加载。
 /// </summary>
-public sealed class GametaRichWikiService : IGametaRichWikiService, IDisposable
+public sealed partial class GametaRichWikiService : IGametaRichWikiService, IDisposable
 {
     private const string BaseUrl = "https://gameta.gg";
     private const string LocaleBase = "/petit-planet/zh-hans";
+    private const string CollectionCacheScopeKey = "zh-hans";
 
     private static readonly string[] StarseaZoneSlugs =
     [
@@ -1050,8 +1051,10 @@ public sealed class GametaRichWikiService : IGametaRichWikiService, IDisposable
         {
             Directory.CreateDirectory(_cacheDir);
             string path = Path.Combine(_cacheDir, fileName);
+            string tempPath = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
             string json = JsonSerializer.Serialize(data, CacheJsonOptions);
-            await File.WriteAllTextAsync(path, json, ct).ConfigureAwait(false);
+            await File.WriteAllTextAsync(tempPath, json, ct).ConfigureAwait(false);
+            File.Move(tempPath, path, overwrite: true);
         }
         catch (Exception ex)
         {

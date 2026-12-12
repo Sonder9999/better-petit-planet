@@ -37,18 +37,35 @@ public static class MapUiInspector
         return new Mat(frame, rect).Clone();
     }
 
+    // Retain the southern shore beside the tabs. Exclude the whole tab band from motion estimates.
+    internal static Rect MotionArea(Size size) =>
+        new(0, 0, size.Width, Math.Max(1, (int)Math.Floor(size.Height * ((0.680 - 0.096) / 0.696))));
+
+    internal static Mat TileValidity(Size size)
+    {
+        int right = Math.Clamp((int)Math.Ceiling(size.Width * ((0.384 - 0.08) / 0.88)), 0, size.Width);
+        int top = Math.Clamp((int)Math.Floor(size.Height * ((0.684 - 0.096) / 0.696)), 0, size.Height);
+        var mask = new Mat(size, MatType.CV_8UC1, Scalar.All(255));
+        if (right > 0 && top < size.Height)
+            Cv2.Rectangle(mask, new Rect(0, top, right, size.Height - top), Scalar.All(0), -1);
+        return mask;
+    }
+
     public static bool IsStalled(Mat prevCrop, Mat currCrop, double stallMadThreshold)
     {
         if (prevCrop.Empty() || currCrop.Empty() || prevCrop.Size() != currCrop.Size())
             return false;
 
         var smallSize = new Size(Math.Max(1, prevCrop.Cols / 8), Math.Max(1, prevCrop.Rows / 8));
+        var area = MotionArea(prevCrop.Size());
+        using var prevArea = new Mat(prevCrop, area);
+        using var currArea = new Mat(currCrop, area);
         using var prevSmall = new Mat();
         using var currSmall = new Mat();
         using var delta = new Mat();
 
-        Cv2.Resize(prevCrop, prevSmall, smallSize, 0, 0, InterpolationFlags.Area);
-        Cv2.Resize(currCrop, currSmall, smallSize, 0, 0, InterpolationFlags.Area);
+        Cv2.Resize(prevArea, prevSmall, smallSize, 0, 0, InterpolationFlags.Area);
+        Cv2.Resize(currArea, currSmall, smallSize, 0, 0, InterpolationFlags.Area);
         Cv2.Absdiff(prevSmall, currSmall, delta);
 
         // Compute overall mean across all channels and 75th percentile of all byte elements.

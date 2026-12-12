@@ -78,11 +78,14 @@ public sealed partial class MapScannerPipeline
         {
             using var preparedFrame = await EnsureMapAndGridOpenAsync(rect, onProgress, cancellationToken).ConfigureAwait(false);
 
-            onProgress?.Invoke(new MapScannerProgressUpdate(MapScannerStage.SeekingCorner, 8, "正在归位至大地图左下角锚点 (S → A)..."));
+            onProgress?.Invoke(new MapScannerProgressUpdate(MapScannerStage.SeekingCorner, 8, "正在归位至大地图左下角锚点 (S -> A)..."));
             using var bottomFrame = await SeekAxisBoundaryAsync(preparedFrame, _options.PanDownKey, cancellationToken).ConfigureAwait(false);
             using var cornerFrame = await SeekAxisBoundaryAsync(bottomFrame, _options.PanLeftKey, cancellationToken).ConfigureAwait(false);
 
             var current = MapUiInspector.CropSafeMap(cornerFrame, _options.Ui);
+            using var tileValid = MapUiInspector.TileValidity(current.Size());
+            Cv2.ImWrite(Path.Combine(scanDir, "valid_mask.png"), tileValid);
+            Mat? beforeCandidate = null;
 
             void SaveTile(int row, Mat tile)
             {
@@ -126,38 +129,78 @@ public sealed partial class MapScannerPipeline
             }
 
             bool reachedTop = false;
-            for (int row = 0; row < _options.MaxRows; row++)
+            try
             {
-                cancellationToken.ThrowIfCancellationRequested();
-                SaveTile(row, current);
-                string key = row % 2 == 0 ? _options.PanRightKey : _options.PanLeftKey;
-                bool hitSide = false;
-
-                for (int colStep = 0; colStep < _options.MaxCols - 1; colStep++)
+                for (int row = 0; row < _options.MaxRows; row++)
                 {
-                    var next = await AdvanceAsync(key, _options.HorizontalHoldMs, current).ConfigureAwait(false);
-                    if (next is null)
+                    cancellationToken.ThrowIfCancellationRequested();
+                    SaveTile(row, current);
+                    bool movingRight = row % 2 == 0;
+                    string key = movingRight ? _options.PanRightKey : _options.PanLeftKey;
+                    bool hitSide = false;
+
+                    for (int colStep = 0; colStep < _options.MaxCols - 1; colStep++)
                     {
-                        _logger?.LogInformation("Row {Row} reached {Dir} boundary after {Count} tiles.",
-                            row, row % 2 == 0 ? "right" : "left", rows[row].Count);
-                        hitSide = true;
+                        var next = await AdvanceAsync(key, _options.HorizontalHoldMs, current).ConfigureAwait(false);
+                        bool skipped = false;
+                        if (beforeCandidate is not null)
+                        {
+                            skipped = next is not null && MapCoastalScan.CanSkip(beforeCandidate, current, next, movingRight);
+                            if (!skipped)
+                            {
+                                SaveTile(row, current);
+                            }
+                            else
+                            {
+                                current.Dispose();
+                            }
+                            beforeCandidate.Dispose();
+                            beforeCandidate = null;
+                        }
+
+                        if (next is null)
+                        {
+                            _logger?.LogInformation("Row {Row} reached {Dir} boundary after {Count} tiles.",
+                                row, movingRight ? "right" : "left", rows[row].Count);
+                            hitSide = true;
+                            break;
+                        }
+
+                        if (!skipped && MapCoastalScan.IsUniformCoast(next, tileValid))
+                        {
+                            beforeCandidate = MapCoastalScan.Thumbnail(current);
+                            current = next;
+                        }
+                        else
+                        {
+                            current = next;
+                            SaveTile(row, current);
+                        }
+                    }
+
+                    if (beforeCandidate is not null)
+                    {
+                        SaveTile(row, current);
+                        beforeCandidate.Dispose();
+                        beforeCandidate = null;
+                    }
+
+                    if (!hitSide)
+                        throw new InvalidOperationException($"第 {row + 1} 行达到最大列数上限仍未确认地图边缘。");
+
+                    var upTile = await AdvanceAsync(_options.PanUpKey, _options.VerticalHoldMs, current).ConfigureAwait(false);
+                    if (upTile is null)
+                    {
+                        _logger?.LogInformation("Reached top boundary after row {Row} ({Tiles} tiles total).", row, tileIdx);
+                        reachedTop = true;
                         break;
                     }
-                    current = next;
-                    SaveTile(row, current);
+                    current = upTile;
                 }
-
-                if (!hitSide)
-                    throw new InvalidOperationException($"第 {row + 1} 行达到最大列数上限仍未确认地图边缘。");
-
-                var upTile = await AdvanceAsync(_options.PanUpKey, _options.VerticalHoldMs, current).ConfigureAwait(false);
-                if (upTile is null)
-                {
-                    _logger?.LogInformation("Reached top boundary after row {Row} ({Tiles} tiles total).", row, tileIdx);
-                    reachedTop = true;
-                    break;
-                }
-                current = upTile;
+            }
+            finally
+            {
+                beforeCandidate?.Dispose();
             }
 
             if (!reachedTop)
@@ -171,6 +214,11 @@ public sealed partial class MapScannerPipeline
         {
             _input.ReleaseAllKeys();
             DisposeRows(rows);
+            if (tileIdx == 0 && Directory.Exists(scanDir))
+            {
+                try { Directory.Delete(scanDir, recursive: true); }
+                catch { /* best-effort cleanup of empty capture dir on early abort */ }
+            }
         }
     }
 
@@ -287,6 +335,27 @@ public sealed partial class MapScannerPipeline
             if (chunkGrid is not null)
             {
                 const int rectCellPx = 32;
+                GameCacheFusionResult? fusedCache = exportTerrainAndPetitMaker
+                    ? TryBuildGameCacheFusion(rectCellPx, onProgress, tileCount, notes)
+                    : null;
+                if (fusedCache is not null)
+                {
+                    var alignment = MapWorldRegistration.Align(
+                        stitched, validMask, chunkGrid, fusedCache.Grid, fusedCache.CoastGround, fusedCache.Layers, cancellationToken);
+                    if (alignment is null)
+                    {
+                        _logger?.LogWarning("[MapScanner] 本地缓存网格与扫描拼接画布未能确认对齐，已回退纯视觉建模");
+                        notes.Add("game_cache_alignment=unconfirmed_fallback");
+                        fusedCache = null;
+                    }
+                    else
+                    {
+                        chunkGrid = alignment.Grid;
+                        regSummary = regSummary with { ChunkGrid = chunkGrid, WorldAlignment = alignment };
+                        notes.Add($"world_alignment=iou:{alignment.LandIoU:F3},cov:{alignment.Coverage:F3},res:({alignment.ResidualX},{alignment.ResidualY})");
+                    }
+                }
+
                 onProgress?.Invoke(new MapScannerProgressUpdate(
                     exportTerrainAndPetitMaker ? MapScannerStage.ModelingTerrain : MapScannerStage.RectifyingGrid, 88,
                     exportTerrainAndPetitMaker
@@ -306,8 +375,7 @@ public sealed partial class MapScannerPipeline
 
                     if (exportTerrainAndPetitMaker)
                     {
-                        TerrainModel? fusedModel = TryBuildGameCacheTerrainModel(rectCellPx, onProgress, tileCount, notes);
-                        model = fusedModel ?? MapTerrainModeler.BuildTerrainModel(
+                        model = fusedCache?.Model ?? MapTerrainModeler.BuildTerrainModel(
                             squareBgr, cellPx: rectCellPx, validMask: squareValid,
                             excludeMask: gridLineMask, smoothIsolated: true);
                         preview = MapTerrainModeler.RenderModelPreview(model, scale: 8, chunkSize: MapChunkGridDetector.ChunkSize);
@@ -426,12 +494,15 @@ public sealed partial class MapScannerPipeline
 
         if (!state.RegionLoadEnabled)
         {
-            frame.Dispose();
-            onProgress?.Invoke(new MapScannerProgressUpdate(MapScannerStage.PreparingMap, 4, "正在开启右上角「区域负荷显示」开关..."));
-            await _input!.ClickNormalizedAsync(rect, _options.Ui.RegionLoadToggleClick, _options.ClickHoverMs, cancellationToken).ConfigureAwait(false);
-            await Task.Delay(500, cancellationToken).ConfigureAwait(false);
-            frame = _window.CaptureClientFrame();
-            state = MapUiInspector.InspectMapUi(frame, _options.Ui);
+            for (int attempt = 0; attempt < 2 && !state.RegionLoadEnabled; attempt++)
+            {
+                frame.Dispose();
+                onProgress?.Invoke(new MapScannerProgressUpdate(MapScannerStage.PreparingMap, 4, "正在开启右上角「区域负荷显示」开关..."));
+                await _input!.ClickNormalizedAsync(rect, _options.Ui.RegionLoadToggleClick, _options.ClickHoverMs, cancellationToken).ConfigureAwait(false);
+                await Task.Delay(500, cancellationToken).ConfigureAwait(false);
+                frame = _window.CaptureClientFrame();
+                state = MapUiInspector.InspectMapUi(frame, _options.Ui);
+            }
         }
 
         if (!state.RegionLoadEnabled)
@@ -532,15 +603,17 @@ public sealed partial class MapScannerPipeline
 
             var snapshot = GameCacheSnapshotService.SyncReadOnlySnapshot(
                 snapshotDir, gameExecutablePath, key: null, logger);
-            var grid = new WorldGrid();
 
             onProgress?.Invoke(new MapScannerProgressUpdate(
                 MapScannerStage.ModelingTerrain, 40, $"已定位 {snapshot.MapKey.Prefix} (UID {snapshot.Uid})，正在解析 UBLK/BTID 与双层 Navmesh..."));
 
-            var masks = BtidNvdbParser.LoadBtidMasks(snapshot, snapshot.MapKey, grid);
+            var layers = BtidNvdbParser.ReadLayers(snapshot, snapshot.MapKey);
+            byte[] nvdbBytes = File.ReadAllBytes(snapshot.NavmeshPath);
+            var s0Polys = BtidNvdbParser.ParseNvdb(nvdbBytes, surface: 0, key: snapshot.MapKey);
+            var grid = BtidNvdbParser.InferGrid(layers.Values.SelectMany(cells => cells), s0Polys);
+            var masks = BtidNvdbParser.BuildMasks(layers, grid);
             var ublk = UblkTerrainParser.TryParseFile(snapshot.UblkCachePath, grid);
-            var nav = BtidNvdbParser.RasterizeDualSurfaceNavmesh(
-                File.ReadAllBytes(snapshot.NavmeshPath), grid, snapshot.MapKey);
+            var nav = BtidNvdbParser.RasterizeSurfaces(nvdbBytes, grid, snapshot.MapKey, s0Polys);
 
             cancellationToken.ThrowIfCancellationRequested();
             var fused = GameCacheTerrainFuser.FuseToTerrainModel(snapshot, nav, masks, cellPx: 32, grid: grid, ublk: ublk);
@@ -601,7 +674,7 @@ public sealed partial class MapScannerPipeline
         }, cancellationToken);
     }
 
-    private TerrainModel? TryBuildGameCacheTerrainModel(
+    private GameCacheFusionResult? TryBuildGameCacheFusion(
         int cellPx,
         Action<MapScannerProgressUpdate>? onProgress,
         int tileCount,
@@ -621,20 +694,22 @@ public sealed partial class MapScannerPipeline
                 "正在只读拷贝本地 BTID/NVDB 游戏地形缓存并融合重建...",
                 CapturedTiles: tileCount));
 
-            var grid = new WorldGrid();
             var snapshot = GameCacheSnapshotService.SyncReadOnlySnapshot(
                 snapRoot, _options.GameExecutablePath, key: null, _logger);
-            var masks = BtidNvdbParser.LoadBtidMasks(snapshot, snapshot.MapKey, grid);
+            var layers = BtidNvdbParser.ReadLayers(snapshot, snapshot.MapKey);
+            byte[] nvdbBytes = File.ReadAllBytes(snapshot.NavmeshPath);
+            var s0Polys = BtidNvdbParser.ParseNvdb(nvdbBytes, surface: 0, key: snapshot.MapKey);
+            var grid = BtidNvdbParser.InferGrid(layers.Values.SelectMany(cells => cells), s0Polys);
+            var masks = BtidNvdbParser.BuildMasks(layers, grid);
             var ublk = UblkTerrainParser.TryParseFile(snapshot.UblkCachePath, grid);
-            var nav = BtidNvdbParser.RasterizeDualSurfaceNavmesh(
-                File.ReadAllBytes(snapshot.NavmeshPath), grid, snapshot.MapKey);
+            var nav = BtidNvdbParser.RasterizeSurfaces(nvdbBytes, grid, snapshot.MapKey, s0Polys);
             var fused = GameCacheTerrainFuser.FuseToTerrainModel(snapshot, nav, masks, cellPx: cellPx, grid: grid, ublk: ublk);
 
-            notes.Add($"game_cache_fusion={(ublk is not null ? "ublk_btid_nvdb" : "btid_nvdb")}(map={snapshot.MapKey.Prefix}, uid={fused.Uid}, beach={fused.BeachCells}, water={fused.InlandWaterCells}, fishing={fused.FishingCells}, roads={fused.RoadCells}, colliders={fused.PhysicalColliderCells}, flowers={fused.PassableFlowerCells})");
+            notes.Add($"game_cache_fusion={(ublk is not null ? "ublk_btid_nvdb" : "btid_nvdb")}(map={snapshot.MapKey.Prefix}, uid={fused.Uid}, grid={grid.Width}x{grid.Height}, beach={fused.BeachCells}, water={fused.InlandWaterCells}, fishing={fused.FishingCells}, roads={fused.RoadCells}, colliders={fused.PhysicalColliderCells}, flowers={fused.PassableFlowerCells})");
             _logger?.LogInformation(
-                "Game cache fusion succeeded: Map={Map}, UID={Uid}, UBLK={Ublk}, beach={Beach}, water={Water}, fishing={Fishing}, roads={Roads}, colliders={Col}, flowers={Flw}",
-                snapshot.MapKey.Prefix, fused.Uid, ublk is not null, fused.BeachCells, fused.InlandWaterCells, fused.FishingCells, fused.RoadCells, fused.PhysicalColliderCells, fused.PassableFlowerCells);
-            return fused.Model;
+                "Game cache fusion succeeded: Map={Map}, UID={Uid}, Grid={W}x{H}, UBLK={Ublk}, beach={Beach}, water={Water}, fishing={Fishing}, roads={Roads}, colliders={Col}, flowers={Flw}",
+                snapshot.MapKey.Prefix, fused.Uid, grid.Width, grid.Height, ublk is not null, fused.BeachCells, fused.InlandWaterCells, fused.FishingCells, fused.RoadCells, fused.PhysicalColliderCells, fused.PassableFlowerCells);
+            return fused;
         }
         catch (Exception ex)
         {

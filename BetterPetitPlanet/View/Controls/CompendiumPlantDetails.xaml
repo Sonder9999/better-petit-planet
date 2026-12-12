@@ -1,0 +1,393 @@
+<UserControl x:Class="BetterPetitPlanet.View.Controls.CompendiumPlantDetails"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:conv="clr-namespace:BetterPetitPlanet.View.Converters"
+             xmlns:model="clr-namespace:BetterPetitPlanet.Core.DataSources.Contracts;assembly=BetterPetitPlanet.Integrations"
+             HorizontalContentAlignment="Stretch"
+             VerticalContentAlignment="Stretch"
+             d:DataContext="{d:DesignInstance Type=model:GametaCollectionDetail}"
+             mc:Ignorable="d">
+    <StackPanel>
+        <!-- 作物专属：种子信息 -->
+        <Border Margin="0,0,0,12"
+                Padding="16,14"
+                Background="{DynamicResource PetitCardBrush}"
+                BorderBrush="{DynamicResource PetitBorderBrush}"
+                BorderThickness="1"
+                CornerRadius="16"
+                Visibility="{Binding HasSeed, Converter={StaticResource BooleanToVisibilityConverter}}">
+            <StackPanel DataContext="{Binding Seed}">
+                <TextBlock Margin="0,0,0,10" Style="{StaticResource PetitSectionTitleStyle}" Text="对应种子" />
+                <StackPanel Orientation="Horizontal">
+                    <Border Width="54" Height="54" Margin="0,0,12,0"
+                            Background="{DynamicResource PetitSubtleBrush}"
+                            CornerRadius="12">
+                        <Image Width="40" Height="40" Stretch="Uniform"
+                               conv:RemoteImageHelper.SourceUrl="{Binding IconURL}" />
+                    </Border>
+                    <StackPanel VerticalAlignment="Center">
+                        <TextBlock FontSize="14" FontWeight="Bold"
+                                   Foreground="{DynamicResource PetitTextPrimaryBrush}"
+                                   Text="{Binding Name}" />
+                        <TextBlock Margin="0,4,0,0" FontSize="12" TextWrapping="Wrap"
+                                   Foreground="{DynamicResource PetitTextSecondaryBrush}"
+                                   Text="{Binding Description}" />
+                    </StackPanel>
+                </StackPanel>
+            </StackPanel>
+        </Border>
+
+        <!-- 作物专属：收获品质与售价 / 市集价格波动表 -->
+        <Border Margin="0,0,0,12"
+                Padding="16,14"
+                Background="{DynamicResource PetitCardBrush}"
+                BorderBrush="{DynamicResource PetitBorderBrush}"
+                BorderThickness="1"
+                CornerRadius="16"
+                Visibility="{Binding HasCropHarvests, Converter={StaticResource BooleanToVisibilityConverter}}">
+            <StackPanel>
+                <TextBlock Margin="0,0,0,10" Style="{StaticResource PetitSectionTitleStyle}" Text="收获品质与价值（普通售价 / 市集波动区间）" />
+                <ItemsControl ItemsSource="{Binding CropHarvests}">
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <WrapPanel Orientation="Horizontal" />
+                        </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <Border Width="168"
+                                    Margin="0,0,10,10"
+                                    Padding="10"
+                                    Background="{DynamicResource PetitSubtleBrush}"
+                                    BorderBrush="{DynamicResource PetitBorderBrush}"
+                                    BorderThickness="1"
+                                    CornerRadius="14">
+                                <StackPanel>
+                                    <Border Height="72"
+                                            CornerRadius="10"
+                                            Background="{Binding QualityTag, Converter={StaticResource GametaQualityBrushConverter}}">
+                                        <Image Margin="8" Stretch="Uniform"
+                                               RenderOptions.BitmapScalingMode="HighQuality"
+                                               conv:RemoteImageHelper.SourceUrl="{Binding IconURL}" />
+                                    </Border>
+                                    <TextBlock Margin="0,7,0,0" HorizontalAlignment="Center"
+                                               FontSize="12.5" FontWeight="Bold"
+                                               Foreground="{DynamicResource PetitTextPrimaryBrush}"
+                                               Text="{Binding Name}" />
+                                    <TextBlock Margin="0,3,0,0" HorizontalAlignment="Center"
+                                               FontSize="12" FontWeight="SemiBold"
+                                               Foreground="{DynamicResource PetitAccentCaramelBrush}"
+                                               Text="{Binding SellLabel}" />
+                                    <TextBlock Margin="0,2,0,0" HorizontalAlignment="Center"
+                                               FontSize="11"
+                                               Foreground="{DynamicResource PetitTextSecondaryBrush}"
+                                               Text="{Binding MarketRangeLabel}"
+                                               Visibility="{Binding HasMarketRange, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                                </StackPanel>
+                            </Border>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </StackPanel>
+        </Border>
+
+        <!-- 作物专属：焕彩果王培育 -->
+        <Border Margin="0,0,0,12"
+                Padding="16,14"
+                Background="{DynamicResource PetitCardBrush}"
+                BorderBrush="{DynamicResource PetitBorderBrush}"
+                BorderThickness="1"
+                CornerRadius="16"
+                Visibility="{Binding HasCropCrowns, Converter={StaticResource BooleanToVisibilityConverter}}">
+            <StackPanel>
+                <TextBlock Margin="0,0,0,10" Style="{StaticResource PetitSectionTitleStyle}" Text="焕彩果王培育与价值" />
+                <ItemsControl ItemsSource="{Binding CropCrowns}">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <Border Margin="0,0,0,10"
+                                    Padding="12"
+                                    Background="{DynamicResource PetitSubtleBrush}"
+                                    BorderBrush="{DynamicResource PetitBorderBrush}"
+                                    BorderThickness="1"
+                                    CornerRadius="14">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+
+                                    <Border Grid.Column="0" Width="64" Height="64" Margin="0,0,14,0"
+                                            VerticalAlignment="Top" CornerRadius="12"
+                                            Background="{Binding QualityTag, Converter={StaticResource GametaQualityBrushConverter}}">
+                                        <Image Margin="6" Stretch="Uniform"
+                                               conv:RemoteImageHelper.SourceUrl="{Binding IconURL}" />
+                                    </Border>
+
+                                    <StackPanel Grid.Column="1">
+                                        <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                            <TextBlock FontSize="14" FontWeight="Bold"
+                                                       Foreground="{DynamicResource PetitTextPrimaryBrush}"
+                                                       Text="{Binding Name}" />
+                                            <TextBlock Margin="10,0,0,0" VerticalAlignment="Center"
+                                                       FontSize="12.5" FontWeight="SemiBold"
+                                                       Foreground="{DynamicResource PetitAccentCaramelBrush}"
+                                                       Text="{Binding SellLabel}" />
+                                            <TextBlock Margin="8,0,0,0" VerticalAlignment="Center"
+                                                       FontSize="11.5"
+                                                       Foreground="{DynamicResource PetitTextSecondaryBrush}"
+                                                       Text="{Binding MarketRangeLabel}" />
+                                        </WrapPanel>
+
+                                        <WrapPanel Margin="0,5,0,0" Orientation="Horizontal" VerticalAlignment="Center">
+                                            <TextBlock Margin="0,0,8,0" FontSize="11.5"
+                                                       Foreground="{DynamicResource PetitTextSecondaryBrush}"
+                                                       Text="{Binding NeedLabel}" />
+                                            <ItemsControl ItemsSource="{Binding Colors}">
+                                                <ItemsControl.ItemsPanel>
+                                                    <ItemsPanelTemplate>
+                                                        <StackPanel Orientation="Horizontal" />
+                                                    </ItemsPanelTemplate>
+                                                </ItemsControl.ItemsPanel>
+                                                <ItemsControl.ItemTemplate>
+                                                    <DataTemplate>
+                                                        <Border Margin="0,0,6,0" Padding="7,2"
+                                                                Background="{DynamicResource PetitCardBrush}"
+                                                                CornerRadius="9">
+                                                            <StackPanel Orientation="Horizontal">
+                                                                <Ellipse Width="9" Height="9" Margin="0,0,4,0"
+                                                                         Fill="{Binding Hex, Converter={StaticResource HexColorToBrushConverter}}" />
+                                                                <TextBlock FontSize="11"
+                                                                           Foreground="{DynamicResource PetitTextPrimaryBrush}"
+                                                                           Text="{Binding Name}" />
+                                                            </StackPanel>
+                                                        </Border>
+                                                    </DataTemplate>
+                                                </ItemsControl.ItemTemplate>
+                                            </ItemsControl>
+                                        </WrapPanel>
+
+                                        <!-- 可点击示例鲜花 -->
+                                        <ItemsControl Margin="0,8,0,0" ItemsSource="{Binding ExampleFlowers}">
+                                            <ItemsControl.ItemsPanel>
+                                                <ItemsPanelTemplate>
+                                                    <WrapPanel Orientation="Horizontal" />
+                                                </ItemsPanelTemplate>
+                                            </ItemsControl.ItemsPanel>
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate>
+                                                    <Button Style="{StaticResource RelatedChipButtonStyle}"
+                                                            Command="{Binding DataContext.OpenRelatedDetailCommand, RelativeSource={RelativeSource AncestorType=Page}}"
+                                                            CommandParameter="{Binding}">
+                                                        <StackPanel Orientation="Horizontal">
+                                                            <Image Width="18" Height="18" Margin="0,0,5,0" Stretch="Uniform"
+                                                                   conv:RemoteImageHelper.SourceUrl="{Binding IconURL}" />
+                                                            <TextBlock VerticalAlignment="Center" FontSize="11.5" Text="{Binding Name}" />
+                                                        </StackPanel>
+                                                    </Button>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                    </StackPanel>
+                                </Grid>
+                            </Border>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </StackPanel>
+        </Border>
+
+        <!-- 鲜花专属：全部颜色变体与染发/果王对照（支持按颜色单独标记已获得） -->
+        <Border Margin="0,0,0,12"
+                Padding="16,14"
+                Background="{DynamicResource PetitCardBrush}"
+                BorderBrush="{DynamicResource PetitBorderBrush}"
+                BorderThickness="1"
+                CornerRadius="16"
+                Visibility="{Binding HasFlowerVariants, Converter={StaticResource BooleanToVisibilityConverter}}">
+            <StackPanel>
+                <TextBlock Margin="0,0,0,10" Style="{StaticResource PetitSectionTitleStyle}" Text="花色一览、染发用量与可培育果王" />
+                <ItemsControl ItemsSource="{Binding DataContext.DetailFlowerVariants, RelativeSource={RelativeSource AncestorType=Page}}">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <Border Margin="0,0,0,10"
+                                    Padding="12"
+                                    Background="{DynamicResource PetitSubtleBrush}"
+                                    BorderBrush="{DynamicResource PetitBorderBrush}"
+                                    BorderThickness="1"
+                                    CornerRadius="14">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+
+                                    <Border Grid.Column="0" Width="56" Height="56" Margin="0,0,12,0"
+                                            VerticalAlignment="Top" CornerRadius="12"
+                                            Background="{Binding QualityTag, Converter={StaticResource GametaQualityBrushConverter}}">
+                                        <Image Margin="6" Stretch="Uniform"
+                                               conv:RemoteImageHelper.SourceUrl="{Binding IconURL}" />
+                                    </Border>
+
+                                    <StackPanel Grid.Column="1">
+                                        <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                            <TextBlock FontSize="13.5" FontWeight="Bold"
+                                                       Foreground="{DynamicResource PetitTextPrimaryBrush}"
+                                                       Text="{Binding Name}" />
+                                            <TextBlock Margin="10,0,0,0" FontSize="12" FontWeight="SemiBold"
+                                                       Foreground="{DynamicResource PetitAccentCaramelBrush}"
+                                                       Text="{Binding SellLabel}" />
+                                            <TextBlock Margin="10,0,0,0" FontSize="11.5"
+                                                       Foreground="{DynamicResource PetitTextSecondaryBrush}"
+                                                       Text="{Binding DyeNeedLabel}" />
+                                        </WrapPanel>
+
+                                        <ItemsControl Margin="0,6,0,0" ItemsSource="{Binding CrownCrops}"
+                                                      Visibility="{Binding HasCrownCrops, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                            <ItemsControl.ItemsPanel>
+                                                <ItemsPanelTemplate>
+                                                    <WrapPanel Orientation="Horizontal" />
+                                                </ItemsPanelTemplate>
+                                            </ItemsControl.ItemsPanel>
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate>
+                                                    <Button Style="{StaticResource RelatedChipButtonStyle}"
+                                                            Command="{Binding DataContext.OpenRelatedDetailCommand, RelativeSource={RelativeSource AncestorType=Page}}"
+                                                            CommandParameter="{Binding}">
+                                                        <StackPanel Orientation="Horizontal">
+                                                            <Image Width="18" Height="18" Margin="0,0,5,0" Stretch="Uniform"
+                                                                   conv:RemoteImageHelper.SourceUrl="{Binding IconURL}" />
+                                                            <TextBlock VerticalAlignment="Center" FontSize="11.5" Text="{Binding Name}" />
+                                                        </StackPanel>
+                                                    </Button>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                    </StackPanel>
+
+                                    <Button Grid.Column="2"
+                                            Height="30"
+                                            Padding="12,0"
+                                            VerticalAlignment="Center"
+                                            Cursor="Hand"
+                                            Command="{Binding DataContext.ToggleFlowerVariantCollectedCommand, RelativeSource={RelativeSource AncestorType=Page}}"
+                                            CommandParameter="{Binding}"
+                                            Style="{StaticResource CompendiumFlowerVariantCollectButtonStyle}" />
+                                </Grid>
+                            </Border>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </StackPanel>
+        </Border>
+
+        <!-- 树木专属：生长阶段 / 摇树 / 砍树 -->
+        <Border Margin="0,0,0,12"
+                Padding="16,14"
+                Background="{DynamicResource PetitCardBrush}"
+                BorderBrush="{DynamicResource PetitBorderBrush}"
+                BorderThickness="1"
+                CornerRadius="16"
+                Visibility="{Binding HasGrowthStages, Converter={StaticResource BooleanToVisibilityConverter}}">
+            <StackPanel>
+                <TextBlock Margin="0,0,0,10" Style="{StaticResource PetitSectionTitleStyle}" Text="生长阶段" />
+                <ItemsControl ItemsSource="{Binding GrowthStages}">
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <WrapPanel Orientation="Horizontal" />
+                        </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <Border Width="116" Margin="0,0,10,8" Padding="10"
+                                    Background="{DynamicResource PetitSubtleBrush}"
+                                    CornerRadius="12">
+                                <StackPanel>
+                                    <Image Width="52" Height="52" Stretch="Uniform"
+                                           conv:RemoteImageHelper.SourceUrl="{Binding IconURL}" />
+                                    <TextBlock Margin="0,6,0,0" HorizontalAlignment="Center"
+                                               FontSize="11.5" TextWrapping="Wrap" TextAlignment="Center"
+                                               Foreground="{DynamicResource PetitTextPrimaryBrush}"
+                                               Text="{Binding Name}" />
+                                </StackPanel>
+                            </Border>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </StackPanel>
+        </Border>
+
+        <Border Margin="0,0,0,12"
+                Padding="16,14"
+                Background="{DynamicResource PetitCardBrush}"
+                BorderBrush="{DynamicResource PetitBorderBrush}"
+                BorderThickness="1"
+                CornerRadius="16"
+                Visibility="{Binding HasTreeShakeDrops, Converter={StaticResource BooleanToVisibilityConverter}}">
+            <StackPanel>
+                <TextBlock Margin="0,0,0,10" Style="{StaticResource PetitSectionTitleStyle}" Text="摇树收获" />
+                <ItemsControl ItemsSource="{Binding TreeShakeDrops}">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <Border Margin="0,0,0,6" Padding="10"
+                                    Background="{DynamicResource PetitSubtleBrush}" CornerRadius="12">
+                                <StackPanel Orientation="Horizontal">
+                                    <Image Width="36" Height="36" Margin="0,0,10,0" Stretch="Uniform"
+                                           conv:RemoteImageHelper.SourceUrl="{Binding IconURL}" />
+                                    <StackPanel VerticalAlignment="Center">
+                                        <TextBlock FontSize="13" FontWeight="Bold"
+                                                   Foreground="{DynamicResource PetitTextPrimaryBrush}"
+                                                   Text="{Binding Name}" />
+                                        <TextBlock FontSize="11.5"
+                                                   Foreground="{DynamicResource PetitTextSecondaryBrush}"
+                                                   Text="{Binding Note}" />
+                                    </StackPanel>
+                                </StackPanel>
+                            </Border>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </StackPanel>
+        </Border>
+
+        <Border Margin="0,0,0,12"
+                Padding="16,14"
+                Background="{DynamicResource PetitCardBrush}"
+                BorderBrush="{DynamicResource PetitBorderBrush}"
+                BorderThickness="1"
+                CornerRadius="16"
+                Visibility="{Binding HasTreeChopDrops, Converter={StaticResource BooleanToVisibilityConverter}}">
+            <StackPanel>
+                <TextBlock Margin="0,0,0,10" Style="{StaticResource PetitSectionTitleStyle}" Text="砍树掉落" />
+                <ItemsControl ItemsSource="{Binding TreeChopDrops}">
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <WrapPanel Orientation="Horizontal" />
+                        </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <Border MinWidth="165" Margin="0,0,10,8" Padding="10"
+                                    Background="{DynamicResource PetitSubtleBrush}" CornerRadius="12">
+                                <StackPanel Orientation="Horizontal">
+                                    <Image Width="32" Height="32" Margin="0,0,8,0" Stretch="Uniform"
+                                           conv:RemoteImageHelper.SourceUrl="{Binding IconURL}" />
+                                    <StackPanel VerticalAlignment="Center">
+                                        <TextBlock FontSize="12.5" FontWeight="Bold"
+                                                   Foreground="{DynamicResource PetitTextPrimaryBrush}"
+                                                   Text="{Binding Name}" />
+                                        <TextBlock FontSize="11"
+                                                   Foreground="{DynamicResource PetitTextSecondaryBrush}"
+                                                   Text="{Binding Note}" />
+                                    </StackPanel>
+                                </StackPanel>
+                            </Border>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </StackPanel>
+        </Border>
+    </StackPanel>
+</UserControl>

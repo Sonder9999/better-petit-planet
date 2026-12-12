@@ -15,6 +15,7 @@ public sealed class GametaQualityBrushConverter : IValueConverter
     private static readonly SolidColorBrush BlueBrush = CreateFrozen("#6CB4D8");
     private static readonly SolidColorBrush PurpleBrush = CreateFrozen("#A78BC7");
     private static readonly SolidColorBrush GoldBrush = CreateFrozen("#E3B448");
+    private static readonly SolidColorBrush PrismaticBrush = CreateFrozen("#D28AE3");
 
     public object Convert(object value, Type targetType, object parameter, CultureInfo culture)
     {
@@ -24,19 +25,61 @@ public sealed class GametaQualityBrushConverter : IValueConverter
             {
                 1 => BlueBrush,
                 2 => PurpleBrush,
-                >= 3 => GoldBrush,
+                3 => GoldBrush,
+                >= 4 => PrismaticBrush,
                 _ => GreyBrush
             };
         }
 
         if (value is string cls)
         {
+            if (cls.Contains("prismatic", StringComparison.OrdinalIgnoreCase)) return PrismaticBrush;
             if (cls.Contains("gold", StringComparison.OrdinalIgnoreCase)) return GoldBrush;
             if (cls.Contains("purple", StringComparison.OrdinalIgnoreCase)) return PurpleBrush;
             if (cls.Contains("blue", StringComparison.OrdinalIgnoreCase)) return BlueBrush;
         }
 
         return GreyBrush;
+    }
+
+    public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture) =>
+        Binding.DoNothing;
+
+    private static SolidColorBrush CreateFrozen(string hex)
+    {
+        var b = new SolidColorBrush((Color)ColorConverter.ConvertFromString(hex));
+        b.Freeze();
+        return b;
+    }
+}
+
+/// <summary>
+/// 将十六进制颜色字符串（如 #EBEDF1）安全转为冻结的 SolidColorBrush。
+/// </summary>
+public sealed class HexColorToBrushConverter : IValueConverter
+{
+    private static readonly SolidColorBrush FallbackBrush = CreateFrozen("#B8AEA3");
+
+    public object Convert(object value, Type targetType, object parameter, CultureInfo culture)
+    {
+        if (value is string hex && !string.IsNullOrWhiteSpace(hex))
+        {
+            try
+            {
+                var obj = ColorConverter.ConvertFromString(hex.Trim());
+                if (obj is Color color)
+                {
+                    var brush = new SolidColorBrush(color);
+                    brush.Freeze();
+                    return brush;
+                }
+            }
+            catch
+            {
+                // 无效色值时回退默认中性色
+            }
+        }
+        return FallbackBrush;
     }
 
     public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture) =>

@@ -44,6 +44,10 @@
 	</ItemGroup>
 
 	<ItemGroup>
+		<InternalsVisibleTo Include="BetterPetitPlanet.Test" />
+	</ItemGroup>
+
+	<ItemGroup>
 		<ProjectReference Include="..\BetterPetitPlanet.GameCapture\BetterPetitPlanet.GameCapture.csproj" />
 		<ProjectReference Include="..\BetterPetitPlanet.MusicOverlay.Gpu\BetterPetitPlanet.MusicOverlay.Gpu.csproj" />
 		<ProjectReference Include="..\BetterPetitPlanet.HotkeyCapture\BetterPetitPlanet.HotkeyCapture.csproj" />

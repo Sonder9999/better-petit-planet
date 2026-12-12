@@ -1141,8 +1141,7 @@ public static class MapPlayerLocator
             foreach (var d in detections)
             {
                 if (string.IsNullOrWhiteSpace(d.NameText)) continue;
-                int common = norm.Count(ch => d.NameText!.Contains(ch));
-                double ratio = common / (double)Math.Max(1, norm.Length);
+                double ratio = NameSimilarity(norm, d.NameText.Trim());
                 if (ratio >= 0.60 && ratio > bestRatio)
                 {
                     bestRatio = ratio;
@@ -1160,6 +1159,31 @@ public static class MapPlayerLocator
             .ThenByDescending(d => d.Source == "nameplate_anchor")
             .ThenByDescending(d => d.Confidence)
             .First();
+    }
+
+    // Normalized Levenshtein distance keeps each OCR character aligned to at most one target character.
+    internal static double NameSimilarity(string target, string observed)
+    {
+        if (string.IsNullOrEmpty(target) && string.IsNullOrEmpty(observed))
+            return 1.0;
+        if (string.IsNullOrEmpty(target) || string.IsNullOrEmpty(observed))
+            return 0.0;
+
+        var costs = Enumerable.Range(0, target.Length + 1).ToArray();
+        for (int i = 1; i <= observed.Length; i++)
+        {
+            int diagonal = costs[0];
+            costs[0] = i;
+            char current = char.ToUpperInvariant(observed[i - 1]);
+            for (int j = 1; j <= target.Length; j++)
+            {
+                int above = costs[j];
+                int substitution = diagonal + (current == char.ToUpperInvariant(target[j - 1]) ? 0 : 1);
+                costs[j] = Math.Min(substitution, 1 + Math.Min(above, costs[j - 1]));
+                diagonal = above;
+            }
+        }
+        return 1.0 - costs[^1] / (double)Math.Max(target.Length, observed.Length);
     }
 
     private static bool IsNearEdge(Point2d pos, int w, int h)
