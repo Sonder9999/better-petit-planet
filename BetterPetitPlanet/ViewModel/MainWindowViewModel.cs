@@ -53,6 +53,7 @@ public partial class MainWindowViewModel : ObservableObject
     public bool ShowBetaPlayAndMapHeader => ShowBetaFeatures && BetaFeatureFlags.AnyPlayAndMapEnabled;
     public bool ShowRhythmGame => ShowBetaFeatures && BetaFeatureFlags.RhythmGame;
     public bool ShowMapScanner => ShowBetaFeatures && BetaFeatureFlags.MapScanner;
+    public bool ShowBlueprintGuide => ShowBetaFeatures && BetaFeatureFlags.BlueprintGuide;
     public bool ShowModelingPreview => ShowBetaFeatures && BetaFeatureFlags.ModelingPreview;
     public bool ShowMinimapNavigation => ShowBetaFeatures && BetaFeatureFlags.MinimapNavigation;
 
@@ -126,6 +127,7 @@ public partial class MainWindowViewModel : ObservableObject
         OnPropertyChanged(nameof(ShowBetaPlayAndMapHeader));
         OnPropertyChanged(nameof(ShowRhythmGame));
         OnPropertyChanged(nameof(ShowMapScanner));
+        OnPropertyChanged(nameof(ShowBlueprintGuide));
         OnPropertyChanged(nameof(ShowModelingPreview));
         OnPropertyChanged(nameof(ShowMinimapNavigation));
         OnPropertyChanged(nameof(ShowBetaDailyHeader));
