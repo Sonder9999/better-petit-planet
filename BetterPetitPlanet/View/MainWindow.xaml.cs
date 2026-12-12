@@ -80,7 +80,7 @@ public partial class MainWindow : FluentWindow
             ["MapScanner"] = (typeof(MapScannerPage), "地图扫描", "全景地图自动拼接", NavMap),
             ["BlueprintGuide"] = (typeof(BlueprintGuidePage), "蓝图施工", "蓝图对比与实时施工向导", NavBlueprintGuide),
             ["TreeFlowerFarm"] = (typeof(TreeFlowerFarmPage), "砍树与花田", "林木花田综合采集", NavTreeFlower),
-            ["DailyRoutine"] = (typeof(DailyRoutinePage), "全日常编排", "日常任务流程编排", NavDaily),
+            ["DailyRoutine"] = (typeof(DailyRoutinePage), "每日待办", "自定义每日清单与打卡时间记录", NavDaily),
             ["ModelingPreview"] = (typeof(ModelingPreviewPage), "建模预览", "岛屿地形预览", NavModeling),
             ["MinimapNavigation"] = (typeof(MinimapNavigationPage), "小地图寻路", "路径规划与导航", NavMinimap),
             ["VisionLab"] = (typeof(VisionLabPage), "视觉实验室", "模型推理与实时预览", NavVisionLab),

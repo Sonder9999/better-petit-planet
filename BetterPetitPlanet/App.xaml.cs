@@ -8,6 +8,7 @@ using System.Windows.Threading;
 using System.Threading.Tasks;
 using BetterPetitPlanet.Core.Beta;
 using BetterPetitPlanet.Core.Config;
+using BetterPetitPlanet.Core.DailyTodo;
 using BetterPetitPlanet.Core.DataSources;
 using BetterPetitPlanet.Core.DataSources.Contracts;
 using BetterPetitPlanet.Core.DataSources.Mihoyo;
@@ -143,6 +144,7 @@ public partial class App : Application
         {
             // Core & Process
             services.AddSingleton<IConfigService, ConfigService>();
+            services.AddSingleton(_ => new DailyTodoStore());
             services.AddSingleton<BetterPetitPlanet.Core.Services.IThemeService, BetterPetitPlanet.Core.Services.ThemeService>();
             services.AddSingleton<BetterPetitPlanet.Core.Services.UpdateService>();
             services.AddSingleton<GameProcessDetector>();

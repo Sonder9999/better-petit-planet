@@ -20,7 +20,7 @@ public static class BetaFeatureFlags
     public static bool AutoTree => true;
     public static bool AutoFlower => true;
     public static bool TreeFlowerFarm => false;
-    public static bool DailyRoutine => false;
+    public static bool DailyRoutine => true;
 
     // Beta · 百科与实验室
     public static bool Recipes => true;
