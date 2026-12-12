@@ -29,6 +29,23 @@
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
+                        <StackPanel VerticalAlignment="Center" ToolTip="单次拾取：始终单击；长按拾取：始终长按范围拾取；智能拾取：单个单击，成片连续自动切换长按并按黄条闭环松手">
+                            <TextBlock FontWeight="SemiBold" Text="拾取方式" />
+                            <TextBlock Margin="0,2,0,0" Style="{StaticResource PetitSubtitleStyle}" Text="单次 / 长按 / 智能切换" />
+                        </StackPanel>
+                        <ComboBox Grid.Column="1"
+                                  Width="140"
+                                  ItemsSource="{Binding AvailableTriggerModes}"
+                                  SelectedItem="{Binding SelectedTriggerMode, Mode=TwoWay}" />
+                    </Grid>
+
+                    <Rectangle Style="{StaticResource PetitDottedDividerStyle}" />
+
+                    <Grid Margin="0,6">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
                         <StackPanel VerticalAlignment="Center" ToolTip="拾取时后台识别物品名称并写入日志，不影响拾取速度">
                             <TextBlock FontWeight="SemiBold" Text="物品名称日志" />
                             <TextBlock Margin="0,2,0,0" Style="{StaticResource PetitSubtitleStyle}" Text="后台识别物品名并记录" />

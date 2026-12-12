@@ -413,6 +413,170 @@ public class AutoPickOptimizationTest
         Assert.Equal("F", inputChannel.LastKeyName);
     }
 
+    [Fact]
+    public void HoldProgressAnalyzer_DetectsYellowFillAndReleasesOnDisappearance()
+    {
+        // 317x103 matches 1920x1080 PetitRoiCalculator output
+        using var darkPillRoi = new Mat(103, 317, MatType.CV_8UC3, new Scalar(46, 48, 54));
+        using var yellowFillRoi = new Mat(103, 317, MatType.CV_8UC3, new Scalar(56, 171, 212));
+        using var vanishedGrassRoi = new Mat(103, 317, MatType.CV_8UC3, new Scalar(35, 95, 30));
+
+        long t0 = Stopwatch.GetTimestamp();
+        long MsToTicks(double ms) => (long)(ms * Stopwatch.Frequency / 1000.0);
+
+        var session = new AutoPickHoldSession(t0);
+
+        // Before yellow bar starts (100ms): keep holding
+        var d1 = session.EvaluateFrame(darkPillRoi, noProgressTimeoutMs: 320, maxHoldDurationMs: 700, nowTimestamp: t0 + MsToTicks(100));
+        Assert.False(d1.ShouldRelease);
+        Assert.True(d1.Snapshot.DarkPillRatio > 0.8);
+
+        // Yellow bar sweeps across pill (250ms): keep holding, mark seenYellowProgress
+        var d2 = session.EvaluateFrame(yellowFillRoi, noProgressTimeoutMs: 320, maxHoldDurationMs: 700, nowTimestamp: t0 + MsToTicks(250));
+        Assert.False(d2.ShouldRelease);
+        Assert.True(session.SeenYellowProgress);
+        Assert.True(d2.Snapshot.YellowRatio > 0.8);
+
+        // 3x3 harvest fires and pill vanishes (350ms): release immediately
+        var d3 = session.EvaluateFrame(vanishedGrassRoi, noProgressTimeoutMs: 320, maxHoldDurationMs: 700, nowTimestamp: t0 + MsToTicks(350));
+        Assert.True(d3.ShouldRelease);
+        Assert.Contains("黄条消失", d3.Reason);
+    }
+
+    [Fact]
+    public void HoldSession_NoYellowProgress_AbortsAtTimeout()
+    {
+        long t0 = Stopwatch.GetTimestamp();
+        long MsToTicks(double ms) => (long)(ms * Stopwatch.Frequency / 1000.0);
+
+        var session = new AutoPickHoldSession(t0);
+        var darkOnly = new HoldProgressSnapshot(YellowRatio: 0.0, DarkPillRatio: 0.88, PillPresenceRatio: 0.88, RightEdgeYellowRatio: 0.0);
+
+        Assert.False(session.EvaluateSnapshot(darkOnly, noProgressTimeoutMs: 320, maxHoldDurationMs: 700, nowTimestamp: t0 + MsToTicks(200)).ShouldRelease);
+        var timeoutDecision = session.EvaluateSnapshot(darkOnly, noProgressTimeoutMs: 320, maxHoldDurationMs: 700, nowTimestamp: t0 + MsToTicks(330));
+        Assert.True(timeoutDecision.ShouldRelease);
+        Assert.Contains("未检出黄条", timeoutDecision.Reason);
+    }
+
+    [Fact]
+    public void StateTracker_TriggerModes_SingleAlwaysAndSmartCluster()
+    {
+        long t0 = Stopwatch.GetTimestamp();
+        long MsToTicks(double ms) => (long)(ms * Stopwatch.Frequency / 1000.0);
+
+        var tracker = new AutoPickStateTracker();
+
+        // SingleTap never holds; AlwaysHold always holds
+        Assert.False(tracker.ShouldUseHold(AutoPickTriggerMode.SingleTap, nowTimestamp: t0));
+        Assert.True(tracker.ShouldUseHold(AutoPickTriggerMode.AlwaysHold, nowTimestamp: t0));
+
+        // Smart: first pickup is single tap
+        Assert.False(tracker.ShouldUseHold(AutoPickTriggerMode.Smart, 2200, 4000, t0));
+        tracker.RecordTrigger(t0);
+
+        // Second pickup within 2200ms upgrades to hold (cluster mode)
+        Assert.True(tracker.ShouldUseHold(AutoPickTriggerMode.Smart, 2200, 4000, t0 + MsToTicks(1200)));
+        Assert.True(tracker.IsSmartClusterActive);
+        tracker.RecordTrigger(t0 + MsToTicks(1200));
+
+        // Next pickup within 4000ms decay stays in hold mode
+        Assert.True(tracker.ShouldUseHold(AutoPickTriggerMode.Smart, 2200, 4000, t0 + MsToTicks(4500)));
+        tracker.RecordTrigger(t0 + MsToTicks(4500));
+
+        // Gap > 4000ms decays back to single tap
+        Assert.False(tracker.ShouldUseHold(AutoPickTriggerMode.Smart, 2200, 4000, t0 + MsToTicks(9000)));
+        Assert.False(tracker.IsSmartClusterActive);
+    }
+
+    [Fact]
+    public async Task InputChannel_TryTriggerHold_ReleasesImmediatelyOnNotifyHoldComplete()
+    {
+        var downTcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var upTcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var sender = new RecordingKeySender(downTcs, upTcs);
+
+        using var channel = new AutoPickInputChannel(logger: null, suppressCheck: () => false, keySender: sender);
+
+        var sw = Stopwatch.StartNew();
+        Assert.True(channel.TryTriggerHold("F", maxHoldDurationMs: 1200, cooldownMs: 50, IntPtr.Zero, false));
+        Assert.True(channel.IsBusy);
+        Assert.True(channel.IsHolding);
+
+        await downTcs.Task.WaitAsync(TimeSpan.FromSeconds(2));
+        await Task.Delay(40);
+        channel.NotifyHoldComplete();
+
+        await upTcs.Task.WaitAsync(TimeSpan.FromSeconds(2));
+        sw.Stop();
+
+        Assert.True(sw.ElapsedMilliseconds < 600, $"Expected early release, actual={sw.ElapsedMilliseconds}ms");
+        await Task.Delay(20);
+        Assert.False(channel.IsBusy);
+        Assert.False(channel.IsHolding);
+    }
+
+    [Fact]
+    public void AutoPickTrigger_AlwaysHold_MonitorsYellowBarAndReleases()
+    {
+        var config = new AppConfig();
+        config.General.RunInBackground = true;
+        config.AutoPick.Enabled = true;
+        config.AutoPick.TriggerMode = AutoPickTriggerMode.AlwaysHold;
+        config.AutoPick.FastPrescreenEnabled = false;
+        config.AutoPick.Whitelist = ["拾取"];
+
+        var configService = new TestConfigService(config);
+        var detector = new GameProcessDetector(configService);
+        var ocrEngine = new TestOcrEngine { RecognizedResult = "拾取" };
+        var inputChannel = new TestInputChannel();
+
+        using var trigger = new AutoPickTrigger(configService, detector, ocrEngine, inputChannel: inputChannel);
+
+        // Frame 1: dark pill triggers TryTriggerHold
+        using var darkFrame = new Mat(1080, 1920, MatType.CV_8UC3, new Scalar(46, 48, 54));
+        using (var c1 = CreateDummyContent(darkFrame))
+        {
+            trigger.OnCapture(c1);
+        }
+
+        Assert.Equal(1, inputChannel.HoldTriggerCallCount);
+        Assert.Equal(0, inputChannel.TriggerCallCount);
+        Assert.True(inputChannel.IsHolding);
+
+        // Frame 2: yellow progress bar fills
+        using var yellowFrame = new Mat(1080, 1920, MatType.CV_8UC3, new Scalar(56, 171, 212));
+        using (var c2 = CreateDummyContent(yellowFrame))
+        {
+            trigger.OnCapture(c2);
+        }
+        Assert.Equal(0, inputChannel.NotifyHoldCompleteCount);
+
+        // Frame 3: pill vanishes after 3x3 harvest -> NotifyHoldComplete called
+        using var grassFrame = new Mat(1080, 1920, MatType.CV_8UC3, new Scalar(35, 95, 30));
+        using (var c3 = CreateDummyContent(grassFrame))
+        {
+            trigger.OnCapture(c3);
+        }
+        Assert.Equal(1, inputChannel.NotifyHoldCompleteCount);
+    }
+
+    private sealed class RecordingKeySender(TaskCompletionSource downTcs, TaskCompletionSource upTcs) : IAutoPickKeySender
+    {
+        public bool Down(InputOwner owner, string keyName, IntPtr hwnd, bool runInBackground)
+        {
+            downTcs.TrySetResult();
+            return true;
+        }
+
+        public bool Up(InputOwner owner, string keyName, IntPtr hwnd, bool runInBackground)
+        {
+            upTcs.TrySetResult();
+            return true;
+        }
+
+        public bool ReleaseOwned(InputOwner owner) => true;
+    }
+
     private sealed class TestConfigService(AppConfig config) : IConfigService
     {
         public AppConfig Config { get; set; } = config;
@@ -436,9 +600,12 @@ public class AutoPickOptimizationTest
 
     private sealed class TestInputChannel : IAutoPickInputChannel
     {
-        public bool IsBusy => false;
+        public bool IsBusy => IsHolding;
+        public bool IsHolding { get; private set; }
         public long LastKeyUpTimestamp => 0;
         public int TriggerCallCount { get; private set; }
+        public int HoldTriggerCallCount { get; private set; }
+        public int NotifyHoldCompleteCount { get; private set; }
         public string? LastKeyName { get; private set; }
 
         public bool IsCooldownReady(int cooldownMs) => true;
@@ -450,7 +617,25 @@ public class AutoPickOptimizationTest
             return true;
         }
 
-        public void ForceReleaseAll() { }
+        public bool TryTriggerHold(string keyName, int maxHoldDurationMs, int cooldownMs, IntPtr hwnd, bool runInBackground)
+        {
+            HoldTriggerCallCount++;
+            LastKeyName = keyName;
+            IsHolding = true;
+            return true;
+        }
+
+        public void NotifyHoldComplete()
+        {
+            NotifyHoldCompleteCount++;
+            IsHolding = false;
+        }
+
+        public void ForceReleaseAll()
+        {
+            IsHolding = false;
+        }
+
         public void Dispose() { }
     }
 }

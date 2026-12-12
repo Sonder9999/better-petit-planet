@@ -10,9 +10,13 @@ namespace BetterPetitPlanet.GameTask.AutoPick;
 public interface IAutoPickInputChannel : IDisposable
 {
     bool IsBusy { get; }
+    bool IsHolding => false;
     long LastKeyUpTimestamp { get; }
     bool IsCooldownReady(int cooldownMs);
     bool TryTrigger(string keyName, int holdDurationMs, int cooldownMs, IntPtr hwnd, bool runInBackground);
+    bool TryTriggerHold(string keyName, int maxHoldDurationMs, int cooldownMs, IntPtr hwnd, bool runInBackground) =>
+        TryTrigger(keyName, maxHoldDurationMs, cooldownMs, hwnd, runInBackground);
+    void NotifyHoldComplete() { }
     void ForceReleaseAll();
     Task Completion => Task.CompletedTask;
     void RequestStop(long deadlineMs) => Dispose();
@@ -54,9 +58,11 @@ public sealed class AutoPickInputChannel : IAutoPickInputChannel
     private readonly object _gate = new();
     private readonly HashSet<InputOwner> _pendingOwners = [];
     private InputOwner? _activeOwner;
+    private CancellationTokenSource? _activeHoldCts;
     private long _generation;
     private bool _disposed;
     private int _isBusyFlag;
+    private int _isHoldingFlag;
     private long _lastKeyUpTimestamp;
     private int _closing;
     private int _workers;
@@ -67,6 +73,7 @@ public sealed class AutoPickInputChannel : IAutoPickInputChannel
     public Task Completion => _completion.Task;
 
     public bool IsBusy => Volatile.Read(ref _isBusyFlag) == 1;
+    public bool IsHolding => Volatile.Read(ref _isHoldingFlag) == 1;
     public long LastKeyUpTimestamp => Volatile.Read(ref _lastKeyUpTimestamp);
 
     public AutoPickInputChannel(
@@ -94,6 +101,30 @@ public sealed class AutoPickInputChannel : IAutoPickInputChannel
 
     public bool TryTrigger(string keyName, int holdDurationMs, int cooldownMs, IntPtr hwnd, bool runInBackground)
     {
+        return TryTriggerCore(keyName, holdDurationMs, cooldownMs, hwnd, runInBackground, isHoldUntilSignal: false);
+    }
+
+    public bool TryTriggerHold(string keyName, int maxHoldDurationMs, int cooldownMs, IntPtr hwnd, bool runInBackground)
+    {
+        return TryTriggerCore(keyName, maxHoldDurationMs, cooldownMs, hwnd, runInBackground, isHoldUntilSignal: true);
+    }
+
+    public void NotifyHoldComplete()
+    {
+        CancellationTokenSource? holdCts;
+        lock (_gate)
+        {
+            holdCts = _activeHoldCts;
+        }
+
+        if (holdCts != null)
+        {
+            try { holdCts.Cancel(); } catch (ObjectDisposedException) { }
+        }
+    }
+
+    private bool TryTriggerCore(string keyName, int holdDurationMs, int cooldownMs, IntPtr hwnd, bool runInBackground, bool isHoldUntilSignal)
+    {
         lock (_gate)
         {
             if (Volatile.Read(ref _closing) != 0 || _disposed || _suppressCheck?.Invoke() == true || !IsCooldownReady(cooldownMs)) return false;
@@ -103,21 +134,27 @@ public sealed class AutoPickInputChannel : IAutoPickInputChannel
             if (_pendingOwners.Count != 0 || !IsCooldownReady(cooldownMs)) return false;
 
             var owner = new InputOwner("AutoPick");
+            var holdCts = isHoldUntilSignal ? new CancellationTokenSource() : null;
             long generation = _generation;
             _activeOwner = owner;
+            _activeHoldCts = holdCts;
             _pendingOwners.Add(owner);
             Volatile.Write(ref _isBusyFlag, 1);
+            Volatile.Write(ref _isHoldingFlag, isHoldUntilSignal ? 1 : 0);
             Interlocked.Increment(ref _workers);
             try
             {
-                _scheduleTask(() => ExecuteAsync(owner, generation, keyName, holdDurationMs, hwnd, runInBackground));
+                _scheduleTask(() => ExecuteAsync(owner, generation, keyName, holdDurationMs, hwnd, runInBackground, holdCts));
                 return true;
             }
             catch (Exception ex)
             {
                 _pendingOwners.Remove(owner);
                 _activeOwner = null;
+                _activeHoldCts = null;
+                holdCts?.Dispose();
                 Volatile.Write(ref _isBusyFlag, 0);
+                Volatile.Write(ref _isHoldingFlag, 0);
                 Interlocked.Decrement(ref _workers);
                 TryCompleteStop();
                 _logger?.LogError(ex, "AutoPickInputChannel: 排队输入任务失败");
@@ -127,9 +164,12 @@ public sealed class AutoPickInputChannel : IAutoPickInputChannel
     }
 
     private async Task ExecuteAsync(InputOwner owner, long generation, string keyName, int holdDurationMs,
-        IntPtr hwnd, bool runInBackground)
+        IntPtr hwnd, bool runInBackground, CancellationTokenSource? holdCts)
     {
         bool downSent = false;
+        int clampedHoldMs = holdCts != null
+            ? Math.Clamp(holdDurationMs, 100, 1500)
+            : Math.Clamp(holdDurationMs, 20, 500);
         try
         {
             Task? customTask = null;
@@ -139,14 +179,28 @@ public sealed class AutoPickInputChannel : IAutoPickInputChannel
                 // invalidation. A queued old task cannot resume after suppression ends.
                 if (Volatile.Read(ref _closing) != 0 || _disposed || generation != Interlocked.Read(ref _generation) || _suppressCheck?.Invoke() == true) return;
                 if (_customExecutor != null)
-                    customTask = _customExecutor(keyName, Math.Clamp(holdDurationMs, 20, 500), hwnd, runInBackground);
+                    customTask = _customExecutor(keyName, clampedHoldMs, hwnd, runInBackground);
                 else
                     downSent = _keySender!.Down(owner, keyName, hwnd, runInBackground);
             }
-            if (customTask != null) await customTask;
-            else if (downSent) await Task.Delay(Math.Clamp(holdDurationMs, 20, 500), _stop.Token);
+            if (customTask != null)
+            {
+                await customTask;
+            }
+            else if (downSent)
+            {
+                if (holdCts != null)
+                {
+                    using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(_stop.Token, holdCts.Token);
+                    await Task.Delay(clampedHoldMs, linkedCts.Token);
+                }
+                else
+                {
+                    await Task.Delay(clampedHoldMs, _stop.Token);
+                }
+            }
         }
-        catch (OperationCanceledException) when (_stop.IsCancellationRequested) { }
+        catch (OperationCanceledException) when (_stop.IsCancellationRequested || holdCts?.IsCancellationRequested == true) { }
         catch (Exception ex)
         {
             _logger?.LogError(ex, "AutoPickInputChannel: 执行按键模拟异常 '{Key}'", keyName);
@@ -172,9 +226,12 @@ public sealed class AutoPickInputChannel : IAutoPickInputChannel
                 if (ReferenceEquals(_activeOwner, owner))
                 {
                     _activeOwner = null;
+                    _activeHoldCts = null;
                     Volatile.Write(ref _isBusyFlag, 0);
+                    Volatile.Write(ref _isHoldingFlag, 0);
                 }
             }
+            holdCts?.Dispose();
             if (_keySender is HardwareKeySender) HardwareInputSimulator.RetireOwner(owner);
             Interlocked.Decrement(ref _workers);
             TryCompleteStop();
@@ -199,12 +256,21 @@ public sealed class AutoPickInputChannel : IAutoPickInputChannel
 
     public void ForceReleaseAll()
     {
+        CancellationTokenSource? holdCts;
         lock (_gate)
         {
             Interlocked.Increment(ref _generation);
+            holdCts = _activeHoldCts;
+            _activeHoldCts = null;
             _activeOwner = null;
             RetryPendingReleases();
             Volatile.Write(ref _isBusyFlag, 0);
+            Volatile.Write(ref _isHoldingFlag, 0);
+        }
+
+        if (holdCts != null)
+        {
+            try { holdCts.Cancel(); } catch (ObjectDisposedException) { }
         }
     }
 
@@ -228,7 +294,9 @@ public sealed class AutoPickInputChannel : IAutoPickInputChannel
                     _disposed = true;
                     if (Environment.TickCount64 < deadlineMs) RetryPendingReleases();
                     _activeOwner = null;
+                    _activeHoldCts = null;
                     Volatile.Write(ref _isBusyFlag, 0);
+                    Volatile.Write(ref _isHoldingFlag, 0);
                 }
             }
             finally { Volatile.Write(ref _cleanupFinished, 1); TryCompleteStop(); }

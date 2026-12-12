@@ -113,6 +113,13 @@ public sealed class GeneralConfig
     public bool BlueprintGuideDisclaimerAccepted { get; set; } = false;
 }
 
+public enum AutoPickTriggerMode
+{
+    SingleTap = 0,
+    AlwaysHold = 1,
+    Smart = 2
+}
+
 public sealed class AutoPickConfig
 {
     public static readonly IReadOnlyList<string> DefaultWhitelist = ["拾取", "采摘", "拾最", "抢取", "招取", "合取"];
@@ -125,9 +132,14 @@ public sealed class AutoPickConfig
         set => _itemNameRecognition = value ?? new();
     }
     public bool Enabled { get; set; } = false;
+    public AutoPickTriggerMode TriggerMode { get; set; } = AutoPickTriggerMode.Smart;
     public string OcrEngine { get; set; } = "DirectML";
     public string PickKey { get; set; } = "F";
     public int PressDurationMs { get; set; } = 40;
+    public int HoldMaxDurationMs { get; set; } = 700;
+    public int HoldNoProgressTimeoutMs { get; set; } = 320;
+    public int SmartClusterWindowMs { get; set; } = 2200;
+    public int SmartClusterDecayMs { get; set; } = 4000;
     public int CooldownMs { get; set; } = 50;
     public double MinConfidence { get; set; } = 0.50;
     public List<string> Whitelist { get; set; } = [.. DefaultWhitelist];
