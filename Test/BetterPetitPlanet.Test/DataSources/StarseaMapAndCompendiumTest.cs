@@ -251,38 +251,90 @@ public sealed class StarseaMapAndCompendiumTest : IDisposable
     }
 
     [Fact]
-    public async Task CompendiumViewModel_AggregatesDeduplicatesAndFilters()
+    public async Task CompendiumViewModel_LoadsCatalogFiltersAndTracksCollectionStatus()
     {
         var catalog = CreateSampleCatalog();
-        var fakeService = new FakeRichWikiService(catalog);
+        var fishCatalog = new GametaCollectionCatalog(
+            Kind: GametaCollectionKinds.Fish,
+            Title: "鱼类",
+            Description: "常见海鱼与河鱼",
+            Groups: [new GametaCollectionGroup("fish-sea", "海鱼", string.Empty, Count: 2)],
+            Items:
+            [
+                new GametaCollectionSummaryItem(
+                    Kind: GametaCollectionKinds.Fish,
+                    Slug: "clownfish",
+                    Name: "小丑鱼",
+                    GroupKey: "fish-sea",
+                    GroupName: "海鱼",
+                    GroupIconURL: string.Empty,
+                    IconURL: "https://example.com/clown.png",
+                    QualityTag: "blue",
+                    Subtitle: "珊瑚礁",
+                    TimeKey: "all",
+                    TimeLabel: "全天",
+                    SearchKeywords: "小丑鱼 海鱼 珊瑚礁"),
+                new GametaCollectionSummaryItem(
+                    Kind: GametaCollectionKinds.Fish,
+                    Slug: "bluefin-tuna",
+                    Name: "黑鲔",
+                    GroupKey: "fish-sea",
+                    GroupName: "海鱼",
+                    GroupIconURL: string.Empty,
+                    IconURL: "https://example.com/tuna.png",
+                    QualityTag: "gold",
+                    Subtitle: "深海",
+                    TimeKey: "night",
+                    TimeLabel: "夜晚",
+                    SearchKeywords: "黑鲔 海鱼 深海")
+            ],
+            UpdatedAt: DateTimeOffset.UtcNow,
+            FromCache: true);
+
+        var fakeService = new FakeRichWikiService(catalog, new Dictionary<string, GametaCollectionCatalog>
+        {
+            [GametaCollectionKinds.Fish] = fishCatalog
+        });
         var unlockStore = new WikiUnlockStore(Path.Combine(_tempDir, "unlocks_comp.json"));
 
         var vm = new CompendiumPageViewModel(fakeService, unlockStore);
         await vm.EnsureInitializedAsync();
 
-        // 7 个不重复特产（石英/芒果/铁矿石/龙血树/奇异蓝莓/银杏树/竹子）+ 3 个不重复生物（小丑鱼/黑鲔/独角仙）= 10
-        Assert.Equal(10, vm.FilteredItems.Count);
-        Assert.Contains("0 / 10", vm.ProgressSummary);
+        var allCards = vm.VisibleSections.SelectMany(s => s.Items).ToList();
+        Assert.Equal(2, allCards.Count);
+        Assert.Contains("0 / 2", vm.ProgressSummary);
 
-        // 一键收录基础物产（石英、芒果、铁矿石）
-        vm.MarkCommonBasicCollectedCommand.Execute(null);
-        Assert.Contains("3 / 10", vm.ProgressSummary);
+        // 标记小丑鱼已获得
+        var clownCard = allCards.Single(c => c.Name == "小丑鱼");
+        vm.ToggleCollectedCommand.Execute(clownCard);
+        Assert.True(unlockStore.IsItemCollected("小丑鱼"));
+        Assert.Contains("1 / 2", vm.ProgressSummary);
 
-        // 仅看未收录
+        // 仅看未获得
         vm.SetStatusFilterCommand.Execute(CompendiumPageViewModel.StatusUncollected);
-        Assert.Equal(7, vm.FilteredItems.Count);
-        Assert.All(vm.FilteredItems, i => Assert.False(i.IsCollected));
+        var uncollectedCards = vm.VisibleSections.SelectMany(s => s.Items).ToList();
+        Assert.Single(uncollectedCards);
+        Assert.Equal("黑鲔", uncollectedCards[0].Name);
 
-        // 按产出岛屿名搜索
-        vm.SearchText = "月影岛";
-        Assert.Equal(2, vm.FilteredItems.Count); // 银杏树 + 小丑鱼（石英已收录被过滤）
+        // 仅看已获得
+        vm.SetStatusFilterCommand.Execute(CompendiumPageViewModel.StatusCollected);
+        var collectedCards = vm.VisibleSections.SelectMany(s => s.Items).ToList();
+        Assert.Single(collectedCards);
+        Assert.Equal("小丑鱼", collectedCards[0].Name);
     }
 
     private sealed class FakeRichWikiService : IGametaRichWikiService
     {
         private readonly GametaStarseaCatalog _catalog;
+        private readonly IReadOnlyDictionary<string, GametaCollectionCatalog> _collections;
 
-        public FakeRichWikiService(GametaStarseaCatalog catalog) => _catalog = catalog;
+        public FakeRichWikiService(
+            GametaStarseaCatalog catalog,
+            IReadOnlyDictionary<string, GametaCollectionCatalog>? collections = null)
+        {
+            _catalog = catalog;
+            _collections = collections ?? new Dictionary<string, GametaCollectionCatalog>();
+        }
 
         public Task<GametaStarseaCatalog> GetStarseaZonesAsync(bool forceRefresh = false, CancellationToken ct = default)
             => Task.FromResult(_catalog);
@@ -301,5 +353,15 @@ public sealed class StarseaMapAndCompendiumTest : IDisposable
 
         public Task<GametaFlowerBreedingCatalog> GetFlowerBreedingAsync(bool forceRefresh = false, CancellationToken ct = default)
             => throw new NotImplementedException();
+
+        public Task<GametaCollectionCatalog> GetCollectionCatalogAsync(string kind, bool forceRefresh = false, CancellationToken ct = default)
+        {
+            if (_collections.TryGetValue(kind, out var catalog))
+                return Task.FromResult(catalog);
+            return Task.FromResult(new GametaCollectionCatalog(kind, kind, string.Empty, [], [], DateTimeOffset.UtcNow, true));
+        }
+
+        public Task<GametaCollectionDetail?> GetCollectionDetailAsync(string kind, string slug, bool forceRefresh = false, CancellationToken ct = default)
+            => Task.FromResult<GametaCollectionDetail?>(null);
     }
 }

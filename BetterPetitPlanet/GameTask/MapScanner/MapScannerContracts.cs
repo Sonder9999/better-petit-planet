@@ -171,7 +171,17 @@ public sealed record RegistrationSummary(
     int[] ExcludedOceanFringeTiles,
     double? CameraIncrementPx,
     IReadOnlyList<RegistrationEdge> Edges,
-    ChunkGrid? ChunkGrid = null);
+    ChunkGrid? ChunkGrid = null,
+    MapWorldAlignment? WorldAlignment = null);
+
+public sealed record MapWorldAlignment(
+    ChunkGrid Grid,
+    double MetersPerCell,
+    int ResidualX,
+    int ResidualY,
+    double Score,
+    double LandIoU,
+    double Coverage);
 
 public sealed record MapScanReport(
     string Mode,

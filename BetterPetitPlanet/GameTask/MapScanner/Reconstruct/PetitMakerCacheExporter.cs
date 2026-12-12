@@ -291,32 +291,31 @@ public static class PetitMakerCacheExporter
         }
 
         // 3. BTID Farmland cells -> path-tilled-soil objects
-        var farmlandCells = BtidNvdbParser.LoadBtidLayerCells(fused.Snapshot, "Farmland", fused.Snapshot.MapKey);
-        int farmIdx = 1;
-        foreach (var (gx, gz) in farmlandCells)
+        if (fused.Layers.TryGetValue("Farmland", out var farmland))
         {
-            var (col, row) = fused.Grid.GridPosition(gx, gz);
-            int x = (int)Math.Round(col) - ox;
-            int y = (int)Math.Round(row) - oy;
-            if ((uint)x >= (uint)outW || (uint)y >= (uint)outH) continue;
-            if (bldgCover[y, x] || !seenRoadOrFarm.Add((x, y))) continue;
-            if (useHexia &&
-                x >= IslandTerrainDiagnostics.PlazaHexiaX && x <= IslandTerrainDiagnostics.PlazaHexiaX + IslandTerrainDiagnostics.PlazaWidth &&
-                y >= IslandTerrainDiagnostics.PlazaHexiaY && y <= IslandTerrainDiagnostics.PlazaHexiaY + IslandTerrainDiagnostics.PlazaHeight)
-                continue;
-            if (!TryGetUniformDryElevation(zones, isWater, landElev, outW, outH, x, y, out int farmElev))
-                continue;
-
-            objects.Add(new Dictionary<string, object>
+            int farmIdx = 1;
+            for (int y = 0; y < outH; y++)
+            for (int x = 0; x < outW; x++)
             {
-                ["id"] = $"farm_{farmIdx:D3}",
-                ["catalogId"] = PetitMakerExporter.FarmlandCatalogId,
-                ["x"] = x,
-                ["y"] = y,
-                ["rotation"] = 0,
-                ["elevation"] = farmElev,
-            });
-            farmIdx++;
+                if (!farmland[oy + y, ox + x] || bldgCover[y, x] || !seenRoadOrFarm.Add((x, y))) continue;
+                if (useHexia &&
+                    x >= IslandTerrainDiagnostics.PlazaHexiaX && x <= IslandTerrainDiagnostics.PlazaHexiaX + IslandTerrainDiagnostics.PlazaWidth &&
+                    y >= IslandTerrainDiagnostics.PlazaHexiaY && y <= IslandTerrainDiagnostics.PlazaHexiaY + IslandTerrainDiagnostics.PlazaHeight)
+                    continue;
+                if (!TryGetUniformDryElevation(zones, isWater, landElev, outW, outH, x, y, out int farmElev))
+                    continue;
+
+                objects.Add(new Dictionary<string, object>
+                {
+                    ["id"] = $"farm_{farmIdx:D3}",
+                    ["catalogId"] = PetitMakerExporter.FarmlandCatalogId,
+                    ["x"] = x,
+                    ["y"] = y,
+                    ["rotation"] = 0,
+                    ["elevation"] = farmElev,
+                });
+                farmIdx++;
+            }
         }
 
         // 4. Occupied footprint, physical collider, passable flower, & invalid-water annotation zones
@@ -352,27 +351,15 @@ public static class PetitMakerCacheExporter
         var othCells = new List<Dictionary<string, int>>();
         var badWaterCells = new List<Dictionary<string, int>>();
 
-        // Collect invalid (0-spawn) pond cells
-        foreach (var wb in report.WaterBodies.Where(w => !w.IsFishingValid))
-        {
-            for (int r = wb.WorldRow; r < wb.WorldRow + wb.Height; r++)
-            {
-                for (int c = wb.WorldCol; c < wb.WorldCol + wb.Width; c++)
-                {
-                    if (!fused.InlandWaterMask[r, c]) continue;
-                    int x = c - ox, y = r - oy;
-                    if ((uint)x < (uint)outW && (uint)y < (uint)outH)
-                        badWaterCells.Add(new Dictionary<string, int> { ["x"] = x, ["y"] = y });
-                }
-            }
-        }
-
         for (int y = 0; y < outH; y++)
         {
             int r = oy + y;
             for (int x = 0; x < outW; x++)
             {
                 int c = ox + x;
+                if (report.InvalidFishingMask?[r, c] == true)
+                    badWaterCells.Add(new Dictionary<string, int> { ["x"] = x, ["y"] = y });
+
                 if (zones[y, x] != ZoneGrass || isWater[y, x] || waterDil.Get<byte>(r, c) > 0 ||
                     (spouts is not null && spouts[r, c]) ||
                     plazaMask[r, c] || slopeMask[r, c] || bldgCover[y, x])

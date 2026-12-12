@@ -1,0 +1,246 @@
+<UserControl x:Class="BetterPetitPlanet.View.Controls.CompendiumAcquisitionDetails"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:conv="clr-namespace:BetterPetitPlanet.View.Converters"
+             xmlns:model="clr-namespace:BetterPetitPlanet.Core.DataSources.Contracts;assembly=BetterPetitPlanet.Integrations"
+             HorizontalContentAlignment="Stretch"
+             VerticalContentAlignment="Stretch"
+             d:DataContext="{d:DesignInstance Type=model:GametaCollectionDetail}"
+             mc:Ignorable="d">
+    <StackPanel>
+        <!-- 获取途径与制作图纸材料（家具 / 服装 / 套装） -->
+        <Border Margin="0,0,0,12"
+                Padding="16,14"
+                Background="{DynamicResource PetitCardBrush}"
+                BorderBrush="{DynamicResource PetitBorderBrush}"
+                BorderThickness="1"
+                CornerRadius="16"
+                Visibility="{Binding HasObtainWays, Converter={StaticResource BooleanToVisibilityConverter}}">
+            <StackPanel>
+                <TextBlock Margin="0,0,0,10" Style="{StaticResource PetitSectionTitleStyle}" Text="获取途径与制作配方" />
+                <ItemsControl ItemsSource="{Binding ObtainWays}">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <Border Margin="0,0,0,8" Padding="12,10"
+                                    Background="{DynamicResource PetitSubtleBrush}" CornerRadius="12">
+                                <StackPanel>
+                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                        <Image Width="20" Height="20" Margin="0,0,8,0" Stretch="Uniform"
+                                               conv:RemoteImageHelper.SourceUrl="{Binding IconURL}"
+                                               Visibility="{Binding HasIcon, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                                        <TextBlock FontSize="13" FontWeight="Bold"
+                                                   Foreground="{DynamicResource PetitTextPrimaryBrush}"
+                                                   Text="{Binding Title}" />
+                                    </StackPanel>
+                                    <TextBlock Margin="0,4,0,0" FontSize="12" TextWrapping="Wrap"
+                                               Foreground="{DynamicResource PetitTextSecondaryBrush}"
+                                               Text="{Binding Description}"
+                                               Visibility="{Binding Description, Converter={StaticResource StringNotEmptyToVisibilityConverter}}" />
+                                    <ItemsControl Margin="0,8,0,0" ItemsSource="{Binding Materials}"
+                                                  Visibility="{Binding HasMaterials, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                        <ItemsControl.ItemsPanel>
+                                            <ItemsPanelTemplate>
+                                                <WrapPanel Orientation="Horizontal" />
+                                            </ItemsPanelTemplate>
+                                        </ItemsControl.ItemsPanel>
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <Border Margin="0,0,8,6" Padding="8,5"
+                                                        Background="{DynamicResource PetitCardBrush}"
+                                                        BorderBrush="{DynamicResource PetitBorderBrush}"
+                                                        BorderThickness="1" CornerRadius="10">
+                                                    <StackPanel Orientation="Horizontal">
+                                                        <Image Width="20" Height="20" Margin="0,0,6,0" Stretch="Uniform"
+                                                               conv:RemoteImageHelper.SourceUrl="{Binding IconURL}" />
+                                                        <TextBlock VerticalAlignment="Center" FontSize="12" FontWeight="SemiBold"
+                                                                   Foreground="{DynamicResource PetitTextPrimaryBrush}"
+                                                                   Text="{Binding Name}" />
+                                                        <TextBlock Margin="4,0,0,0" VerticalAlignment="Center" FontSize="12" FontWeight="Bold"
+                                                                   Foreground="{DynamicResource PetitAccentCaramelBrush}"
+                                                                   Text="{Binding CountLabel}" />
+                                                    </StackPanel>
+                                                </Border>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </StackPanel>
+                            </Border>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </StackPanel>
+        </Border>
+
+        <!-- 套装包含单品（套装详情 / 服装同套单品，支持单项勾选与跳转） -->
+        <Border Margin="0,0,0,12"
+                Padding="16,14"
+                Background="{DynamicResource PetitCardBrush}"
+                BorderBrush="{DynamicResource PetitBorderBrush}"
+                BorderThickness="1"
+                CornerRadius="16"
+                Visibility="{Binding HasOutfitPieces, Converter={StaticResource BooleanToVisibilityConverter}}">
+            <StackPanel>
+                <TextBlock Margin="0,0,0,10" Style="{StaticResource PetitSectionTitleStyle}" Text="套装包含单品" />
+                <ItemsControl ItemsSource="{Binding DataContext.DetailOutfitPieces, RelativeSource={RelativeSource AncestorType=Page}}">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <Border Margin="0,0,0,8" Padding="10"
+                                    Background="{DynamicResource PetitSubtleBrush}" CornerRadius="12">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+
+                                    <Button Grid.Column="0"
+                                            Padding="0"
+                                            HorizontalContentAlignment="Stretch"
+                                            Background="Transparent"
+                                            BorderThickness="0"
+                                            Cursor="Hand"
+                                            Command="{Binding DataContext.OpenPieceDetailCommand, RelativeSource={RelativeSource AncestorType=Page}}"
+                                            CommandParameter="{Binding}">
+                                        <StackPanel Orientation="Horizontal">
+                                            <Border Width="48" Height="48" Margin="0,0,12,0" CornerRadius="10"
+                                                    Background="{Binding QualityTag, Converter={StaticResource GametaQualityBrushConverter}}">
+                                                <Image Margin="4" Stretch="Uniform"
+                                                       conv:RemoteImageHelper.SourceUrl="{Binding IconURL}" />
+                                            </Border>
+                                            <StackPanel VerticalAlignment="Center">
+                                                <TextBlock FontSize="13" FontWeight="Bold"
+                                                           Foreground="{DynamicResource PetitTextPrimaryBrush}"
+                                                           Text="{Binding Name}" />
+                                                <TextBlock Margin="0,2,0,0" FontSize="11.5"
+                                                           Foreground="{DynamicResource PetitTextSecondaryBrush}"
+                                                           Text="{Binding MetaLine}" />
+                                                <StackPanel Margin="0,2,0,0" Orientation="Horizontal">
+                                                    <Image Width="14" Height="14" Margin="0,0,4,0"
+                                                           conv:RemoteImageHelper.SourceUrl="{Binding PriceIconURL}"
+                                                           Visibility="{Binding HasPriceIcon, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                                                    <TextBlock FontSize="11"
+                                                               Foreground="{DynamicResource PetitTextMutedBrush}"
+                                                               Text="{Binding PriceSummary}" />
+                                                </StackPanel>
+                                            </StackPanel>
+                                        </StackPanel>
+                                    </Button>
+
+                                    <Button Grid.Column="1"
+                                            Height="28"
+                                            Padding="11,0"
+                                            VerticalAlignment="Center"
+                                            Cursor="Hand"
+                                            Command="{Binding DataContext.TogglePieceCollectedCommand, RelativeSource={RelativeSource AncestorType=Page}}"
+                                            CommandParameter="{Binding}"
+                                            Style="{StaticResource CompendiumOutfitPieceCollectButtonStyle}" />
+                                </Grid>
+                            </Border>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </StackPanel>
+        </Border>
+
+        <!-- 万象馆图鉴说明 / 套装故事 / 物品简介 -->
+        <Border Margin="0,0,0,12"
+                Padding="16,14"
+                Background="{DynamicResource PetitCardBrush}"
+                BorderBrush="{DynamicResource PetitBorderBrush}"
+                BorderThickness="1"
+                CornerRadius="16"
+                Visibility="{Binding HasCodex, Converter={StaticResource BooleanToVisibilityConverter}}">
+            <StackPanel>
+                <TextBlock Margin="0,0,0,8" Style="{StaticResource PetitSectionTitleStyle}" Text="{Binding CodexSectionTitle}" />
+                <TextBlock FontSize="12.5" LineHeight="21" TextWrapping="Wrap"
+                           Foreground="{DynamicResource PetitTextSecondaryBrush}"
+                           Text="{Binding CodexText}" />
+            </StackPanel>
+        </Border>
+
+        <!-- 生物专属：焕彩个体 & 收集任务 -->
+        <Border Margin="0,0,0,12"
+                Padding="16,14"
+                Background="{DynamicResource PetitCardBrush}"
+                BorderBrush="{DynamicResource PetitBorderBrush}"
+                BorderThickness="1"
+                CornerRadius="16"
+                Visibility="{Binding HasRadiant, Converter={StaticResource BooleanToVisibilityConverter}}">
+            <StackPanel>
+                <TextBlock Margin="0,0,0,8" Style="{StaticResource PetitSectionTitleStyle}" Text="焕彩个体" />
+                <TextBlock FontSize="12.5" LineHeight="20" TextWrapping="Wrap"
+                           Foreground="{DynamicResource PetitTextSecondaryBrush}"
+                           Text="{Binding RadiantText}" />
+            </StackPanel>
+        </Border>
+
+        <Border Margin="0,0,0,12"
+                Padding="16,14"
+                Background="{DynamicResource PetitCardBrush}"
+                BorderBrush="{DynamicResource PetitBorderBrush}"
+                BorderThickness="1"
+                CornerRadius="16"
+                Visibility="{Binding HasTasks, Converter={StaticResource BooleanToVisibilityConverter}}">
+            <StackPanel>
+                <TextBlock Margin="0,0,0,8" Style="{StaticResource PetitSectionTitleStyle}" Text="图鉴收集目标" />
+                <ItemsControl ItemsSource="{Binding Tasks}">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <Border Margin="0,0,0,6" Padding="10,7"
+                                    Background="{DynamicResource PetitSubtleBrush}" CornerRadius="10">
+                                <TextBlock FontSize="12.5"
+                                           Foreground="{DynamicResource PetitTextPrimaryBrush}"
+                                           Text="{Binding}" />
+                            </Border>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </StackPanel>
+        </Border>
+
+        <!-- 更多推荐 / 材料可制作家具 -->
+        <Border Margin="0,0,0,16"
+                Padding="16,14"
+                Background="{DynamicResource PetitCardBrush}"
+                BorderBrush="{DynamicResource PetitBorderBrush}"
+                BorderThickness="1"
+                CornerRadius="16"
+                Visibility="{Binding HasRelatedItems, Converter={StaticResource BooleanToVisibilityConverter}}">
+            <StackPanel>
+                <TextBlock Margin="0,0,0,10" Style="{StaticResource PetitSectionTitleStyle}" Text="{Binding RelatedSectionTitle}" />
+                <ItemsControl ItemsSource="{Binding RelatedItems}">
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <WrapPanel Orientation="Horizontal" />
+                        </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <Button Style="{StaticResource RelatedChipButtonStyle}"
+                                    Command="{Binding DataContext.OpenRelatedDetailCommand, RelativeSource={RelativeSource AncestorType=Page}}"
+                                    CommandParameter="{Binding}">
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                    <Border Width="34" Height="34" Margin="0,0,8,0" CornerRadius="8"
+                                            Background="{Binding QualityTag, Converter={StaticResource GametaQualityBrushConverter}}">
+                                        <Image Margin="3" Stretch="Uniform"
+                                               conv:RemoteImageHelper.SourceUrl="{Binding IconURL}" />
+                                    </Border>
+                                    <StackPanel VerticalAlignment="Center">
+                                        <TextBlock FontSize="12" FontWeight="SemiBold"
+                                                   Foreground="{DynamicResource PetitTextPrimaryBrush}"
+                                                   Text="{Binding Name}" />
+                                        <TextBlock FontSize="10.5"
+                                                   Foreground="{DynamicResource PetitTextMutedBrush}"
+                                                   Text="{Binding PriceText}"
+                                                   Visibility="{Binding PriceText, Converter={StaticResource StringNotEmptyToVisibilityConverter}}" />
+                                    </StackPanel>
+                                </StackPanel>
+                            </Button>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </StackPanel>
+        </Border>
+    </StackPanel>
+</UserControl>
