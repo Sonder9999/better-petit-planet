@@ -585,6 +585,153 @@ public sealed class BlueprintGuideTest
         Assert.True(vm.CanSyncCache);
     }
 
+    [Fact]
+    public void WaterfallDropBed_PreservesExact2CellWidthAndInfersLedgeTier1()
+    {
+        const int rows = 24;
+        const int cols = 28;
+        var height = new float[rows, cols];
+        var flags = new ushort[rows, cols];
+        var cov = new float[rows, cols];
+        var openArea = new bool[rows, cols];
+        var riverBank = new bool[rows, cols];
+
+        for (int r = 0; r < rows; r++)
+        {
+            for (int c = 0; c < cols; c++)
+            {
+                cov[r, c] = 1.0f;
+                openArea[r, c] = true;
+                // Upper 1-layer ledge on rows 4..7 (0.6m)
+                height[r, c] = (r >= 4 && r <= 7) ? 0.6f : 0.0f;
+            }
+        }
+
+        // Lowland BTID 13x5 hole at cols 6..18, rows 8..12 -> expands to 14x6 (cols 6..19, rows 8..13)
+        for (int r = 7; r <= 13; r++)
+        {
+            for (int c = 5; c <= 19; c++)
+            {
+                bool insideHole = r >= 8 && r <= 12 && c >= 6 && c <= 18;
+                openArea[r, c] = false;
+                if (!insideHole)
+                    riverBank[r, c] = true;
+                else
+                    height[r, c] = float.NaN;
+            }
+        }
+
+        // 2-cell vertex-aligned NVDB submerged waterfall notch carved into row 7 at cols 8..9
+        height[7, 8] = -0.50f;
+        height[7, 9] = -0.50f;
+
+        var nav = new NavGrid(height, flags, cov);
+        var layers = new Dictionary<string, bool[,]>
+        {
+            ["OpenArea"] = openArea,
+            ["RiverBank"] = riverBank,
+        };
+        var snapshot = new GameCacheSnapshot(
+            "test-root",
+            "test-uid",
+            "test.nav",
+            new Dictionary<string, string>(),
+            new MapKey(2, 10000030));
+
+        var fused = GameCacheTerrainFuser.FuseToTerrainModel(
+            snapshot, nav, layers, grid: new WorldGrid(Width: cols, Height: rows),
+            alignBtidWaterToVertexLattice: true);
+
+        // Lowland basin expanded cleanly from 13x5 -> 14x6 at tier 0
+        Assert.True(fused.InlandWaterMask[8, 6]);
+        Assert.True(fused.InlandWaterMask[13, 19]);
+        Assert.Equal(0, fused.WaterElevationGrid[10, 10]);
+
+        // Waterfall stays EXACT 2 cells wide (cols 8..9 on row 7); col 10 must NOT become false extra water!
+        Assert.True(fused.InlandWaterMask[7, 8]);
+        Assert.True(fused.InlandWaterMask[7, 9]);
+        Assert.False(fused.InlandWaterMask[7, 10]);
+        Assert.Equal(1, fused.LandElevationGrid[7, 10]);
+
+        // Waterfall cells infer tier 1 (t2:1) from flanking 1-layer ledge rather than basin tier 0
+        Assert.Equal(1, fused.WaterElevationGrid[7, 8]);
+        Assert.Equal(1, fused.WaterElevationGrid[7, 9]);
+        Assert.NotNull(fused.WaterfallSpoutMask);
+        Assert.True(fused.WaterfallSpoutMask![7, 8]);
+        Assert.True(fused.WaterfallSpoutMask![7, 9]);
+        Assert.False(fused.WaterfallSpoutMask![7, 10]);
+    }
+
+    [Fact]
+    public void ThreeViewModes_RenderBitmapsAndHitTestWaterBodyBoundingBox()
+    {
+        const int rows = 20;
+        const int cols = 20;
+        var height = new float[rows, cols];
+        var flags = new ushort[rows, cols];
+        var cov = new float[rows, cols];
+        var openArea = new bool[rows, cols];
+        var riverBank = new bool[rows, cols];
+
+        for (int r = 0; r < rows; r++)
+        {
+            for (int c = 0; c < cols; c++)
+            {
+                cov[r, c] = 1.0f;
+                openArea[r, c] = true;
+                height[r, c] = (r >= 2 && r <= 4) ? 1.2f : 0.0f;
+            }
+        }
+
+        // 5x5 BTID hole at cols 6..10, rows 8..12 -> 6x6 vertex pond at cols 6..11, rows 8..13
+        for (int r = 7; r <= 13; r++)
+        {
+            for (int c = 5; c <= 11; c++)
+            {
+                bool inside = r >= 8 && r <= 12 && c >= 6 && c <= 10;
+                openArea[r, c] = false;
+                if (!inside) riverBank[r, c] = true;
+                else height[r, c] = float.NaN;
+            }
+        }
+
+        var snapshot = new GameCacheSnapshot(
+            "test-root",
+            "test-uid",
+            "test.nav",
+            new Dictionary<string, string>(),
+            new MapKey(2, 10000030));
+        var fused = GameCacheTerrainFuser.FuseToTerrainModel(
+            snapshot,
+            new NavGrid(height, flags, cov),
+            new Dictionary<string, bool[,]> { ["OpenArea"] = openArea, ["RiverBank"] = riverBank },
+            grid: new WorldGrid(Width: cols, Height: rows),
+            alignBtidWaterToVertexLattice: true);
+
+        var report = IslandTerrainDiagnostics.Analyze(fused);
+        var liveGrid = PetitMakerBlueprintParser.FromLiveCache(fused, report, preferHexiaFrame: false);
+        var waterItems = BlueprintWaterBodyMapper.BuildOverlayItems(fused, report, preferHexiaFrame: false);
+
+        Assert.Single(waterItems);
+        var pond = waterItems[0];
+        Assert.Equal(6, pond.Width);
+        Assert.Equal(6, pond.Height);
+        Assert.Same(pond, BlueprintWaterBodyMapper.HitTest(waterItems, 8, 10));
+        Assert.Null(BlueprintWaterBodyMapper.HitTest(waterItems, 1, 1));
+
+        var diff = BlueprintDiffEngine.ComputeDiff(liveGrid, liveGrid);
+        var buildBmp = BlueprintDiffRenderer.RenderDiffBitmap(diff, BlueprintLayerFilter.DeltaOverview, cellPx: 4);
+        var cacheBmp = BlueprintDiffRenderer.RenderLiveCacheBitmap(fused, report, liveGrid, BlueprintLayerFilter.DeltaOverview, pond, cellPx: 4);
+        var bpBmp = BlueprintDiffRenderer.RenderBlueprintOnlyBitmap(liveGrid, BlueprintLayerFilter.DeltaOverview, cellPx: 4);
+
+        Assert.Equal(cols * 4, buildBmp.PixelWidth);
+        Assert.Equal(rows * 4, buildBmp.PixelHeight);
+        Assert.Equal(cols * 4, cacheBmp.PixelWidth);
+        Assert.Equal(rows * 4, cacheBmp.PixelHeight);
+        Assert.Equal(cols * 4, bpBmp.PixelWidth);
+        Assert.Equal(rows * 4, bpBmp.PixelHeight);
+    }
+
     private sealed class InMemoryTestConfigService : IConfigService
     {
         public AppConfig Config { get; } = new();

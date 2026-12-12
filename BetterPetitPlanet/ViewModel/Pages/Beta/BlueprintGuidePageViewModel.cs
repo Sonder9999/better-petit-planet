@@ -20,6 +20,7 @@ public partial class BlueprintGuidePageViewModel : ObservableObject
     private readonly IConfigService _configService;
     private BlueprintGrid? _targetBlueprint;
     private BlueprintGrid? _liveGrid;
+    private LiveCacheLoadResult? _latestLiveCache;
     private BlueprintDiffResult? _previousDiff;
     private BlueprintDiffResult? _currentDiff;
 
@@ -38,12 +39,23 @@ public partial class BlueprintGuidePageViewModel : ObservableObject
     [ObservableProperty] private bool _hasBlueprint;
     [ObservableProperty] private bool _hasLiveCache;
 
+    [ObservableProperty] private BlueprintViewMode _activeViewMode = BlueprintViewMode.BuildDiff;
     [ObservableProperty] private BlueprintLayerFilter _activeLayerFilter = BlueprintLayerFilter.DeltaOverview;
     [ObservableProperty] private WriteableBitmap? _diffImage;
     [ObservableProperty] private WriteableBitmap? _miniOverlayImage;
 
     [ObservableProperty] private IReadOnlyList<BlueprintZoneItem> _zones = [];
     [ObservableProperty] private BlueprintZoneItem? _selectedZone;
+
+    [ObservableProperty] private IReadOnlyList<WaterBodyOverlayItem> _waterBodies = [];
+    [ObservableProperty] private WaterBodyOverlayItem? _selectedWaterBody;
+    [ObservableProperty] private WaterBodyOverlayItem? _hoveredWaterBody;
+    [ObservableProperty] private int _groundPondCount;
+    [ObservableProperty] private int _waterfallPoolCount;
+    [ObservableProperty] private int _highlandPondCount;
+    [ObservableProperty] private int _totalWaterBodyCount;
+    [ObservableProperty] private string _cacheEcologySummaryText = "同步本地缓存后显示水体生态与地形特征";
+    [ObservableProperty] private string _blueprintStructureSummaryText = "导入 PetitMaker 蓝图后显示结构概览";
 
     [ObservableProperty] private double _completionPercent;
     [ObservableProperty] private int _tooLowCount;
@@ -64,12 +76,49 @@ public partial class BlueprintGuidePageViewModel : ObservableObject
     [ObservableProperty] private bool _isDisclaimerChecked;
 
     public event EventHandler<BlueprintZoneItem>? FocusZoneRequested;
+    public event EventHandler<GridRect>? FocusRectRequested;
     public event EventHandler? ResetViewRequested;
     public event EventHandler<bool>? MiniOverlayToggleRequested;
     public event EventHandler? NavigateHomeRequested;
+    public event EventHandler? HighlightOverlayChanged;
 
     public bool HasDiffImage => DiffImage is not null;
     public bool HasZones => Zones.Count > 0;
+    public bool HasWaterBodies => WaterBodies.Count > 0;
+    public bool IsBuildDiffView => ActiveViewMode == BlueprintViewMode.BuildDiff;
+    public bool IsLiveCacheView => ActiveViewMode == BlueprintViewMode.LiveCache;
+    public bool IsBlueprintOnlyView => ActiveViewMode == BlueprintViewMode.BlueprintOnly;
+    public bool ShowBlueprintSidebar => !IsLiveCacheView;
+    public WaterBodyOverlayItem? ActiveHighlightWaterBody => IsLiveCacheView ? (HoveredWaterBody ?? SelectedWaterBody) : null;
+    public bool HasActiveHighlightWaterBody => ActiveHighlightWaterBody is not null;
+
+    public int ActiveGridWidth => ActiveViewMode switch
+    {
+        BlueprintViewMode.LiveCache => _liveGrid?.Width ?? _currentDiff?.Width ?? 0,
+        BlueprintViewMode.BlueprintOnly => _targetBlueprint?.Width ?? _currentDiff?.Width ?? 0,
+        _ => _currentDiff?.Width ?? _liveGrid?.Width ?? _targetBlueprint?.Width ?? 0,
+    };
+
+    public int ActiveGridHeight => ActiveViewMode switch
+    {
+        BlueprintViewMode.LiveCache => _liveGrid?.Height ?? _currentDiff?.Height ?? 0,
+        BlueprintViewMode.BlueprintOnly => _targetBlueprint?.Height ?? _currentDiff?.Height ?? 0,
+        _ => _currentDiff?.Height ?? _liveGrid?.Height ?? _targetBlueprint?.Height ?? 0,
+    };
+
+    public string ActiveViewEmptyTitle => ActiveViewMode switch
+    {
+        BlueprintViewMode.LiveCache => "尚未读取本地缓存",
+        BlueprintViewMode.BlueprintOnly => "尚未导入工坊蓝图",
+        _ => "导入 PetitMaker 蓝图或同步本地缓存",
+    };
+
+    public string ActiveViewEmptyHint => ActiveViewMode switch
+    {
+        BlueprintViewMode.LiveCache => "点击顶部「同步缓存」以只读方式加载本地地形与水体生态诊断",
+        BlueprintViewMode.BlueprintOnly => "点击顶部「导入蓝图」以纯地形模式预览 PetitMaker v3 蓝图",
+        _ => "蓝色=偏低需填高 · 橙红=偏高需挖低 · 青色=缺水 · 紫色=多水 · 黄框=广场",
+    };
     public bool CanSyncCache => !IsBusy && !IsDisclaimerVisible;
     public bool CanExportJson => HasLiveCache && !IsBusy && !IsDisclaimerVisible;
     public bool CanToggleWatch => SelectedCacheSet is not null && !IsBusy && !IsDisclaimerVisible;
@@ -168,6 +217,38 @@ public partial class BlueprintGuidePageViewModel : ObservableObject
     partial void OnDiffImageChanged(WriteableBitmap? value) => OnPropertyChanged(nameof(HasDiffImage));
 
     partial void OnZonesChanged(IReadOnlyList<BlueprintZoneItem> value) => OnPropertyChanged(nameof(HasZones));
+
+    partial void OnWaterBodiesChanged(IReadOnlyList<WaterBodyOverlayItem> value) => OnPropertyChanged(nameof(HasWaterBodies));
+
+    partial void OnSelectedWaterBodyChanged(WaterBodyOverlayItem? value)
+    {
+        OnPropertyChanged(nameof(ActiveHighlightWaterBody));
+        OnPropertyChanged(nameof(HasActiveHighlightWaterBody));
+        HighlightOverlayChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    partial void OnHoveredWaterBodyChanged(WaterBodyOverlayItem? value)
+    {
+        OnPropertyChanged(nameof(ActiveHighlightWaterBody));
+        OnPropertyChanged(nameof(HasActiveHighlightWaterBody));
+        HighlightOverlayChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    partial void OnActiveViewModeChanged(BlueprintViewMode value)
+    {
+        OnPropertyChanged(nameof(IsBuildDiffView));
+        OnPropertyChanged(nameof(IsLiveCacheView));
+        OnPropertyChanged(nameof(IsBlueprintOnlyView));
+        OnPropertyChanged(nameof(ShowBlueprintSidebar));
+        OnPropertyChanged(nameof(ActiveHighlightWaterBody));
+        OnPropertyChanged(nameof(HasActiveHighlightWaterBody));
+        OnPropertyChanged(nameof(ActiveViewEmptyTitle));
+        OnPropertyChanged(nameof(ActiveViewEmptyHint));
+        if (value != BlueprintViewMode.LiveCache)
+            HoveredWaterBody = null;
+        ReRenderVisuals();
+        HighlightOverlayChanged?.Invoke(this, EventArgs.Empty);
+    }
 
     partial void OnSelectedZoneChanged(BlueprintZoneItem? value)
     {
@@ -368,6 +449,17 @@ public partial class BlueprintGuidePageViewModel : ObservableObject
     }
 
     [RelayCommand]
+    private void SelectViewMode(string? modeName)
+    {
+        ActiveViewMode = modeName switch
+        {
+            "LiveCache" => BlueprintViewMode.LiveCache,
+            "BlueprintOnly" => BlueprintViewMode.BlueprintOnly,
+            _ => BlueprintViewMode.BuildDiff,
+        };
+    }
+
+    [RelayCommand]
     private void SelectLayerFilter(string? filterName)
     {
         ActiveLayerFilter = filterName switch
@@ -427,33 +519,61 @@ public partial class BlueprintGuidePageViewModel : ObservableObject
     }
 
     [RelayCommand]
+    private void FocusWaterBody(WaterBodyOverlayItem? waterBody)
+    {
+        if (waterBody is null) return;
+        SelectedWaterBody = waterBody;
+        FocusRectRequested?.Invoke(this, waterBody.BoundsRect);
+    }
+
+    [RelayCommand]
+    private void ClearWaterBodyFocus()
+    {
+        SelectedWaterBody = null;
+        HoveredWaterBody = null;
+        ResetViewRequested?.Invoke(this, EventArgs.Empty);
+    }
+
+    [RelayCommand]
     private void ToggleMiniOverlay()
     {
         MiniOverlayToggleRequested?.Invoke(this, !IsMiniOverlayOpen);
     }
 
+    public void ClearHoverCell()
+    {
+        HoverCoordText = "移动光标查看格位详情";
+        HoverCompareText = string.Empty;
+        HoverZoneText = string.Empty;
+        if (HoveredWaterBody is not null)
+            HoveredWaterBody = null;
+    }
+
     public void UpdateHoverCell(int gx, int gy)
     {
-        var diff = _currentDiff;
-        if (diff is null || (uint)gx >= (uint)diff.Width || (uint)gy >= (uint)diff.Height)
+        if (ActiveViewMode == BlueprintViewMode.LiveCache)
         {
-            HoverCoordText = "移动光标查看格位详情";
-            HoverCompareText = string.Empty;
-            HoverZoneText = string.Empty;
+            UpdateHoverLiveCacheCell(gx, gy);
             return;
         }
 
-        string plazaRel = string.Empty;
-        if (diff.PlazaRect is { } p)
+        if (ActiveViewMode == BlueprintViewMode.BlueprintOnly)
         {
-            int relX = gx - p.X;
-            int relY = gy - p.Y;
-            string sx = relX >= 0 ? $"+{relX}" : relX.ToString();
-            string sy = relY >= 0 ? $"+{relY}" : relY.ToString();
-            plazaRel = $" · 距广场({sx}, {sy})";
+            UpdateHoverBlueprintOnlyCell(gx, gy);
+            return;
         }
 
-        HoverCoordText = $"坐标 ({gx}, {gy}){plazaRel}";
+        if (HoveredWaterBody is not null)
+            HoveredWaterBody = null;
+
+        var diff = _currentDiff;
+        if (diff is null || (uint)gx >= (uint)diff.Width || (uint)gy >= (uint)diff.Height)
+        {
+            ClearHoverCell();
+            return;
+        }
+
+        HoverCoordText = FormatCoordWithPlaza(gx, gy, diff.PlazaRect);
 
         var cell = diff.Cells[gy, gx];
         if (diff.PlazaRect is { } p2 && p2.Contains(gx, gy))
@@ -488,6 +608,118 @@ public partial class BlueprintGuidePageViewModel : ObservableObject
         }
     }
 
+    private void UpdateHoverLiveCacheCell(int gx, int gy)
+    {
+        var live = _liveGrid;
+        if (live is null || (uint)gx >= (uint)live.Width || (uint)gy >= (uint)live.Height)
+        {
+            ClearHoverCell();
+            return;
+        }
+
+        HoverCoordText = FormatCoordWithPlaza(gx, gy, live.PlazaRect);
+
+        if (live.PlazaRect is { } p && p.Contains(gx, gy))
+        {
+            HoveredWaterBody = null;
+            HoverCompareText = "缓存地形: 广场锚点区";
+            HoverZoneText = $"广场 {p.Width}x{p.Height}";
+            return;
+        }
+
+        var cell = live.Cells[gy, gx];
+        var hitWater = BlueprintWaterBodyMapper.HitTest(WaterBodies, gx, gy);
+        if (!ReferenceEquals(HoveredWaterBody, hitWater))
+            HoveredWaterBody = hitWater;
+
+        if (hitWater is not null)
+        {
+            HoverCompareText = $"{hitWater.KindLabel} {hitWater.Id} · {hitWater.Width}x{hitWater.Height} ({hitWater.TotalCells}格) · {hitWater.ElevationTier}层 · {hitWater.FishingBadgeText}";
+            HoverZoneText = hitWater.Advice;
+            return;
+        }
+
+        string extra = string.Empty;
+        var cache = _latestLiveCache;
+        if (cache is not null)
+        {
+            int ox = cache.Diagnostics.IsHexiaAligned && live.Width == PetitMakerBlueprintParser.HexiaWidth
+                ? IslandTerrainDiagnostics.HexiaOffsetX : 0;
+            int oy = cache.Diagnostics.IsHexiaAligned && live.Height == PetitMakerBlueprintParser.HexiaHeight
+                ? IslandTerrainDiagnostics.HexiaOffsetY : 0;
+            int sr = gy + oy;
+            int sc = gx + ox;
+            int srcH = cache.Fused.InlandWaterMask.GetLength(0);
+            int srcW = cache.Fused.InlandWaterMask.GetLength(1);
+            if ((uint)sr < (uint)srcH && (uint)sc < (uint)srcW)
+            {
+                var tags = new List<string>(3);
+                if (cache.Fused.WaterfallSpoutMask is not null && cache.Fused.WaterfallSpoutMask[sr, sc])
+                    tags.Add("瀑布落水口");
+                if (cache.Fused.Layers.TryGetValue("Cliff", out var cliff) && cliff[sr, sc])
+                    tags.Add("崖壁");
+                if (cache.Fused.Layers.TryGetValue("Farmland", out var farm) && farm[sr, sc])
+                    tags.Add("农田");
+                if (cache.Fused.PhysicalColliderMask is not null && cache.Fused.PhysicalColliderMask[sr, sc])
+                    tags.Add("障碍/建筑");
+                if (tags.Count > 0)
+                    extra = $" [{string.Join("/", tags)}]";
+            }
+        }
+
+        HoverCompareText = $"缓存地形: {cell.FormatShortLabel()}{extra}";
+        HoverZoneText = string.Empty;
+    }
+
+    private void UpdateHoverBlueprintOnlyCell(int gx, int gy)
+    {
+        if (HoveredWaterBody is not null)
+            HoveredWaterBody = null;
+
+        var bp = _targetBlueprint;
+        if (bp is null || (uint)gx >= (uint)bp.Width || (uint)gy >= (uint)bp.Height)
+        {
+            ClearHoverCell();
+            return;
+        }
+
+        HoverCoordText = FormatCoordWithPlaza(gx, gy, bp.PlazaRect);
+
+        if (bp.PlazaRect is { } p && p.Contains(gx, gy))
+        {
+            HoverCompareText = "蓝图地形: 广场锚点区";
+            HoverZoneText = $"广场 {p.Width}x{p.Height}";
+            return;
+        }
+
+        var cell = bp.Cells[gy, gx];
+        HoverCompareText = $"蓝图目标: {cell.FormatShortLabel()}";
+
+        var diff = _currentDiff;
+        if (diff is not null && (uint)gx < (uint)diff.Width && (uint)gy < (uint)diff.Height)
+        {
+            int zid = diff.Cells[gy, gx].ZoneId;
+            if (zid > 0)
+            {
+                var zone = diff.Zones.FirstOrDefault(z => z.Id == zid);
+                HoverZoneText = zone is not null ? $"{zone.Name} ({zone.SizeText})" : string.Empty;
+                return;
+            }
+        }
+
+        HoverZoneText = string.Empty;
+    }
+
+    private static string FormatCoordWithPlaza(int gx, int gy, GridRect? plaza)
+    {
+        if (plaza is not { } p) return $"坐标 ({gx}, {gy})";
+        int relX = gx - p.X;
+        int relY = gy - p.Y;
+        string sx = relX >= 0 ? $"+{relX}" : relX.ToString();
+        string sy = relY >= 0 ? $"+{relY}" : relY.ToString();
+        return $"坐标 ({gx}, {gy}) · 距广场({sx}, {sy})";
+    }
+
     private void OnLiveCacheUpdated(object? sender, LiveCacheLoadResult result)
     {
         var dispatcher = Application.Current?.Dispatcher;
@@ -507,9 +739,26 @@ public partial class BlueprintGuidePageViewModel : ObservableObject
 
     private void ApplyLiveCacheResult(LiveCacheLoadResult result)
     {
+        _latestLiveCache = result;
         _liveGrid = result.LiveGrid;
         HasLiveCache = true;
         CacheStatusText = $"UID {result.Diagnostics.Uid} · {result.Diagnostics.MapKeyPrefix} ({result.SyncedAt:HH:mm:ss})";
+
+        var diag = result.Diagnostics;
+        var mappedWater = BlueprintWaterBodyMapper.BuildOverlayItems(result.Fused, diag, preferHexiaFrame: true);
+        WaterBodies = mappedWater;
+        TotalWaterBodyCount = diag.TotalWaterBodies;
+        GroundPondCount = diag.GroundPondCount;
+        WaterfallPoolCount = diag.WaterfallPoolCount;
+        HighlandPondCount = diag.HighlandPondCount;
+        CacheEcologySummaryText =
+            $"水体 {diag.TotalWaterBodies} 处 (平地 {diag.GroundPondCount} / 瀑布 {diag.WaterfallPoolCount} / 高地 {diag.HighlandPondCount}) · 空地 {diag.BugHabitat.OpenGrassPercent:F0}% · 崖壁 {result.Fused.CliffCells}";
+
+        if (SelectedWaterBody is not null)
+        {
+            SelectedWaterBody = mappedWater.FirstOrDefault(w => w.Id == SelectedWaterBody.Id)
+                ?? mappedWater.FirstOrDefault(w => w.MinX == SelectedWaterBody.MinX && w.MinY == SelectedWaterBody.MinY);
+        }
 
         if (_targetBlueprint is not null)
         {
@@ -549,6 +798,8 @@ public partial class BlueprintGuidePageViewModel : ObservableObject
         ExtraWaterCount = diff.ExtraWaterCount;
         TotalMismatchCount = diff.TotalMismatchCount;
         Zones = diff.Zones;
+        BlueprintStructureSummaryText =
+            $"尺寸 {_targetBlueprint.Width}x{_targetBlueprint.Height} · 特征格 {diff.TotalTargetFeatureCells} · 摆件/标注 {_targetBlueprint.ObjectCount}";
 
         // Re-bind selected zone by matching bounding overlap/id after refresh
         if (SelectedZone is not null)
@@ -564,27 +815,55 @@ public partial class BlueprintGuidePageViewModel : ObservableObject
 
     private void ReRenderVisuals()
     {
-        var diff = _currentDiff;
-        if (diff is null)
+        if (ActiveViewMode == BlueprintViewMode.LiveCache)
         {
-            DiffImage = null;
-            MiniOverlayImage = null;
+            if (_latestLiveCache is not null && _liveGrid is not null)
+            {
+                DiffImage = BlueprintDiffRenderer.RenderLiveCacheBitmap(
+                    _latestLiveCache.Fused,
+                    _latestLiveCache.Diagnostics,
+                    _liveGrid,
+                    ActiveLayerFilter);
+            }
+            else
+            {
+                DiffImage = null;
+            }
+        }
+        else if (ActiveViewMode == BlueprintViewMode.BlueprintOnly)
+        {
+            DiffImage = _targetBlueprint is not null
+                ? BlueprintDiffRenderer.RenderBlueprintOnlyBitmap(_targetBlueprint, ActiveLayerFilter, SelectedZone)
+                : null;
+        }
+        else
+        {
+            var diff = _currentDiff;
+            DiffImage = diff is not null
+                ? BlueprintDiffRenderer.RenderDiffBitmap(diff, ActiveLayerFilter, SelectedZone)
+                : null;
+        }
+
+        // Mini overlay always tracks BuildDiff (or falls back to current canvas)
+        var diffForMini = _currentDiff;
+        if (diffForMini is null)
+        {
+            MiniOverlayCropRect = null;
+            MiniOverlayImage = DiffImage;
             return;
         }
 
-        DiffImage = BlueprintDiffRenderer.RenderDiffBitmap(diff, ActiveLayerFilter, SelectedZone);
-
         if (SelectedZone is not null)
         {
-            var crop = BlueprintDiffRenderer.ComputeZoneCropRect(diff, SelectedZone, paddingCells: 5);
+            var crop = BlueprintDiffRenderer.ComputeZoneCropRect(diffForMini, SelectedZone, paddingCells: 5);
             MiniOverlayCropRect = crop;
             int miniCellPx = Math.Clamp(240 / Math.Max(crop.Width, crop.Height), 5, 14);
-            MiniOverlayImage = BlueprintDiffRenderer.RenderDiffBitmap(diff, ActiveLayerFilter, SelectedZone, miniCellPx, crop);
+            MiniOverlayImage = BlueprintDiffRenderer.RenderDiffBitmap(diffForMini, ActiveLayerFilter, SelectedZone, miniCellPx, crop);
         }
         else
         {
             MiniOverlayCropRect = null;
-            MiniOverlayImage = DiffImage;
+            MiniOverlayImage = BlueprintDiffRenderer.RenderDiffBitmap(diffForMini, ActiveLayerFilter, null);
         }
     }
 }

@@ -118,23 +118,41 @@
             </WrapPanel>
         </Grid>
 
-        <!-- Row 1: Layer Filter Tabs + Cache Source Selector -->
-        <Border Grid.Row="1" Margin="0,0,0,10" Padding="10,7" Style="{StaticResource PetitCardStyle}" CornerRadius="14">
-            <Grid>
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="Auto" />
-                    <ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="Auto" />
-                </Grid.ColumnDefinitions>
+        <!-- Row 1: 3-View Switcher + Layer Filter Tabs + Cache Source Selector -->
+        <Border Grid.Row="1" Margin="0,0,0,10" Padding="10,6" Style="{StaticResource PetitCardStyle}" CornerRadius="14">
+            <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
+                <!-- 3-Mode View Switcher -->
+                <Border Margin="0,2,10,2" Padding="3" CornerRadius="17"
+                        Background="{DynamicResource PetitSubtleBrush}"
+                        BorderBrush="{DynamicResource PetitBorderBrush}"
+                        BorderThickness="1">
+                    <StackPanel Orientation="Horizontal">
+                        <RadioButton GroupName="BlueprintViewMode" Style="{StaticResource PetitSegmentTabStyle}"
+                                     IsChecked="{Binding IsBuildDiffView, Mode=OneWay}"
+                                     Command="{Binding SelectViewModeCommand}" CommandParameter="BuildDiff"
+                                     ToolTip="蓝图与本地缓存差值对比及施工进度向导"
+                                     Content="建造视图" />
+                        <RadioButton GroupName="BlueprintViewMode" Style="{StaticResource PetitSegmentTabStyle}"
+                                     IsChecked="{Binding IsLiveCacheView, Mode=OneWay}"
+                                     Command="{Binding SelectViewModeCommand}" CommandParameter="LiveCache"
+                                     ToolTip="纯本地缓存地形与水体生态诊断（悬停水体高亮外框）"
+                                     Content="缓存视图" />
+                        <RadioButton GroupName="BlueprintViewMode" Style="{StaticResource PetitSegmentTabStyle}"
+                                     IsChecked="{Binding IsBlueprintOnlyView, Mode=OneWay}"
+                                     Command="{Binding SelectViewModeCommand}" CommandParameter="BlueprintOnly"
+                                     ToolTip="纯 PetitMaker 蓝图地形与层级预览"
+                                     Content="工坊视图" />
+                    </StackPanel>
+                </Border>
 
                 <!-- Segmented Layer Filter -->
-                <Border Grid.Column="0" Padding="3" CornerRadius="17"
+                <Border Margin="0,2,12,2" Padding="3" CornerRadius="17"
                         Background="{DynamicResource PetitSubtleBrush}">
                     <StackPanel Orientation="Horizontal">
                         <RadioButton GroupName="BlueprintLayerFilter" Style="{StaticResource PetitSegmentTabStyle}"
                                      IsChecked="{Binding IsDeltaOverview, Mode=OneWay}"
                                      Command="{Binding SelectLayerFilterCommand}" CommandParameter="Delta"
-                                     Content="总览差值" />
+                                     Content="总览" />
                         <RadioButton GroupName="BlueprintLayerFilter" Style="{StaticResource PetitSegmentTabStyle}"
                                      IsChecked="{Binding IsLayer1, Mode=OneWay}"
                                      Command="{Binding SelectLayerFilterCommand}" CommandParameter="L1"
@@ -159,7 +177,7 @@
                 </Border>
 
                 <!-- Cache Source Selector & Manual Override -->
-                <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                <StackPanel Margin="0,2,0,2" Orientation="Horizontal" VerticalAlignment="Center">
                     <ComboBox Width="188" Height="30" FontSize="12"
                               ItemsSource="{Binding AvailableCacheSets}"
                               SelectedItem="{Binding SelectedCacheSet, Mode=TwoWay}"
@@ -182,7 +200,7 @@
                               ToolTip="切换迷你悬浮窗鼠标穿透状态"
                               Content="穿透" />
                 </StackPanel>
-            </Grid>
+            </WrapPanel>
         </Border>
 
         <!-- Row 2: Main 2-Column Workspace (Left Checklist + Right Diff Canvas) -->
@@ -193,37 +211,46 @@
                 <ColumnDefinition Width="*" />
             </Grid.ColumnDefinitions>
 
-            <!-- Left Column: Summary Stats + Zone Progress Checklist -->
+            <!-- Left Column: Blueprint Checklist (BuildDiff/BlueprintOnly) OR Water Ecology List (LiveCache) -->
             <Border Grid.Column="0" Style="{StaticResource PetitCardStyle}" Padding="12">
                 <Grid>
-                    <Grid.RowDefinitions>
-                        <RowDefinition Height="Auto" />
-                        <RowDefinition Height="Auto" />
-                        <RowDefinition Height="Auto" />
-                        <RowDefinition Height="*" />
-                    </Grid.RowDefinitions>
+                    <!-- Panel A: BuildDiff & BlueprintOnly Sidebar -->
+                    <Grid Visibility="{Binding ShowBlueprintSidebar, Converter={StaticResource BooleanToVisibilityConverter}}">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="*" />
+                        </Grid.RowDefinitions>
 
-                    <!-- Blueprint & Completion Summary -->
-                    <StackPanel Grid.Row="0" Margin="0,0,0,8">
-                        <Grid>
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="Auto" />
-                            </Grid.ColumnDefinitions>
-                            <TextBlock Grid.Column="0" Margin="0,0,8,0" FontSize="13.5" FontWeight="SemiBold"
-                                       Text="{Binding BlueprintTitleText}"
-                                       TextTrimming="CharacterEllipsis"
-                                       ToolTip="{Binding BlueprintTitleText}" />
-                            <TextBlock Grid.Column="1" VerticalAlignment="Center" FontSize="13.5" FontWeight="Bold"
-                                       Foreground="{DynamicResource PetitAccentGreenBrush}"
-                                       Text="{Binding CompletionPercent, StringFormat={}{0:F1}%}" />
-                        </Grid>
-                        <ProgressBar Height="6" Margin="0,6,0,0" Minimum="0" Maximum="100"
-                                     Value="{Binding CompletionPercent, Mode=OneWay}" />
-                    </StackPanel>
+                        <!-- Blueprint & Completion Summary -->
+                        <StackPanel Grid.Row="0" Margin="0,0,0,8">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0" Margin="0,0,8,0" FontSize="13.5" FontWeight="SemiBold"
+                                           Text="{Binding BlueprintTitleText}"
+                                           TextTrimming="CharacterEllipsis"
+                                           ToolTip="{Binding BlueprintTitleText}" />
+                                <TextBlock Grid.Column="1" VerticalAlignment="Center" FontSize="13.5" FontWeight="Bold"
+                                           Visibility="{Binding IsBuildDiffView, Converter={StaticResource BooleanToVisibilityConverter}}"
+                                           Foreground="{DynamicResource PetitAccentGreenBrush}"
+                                           Text="{Binding CompletionPercent, StringFormat={}{0:F1}%}" />
+                            </Grid>
+                            <ProgressBar Height="6" Margin="0,6,0,0" Minimum="0" Maximum="100"
+                                         Visibility="{Binding IsBuildDiffView, Converter={StaticResource BooleanToVisibilityConverter}}"
+                                         Value="{Binding CompletionPercent, Mode=OneWay}" />
+                            <TextBlock Margin="0,5,0,0" FontSize="11" TextWrapping="Wrap"
+                                       Visibility="{Binding IsBlueprintOnlyView, Converter={StaticResource BooleanToVisibilityConverter}}"
+                                       Foreground="{DynamicResource PetitTextSecondaryBrush}"
+                                       Text="{Binding BlueprintStructureSummaryText}" />
+                        </StackPanel>
 
-                    <!-- 4-Way Diff Breakdown Chips -->
-                    <UniformGrid Grid.Row="1" Columns="4" Margin="0,0,0,10">
+                        <!-- 4-Way Diff Breakdown Chips (BuildDiff only) -->
+                        <UniformGrid Grid.Row="1" Columns="4" Margin="0,0,0,10"
+                                     Visibility="{Binding IsBuildDiffView, Converter={StaticResource BooleanToVisibilityConverter}}">
                         <Border Margin="0,0,3,0" Padding="4,5" CornerRadius="8" Background="{DynamicResource PetitSubtleBrush}"
                                 ToolTip="当前偏低，需要填高">
                             <StackPanel HorizontalAlignment="Center">
@@ -418,6 +445,205 @@
                             </TextBlock.Style>
                         </TextBlock>
                     </Grid>
+                    </Grid>
+
+                    <!-- Panel B: LiveCache Ecological Water-Body Sidebar -->
+                    <Grid Visibility="{Binding IsLiveCacheView, Converter={StaticResource BooleanToVisibilityConverter}}">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="*" />
+                        </Grid.RowDefinitions>
+
+                        <StackPanel Grid.Row="0" Margin="0,0,0,8">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0" FontSize="13.5" FontWeight="SemiBold"
+                                           Text="本地缓存生态诊断" />
+                                <TextBlock Grid.Column="1" VerticalAlignment="Center" FontSize="12.5" FontWeight="Bold"
+                                           Foreground="{DynamicResource PetitAccentTealBrush}"
+                                           Text="{Binding TotalWaterBodyCount, StringFormat={}{0} 处水体}" />
+                            </Grid>
+                            <TextBlock Margin="0,4,0,0" FontSize="11" TextWrapping="Wrap"
+                                       Foreground="{DynamicResource PetitTextSecondaryBrush}"
+                                       Text="{Binding CacheEcologySummaryText}" />
+                        </StackPanel>
+
+                        <UniformGrid Grid.Row="1" Columns="3" Margin="0,0,0,10">
+                            <Border Margin="0,0,3,0" Padding="4,5" CornerRadius="8" Background="{DynamicResource PetitSubtleBrush}">
+                                <StackPanel HorizontalAlignment="Center">
+                                    <TextBlock HorizontalAlignment="Center" FontSize="10" Foreground="#38BDF8" FontWeight="SemiBold" Text="平地池" />
+                                    <TextBlock HorizontalAlignment="Center" FontSize="12.5" FontWeight="Bold" Text="{Binding GroundPondCount}" />
+                                </StackPanel>
+                            </Border>
+                            <Border Margin="2,0" Padding="4,5" CornerRadius="8" Background="{DynamicResource PetitSubtleBrush}">
+                                <StackPanel HorizontalAlignment="Center">
+                                    <TextBlock HorizontalAlignment="Center" FontSize="10" Foreground="#22D3EE" FontWeight="SemiBold" Text="瀑布池" />
+                                    <TextBlock HorizontalAlignment="Center" FontSize="12.5" FontWeight="Bold" Text="{Binding WaterfallPoolCount}" />
+                                </StackPanel>
+                            </Border>
+                            <Border Margin="3,0,0,0" Padding="4,5" CornerRadius="8" Background="{DynamicResource PetitSubtleBrush}">
+                                <StackPanel HorizontalAlignment="Center">
+                                    <TextBlock HorizontalAlignment="Center" FontSize="10" Foreground="#FBBF24" FontWeight="SemiBold" Text="高山湖" />
+                                    <TextBlock HorizontalAlignment="Center" FontSize="12.5" FontWeight="Bold" Text="{Binding HighlandPondCount}" />
+                                </StackPanel>
+                            </Border>
+                        </UniformGrid>
+
+                        <Grid Grid.Row="2" Margin="0,0,0,6">
+                            <TextBlock VerticalAlignment="Center" FontSize="12.5" FontWeight="SemiBold" Text="水体生态清单" />
+                            <Button HorizontalAlignment="Right" Padding="6,2" FontSize="11"
+                                    Background="Transparent" BorderThickness="0" Cursor="Hand"
+                                    Foreground="{DynamicResource PetitTextSecondaryBrush}"
+                                    Command="{Binding ClearWaterBodyFocusCommand}"
+                                    Content="全图视野" />
+                        </Grid>
+
+                        <Grid Grid.Row="3">
+                            <ListBox x:Name="WaterBodyListBox"
+                                     ItemsSource="{Binding WaterBodies}"
+                                     SelectedItem="{Binding SelectedWaterBody, Mode=TwoWay}"
+                                     Background="Transparent"
+                                     BorderThickness="0"
+                                     Padding="0,0,4,0"
+                                     HorizontalContentAlignment="Stretch"
+                                     ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                     ScrollViewer.VerticalScrollBarVisibility="Auto"
+                                     PreviewMouseLeftButtonUp="WaterBodyListBox_PreviewMouseLeftButtonUp">
+                                <ListBox.ItemContainerStyle>
+                                    <Style TargetType="ListBoxItem">
+                                        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                                        <Setter Property="Padding" Value="0" />
+                                        <Setter Property="Margin" Value="0,0,0,6" />
+                                        <Setter Property="Background" Value="Transparent" />
+                                        <Setter Property="BorderThickness" Value="0" />
+                                        <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+                                        <Setter Property="Cursor" Value="Hand" />
+                                        <Setter Property="Template">
+                                            <Setter.Value>
+                                                <ControlTemplate TargetType="ListBoxItem">
+                                                    <Border x:Name="WaterCardBorder"
+                                                            Padding="10,8"
+                                                            CornerRadius="8"
+                                                            Background="{DynamicResource PetitSubtleBrush}"
+                                                            BorderBrush="{DynamicResource PetitBorderBrush}"
+                                                            BorderThickness="1"
+                                                            SnapsToDevicePixels="True">
+                                                        <ContentPresenter HorizontalAlignment="Stretch" />
+                                                    </Border>
+                                                    <ControlTemplate.Triggers>
+                                                        <Trigger Property="IsMouseOver" Value="True">
+                                                            <Setter TargetName="WaterCardBorder" Property="BorderBrush" Value="#22D3EE" />
+                                                            <Setter TargetName="WaterCardBorder" Property="Background" Value="#2018C6DA" />
+                                                        </Trigger>
+                                                        <Trigger Property="IsSelected" Value="True">
+                                                            <Setter TargetName="WaterCardBorder" Property="BorderBrush" Value="#F4C85D" />
+                                                            <Setter TargetName="WaterCardBorder" Property="BorderThickness" Value="1.5" />
+                                                            <Setter TargetName="WaterCardBorder" Property="Background" Value="#2AF4C85D" />
+                                                        </Trigger>
+                                                    </ControlTemplate.Triggers>
+                                                </ControlTemplate>
+                                            </Setter.Value>
+                                        </Setter>
+                                    </Style>
+                                </ListBox.ItemContainerStyle>
+                                <ListBox.ItemTemplate>
+                                    <DataTemplate>
+                                        <StackPanel>
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Grid.Column="0" Margin="0,0,6,0"
+                                                           FontSize="12" FontWeight="SemiBold"
+                                                           Foreground="{DynamicResource PetitTextPrimaryBrush}"
+                                                           Text="{Binding Title}"
+                                                           TextTrimming="CharacterEllipsis"
+                                                           ToolTip="{Binding Title}" />
+                                                <Border Grid.Column="1" CornerRadius="9" Padding="7,1.5" VerticalAlignment="Center">
+                                                    <Border.Style>
+                                                        <Style TargetType="Border">
+                                                            <Setter Property="Background" Value="#2438BDF8" />
+                                                            <Style.Triggers>
+                                                                <DataTrigger Binding="{Binding Kind}" Value="WaterfallPool">
+                                                                    <Setter Property="Background" Value="#2418C6DA" />
+                                                                </DataTrigger>
+                                                                <DataTrigger Binding="{Binding Kind}" Value="HighlandPond">
+                                                                    <Setter Property="Background" Value="#24F59E0B" />
+                                                                </DataTrigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </Border.Style>
+                                                    <TextBlock FontSize="10" FontWeight="SemiBold" Text="{Binding KindTag}">
+                                                        <TextBlock.Style>
+                                                            <Style TargetType="TextBlock">
+                                                                <Setter Property="Foreground" Value="#38BDF8" />
+                                                                <Style.Triggers>
+                                                                    <DataTrigger Binding="{Binding Kind}" Value="WaterfallPool">
+                                                                        <Setter Property="Foreground" Value="#22D3EE" />
+                                                                    </DataTrigger>
+                                                                    <DataTrigger Binding="{Binding Kind}" Value="HighlandPond">
+                                                                        <Setter Property="Foreground" Value="#FBBF24" />
+                                                                    </DataTrigger>
+                                                                </Style.Triggers>
+                                                            </Style>
+                                                        </TextBlock.Style>
+                                                    </TextBlock>
+                                                </Border>
+                                            </Grid>
+
+                                            <Grid Margin="0,4,0,0">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Grid.Column="0" Margin="0,0,6,0"
+                                                           FontSize="10.5"
+                                                           Foreground="{DynamicResource PetitTextMutedBrush}"
+                                                           Text="{Binding SizeAndElevText}"
+                                                           TextTrimming="CharacterEllipsis" />
+                                                <TextBlock Grid.Column="1" FontSize="10.5" FontWeight="Medium"
+                                                           Text="{Binding FishingBadgeText}">
+                                                    <TextBlock.Style>
+                                                        <Style TargetType="TextBlock">
+                                                            <Setter Property="Foreground" Value="#F97316" />
+                                                            <Style.Triggers>
+                                                                <DataTrigger Binding="{Binding IsFishingValid}" Value="True">
+                                                                    <Setter Property="Foreground" Value="#4ADE80" />
+                                                                </DataTrigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </TextBlock.Style>
+                                                </TextBlock>
+                                            </Grid>
+                                        </StackPanel>
+                                    </DataTemplate>
+                                </ListBox.ItemTemplate>
+                            </ListBox>
+
+                            <TextBlock HorizontalAlignment="Center" VerticalAlignment="Center"
+                                       Margin="12,30" TextAlignment="Center" TextWrapping="Wrap"
+                                       FontSize="12" IsHitTestVisible="False"
+                                       Foreground="{DynamicResource PetitTextMutedBrush}"
+                                       Text="同步本地缓存后显示水体生态清单">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock">
+                                        <Setter Property="Visibility" Value="Visible" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding HasWaterBodies}" Value="True">
+                                                <Setter Property="Visibility" Value="Collapsed" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
+                        </Grid>
+                    </Grid>
                 </Grid>
             </Border>
 
@@ -456,6 +682,44 @@
                                     </TransformGroup>
                                 </Image.RenderTransform>
                             </Image>
+
+                            <!-- 60fps Water-Body Bounding-Box Hover/Selection Overlay (LiveCache view) -->
+                            <Canvas x:Name="WaterBodyOverlayCanvas" IsHitTestVisible="False">
+                                <Border x:Name="WaterBodyHighlightRect"
+                                        Visibility="Collapsed"
+                                        BorderBrush="#F4C85D"
+                                        BorderThickness="2"
+                                        Background="#2418C6DA"
+                                        CornerRadius="2"
+                                        SnapsToDevicePixels="True" />
+                            </Canvas>
+
+                            <!-- Floating Top-Left Ecological Hover Badge (LiveCache view) -->
+                            <Border HorizontalAlignment="Left" VerticalAlignment="Top" Margin="10"
+                                    MaxWidth="320" Padding="10,7" CornerRadius="10"
+                                    IsHitTestVisible="False"
+                                    Background="{DynamicResource PetitCardBrush}"
+                                    BorderBrush="#F4C85D"
+                                    BorderThickness="1.2"
+                                    Opacity="0.95"
+                                    Visibility="{Binding HasActiveHighlightWaterBody, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                <StackPanel>
+                                    <DockPanel LastChildFill="False">
+                                        <TextBlock DockPanel.Dock="Left" FontSize="12" FontWeight="Bold"
+                                                   Foreground="{DynamicResource PetitTextPrimaryBrush}"
+                                                   Text="{Binding ActiveHighlightWaterBody.Title}" />
+                                        <TextBlock DockPanel.Dock="Right" Margin="10,0,0,0" FontSize="11" FontWeight="SemiBold"
+                                                   Foreground="#22D3EE"
+                                                   Text="{Binding ActiveHighlightWaterBody.FishingBadgeText}" />
+                                    </DockPanel>
+                                    <TextBlock Margin="0,3,0,0" FontSize="11"
+                                               Foreground="{DynamicResource PetitTextSecondaryBrush}"
+                                               Text="{Binding ActiveHighlightWaterBody.SizeAndElevText}" />
+                                    <TextBlock Margin="0,2,0,0" FontSize="10.5" TextWrapping="Wrap"
+                                               Foreground="{DynamicResource PetitTextMutedBrush}"
+                                               Text="{Binding ActiveHighlightWaterBody.Advice}" />
+                                </StackPanel>
+                            </Border>
 
                             <!-- Floating Zoom Toolbar -->
                             <Border x:Name="DiffZoomToolbar"
@@ -504,10 +768,10 @@
                                 </StackPanel.Style>
                                 <TextBlock HorizontalAlignment="Center" FontSize="13.5" FontWeight="SemiBold"
                                            Foreground="{DynamicResource PetitSidebarTextBrush}"
-                                           Text="导入 PetitMaker 蓝图或同步本地缓存" />
+                                           Text="{Binding ActiveViewEmptyTitle}" />
                                 <TextBlock HorizontalAlignment="Center" Margin="0,6,0,0" FontSize="11.5"
                                            Foreground="{DynamicResource PetitSidebarMutedBrush}"
-                                           Text="蓝色=偏低需填高 · 橙红=偏高需挖低 · 青色=缺水 · 紫色=多水 · 黄框=广场" />
+                                           Text="{Binding ActiveViewEmptyHint}" />
                             </StackPanel>
                         </Grid>
                     </Border>
@@ -533,7 +797,9 @@
                                        TextTrimming="CharacterEllipsis" />
                         </StackPanel>
 
-                        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                        <!-- BuildDiff Legend -->
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center"
+                                    Visibility="{Binding IsBuildDiffView, Converter={StaticResource BooleanToVisibilityConverter}}">
                             <Border Width="9" Height="9" CornerRadius="2" Background="#4498F6" Margin="6,0,3,0" />
                             <TextBlock FontSize="10.5" Foreground="{DynamicResource PetitTextMutedBrush}" Text="偏低" />
                             <Border Width="9" Height="9" CornerRadius="2" Background="#F68026" Margin="8,0,3,0" />
@@ -544,6 +810,32 @@
                             <TextBlock FontSize="10.5" Foreground="{DynamicResource PetitTextMutedBrush}" Text="多水" />
                             <Border Width="9" Height="9" CornerRadius="2" Background="#629464" Margin="8,0,3,0" />
                             <TextBlock FontSize="10.5" Foreground="{DynamicResource PetitTextMutedBrush}" Text="对齐" />
+                        </StackPanel>
+
+                        <!-- Topographic Legend (LiveCache / BlueprintOnly) -->
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                            <StackPanel.Style>
+                                <Style TargetType="StackPanel">
+                                    <Setter Property="Visibility" Value="Visible" />
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsBuildDiffView}" Value="True">
+                                            <Setter Property="Visibility" Value="Collapsed" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </StackPanel.Style>
+                            <Border Width="9" Height="9" CornerRadius="2" Background="#4A6648" Margin="6,0,3,0" />
+                            <TextBlock FontSize="10.5" Foreground="{DynamicResource PetitTextMutedBrush}" Text="0层" />
+                            <Border Width="9" Height="9" CornerRadius="2" Background="#689254" Margin="7,0,3,0" />
+                            <TextBlock FontSize="10.5" Foreground="{DynamicResource PetitTextMutedBrush}" Text="1层" />
+                            <Border Width="9" Height="9" CornerRadius="2" Background="#B2AE5C" Margin="7,0,3,0" />
+                            <TextBlock FontSize="10.5" Foreground="{DynamicResource PetitTextMutedBrush}" Text="2层" />
+                            <Border Width="9" Height="9" CornerRadius="2" Background="#D69054" Margin="7,0,3,0" />
+                            <TextBlock FontSize="10.5" Foreground="{DynamicResource PetitTextMutedBrush}" Text="3层" />
+                            <Border Width="9" Height="9" CornerRadius="2" Background="#2C86C4" Margin="7,0,3,0" />
+                            <TextBlock FontSize="10.5" Foreground="{DynamicResource PetitTextMutedBrush}" Text="水体" />
+                            <Border Width="9" Height="9" CornerRadius="2" Background="#F4C85D" Margin="7,0,3,0" />
+                            <TextBlock FontSize="10.5" Foreground="{DynamicResource PetitTextMutedBrush}" Text="广场" />
                         </StackPanel>
                     </Grid>
                 </Grid>

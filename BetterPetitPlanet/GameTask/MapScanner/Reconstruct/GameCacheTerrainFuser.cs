@@ -142,35 +142,57 @@ public static class GameCacheTerrainFuser
         NavGrid nav,
         IReadOnlyDictionary<string, bool[,]> layers)
     {
+        return DetectInlandWaterDetailed(ground, nav, layers, alignBtidWaterToVertexLattice: false).Water;
+    }
+
+    /// <summary>
+    /// Separates BTID cell-lattice inland water (RiverBank holes + Fishing) from already vertex-aligned
+    /// NVDB submerged waterfall drop beds (Y &lt;= -0.35m). When <paramref name="alignBtidWaterToVertexLattice"/>
+    /// is true, only BTID cell-lattice water is expanded 2x2 onto PetitMaker's vertex lattice, preventing
+    /// 2-cell waterfalls from erroneously expanding to 3 cells.
+    /// </summary>
+    public static (bool[,] Water, bool[,] WaterfallDropBeds) DetectInlandWaterDetailed(
+        byte[,] ground,
+        NavGrid nav,
+        IReadOnlyDictionary<string, bool[,]> layers,
+        bool alignBtidWaterToVertexLattice = false)
+    {
         int rows = ground.GetLength(0);
         int cols = ground.GetLength(1);
         var riverBank = GetLayerOrEmpty(layers, "RiverBank", rows, cols);
         var openArea = GetLayerOrEmpty(layers, "OpenArea", rows, cols);
         var fishing = GetLayerOrEmpty(layers, "Fishing", rows, cols);
 
-        // 1. Enclosed holes inside BTID RiverBank (captures every pond/river regardless of Fishing.bin)
+        // 1. Enclosed holes inside BTID RiverBank + BTID Fishing cells (both on BTID cell lattice)
         using var padded = new Mat(rows + 2, cols + 2, MatType.CV_8UC1, Scalar.All(1));
         for (int r = 0; r < rows; r++)
             for (int c = 0; c < cols; c++)
                 padded.Set(r + 1, c + 1, riverBank[r, c] ? (byte)0 : (byte)1);
         Cv2.FloodFill(padded, new Point(0, 0), Scalar.All(0), out _, Scalar.All(0), Scalar.All(0), FloodFillFlags.Link4);
 
-        var water = new bool[rows, cols];
+        var btidWater = new bool[rows, cols];
         for (int r = 0; r < rows; r++)
         {
             for (int c = 0; c < cols; c++)
             {
                 if (ground[r, c] != ZoneGrass) continue;
-                if (padded.Get<byte>(r + 1, c + 1) != 0 && !openArea[r, c])
-                    water[r, c] = true;
+                if ((padded.Get<byte>(r + 1, c + 1) != 0 && !openArea[r, c]) || fishing[r, c])
+                    btidWater[r, c] = true;
             }
         }
 
-        // 2. Grow into directly adjacent submerged waterfall drop beds (Y <= -0.35m)
+        // Expand ONLY BTID cell-lattice water to vertex lattice before merging vertex-aligned NVDB waterfalls
+        bool[,] water = alignBtidWaterToVertexLattice
+            ? ExpandBtidWaterToVertexLattice(btidWater, ground)
+            : btidWater;
+
+        // 2. Grow into directly adjacent submerged waterfall drop beds (NVDB Y <= -0.35m)
+        //    NVDB is already rasterized on the target lattice, so do NOT apply 2x2 expansion to these cells.
+        var waterfallDropBeds = new bool[rows, cols];
         using var waterMat = BoolToMat(water);
-        using var box3 = Cv2.GetStructuringElement(MorphShapes.Rect, new Size(3, 3));
+        using var cross3 = Cv2.GetStructuringElement(MorphShapes.Cross, new Size(3, 3));
         using var waterDil = new Mat();
-        Cv2.Dilate(waterMat, waterDil, box3);
+        Cv2.Dilate(waterMat, waterDil, cross3);
 
         var submerged = new bool[rows, cols];
         bool anySubmerged = false;
@@ -179,7 +201,7 @@ public static class GameCacheTerrainFuser
             for (int c = 0; c < cols; c++)
             {
                 float h = nav.Height[r, c];
-                if (ground[r, c] == ZoneGrass && !float.IsNaN(h) && h <= SubmergedWaterfallBedMeters)
+                if (ground[r, c] == ZoneGrass && !water[r, c] && !float.IsNaN(h) && h <= SubmergedWaterfallBedMeters)
                 {
                     submerged[r, c] = true;
                     anySubmerged = true;
@@ -201,16 +223,13 @@ public static class GameCacheTerrainFuser
             for (int r = 0; r < rows; r++)
                 for (int c = 0; c < cols; c++)
                     if (submerged[r, c] && validSub.Contains(subLabels.Get<int>(r, c)))
+                    {
                         water[r, c] = true;
+                        waterfallDropBeds[r, c] = true;
+                    }
         }
 
-        // 3. Always include any BTID Fishing cell inside grass
-        for (int r = 0; r < rows; r++)
-            for (int c = 0; c < cols; c++)
-                if (ground[r, c] == ZoneGrass && fishing[r, c])
-                    water[r, c] = true;
-
-        return water;
+        return (water, waterfallDropBeds);
     }
 
     /// <summary>
@@ -318,10 +337,10 @@ public static class GameCacheTerrainFuser
         }
         else
         {
-            inlandWater = DetectInlandWater(ground, nav, layers);
-            if (alignBtidWaterToVertexLattice)
-                inlandWater = ExpandBtidWaterToVertexLattice(inlandWater, ground);
-            waterfallSpouts = new bool[rows, cols];
+            var (detectedWater, detectedWaterfallDrops) = DetectInlandWaterDetailed(
+                ground, nav, layers, alignBtidWaterToVertexLattice);
+            inlandWater = detectedWater;
+            waterfallSpouts = detectedWaterfallDrops;
             landElev = new int[rows, cols];
             var known = new bool[rows, cols];
 
@@ -340,7 +359,7 @@ public static class GameCacheTerrainFuser
             }
 
             FillHeightGaps(landElev, known, ground, inlandWater, maxDistance: 10);
-            waterElev = ComputeWaterElevations(inlandWater, landElev, known, ground);
+            waterElev = ComputeWaterElevations(inlandWater, landElev, known, ground, detectedWaterfallDrops);
         }
 
         // 2. Separate true physical colliders (5cm cutouts + S0/S1 differential erosion) from passable flowers
@@ -528,7 +547,12 @@ public static class GameCacheTerrainFuser
         return (collider, flower, buffer, colliderCount, flowerCount);
     }
 
-    private static int[,] ComputeWaterElevations(bool[,] water, int[,] landElev, bool[,] known, byte[,] ground)
+    private static int[,] ComputeWaterElevations(
+        bool[,] water,
+        int[,] landElev,
+        bool[,] known,
+        byte[,] ground,
+        bool[,]? waterfallDropBeds = null)
     {
         int rows = water.GetLength(0);
         int cols = water.GetLength(1);
@@ -544,6 +568,7 @@ public static class GameCacheTerrainFuser
 
         ReadOnlySpan<(int Dy, int Dx)> dirs8 =
             [(-1, -1), (-1, 0), (-1, 1), (0, -1), (0, 1), (1, -1), (1, 0), (1, 1)];
+        ReadOnlySpan<(int Dy, int Dx)> dirs4 = [(-1, 0), (1, 0), (0, -1), (0, 1)];
 
         for (int r = 0; r < rows; r++)
         {
@@ -580,6 +605,73 @@ public static class GameCacheTerrainFuser
                 int lbl = labels.Get<int>(r, c);
                 if (lbl > 0) result[r, c] = modeElev[lbl];
             }
+
+        // Waterfall drop beds (NVDB submerged notches carved into a cliff ledge) are 4-connected to the
+        // lower basin, so they inherit the basin's base elevation above. Re-infer their true ledge tier
+        // (e.g., t2:1 on a 1-layer ledge) from directly flanking higher land cells.
+        if (waterfallDropBeds is not null)
+        {
+            var resolved = new bool[rows, cols];
+            var queue = new Queue<(int R, int C)>();
+
+            for (int r = 0; r < rows; r++)
+            {
+                for (int c = 0; c < cols; c++)
+                {
+                    if (!waterfallDropBeds[r, c] || !water[r, c]) continue;
+                    int baseElev = result[r, c];
+
+                    // Prefer 4-connected flanking ledge cells so diagonal higher cliffs do not skew the tier.
+                    int minHigher = int.MaxValue;
+                    var higherHist = new Dictionary<int, int>();
+                    foreach (var (dy, dx) in dirs4)
+                    {
+                        int ny = r + dy, nx = c + dx;
+                        if ((uint)ny >= (uint)rows || (uint)nx >= (uint)cols) continue;
+                        if (ground[ny, nx] != ZoneGrass || water[ny, nx]) continue;
+                        int lv = landElev[ny, nx];
+                        if (lv > baseElev)
+                        {
+                            if (lv < minHigher) minHigher = lv;
+                            higherHist[lv] = higherHist.GetValueOrDefault(lv) + 1;
+                        }
+                    }
+
+                    if (higherHist.Count > 0)
+                    {
+                        // Mode of flanking higher ledge cells (tie-break toward lower ledge tier)
+                        int bestLv = minHigher, bestCnt = -1;
+                        foreach (var kv in higherHist)
+                        {
+                            if (kv.Value > bestCnt || (kv.Value == bestCnt && kv.Key < bestLv))
+                            {
+                                bestCnt = kv.Value;
+                                bestLv = kv.Key;
+                            }
+                        }
+                        result[r, c] = bestLv;
+                        resolved[r, c] = true;
+                        queue.Enqueue((r, c));
+                    }
+                }
+            }
+
+            // Propagate ledge tier across wider (3+ cell) waterfall spouts whose interior cells only touch water
+            while (queue.Count > 0)
+            {
+                var (r, c) = queue.Dequeue();
+                int tier = result[r, c];
+                foreach (var (dy, dx) in dirs4)
+                {
+                    int ny = r + dy, nx = c + dx;
+                    if ((uint)ny >= (uint)rows || (uint)nx >= (uint)cols) continue;
+                    if (!waterfallDropBeds[ny, nx] || !water[ny, nx] || resolved[ny, nx]) continue;
+                    result[ny, nx] = tier;
+                    resolved[ny, nx] = true;
+                    queue.Enqueue((ny, nx));
+                }
+            }
+        }
 
         return result;
     }
