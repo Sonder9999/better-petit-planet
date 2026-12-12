@@ -117,6 +117,134 @@ public sealed class DailyTodoStore
         }
     }
 
+    public DailyTodoHistoryDocument SetNeighborInteraction(
+        string dateKey,
+        string neighborSlug,
+        string neighborName,
+        bool talked,
+        bool gifted)
+    {
+        if (string.IsNullOrWhiteSpace(neighborSlug))
+        {
+            return LoadHistory();
+        }
+
+        string slug = neighborSlug.Trim();
+        string displayName = string.IsNullOrWhiteSpace(neighborName) ? slug : neighborName.Trim();
+
+        lock (_gate)
+        {
+            var history = TryReadJson<DailyTodoHistoryDocument>(HistoryFilePath) ?? new DailyTodoHistoryDocument();
+            var day = EnsureDayRecord(history, dateKey);
+            var interactions = EnsureNeighborMap(day, out var updatedDay);
+            history.Days[dateKey] = updatedDay;
+
+            var now = _clock.GetLocalNow();
+            interactions.TryGetValue(slug, out var existing);
+
+            if (!talked && !gifted)
+            {
+                interactions.Remove(slug);
+            }
+            else
+            {
+                interactions[slug] = new DailyTodoNeighborProgress
+                {
+                    NeighborSlug = slug,
+                    NeighborName = displayName,
+                    Talked = talked,
+                    TalkedAt = talked ? (existing?.TalkedAt ?? now) : null,
+                    Gifted = gifted,
+                    GiftedAt = gifted ? (existing?.GiftedAt ?? now) : null
+                };
+            }
+
+            string action = (talked, gifted) switch
+            {
+                (true, true) => "neighbor-talk-gift-done",
+                (true, false) => "neighbor-talked",
+                (false, true) => "neighbor-gifted",
+                _ => "neighbor-cleared"
+            };
+
+            history.Events.Add(new DailyTodoEventRecord
+            {
+                Date = dateKey,
+                ItemId = $"neighbor:{slug}",
+                Title = displayName,
+                Action = action,
+                Timestamp = now
+            });
+
+            WriteJsonAtomic(HistoryFilePath, history);
+            return history;
+        }
+    }
+
+    public DailyTodoHistoryDocument SetBatchNeighborInteractions(
+        string dateKey,
+        IEnumerable<(string Slug, string Name)> neighbors,
+        bool completed)
+    {
+        lock (_gate)
+        {
+            var history = TryReadJson<DailyTodoHistoryDocument>(HistoryFilePath) ?? new DailyTodoHistoryDocument();
+            var day = EnsureDayRecord(history, dateKey);
+            var interactions = EnsureNeighborMap(day, out var updatedDay);
+            history.Days[dateKey] = updatedDay;
+
+            var now = _clock.GetLocalNow();
+            foreach (var (rawSlug, rawName) in neighbors)
+            {
+                if (string.IsNullOrWhiteSpace(rawSlug)) continue;
+                string slug = rawSlug.Trim();
+                string displayName = string.IsNullOrWhiteSpace(rawName) ? slug : rawName.Trim();
+                interactions.TryGetValue(slug, out var existing);
+
+                if (completed)
+                {
+                    interactions[slug] = new DailyTodoNeighborProgress
+                    {
+                        NeighborSlug = slug,
+                        NeighborName = displayName,
+                        Talked = true,
+                        TalkedAt = existing?.TalkedAt ?? now,
+                        Gifted = true,
+                        GiftedAt = existing?.GiftedAt ?? now
+                    };
+                }
+                else
+                {
+                    interactions.Remove(slug);
+                }
+            }
+
+            WriteJsonAtomic(HistoryFilePath, history);
+            return history;
+        }
+    }
+
+    private static DailyTodoDayRecord EnsureDayRecord(DailyTodoHistoryDocument history, string dateKey)
+    {
+        if (!history.Days.TryGetValue(dateKey, out var day))
+        {
+            day = new DailyTodoDayRecord { Date = dateKey, Completions = [] };
+            history.Days[dateKey] = day;
+        }
+        return day;
+    }
+
+    private static Dictionary<string, DailyTodoNeighborProgress> EnsureNeighborMap(
+        DailyTodoDayRecord day,
+        out DailyTodoDayRecord updatedDay)
+    {
+        var map = day.NeighborInteractions is null
+            ? new Dictionary<string, DailyTodoNeighborProgress>(StringComparer.OrdinalIgnoreCase)
+            : new Dictionary<string, DailyTodoNeighborProgress>(day.NeighborInteractions, StringComparer.OrdinalIgnoreCase);
+        updatedDay = day with { NeighborInteractions = map };
+        return map;
+    }
+
     public DailyTodoTemplateDocument LoadDefaultTemplate()
     {
         if (TryReadJson<DailyTodoTemplateDocument>(ExampleTemplateFilePath) is { Items.Count: > 0 } fromExample)
@@ -145,7 +273,7 @@ public sealed class DailyTodoStore
                     Id = "neighbor-talk-gift",
                     Title = "友邻对话送礼",
                     Category = "社交互动",
-                    Notes = "后续可拓展至各友邻今日对话与送礼明细（预留友邻图鉴联动）",
+                    Notes = "联动「友邻图鉴」当前星球已入驻友邻，逐位记录今日对话与送礼进度",
                     ExtensionKind = "NeighborInteraction",
                     Enabled = true
                 },

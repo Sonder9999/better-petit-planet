@@ -11,7 +11,7 @@ using CommunityToolkit.Mvvm.Input;
 
 namespace BetterPetitPlanet.ViewModel.Pages.Beta;
 
-public sealed class NeighborCardItemViewModel
+public sealed partial class NeighborCardItemViewModel : ObservableObject
 {
     public bool IsSettingsCard { get; }
     public bool IsNeighborCard => !IsSettingsCard;
@@ -24,10 +24,16 @@ public sealed class NeighborCardItemViewModel
     public string Planet => Summary?.Planet ?? "点击预览并勾选显示内容";
     public string ArtUrl => Summary?.ArtUrl ?? string.Empty;
 
-    public NeighborCardItemViewModel(GametaNeighborSummary summary)
+    [ObservableProperty]
+    private bool _isSettled;
+
+    public string SettledBadgeText => IsSettled ? "已入驻" : "+ 入驻";
+
+    public NeighborCardItemViewModel(GametaNeighborSummary summary, bool isSettled)
     {
         IsSettingsCard = false;
         Summary = summary;
+        _isSettled = isSettled;
     }
 
     private NeighborCardItemViewModel()
@@ -36,6 +42,11 @@ public sealed class NeighborCardItemViewModel
     }
 
     public static NeighborCardItemViewModel CreateSettingsCard() => new();
+
+    partial void OnIsSettledChanged(bool value)
+    {
+        OnPropertyChanged(nameof(SettledBadgeText));
+    }
 }
 
 public partial class NeighborsPageViewModel : ObservableObject
@@ -45,10 +56,12 @@ public partial class NeighborsPageViewModel : ObservableObject
     private const int CardMaxColumns = 6;
 
     private readonly IGametaRichWikiService _wikiService;
-    private readonly List<GametaNeighborSummary> _allNeighbors = [];
+    private readonly WikiUnlockStore _unlockStore;
+    private readonly List<NeighborCardItemViewModel> _allCards = [];
     private readonly NeighborCardItemViewModel _settingsCard = NeighborCardItemViewModel.CreateSettingsCard();
     private CancellationTokenSource? _searchDebounceCts;
     private bool _initialized;
+    private bool _suppressDetailSettled;
     private int _columnCount = 5;
 
     public int SearchDebounceMs { get; set; } = 180;
@@ -60,6 +73,9 @@ public partial class NeighborsPageViewModel : ObservableObject
 
     [ObservableProperty]
     private string _searchKeyword = string.Empty;
+
+    [ObservableProperty]
+    private string _settledFilter = "All";
 
     [ObservableProperty]
     private bool _isLoading;
@@ -74,6 +90,9 @@ public partial class NeighborsPageViewModel : ObservableObject
     private GametaNeighborDetail? _selectedDetail;
 
     [ObservableProperty]
+    private bool _isSelectedNeighborSettled;
+
+    [ObservableProperty]
     private bool _isConfigPreviewMode;
 
     public bool HasDetail => SelectedDetail is not null;
@@ -81,6 +100,10 @@ public partial class NeighborsPageViewModel : ObservableObject
     public int ActualNeighborCount => FilteredNeighbors.Count(n => !n.IsSettingsCard);
     public bool IsEmpty => !IsLoading && ActualNeighborCount == 0;
     public string CountLabel => $"共 {ActualNeighborCount} 位友邻";
+    public string SettledSummaryLabel => $"已入驻 {_allCards.Count(c => c.IsSettled)}/{_allCards.Count}";
+    public bool IsFilterAll => SettledFilter == "All";
+    public bool IsFilterSettled => SettledFilter == "Settled";
+    public bool IsFilterUnsettled => SettledFilter == "Unsettled";
 
     // 各栏目可见性（预览模式全部展示+勾选框，正常模式严格按用户勾选）
     public bool IsBondSectionVisible => IsConfigPreviewMode || DisplaySettings.ShowNeighborBondLevels;
@@ -96,10 +119,12 @@ public partial class NeighborsPageViewModel : ObservableObject
 
     public NeighborsPageViewModel(
         IGametaRichWikiService wikiService,
-        WikiDisplaySettingsStore displaySettings)
+        WikiDisplaySettingsStore displaySettings,
+        WikiUnlockStore unlockStore)
     {
         _wikiService = wikiService;
         DisplaySettings = displaySettings;
+        _unlockStore = unlockStore;
         DisplaySettings.PropertyChanged += (_, _) => NotifySectionVisibilityChanged();
     }
 
@@ -141,9 +166,20 @@ public partial class NeighborsPageViewModel : ObservableObject
         try
         {
             var catalog = await _wikiService.GetNeighborsAsync(forceRefresh);
-            _allNeighbors.Clear();
-            _allNeighbors.AddRange(catalog.Neighbors);
+            _allCards.Clear();
+            foreach (var n in catalog.Neighbors)
+            {
+                bool settled = _unlockStore.IsNeighborSettled(n.Slug);
+                if (settled)
+                {
+                    _unlockStore.UpdateSettledNeighborProfile(n.Slug, n.Name, n.Nickname, n.ArtUrl);
+                }
+
+                _allCards.Add(new NeighborCardItemViewModel(n, settled));
+            }
+
             SyncSummary = $"{(catalog.FromCache ? "本地缓存" : "已同步")} · {catalog.UpdatedAt.ToLocalTime():HH:mm}";
+            OnPropertyChanged(nameof(SettledSummaryLabel));
             ApplyFilter();
         }
         catch (Exception ex)
@@ -154,6 +190,59 @@ public partial class NeighborsPageViewModel : ObservableObject
         {
             IsLoading = false;
             OnPropertyChanged(nameof(IsEmpty));
+        }
+    }
+
+    [RelayCommand]
+    private void SetSettledFilter(string? mode)
+    {
+        if (string.IsNullOrWhiteSpace(mode)) return;
+        SettledFilter = mode;
+        OnPropertyChanged(nameof(IsFilterAll));
+        OnPropertyChanged(nameof(IsFilterSettled));
+        OnPropertyChanged(nameof(IsFilterUnsettled));
+        ApplyFilter();
+    }
+
+    [RelayCommand]
+    private void ToggleNeighborSettled(NeighborCardItemViewModel? card)
+    {
+        if (card is null || card.IsSettingsCard || string.IsNullOrWhiteSpace(card.Slug)) return;
+
+        bool next = !card.IsSettled;
+        _unlockStore.SetNeighborSettled(card.Slug, next, card.Name, card.Nickname, card.ArtUrl);
+        card.IsSettled = next;
+
+        if (SelectedDetail is not null && string.Equals(SelectedDetail.Slug, card.Slug, StringComparison.OrdinalIgnoreCase))
+        {
+            _suppressDetailSettled = true;
+            IsSelectedNeighborSettled = next;
+            _suppressDetailSettled = false;
+        }
+
+        OnPropertyChanged(nameof(SettledSummaryLabel));
+        if (SettledFilter != "All")
+        {
+            ApplyFilter();
+        }
+    }
+
+    partial void OnIsSelectedNeighborSettledChanged(bool value)
+    {
+        if (_suppressDetailSettled || SelectedDetail is null) return;
+        string slug = SelectedDetail.Slug;
+        _unlockStore.SetNeighborSettled(slug, value, SelectedDetail.Name, SelectedDetail.Nickname, SelectedDetail.ArtUrl);
+
+        var card = _allCards.FirstOrDefault(c => string.Equals(c.Slug, slug, StringComparison.OrdinalIgnoreCase));
+        if (card is not null)
+        {
+            card.IsSettled = value;
+        }
+
+        OnPropertyChanged(nameof(SettledSummaryLabel));
+        if (SettledFilter != "All")
+        {
+            ApplyFilter();
         }
     }
 
@@ -176,8 +265,8 @@ public partial class NeighborsPageViewModel : ObservableObject
     {
         IsConfigPreviewMode = true;
         // 默认以字段最全的“云果”作为实时预览模板
-        string targetSlug = _allNeighbors.FirstOrDefault(n => string.Equals(n.Slug, "yunguo", StringComparison.OrdinalIgnoreCase))?.Slug
-                            ?? _allNeighbors.FirstOrDefault()?.Slug
+        string targetSlug = _allCards.FirstOrDefault(n => string.Equals(n.Slug, "yunguo", StringComparison.OrdinalIgnoreCase))?.Slug
+                            ?? _allCards.FirstOrDefault()?.Slug
                             ?? "yunguo";
         await OpenDetailBySlugAsync(targetSlug);
     }
@@ -190,6 +279,9 @@ public partial class NeighborsPageViewModel : ObservableObject
         if (detail is not null)
         {
             SelectedDetail = detail;
+            _suppressDetailSettled = true;
+            IsSelectedNeighborSettled = _unlockStore.IsNeighborSettled(detail.Slug);
+            _suppressDetailSettled = false;
         }
     }
 
@@ -250,7 +342,17 @@ public partial class NeighborsPageViewModel : ObservableObject
 
     public void ApplyFilter()
     {
-        IEnumerable<GametaNeighborSummary> query = _allNeighbors;
+        IEnumerable<NeighborCardItemViewModel> query = _allCards;
+
+        if (SettledFilter == "Settled")
+        {
+            query = query.Where(n => n.IsSettled);
+        }
+        else if (SettledFilter == "Unsettled")
+        {
+            query = query.Where(n => !n.IsSettled);
+        }
+
         if (!string.IsNullOrWhiteSpace(SearchKeyword))
         {
             string kw = SearchKeyword.Trim();
@@ -262,16 +364,14 @@ public partial class NeighborsPageViewModel : ObservableObject
         }
 
         var nextItems = new List<NeighborCardItemViewModel> { _settingsCard };
-        foreach (var item in query)
-        {
-            nextItems.Add(new NeighborCardItemViewModel(item));
-        }
+        nextItems.AddRange(query);
 
         FilteredNeighbors.ReplaceRange(nextItems);
         RebuildRows();
 
         OnPropertyChanged(nameof(ActualNeighborCount));
         OnPropertyChanged(nameof(CountLabel));
+        OnPropertyChanged(nameof(SettledSummaryLabel));
         OnPropertyChanged(nameof(IsEmpty));
     }
 

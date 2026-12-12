@@ -14,6 +14,76 @@
     <Page.Resources>
         <conv:StringNotEmptyToVisibilityConverter x:Key="StrVis" />
 
+        <Style x:Key="SettledFilterPillStyle" TargetType="Button">
+            <Setter Property="Height" Value="28" />
+            <Setter Property="Padding" Value="10,0" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="FontSize" Value="11.5" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="Foreground" Value="{DynamicResource PetitTextSecondaryBrush}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd"
+                                Padding="{TemplateBinding Padding}"
+                                Background="{TemplateBinding Background}"
+                                CornerRadius="12">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource PetitSubtleBrush}" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="NeighborSettledBadgeButtonStyle" TargetType="Button">
+            <Setter Property="Height" Value="24" />
+            <Setter Property="Padding" Value="8,0" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="FontSize" Value="11" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Background" Value="#B0231F1C" />
+            <Setter Property="BorderBrush" Value="#66FAF7EC" />
+            <Setter Property="Foreground" Value="#E8E1D5" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="BadgeBd"
+                                Padding="{TemplateBinding Padding}"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="1"
+                                CornerRadius="12">
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Center">
+                                <ui:SymbolIcon x:Name="CheckIcon"
+                                               Margin="0,0,3,0"
+                                               FontSize="11"
+                                               Symbol="Checkmark12"
+                                               Visibility="Collapsed" />
+                                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                            </StackPanel>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="BadgeBd" Property="BorderBrush" Value="{DynamicResource PetitAccentYellowBrush}" />
+                            </Trigger>
+                            <DataTrigger Binding="{Binding IsSettled}" Value="True">
+                                <Setter TargetName="BadgeBd" Property="Background" Value="{DynamicResource PetitAccentGreenBrush}" />
+                                <Setter TargetName="BadgeBd" Property="BorderBrush" Value="{DynamicResource PetitAccentGreenBrush}" />
+                                <Setter Property="Foreground" Value="#1E261B" />
+                                <Setter TargetName="CheckIcon" Property="Visibility" Value="Visible" />
+                            </DataTrigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
         <Style x:Key="NeighborCardButtonStyle" TargetType="Button">
             <Setter Property="HorizontalAlignment" Value="Stretch" />
             <Setter Property="VerticalAlignment" Value="Stretch" />
@@ -68,6 +138,63 @@
                     CornerRadius="16">
                 <DockPanel>
                     <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                        <!-- 入驻状态三态筛选 -->
+                        <Border Margin="0,0,10,0"
+                                Padding="3"
+                                Background="{DynamicResource PetitSubtleBrush}"
+                                CornerRadius="14">
+                            <StackPanel Orientation="Horizontal">
+                                <Button Content="全部"
+                                        Command="{Binding SetSettledFilterCommand}"
+                                        CommandParameter="All">
+                                    <Button.Style>
+                                        <Style TargetType="Button" BasedOn="{StaticResource SettledFilterPillStyle}">
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding IsFilterAll}" Value="True">
+                                                    <Setter Property="Background" Value="{DynamicResource PetitAccentYellowBrush}" />
+                                                    <Setter Property="Foreground" Value="{DynamicResource PetitAccentYellowTextBrush}" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </Button.Style>
+                                </Button>
+                                <Button Content="已入驻"
+                                        Command="{Binding SetSettledFilterCommand}"
+                                        CommandParameter="Settled">
+                                    <Button.Style>
+                                        <Style TargetType="Button" BasedOn="{StaticResource SettledFilterPillStyle}">
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding IsFilterSettled}" Value="True">
+                                                    <Setter Property="Background" Value="{DynamicResource PetitAccentGreenBrush}" />
+                                                    <Setter Property="Foreground" Value="#1E261B" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </Button.Style>
+                                </Button>
+                                <Button Content="未入驻"
+                                        Command="{Binding SetSettledFilterCommand}"
+                                        CommandParameter="Unsettled">
+                                    <Button.Style>
+                                        <Style TargetType="Button" BasedOn="{StaticResource SettledFilterPillStyle}">
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding IsFilterUnsettled}" Value="True">
+                                                    <Setter Property="Background" Value="{DynamicResource PetitDarkPillBrush}" />
+                                                    <Setter Property="Foreground" Value="{DynamicResource PetitDarkPillTextBrush}" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </Button.Style>
+                                </Button>
+                            </StackPanel>
+                        </Border>
+
+                        <TextBlock Margin="0,0,10,0"
+                                   VerticalAlignment="Center"
+                                   FontSize="12"
+                                   FontWeight="SemiBold"
+                                   Foreground="{DynamicResource PetitAccentGreenBrush}"
+                                   Text="{Binding SettledSummaryLabel}" />
                         <TextBlock Margin="0,0,10,0"
                                    VerticalAlignment="Center"
                                    FontSize="12"
@@ -88,7 +215,7 @@
                                    Style="{StaticResource PetitSecondaryPillButtonStyle}" />
                     </StackPanel>
 
-                    <ui:TextBox MaxWidth="320"
+                    <ui:TextBox MaxWidth="300"
                                 HorizontalAlignment="Left"
                                 PlaceholderText="搜索友邻名称、昵称、星球或生日..."
                                 Text="{Binding SearchKeyword, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
@@ -132,106 +259,119 @@
                             </ItemsControl.ItemsPanel>
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate>
-                                    <Button Height="268"
-                                            Margin="0,0,12,0"
-                                            Style="{StaticResource NeighborCardButtonStyle}"
-                                            Command="{Binding DataContext.OpenDetailCommand, RelativeSource={RelativeSource AncestorType=Page}}"
-                                            CommandParameter="{Binding}">
-                                <Grid>
-                                    <!-- A. 置顶第 1 张：友邻卡片展示设置 -->
-                                    <Grid Visibility="{Binding IsSettingsCard, Converter={StaticResource BooleanToVisibilityConverter}}">
-                                        <Border HorizontalAlignment="Left"
-                                                VerticalAlignment="Top"
-                                                Margin="10,10,0,0"
-                                                Padding="9,3.5"
-                                                Background="#F4C85D"
-                                                CornerRadius="12">
-                                            <TextBlock FontSize="11" FontWeight="Bold" Foreground="#3B332D" Text="自定义" />
-                                        </Border>
+                                    <Grid Height="268" Margin="0,0,12,0">
+                                        <Button Style="{StaticResource NeighborCardButtonStyle}"
+                                                Command="{Binding DataContext.OpenDetailCommand, RelativeSource={RelativeSource AncestorType=Page}}"
+                                                CommandParameter="{Binding}">
+                                            <Grid>
+                                                <!-- A. 置顶第 1 张：友邻卡片展示设置 -->
+                                                <Grid Visibility="{Binding IsSettingsCard, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                                    <Border HorizontalAlignment="Left"
+                                                            VerticalAlignment="Top"
+                                                            Margin="10,10,0,0"
+                                                            Padding="9,3.5"
+                                                            Background="#F4C85D"
+                                                            CornerRadius="12">
+                                                        <TextBlock FontSize="11" FontWeight="Bold" Foreground="#3B332D" Text="自定义" />
+                                                    </Border>
 
-                                        <Border Width="76"
-                                                Height="76"
-                                                Margin="0,0,0,42"
-                                                VerticalAlignment="Center"
-                                                HorizontalAlignment="Center"
-                                                Background="#261F17"
-                                                BorderBrush="{DynamicResource PetitAccentCaramelBrush}"
-                                                BorderThickness="1.2"
-                                                CornerRadius="38">
-                                            <ui:SymbolIcon FontSize="36"
-                                                           Foreground="{DynamicResource PetitAccentYellowBrush}"
-                                                           Symbol="Settings24" />
-                                        </Border>
+                                                    <Border Width="76"
+                                                            Height="76"
+                                                            Margin="0,0,0,42"
+                                                            VerticalAlignment="Center"
+                                                            HorizontalAlignment="Center"
+                                                            Background="#261F17"
+                                                            BorderBrush="{DynamicResource PetitAccentCaramelBrush}"
+                                                            BorderThickness="1.2"
+                                                            CornerRadius="38">
+                                                        <ui:SymbolIcon FontSize="36"
+                                                                       Foreground="{DynamicResource PetitAccentYellowBrush}"
+                                                                       Symbol="Settings24" />
+                                                    </Border>
 
-                                        <StackPanel VerticalAlignment="Bottom" Margin="12,0,12,14">
-                                            <TextBlock FontSize="16.5"
-                                                       FontWeight="Bold"
-                                                       Foreground="#FAF7EC"
-                                                       Text="友邻展示设置" />
-                                            <TextBlock Margin="0,2,0,0"
-                                                       FontSize="11.5"
-                                                       FontWeight="SemiBold"
-                                                       Foreground="#F4C85D"
-                                                       Text="“勾选显示栏目”" />
-                                            <TextBlock Margin="0,4,0,0"
-                                                       FontSize="10.5"
-                                                       Foreground="#D5CEC2"
-                                                       Text="● 点击预览并配置详情页"
-                                                       TextTrimming="CharacterEllipsis" />
-                                        </StackPanel>
+                                                    <StackPanel VerticalAlignment="Bottom" Margin="12,0,12,14">
+                                                        <TextBlock FontSize="16.5"
+                                                                   FontWeight="Bold"
+                                                                   Foreground="#FAF7EC"
+                                                                   Text="友邻展示设置" />
+                                                        <TextBlock Margin="0,2,0,0"
+                                                                   FontSize="11.5"
+                                                                   FontWeight="SemiBold"
+                                                                   Foreground="#F4C85D"
+                                                                   Text="“勾选显示栏目”" />
+                                                        <TextBlock Margin="0,4,0,0"
+                                                                   FontSize="10.5"
+                                                                   Foreground="#D5CEC2"
+                                                                   Text="● 点击预览并配置详情页"
+                                                                   TextTrimming="CharacterEllipsis" />
+                                                    </StackPanel>
+                                                </Grid>
+
+                                                <!-- B. 正常友邻立绘卡片 -->
+                                                <Grid Visibility="{Binding IsNeighborCard, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                                    <Image Margin="4,18,4,36"
+                                                           Stretch="Uniform"
+                                                           RenderOptions.BitmapScalingMode="HighQuality"
+                                                           conv:RemoteImageHelper.SourceUrl="{Binding ArtUrl}" />
+
+                                                    <Border VerticalAlignment="Bottom" Height="106" CornerRadius="0,0,17,17">
+                                                        <Border.Background>
+                                                            <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                                                                <GradientStop Color="#00231F1C" Offset="0" />
+                                                                <GradientStop Color="#CC26221D" Offset="0.55" />
+                                                                <GradientStop Color="#F2231F1C" Offset="1" />
+                                                            </LinearGradientBrush>
+                                                        </Border.Background>
+                                                    </Border>
+
+                                                    <Border HorizontalAlignment="Left"
+                                                            VerticalAlignment="Top"
+                                                            Margin="10,10,0,0"
+                                                            Padding="9,3.5"
+                                                            Background="#F4C85D"
+                                                            CornerRadius="12"
+                                                            Visibility="{Binding Birthday, Converter={StaticResource StrVis}}">
+                                                        <TextBlock FontSize="11"
+                                                                   FontWeight="Bold"
+                                                                   Foreground="#3B332D"
+                                                                   Text="{Binding Birthday}" />
+                                                    </Border>
+
+                                                    <StackPanel VerticalAlignment="Bottom" Margin="12,0,76,12">
+                                                        <TextBlock FontSize="17"
+                                                                   FontWeight="Bold"
+                                                                   Foreground="#FAF7EC"
+                                                                   Text="{Binding Name}"
+                                                                   TextTrimming="CharacterEllipsis" />
+                                                        <TextBlock Margin="0,1,0,0"
+                                                                   FontSize="11.5"
+                                                                   FontWeight="SemiBold"
+                                                                   Foreground="#F4C85D"
+                                                                   Text="{Binding Nickname}"
+                                                                   TextTrimming="CharacterEllipsis"
+                                                                   Visibility="{Binding Nickname, Converter={StaticResource StrVis}}" />
+                                                        <TextBlock Margin="0,3,0,0"
+                                                                   FontSize="11"
+                                                                   Foreground="#D5CEC2"
+                                                                   Text="{Binding Planet, StringFormat='● {0}'}"
+                                                                   TextTrimming="CharacterEllipsis"
+                                                                   Visibility="{Binding Planet, Converter={StaticResource StrVis}}" />
+                                                    </StackPanel>
+                                                </Grid>
+                                            </Grid>
+                                        </Button>
+
+                                        <!-- 独立交互层：右下角“已入驻”快捷切换徽章，不触发卡片详情打开 -->
+                                        <Button HorizontalAlignment="Right"
+                                                VerticalAlignment="Bottom"
+                                                Margin="0,0,10,10"
+                                                Style="{StaticResource NeighborSettledBadgeButtonStyle}"
+                                                Content="{Binding SettledBadgeText}"
+                                                Command="{Binding DataContext.ToggleNeighborSettledCommand, RelativeSource={RelativeSource AncestorType=Page}}"
+                                                CommandParameter="{Binding}"
+                                                ToolTip="标记为当前星球已入驻友邻（联动每日待办）"
+                                                Visibility="{Binding IsNeighborCard, Converter={StaticResource BooleanToVisibilityConverter}}" />
                                     </Grid>
-
-                                    <!-- B. 正常友邻立绘卡片 -->
-                                    <Grid Visibility="{Binding IsNeighborCard, Converter={StaticResource BooleanToVisibilityConverter}}">
-                                        <Image Margin="4,18,4,36"
-                                               Stretch="Uniform"
-                                               RenderOptions.BitmapScalingMode="HighQuality"
-                                               conv:RemoteImageHelper.SourceUrl="{Binding ArtUrl}" />
-
-                                        <Border VerticalAlignment="Bottom" Height="106" CornerRadius="0,0,17,17">
-                                            <Border.Background>
-                                                <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
-                                                    <GradientStop Color="#00231F1C" Offset="0" />
-                                                    <GradientStop Color="#CC26221D" Offset="0.55" />
-                                                    <GradientStop Color="#F2231F1C" Offset="1" />
-                                                </LinearGradientBrush>
-                                            </Border.Background>
-                                        </Border>
-
-                                        <Border HorizontalAlignment="Left"
-                                                VerticalAlignment="Top"
-                                                Margin="10,10,0,0"
-                                                Padding="9,3.5"
-                                                Background="#F4C85D"
-                                                CornerRadius="12"
-                                                Visibility="{Binding Birthday, Converter={StaticResource StrVis}}">
-                                            <TextBlock FontSize="11"
-                                                       FontWeight="Bold"
-                                                       Foreground="#3B332D"
-                                                       Text="{Binding Birthday}" />
-                                        </Border>
-
-                                        <StackPanel VerticalAlignment="Bottom" Margin="12,0,12,12">
-                                            <TextBlock FontSize="17"
-                                                       FontWeight="Bold"
-                                                       Foreground="#FAF7EC"
-                                                       Text="{Binding Name}" />
-                                            <TextBlock Margin="0,1,0,0"
-                                                       FontSize="11.5"
-                                                       FontWeight="SemiBold"
-                                                       Foreground="#F4C85D"
-                                                       Text="{Binding Nickname}"
-                                                       Visibility="{Binding Nickname, Converter={StaticResource StrVis}}" />
-                                            <TextBlock Margin="0,3,0,0"
-                                                       FontSize="11"
-                                                       Foreground="#D5CEC2"
-                                                       Text="{Binding Planet, StringFormat='● {0}'}"
-                                                       TextTrimming="CharacterEllipsis"
-                                                       Visibility="{Binding Planet, Converter={StaticResource StrVis}}" />
-                                        </StackPanel>
-                                    </Grid>
-                                </Grid>
-                                    </Button>
                                 </DataTemplate>
                             </ItemsControl.ItemTemplate>
                         </ItemsControl>
@@ -250,6 +390,23 @@
                                Command="{Binding CloseDetailCommand}"
                                Content="← 返回友邻列表"
                                Style="{StaticResource PetitSecondaryPillButtonStyle}" />
+
+                    <Border DockPanel.Dock="Right"
+                            Padding="12,5"
+                            Background="{DynamicResource PetitCardBrush}"
+                            BorderBrush="{DynamicResource PetitBorderBrush}"
+                            BorderThickness="1"
+                            CornerRadius="14"
+                            Visibility="{Binding IsConfigPreviewMode, Converter={StaticResource BooleanToVisibilityRevertConverter}}">
+                        <CheckBox VerticalAlignment="Center"
+                                  Content="当前星球已入驻"
+                                  FontSize="12.5"
+                                  FontWeight="SemiBold"
+                                  Foreground="{DynamicResource PetitTextPrimaryBrush}"
+                                  ToolTip="标记后将自动联动「每日待办」中的友邻对话与送礼清单"
+                                  IsChecked="{Binding IsSelectedNeighborSettled, Mode=TwoWay}" />
+                    </Border>
+
                     <TextBlock Margin="12,0,0,0"
                                VerticalAlignment="Center"
                                Style="{StaticResource PetitMutedLabelStyle}"
