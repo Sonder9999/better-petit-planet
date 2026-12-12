@@ -10,6 +10,21 @@ namespace BetterPetitPlanet.GameTask.BlueprintGuide;
 /// </summary>
 public static class BlueprintDiffEngine
 {
+    public const int DefaultMaxElevationLayer = 4;
+
+    public static int DetectMaxElevationLayer(
+        BlueprintGrid? liveGrid,
+        BlueprintGrid? targetBlueprint,
+        int defaultWhenEmpty = DefaultMaxElevationLayer)
+    {
+        if (liveGrid is null && targetBlueprint is null)
+            return Math.Max(1, defaultWhenEmpty);
+
+        int maxLive = liveGrid?.GetMaxElevationLayer() ?? 0;
+        int maxTarget = targetBlueprint?.GetMaxElevationLayer() ?? 0;
+        return Math.Max(1, Math.Max(maxLive, maxTarget));
+    }
+
     public static BlueprintDiffResult ComputeDiff(BlueprintGrid target, BlueprintGrid? live)
     {
         int w = target.Width;
@@ -52,20 +67,20 @@ public static class BlueprintDiffEngine
                     else
                     {
                         kind = DiffCellKind.WaterElevationMismatch;
-                        delta = (sbyte)Math.Clamp(t.Elevation - l.Elevation, -9, 9);
+                        delta = (sbyte)Math.Clamp(t.Elevation - l.Elevation, -127, 127);
                         waterMismatch++;
                     }
                 }
                 else if (t.IsWater && !l.IsWater)
                 {
                     kind = DiffCellKind.MissingWater;
-                    delta = (sbyte)t.Elevation;
+                    delta = (sbyte)Math.Clamp((int)t.Elevation, 0, 127);
                     missingWater++;
                 }
                 else if (!t.IsWater && l.IsWater)
                 {
                     kind = DiffCellKind.ExtraWater;
-                    delta = (sbyte)(-l.Elevation);
+                    delta = (sbyte)Math.Clamp(-(int)l.Elevation, -127, 0);
                     extraWater++;
                 }
                 else
@@ -80,13 +95,13 @@ public static class BlueprintDiffEngine
                     else if (te > le)
                     {
                         kind = DiffCellKind.TooLow;
-                        delta = (sbyte)Math.Clamp(te - le, 1, 9);
+                        delta = (sbyte)Math.Clamp(te - le, 1, 127);
                         tooLow++;
                     }
                     else
                     {
                         kind = DiffCellKind.TooHigh;
-                        delta = (sbyte)Math.Clamp(te - le, -9, -1);
+                        delta = (sbyte)Math.Clamp(te - le, -127, -1);
                         tooHigh++;
                     }
                 }
@@ -168,11 +183,12 @@ public static class BlueprintDiffEngine
     }
 
     /// <summary>
-    /// Auto-partitions target blueprint non-ground features (Water, L2..L5 plateaus/cliffs)
+    /// Auto-partitions target blueprint non-ground features (Water, 1..N elevation plateaus/cliffs)
     /// into 4-connected zone checklists with progress bars and compass labels relative to Plaza.
     /// </summary>
     private static IReadOnlyList<BlueprintZoneItem> PartitionZones(BlueprintGrid target, DiffCell[,] cells)
     {
+        const int WaterBucket = -1;
         int w = target.Width;
         int h = target.Height;
         var visited = new bool[h, w];
@@ -180,8 +196,8 @@ public static class BlueprintDiffEngine
 
         static int GetBucket(BlueprintCell c)
         {
-            if (c.IsWater) return 100;
-            if (c.IsMountain) return Math.Clamp((int)c.Elevation, 1, 4);
+            if (c.IsWater) return WaterBucket;
+            if (c.IsMountain) return c.Elevation;
             return 0;
         }
 
@@ -227,14 +243,9 @@ public static class BlueprintDiffEngine
                     }
                 }
 
-                var (filter, tag) = bucket switch
-                {
-                    100 => (BlueprintLayerFilter.Water, "水体"),
-                    1 => (BlueprintLayerFilter.Layer1, "1层"),
-                    2 => (BlueprintLayerFilter.Layer2, "2层"),
-                    3 => (BlueprintLayerFilter.Layer3, "3层"),
-                    _ => (BlueprintLayerFilter.Layer4, "4层"),
-                };
+                var (filter, tag) = bucket == WaterBucket
+                    ? (BlueprintLayerFilter.Water, "水体")
+                    : (BlueprintLayerFilter.Layer(bucket), $"{bucket}层");
 
                 rawZones.Add((bucket, filter, tag, minX, minY, maxX, maxY, total, done, coords));
             }
@@ -273,7 +284,7 @@ public static class BlueprintDiffEngine
             double cxMean = (z.MinX + z.MaxX + 1) * 0.5;
             double cyMean = (z.MinY + z.MaxY + 1) * 0.5;
             string compass = FormatCompassRegion(cxMean - refX, cyMean - refY);
-            string kindNoun = z.Bucket == 100
+            string kindNoun = z.Bucket == WaterBucket
                 ? (z.Total >= 25 ? "湖泊" : "水域")
                 : (z.Total >= 40 ? "高台" : "崖块");
             string name = $"{compass}{z.Tag}{kindNoun} #{zoneId}";
@@ -297,22 +308,15 @@ public static class BlueprintDiffEngine
 
     public static bool MatchesLayerFilter(DiffCell cell, BlueprintLayerFilter filter)
     {
-        if (filter == BlueprintLayerFilter.DeltaOverview)
+        if (filter.IsOverview)
             return true;
 
-        return filter switch
-        {
-            BlueprintLayerFilter.Water => cell.Target.IsWater || cell.Live.IsWater,
-            BlueprintLayerFilter.Layer1 => (!cell.Target.IsWater && cell.Target.EffectiveLandElevation == 1)
-                || (!cell.Live.IsWater && cell.Live.EffectiveLandElevation == 1),
-            BlueprintLayerFilter.Layer2 => (!cell.Target.IsWater && cell.Target.EffectiveLandElevation == 2)
-                || (!cell.Live.IsWater && cell.Live.EffectiveLandElevation == 2),
-            BlueprintLayerFilter.Layer3 => (!cell.Target.IsWater && cell.Target.EffectiveLandElevation == 3)
-                || (!cell.Live.IsWater && cell.Live.EffectiveLandElevation == 3),
-            BlueprintLayerFilter.Layer4 => (!cell.Target.IsWater && cell.Target.EffectiveLandElevation >= 4)
-                || (!cell.Live.IsWater && cell.Live.EffectiveLandElevation >= 4),
-            _ => true,
-        };
+        if (filter.IsWater)
+            return cell.Target.IsWater || cell.Live.IsWater;
+
+        int layer = filter.LayerNumber;
+        return (!cell.Target.IsWater && cell.Target.EffectiveLandElevation == layer)
+            || (!cell.Live.IsWater && cell.Live.EffectiveLandElevation == layer);
     }
 
     private static string FormatCompassRegion(double dx, double dy)

@@ -11,14 +11,42 @@ public enum BlueprintViewMode
     BlueprintOnly = 2,
 }
 
-public enum BlueprintLayerFilter
+public enum BlueprintLayerFilterKind
 {
     DeltaOverview = 0,
-    Layer1 = 1,
-    Layer2 = 2,
-    Layer3 = 3,
-    Layer4 = 4,
-    Water = 5,
+    Elevation = 1,
+    Water = 2,
+}
+
+public readonly record struct BlueprintLayerFilter(BlueprintLayerFilterKind Kind, int LayerNumber = 0)
+{
+    public static BlueprintLayerFilter DeltaOverview => new(BlueprintLayerFilterKind.DeltaOverview, 0);
+    public static BlueprintLayerFilter Water => new(BlueprintLayerFilterKind.Water, 0);
+    public static BlueprintLayerFilter Layer(int layerNumber) =>
+        new(BlueprintLayerFilterKind.Elevation, Math.Max(1, layerNumber));
+
+    public static BlueprintLayerFilter Layer1 => Layer(1);
+    public static BlueprintLayerFilter Layer2 => Layer(2);
+    public static BlueprintLayerFilter Layer3 => Layer(3);
+    public static BlueprintLayerFilter Layer4 => Layer(4);
+
+    public bool IsOverview => Kind == BlueprintLayerFilterKind.DeltaOverview;
+    public bool IsElevation => Kind == BlueprintLayerFilterKind.Elevation && LayerNumber >= 1;
+    public bool IsWater => Kind == BlueprintLayerFilterKind.Water;
+
+    public string Label => Kind switch
+    {
+        BlueprintLayerFilterKind.Elevation => $"{LayerNumber}层",
+        BlueprintLayerFilterKind.Water => "水体",
+        _ => "总览差值",
+    };
+
+    public string ShortTag => Kind switch
+    {
+        BlueprintLayerFilterKind.Elevation => $"{LayerNumber}层",
+        BlueprintLayerFilterKind.Water => "水体",
+        _ => "总览",
+    };
 }
 
 public enum DiffCellKind : byte
@@ -36,7 +64,7 @@ public enum DiffCellKind : byte
 /// <summary>
 /// Single grid cell in PetitMaker terrain space.
 /// TerrainType: 0 = flat ground ('_'), 1 = mountain/raised ('t1:e'), 2 = water ('t2:e').
-/// Elevation: 0..4 (0.6m steps in Petit Planet; t1:1 = L2/0.6m, t1:2 = L3/1.2m, t1:3 = L4/1.8m, t1:4 = L5/2.4m).
+/// Elevation: 0..N (0.6m steps in Petit Planet; t1:1 = 1层/0.6m, t1:2 = 2层/1.2m, ..., t1:N = N层).
 /// </summary>
 public readonly record struct BlueprintCell(byte TerrainType, byte Elevation, bool IsBuildable = true)
 {
@@ -69,7 +97,27 @@ public sealed record BlueprintGrid(
     BlueprintCell[,] Cells,
     GridRect? PlazaRect,
     int ObjectCount = 0,
-    string? SourcePath = null);
+    string? SourcePath = null)
+{
+    public int GetMaxElevationLayer()
+    {
+        int max = 0;
+        for (int y = 0; y < Height; y++)
+        {
+            for (int x = 0; x < Width; x++)
+            {
+                if (PlazaRect is { } pr && pr.Contains(x, y))
+                    continue;
+                var cell = Cells[y, x];
+                if (!cell.IsBuildable)
+                    continue;
+                if (cell.IsMountain && cell.Elevation > max)
+                    max = cell.Elevation;
+            }
+        }
+        return max;
+    }
+}
 
 public readonly record struct DiffCell(
     DiffCellKind Kind,
@@ -107,6 +155,42 @@ public sealed record BlueprintZoneItem(
     public string ProgressText => $"{DoneCells}/{TotalCells}";
     public string SizeText => $"{Width}x{Height}";
     public string BoundsText => $"({MinX},{MinY}) {Width}x{Height}";
+
+    public string LayerBadgeBackground => LayerFilter.Kind switch
+    {
+        BlueprintLayerFilterKind.Water => "#2418C6DA",
+        BlueprintLayerFilterKind.Elevation => LayerFilter.LayerNumber switch
+        {
+            1 => "#2422C55E",
+            2 => "#24F59E0B",
+            3 => "#24F97316",
+            4 => "#24A855F7",
+            5 => "#24EC4899",
+            6 => "#248B5CF6",
+            7 => "#246366F1",
+            8 => "#2438BDF8",
+            _ => "#2494A3B8",
+        },
+        _ => "#243B82F6",
+    };
+
+    public string LayerBadgeForeground => LayerFilter.Kind switch
+    {
+        BlueprintLayerFilterKind.Water => "#22D3EE",
+        BlueprintLayerFilterKind.Elevation => LayerFilter.LayerNumber switch
+        {
+            1 => "#4ADE80",
+            2 => "#FBBF24",
+            3 => "#FB923C",
+            4 => "#C084FC",
+            5 => "#F472B6",
+            6 => "#A78BFA",
+            7 => "#818CF8",
+            8 => "#7DD3FC",
+            _ => "#CBD5E1",
+        },
+        _ => "#60A5FA",
+    };
 }
 
 public sealed record SavePulseDelta(

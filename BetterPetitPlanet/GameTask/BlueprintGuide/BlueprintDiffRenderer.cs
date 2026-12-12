@@ -100,10 +100,19 @@ public static class BlueprintDiffRenderer
 
     // Topographic palette for LiveCache & BlueprintOnly views (BGRA byte order)
     private static readonly (byte B, byte G, byte R, byte A) ColTopoGround0 = (72, 102, 74, 255);    // 0层 flat grass
-    private static readonly (byte B, byte G, byte R, byte A) ColTopoLand1 = (84, 146, 104, 255);     // 1层 meadow green
-    private static readonly (byte B, byte G, byte R, byte A) ColTopoLand2 = (92, 174, 178, 255);     // 2层 warm olive-gold
-    private static readonly (byte B, byte G, byte R, byte A) ColTopoLand3 = (84, 144, 214, 255);     // 3层 amber-ochre
-    private static readonly (byte B, byte G, byte R, byte A) ColTopoLand4 = (104, 106, 214, 255);    // 4层 terracotta
+    private static readonly (byte B, byte G, byte R, byte A)[] TopoLandPalette =
+    [
+        (84, 146, 104, 255),   // 1层 meadow green      #689254
+        (92, 174, 178, 255),   // 2层 warm olive-gold   #B2AE5C
+        (84, 144, 214, 255),   // 3层 amber-ochre       #D69054
+        (104, 106, 214, 255),  // 4层 terracotta        #D66A68
+        (146, 98, 196, 255),   // 5层 muted rose-plum   #C46292
+        (188, 114, 168, 255),  // 6层 alpine lavender   #A872BC
+        (210, 146, 142, 255),  // 7层 slate periwinkle  #8E92D2
+        (214, 184, 152, 255),  // 8层 glacial sky-blue  #98B8D6
+        (218, 210, 190, 255),  // 9层 high-altitude frost #BED2DA
+        (236, 232, 224, 255),  // 10层 snowcap          #E0E8EC
+    ];
     private static readonly (byte B, byte G, byte R, byte A) ColTopoWater0 = (196, 134, 44, 255);    // 0层 water cerulean
     private static readonly (byte B, byte G, byte R, byte A) ColTopoWaterHigh = (232, 186, 66, 255); // 1层+ water sky cyan
     private static readonly (byte B, byte G, byte R, byte A) ColTopoWaterfall = (248, 232, 148, 255);// waterfall spout
@@ -113,7 +122,55 @@ public static class BlueprintDiffRenderer
     private static readonly (byte B, byte G, byte R, byte A) ColWaterBoxBorder = (248, 234, 96, 255);// bright cyan-yellow
 
     /// <summary>
-    /// Renders pure local cache terrain (0..4 elevation tiers, water bodies, waterfall spouts,
+    /// Returns a distinct, graduated topographic color (BGRA) for any land elevation tier (0..N).
+    /// Layers 1..10 use a curated hypsometric ramp; layers > 10 generate distinct pastel-alpine tints.
+    /// </summary>
+    public static (byte B, byte G, byte R, byte A) GetLandElevationColor(int elevation)
+    {
+        if (elevation <= 0)
+            return ColTopoGround0;
+
+        int idx = elevation - 1;
+        if (idx < TopoLandPalette.Length)
+            return TopoLandPalette[idx];
+
+        // Smooth procedural distinct colors for extreme elevations (> 10)
+        int extra = idx - TopoLandPalette.Length;
+        double hueDeg = (210.0 + extra * 47.0) % 360.0;
+        double sat = 0.34;
+        double lum = Math.Min(0.92, 0.76 + (extra % 4) * 0.04);
+        return HslToBgra(hueDeg, sat, lum);
+    }
+
+    public static string GetLandElevationHex(int elevation)
+    {
+        var (b, g, r, _) = GetLandElevationColor(elevation);
+        return $"#{r:X2}{g:X2}{b:X2}";
+    }
+
+    private static (byte B, byte G, byte R, byte A) HslToBgra(double hDeg, double s, double l)
+    {
+        double c = (1.0 - Math.Abs(2.0 * l - 1.0)) * s;
+        double hPrime = (hDeg % 360.0) / 60.0;
+        double x = c * (1.0 - Math.Abs(hPrime % 2.0 - 1.0));
+        (double r1, double g1, double b1) = hPrime switch
+        {
+            < 1.0 => (c, x, 0.0),
+            < 2.0 => (x, c, 0.0),
+            < 3.0 => (0.0, c, x),
+            < 4.0 => (0.0, x, c),
+            < 5.0 => (x, 0.0, c),
+            _ => (c, 0.0, x),
+        };
+        double m = l - c * 0.5;
+        byte r = (byte)Math.Clamp((int)Math.Round((r1 + m) * 255.0), 0, 255);
+        byte g = (byte)Math.Clamp((int)Math.Round((g1 + m) * 255.0), 0, 255);
+        byte b = (byte)Math.Clamp((int)Math.Round((b1 + m) * 255.0), 0, 255);
+        return (b, g, r, 255);
+    }
+
+    /// <summary>
+    /// Renders pure local cache terrain (dynamic 0..N elevation tiers, water bodies, waterfall spouts,
     /// farmland, cliffs, physical colliders, Plaza anchor, and optional highlighted water-body box).
     /// </summary>
     public static WriteableBitmap RenderLiveCacheBitmap(
@@ -245,16 +302,9 @@ public static class BlueprintDiffRenderer
     private static bool MatchesBlueprintCellFilter(BlueprintCell cell, BlueprintLayerFilter filter)
     {
         if (!cell.IsBuildable) return false;
-        return filter switch
-        {
-            BlueprintLayerFilter.DeltaOverview => true,
-            BlueprintLayerFilter.Water => cell.IsWater,
-            BlueprintLayerFilter.Layer1 => cell.IsMountain && cell.Elevation == 1,
-            BlueprintLayerFilter.Layer2 => cell.IsMountain && cell.Elevation == 2,
-            BlueprintLayerFilter.Layer3 => cell.IsMountain && cell.Elevation == 3,
-            BlueprintLayerFilter.Layer4 => cell.IsMountain && cell.Elevation >= 4,
-            _ => true,
-        };
+        if (filter.IsOverview) return true;
+        if (filter.IsWater) return cell.IsWater;
+        return cell.IsMountain && cell.Elevation == filter.LayerNumber;
     }
 
     private static (byte B, byte G, byte R, byte A) ResolveTopoColor(
@@ -278,13 +328,7 @@ public static class BlueprintDiffRenderer
         }
         else if (cell.IsMountain)
         {
-            baseCol = cell.Elevation switch
-            {
-                1 => ColTopoLand1,
-                2 => ColTopoLand2,
-                3 => ColTopoLand3,
-                _ => ColTopoLand4,
-            };
+            baseCol = GetLandElevationColor(cell.Elevation);
         }
         else if (isFarmland)
         {
