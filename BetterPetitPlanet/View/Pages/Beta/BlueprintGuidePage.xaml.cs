@@ -30,9 +30,12 @@ public partial class BlueprintGuidePage : Page
         InitializeComponent();
 
         ViewModel.FocusZoneRequested += OnFocusZoneRequested;
+        ViewModel.FocusRectRequested += OnFocusRectRequested;
         ViewModel.ResetViewRequested += (_, _) => ResetTransform();
         ViewModel.MiniOverlayToggleRequested += OnMiniOverlayToggleRequested;
         ViewModel.NavigateHomeRequested += (_, _) => mainWindowViewModel.NavigateByKeyCommand.Execute("Home");
+        ViewModel.HighlightOverlayChanged += (_, _) => UpdateWaterBodyHighlightBox();
+        DiffViewport.SizeChanged += (_, _) => UpdateWaterBodyHighlightBox();
     }
 
     private void ZoneListBox_PreviewMouseLeftButtonUp(object sender, MouseButtonEventArgs e)
@@ -48,6 +51,23 @@ public partial class BlueprintGuidePage : Page
             if (current is ListBoxItem { DataContext: BlueprintZoneItem zone })
             {
                 ViewModel.FocusZoneCommand.Execute(zone);
+            }
+        }
+    }
+
+    private void WaterBodyListBox_PreviewMouseLeftButtonUp(object sender, MouseButtonEventArgs e)
+    {
+        if (e.OriginalSource is DependencyObject source)
+        {
+            DependencyObject? current = source;
+            while (current is not null && current is not ListBoxItem)
+            {
+                current = VisualTreeHelper.GetParent(current);
+            }
+
+            if (current is ListBoxItem { DataContext: WaterBodyOverlayItem wb })
+            {
+                ViewModel.FocusWaterBodyCommand.Execute(wb);
             }
         }
     }
@@ -82,26 +102,33 @@ public partial class BlueprintGuidePage : Page
 
     private void OnFocusZoneRequested(object? sender, BlueprintZoneItem zone)
     {
-        var diff = ViewModel.CurrentDiff;
-        if (diff is null || DiffViewport.ActualWidth <= 20 || DiffViewport.ActualHeight <= 20)
+        OnFocusRectRequested(sender, new GridRect(zone.MinX, zone.MinY, zone.Width, zone.Height));
+    }
+
+    private void OnFocusRectRequested(object? sender, GridRect rect)
+    {
+        int gridW = ViewModel.ActiveGridWidth;
+        int gridH = ViewModel.ActiveGridHeight;
+        if (gridW <= 0 || gridH <= 0 || DiffViewport.ActualWidth <= 20 || DiffViewport.ActualHeight <= 20)
             return;
 
-        double padX = Math.Max(12, zone.Width + 10);
-        double padY = Math.Max(12, zone.Height + 10);
-        double targetScale = Math.Min(diff.Width / padX, diff.Height / padY);
+        double padX = Math.Max(12, rect.Width + 10);
+        double padY = Math.Max(12, rect.Height + 10);
+        double targetScale = Math.Min(gridW / padX, gridH / padY);
         double clampedScale = Math.Clamp(targetScale, 1.5, 8.0);
 
         var (baseW, baseH, _, _) = GetUnscaledImageMetrics();
         if (baseW <= 0 || baseH <= 0) return;
 
-        double normX = (zone.CenterX / diff.Width) - 0.5;
-        double normY = (zone.CenterY / diff.Height) - 0.5;
+        double normX = ((rect.X + rect.Width * 0.5) / gridW) - 0.5;
+        double normY = ((rect.Y + rect.Height * 0.5) / gridH) - 0.5;
 
         DiffScaleTransform.ScaleX = clampedScale;
         DiffScaleTransform.ScaleY = clampedScale;
         DiffTranslateTransform.X = -normX * baseW * clampedScale;
         DiffTranslateTransform.Y = -normY * baseH * clampedScale;
         UpdateZoomText(clampedScale);
+        UpdateWaterBodyHighlightBox();
     }
 
     private void DiffViewport_PreviewMouseWheel(object sender, MouseWheelEventArgs e)
@@ -155,6 +182,7 @@ public partial class BlueprintGuidePage : Page
             }
             DiffTranslateTransform.X = _panStartX + (cur.X - _panStartMouse.X);
             DiffTranslateTransform.Y = _panStartY + (cur.Y - _panStartMouse.Y);
+            UpdateWaterBodyHighlightBox();
             e.Handled = true;
             return;
         }
@@ -164,13 +192,14 @@ public partial class BlueprintGuidePage : Page
 
     private void DiffViewport_MouseLeave(object sender, MouseEventArgs e)
     {
-        ViewModel.UpdateHoverCell(-1, -1);
+        ViewModel.ClearHoverCell();
     }
 
     private void UpdateHoverFromViewportPoint(Point ptInViewport)
     {
-        var diff = ViewModel.CurrentDiff;
-        if (diff is null || !ViewModel.HasDiffImage) return;
+        int gridW = ViewModel.ActiveGridWidth;
+        int gridH = ViewModel.ActiveGridHeight;
+        if (gridW <= 0 || gridH <= 0 || !ViewModel.HasDiffImage) return;
 
         var (baseW, baseH, centerX, centerY) = GetUnscaledImageMetrics();
         if (baseW <= 0 || baseH <= 0) return;
@@ -179,9 +208,45 @@ public partial class BlueprintGuidePage : Page
         double localX = (ptInViewport.X - centerX - DiffTranslateTransform.X) / scale + baseW * 0.5;
         double localY = (ptInViewport.Y - centerY - DiffTranslateTransform.Y) / scale + baseH * 0.5;
 
-        int gx = (int)Math.Floor(localX / baseW * diff.Width);
-        int gy = (int)Math.Floor(localY / baseH * diff.Height);
+        int gx = (int)Math.Floor(localX / baseW * gridW);
+        int gy = (int)Math.Floor(localY / baseH * gridH);
         ViewModel.UpdateHoverCell(gx, gy);
+    }
+
+    private void UpdateWaterBodyHighlightBox()
+    {
+        var wb = ViewModel.ActiveHighlightWaterBody;
+        int gridW = ViewModel.ActiveGridWidth;
+        int gridH = ViewModel.ActiveGridHeight;
+        if (wb is null || !ViewModel.IsLiveCacheView || !ViewModel.HasDiffImage || gridW <= 0 || gridH <= 0)
+        {
+            WaterBodyHighlightRect.Visibility = Visibility.Collapsed;
+            return;
+        }
+
+        var (baseW, baseH, centerX, centerY) = GetUnscaledImageMetrics();
+        if (baseW <= 0 || baseH <= 0)
+        {
+            WaterBodyHighlightRect.Visibility = Visibility.Collapsed;
+            return;
+        }
+
+        double scale = DiffScaleTransform.ScaleX;
+        double leftLocal = (wb.MinX / (double)gridW) * baseW;
+        double topLocal = (wb.MinY / (double)gridH) * baseH;
+        double widthLocal = (wb.Width / (double)gridW) * baseW;
+        double heightLocal = (wb.Height / (double)gridH) * baseH;
+
+        double leftViewport = centerX + DiffTranslateTransform.X + (leftLocal - baseW * 0.5) * scale;
+        double topViewport = centerY + DiffTranslateTransform.Y + (topLocal - baseH * 0.5) * scale;
+        double widthViewport = Math.Max(4.0, widthLocal * scale);
+        double heightViewport = Math.Max(4.0, heightLocal * scale);
+
+        Canvas.SetLeft(WaterBodyHighlightRect, leftViewport);
+        Canvas.SetTop(WaterBodyHighlightRect, topViewport);
+        WaterBodyHighlightRect.Width = widthViewport;
+        WaterBodyHighlightRect.Height = heightViewport;
+        WaterBodyHighlightRect.Visibility = Visibility.Visible;
     }
 
     private (double BaseW, double BaseH, double CenterX, double CenterY) GetUnscaledImageMetrics()
@@ -224,6 +289,7 @@ public partial class BlueprintGuidePage : Page
         DiffScaleTransform.ScaleX = newScale;
         DiffScaleTransform.ScaleY = newScale;
         UpdateZoomText(newScale);
+        UpdateWaterBodyHighlightBox();
     }
 
     private bool IsInsideToolbar(DependencyObject? source)
@@ -251,6 +317,7 @@ public partial class BlueprintGuidePage : Page
         DiffTranslateTransform.X = 0.0;
         DiffTranslateTransform.Y = 0.0;
         UpdateZoomText(1.0);
+        UpdateWaterBodyHighlightBox();
     }
 
     private void UpdateZoomText(double scale) =>

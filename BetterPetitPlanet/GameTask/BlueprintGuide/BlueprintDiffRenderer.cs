@@ -2,6 +2,7 @@ using System;
 using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using BetterPetitPlanet.GameTask.MapScanner.Reconstruct;
 
 namespace BetterPetitPlanet.GameTask.BlueprintGuide;
 
@@ -95,6 +96,224 @@ public static class BlueprintDiffRenderer
     {
         var emptyDiff = BlueprintDiffEngine.ComputeDiff(live, live);
         return RenderDiffBitmap(emptyDiff, BlueprintLayerFilter.DeltaOverview, null, cellPx);
+    }
+
+    // Topographic palette for LiveCache & BlueprintOnly views (BGRA byte order)
+    private static readonly (byte B, byte G, byte R, byte A) ColTopoGround0 = (72, 102, 74, 255);    // 0层 flat grass
+    private static readonly (byte B, byte G, byte R, byte A) ColTopoLand1 = (84, 146, 104, 255);     // 1层 meadow green
+    private static readonly (byte B, byte G, byte R, byte A) ColTopoLand2 = (92, 174, 178, 255);     // 2层 warm olive-gold
+    private static readonly (byte B, byte G, byte R, byte A) ColTopoLand3 = (84, 144, 214, 255);     // 3层 amber-ochre
+    private static readonly (byte B, byte G, byte R, byte A) ColTopoLand4 = (104, 106, 214, 255);    // 4层 terracotta
+    private static readonly (byte B, byte G, byte R, byte A) ColTopoWater0 = (196, 134, 44, 255);    // 0层 water cerulean
+    private static readonly (byte B, byte G, byte R, byte A) ColTopoWaterHigh = (232, 186, 66, 255); // 1层+ water sky cyan
+    private static readonly (byte B, byte G, byte R, byte A) ColTopoWaterfall = (248, 232, 148, 255);// waterfall spout
+    private static readonly (byte B, byte G, byte R, byte A) ColTopoFarmland = (78, 118, 146, 255);  // farmland soil
+    private static readonly (byte B, byte G, byte R, byte A) ColTopoCliff = (74, 86, 112, 255);      // cliff tint
+    private static readonly (byte B, byte G, byte R, byte A) ColTopoCollider = (64, 62, 68, 255);    // solid obstacle
+    private static readonly (byte B, byte G, byte R, byte A) ColWaterBoxBorder = (248, 234, 96, 255);// bright cyan-yellow
+
+    /// <summary>
+    /// Renders pure local cache terrain (0..4 elevation tiers, water bodies, waterfall spouts,
+    /// farmland, cliffs, physical colliders, Plaza anchor, and optional highlighted water-body box).
+    /// </summary>
+    public static WriteableBitmap RenderLiveCacheBitmap(
+        GameCacheFusionResult fused,
+        IslandDiagnosticsReport? report,
+        BlueprintGrid liveGrid,
+        BlueprintLayerFilter filter,
+        WaterBodyOverlayItem? highlightWater = null,
+        int cellPx = DefaultCellPx)
+    {
+        int w = liveGrid.Width;
+        int h = liveGrid.Height;
+        int srcH = fused.InlandWaterMask.GetLength(0);
+        int srcW = fused.InlandWaterMask.GetLength(1);
+        bool useHexia = report is not null
+            && report.IsHexiaAligned
+            && w == PetitMakerBlueprintParser.HexiaWidth
+            && h == PetitMakerBlueprintParser.HexiaHeight
+            && srcW >= IslandTerrainDiagnostics.HexiaOffsetX + w
+            && srcH >= IslandTerrainDiagnostics.HexiaOffsetY + h;
+
+        int ox = useHexia ? IslandTerrainDiagnostics.HexiaOffsetX : 0;
+        int oy = useHexia ? IslandTerrainDiagnostics.HexiaOffsetY : 0;
+
+        fused.Layers.TryGetValue("Cliff", out var cliffMask);
+        fused.Layers.TryGetValue("Farmland", out var farmlandMask);
+        var colliderMask = fused.PhysicalColliderMask;
+        var spoutMask = fused.WaterfallSpoutMask;
+
+        int imgW = w * cellPx;
+        int imgH = h * cellPx;
+        int stride = imgW * 4;
+        var pixels = new byte[imgH * stride];
+
+        for (int gy = 0; gy < h; gy++)
+        {
+            int sr = gy + oy;
+            bool rowValid = (uint)sr < (uint)srcH;
+            for (int gx = 0; gx < w; gx++)
+            {
+                var cell = liveGrid.Cells[gy, gx];
+                bool isPlaza = liveGrid.PlazaRect is { } pr && pr.Contains(gx, gy);
+                bool activeLayer = MatchesBlueprintCellFilter(cell, filter);
+
+                int sc = gx + ox;
+                bool srcValid = rowValid && (uint)sc < (uint)srcW;
+                bool isSpout = srcValid && spoutMask is not null && spoutMask[sr, sc];
+                bool isCliff = srcValid && cliffMask is not null && cliffMask[sr, sc];
+                bool isFarmland = srcValid && farmlandMask is not null && farmlandMask[sr, sc];
+                bool isCollider = srcValid && colliderMask is not null && colliderMask[sr, sc];
+
+                var col = ResolveTopoColor(cell, isPlaza, isSpout, isCliff, isFarmland, isCollider, activeLayer);
+                if (highlightWater is not null && highlightWater.ContainsCell(gx, gy))
+                {
+                    col = BrightenColor(col, 1.24);
+                }
+
+                FillCellPixels(pixels, stride, gx * cellPx, gy * cellPx, cellPx, col, gx, gy);
+            }
+        }
+
+        if (liveGrid.PlazaRect is { } plaza)
+        {
+            DrawCellRectBorder(pixels, imgW, imgH, stride, plaza.X, plaza.Y, plaza.Width, plaza.Height, cellPx, 2, ColPlazaBorder);
+        }
+
+        if (highlightWater is not null)
+        {
+            DrawCellRectBorder(
+                pixels, imgW, imgH, stride,
+                highlightWater.MinX, highlightWater.MinY, highlightWater.Width, highlightWater.Height,
+                cellPx, thickness: 2, ColWaterBoxBorder);
+        }
+
+        var wb = new WriteableBitmap(imgW, imgH, 96, 96, PixelFormats.Bgra32, null);
+        wb.WritePixels(new Int32Rect(0, 0, imgW, imgH), pixels, stride, 0);
+        wb.Freeze();
+        return wb;
+    }
+
+    /// <summary>
+    /// Renders pure imported PetitMaker blueprint preview (elevation layers, water layers,
+    /// Plaza border, and optional focused zone highlight).
+    /// </summary>
+    public static WriteableBitmap RenderBlueprintOnlyBitmap(
+        BlueprintGrid blueprint,
+        BlueprintLayerFilter filter,
+        BlueprintZoneItem? focusedZone = null,
+        int cellPx = DefaultCellPx)
+    {
+        int w = blueprint.Width;
+        int h = blueprint.Height;
+        int imgW = w * cellPx;
+        int imgH = h * cellPx;
+        int stride = imgW * 4;
+        var pixels = new byte[imgH * stride];
+
+        for (int gy = 0; gy < h; gy++)
+        {
+            for (int gx = 0; gx < w; gx++)
+            {
+                var cell = blueprint.Cells[gy, gx];
+                bool isPlaza = blueprint.PlazaRect is { } pr && pr.Contains(gx, gy);
+                bool activeLayer = MatchesBlueprintCellFilter(cell, filter);
+                var col = ResolveTopoColor(cell, isPlaza, false, false, false, false, activeLayer);
+                FillCellPixels(pixels, stride, gx * cellPx, gy * cellPx, cellPx, col, gx, gy);
+            }
+        }
+
+        if (blueprint.PlazaRect is { } plaza)
+        {
+            DrawCellRectBorder(pixels, imgW, imgH, stride, plaza.X, plaza.Y, plaza.Width, plaza.Height, cellPx, 2, ColPlazaBorder);
+        }
+
+        if (focusedZone is not null)
+        {
+            DrawCellRectBorder(
+                pixels, imgW, imgH, stride,
+                focusedZone.MinX, focusedZone.MinY, focusedZone.Width, focusedZone.Height,
+                cellPx, thickness: 2, ColFocusBorder);
+        }
+
+        var wb = new WriteableBitmap(imgW, imgH, 96, 96, PixelFormats.Bgra32, null);
+        wb.WritePixels(new Int32Rect(0, 0, imgW, imgH), pixels, stride, 0);
+        wb.Freeze();
+        return wb;
+    }
+
+    private static bool MatchesBlueprintCellFilter(BlueprintCell cell, BlueprintLayerFilter filter)
+    {
+        if (!cell.IsBuildable) return false;
+        return filter switch
+        {
+            BlueprintLayerFilter.DeltaOverview => true,
+            BlueprintLayerFilter.Water => cell.IsWater,
+            BlueprintLayerFilter.Layer1 => cell.IsMountain && cell.Elevation == 1,
+            BlueprintLayerFilter.Layer2 => cell.IsMountain && cell.Elevation == 2,
+            BlueprintLayerFilter.Layer3 => cell.IsMountain && cell.Elevation == 3,
+            BlueprintLayerFilter.Layer4 => cell.IsMountain && cell.Elevation >= 4,
+            _ => true,
+        };
+    }
+
+    private static (byte B, byte G, byte R, byte A) ResolveTopoColor(
+        BlueprintCell cell,
+        bool isPlaza,
+        bool isSpout,
+        bool isCliff,
+        bool isFarmland,
+        bool isCollider,
+        bool activeLayer)
+    {
+        if (isPlaza) return ColPlazaFill;
+        if (!cell.IsBuildable) return ColVoid;
+
+        (byte B, byte G, byte R, byte A) baseCol;
+        if (cell.IsWater)
+        {
+            baseCol = isSpout
+                ? ColTopoWaterfall
+                : (cell.Elevation > 0 ? ColTopoWaterHigh : ColTopoWater0);
+        }
+        else if (cell.IsMountain)
+        {
+            baseCol = cell.Elevation switch
+            {
+                1 => ColTopoLand1,
+                2 => ColTopoLand2,
+                3 => ColTopoLand3,
+                _ => ColTopoLand4,
+            };
+        }
+        else if (isFarmland)
+        {
+            baseCol = ColTopoFarmland;
+        }
+        else
+        {
+            baseCol = ColTopoGround0;
+        }
+
+        if (!cell.IsWater && isCliff)
+        {
+            baseCol = BlendColor(baseCol, ColTopoCliff, 0.32);
+        }
+        else if (!cell.IsWater && isCollider)
+        {
+            baseCol = BlendColor(baseCol, ColTopoCollider, 0.42);
+        }
+
+        return activeLayer ? baseCol : DimAndDesaturate(baseCol, 0.16);
+    }
+
+    private static (byte B, byte G, byte R, byte A) BlendColor(
+        (byte B, byte G, byte R, byte A) a,
+        (byte B, byte G, byte R, byte A) b,
+        double t)
+    {
+        byte lerp(byte x, byte y) => (byte)Math.Clamp((int)Math.Round(x * (1.0 - t) + y * t), 0, 255);
+        return (lerp(a.B, b.B), lerp(a.G, b.G), lerp(a.R, b.R), 255);
     }
 
     public static GridRect ComputeZoneCropRect(BlueprintDiffResult diff, BlueprintZoneItem zone, int paddingCells = 6)
