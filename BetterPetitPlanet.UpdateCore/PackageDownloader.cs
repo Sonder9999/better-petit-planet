@@ -15,11 +15,23 @@ public sealed record DownloadProgress(
 
 public sealed class PackageDownloader
 {
+    private static readonly TimeSpan HeaderTimeout = TimeSpan.FromSeconds(25);
+    private static readonly TimeSpan ReadStallTimeout = TimeSpan.FromSeconds(45);
     private readonly HttpClient _httpClient;
 
     public PackageDownloader(HttpClient? httpClient = null)
     {
-        _httpClient = httpClient ?? ManifestClient.CreateDefaultHttpClient();
+        _httpClient = httpClient ?? CreateDownloadHttpClient();
+    }
+
+    public static HttpClient CreateDownloadHttpClient()
+    {
+        var client = new HttpClient
+        {
+            Timeout = Timeout.InfiniteTimeSpan
+        };
+        client.DefaultRequestHeaders.UserAgent.ParseAdd("BetterPetitPlanet-Updater/1.0");
+        return client;
     }
 
     public async Task<string> DownloadPackageAsync(
@@ -63,24 +75,44 @@ public sealed class PackageDownloader
         {
             try
             {
+                using var headerCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                headerCts.CancelAfter(HeaderTimeout);
+
                 using var response = await _httpClient.GetAsync(
-                    candidateUrl, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
+                    candidateUrl, HttpCompletionOption.ResponseHeadersRead, headerCts.Token).ConfigureAwait(false);
                 response.EnsureSuccessStatusCode();
 
                 var totalBytes = response.Content.Headers.ContentLength ?? asset.SizeBytes;
-                await using (var sourceStream = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false))
+                await using (var sourceStream = await response.Content.ReadAsStreamAsync(headerCts.Token).ConfigureAwait(false))
                 await using (var targetStream = new FileStream(
                     tempPath, FileMode.Create, FileAccess.Write, FileShare.None, 81920, useAsync: true))
                 {
                     var buffer = new byte[81920];
                     long received = 0;
+                    var lastReportTicks = 0L;
                     int read;
-                    while ((read = await sourceStream.ReadAsync(buffer, cancellationToken).ConfigureAwait(false)) > 0)
+                    while (true)
                     {
+                        using var readCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                        readCts.CancelAfter(ReadStallTimeout);
+                        read = await sourceStream.ReadAsync(buffer, readCts.Token).ConfigureAwait(false);
+                        if (read <= 0)
+                        {
+                            break;
+                        }
+
                         await targetStream.WriteAsync(buffer.AsMemory(0, read), cancellationToken).ConfigureAwait(false);
                         received += read;
-                        progress?.Report(new DownloadProgress(label, received, totalBytes, candidateUrl));
+
+                        var nowTicks = Environment.TickCount64;
+                        if (nowTicks - lastReportTicks >= 100 || received == totalBytes)
+                        {
+                            lastReportTicks = nowTicks;
+                            progress?.Report(new DownloadProgress(label, received, totalBytes, candidateUrl));
+                        }
                     }
+
+                    progress?.Report(new DownloadProgress(label, received, totalBytes, candidateUrl));
                 }
 
                 await VerifySha256Async(tempPath, asset.Sha256, label, cancellationToken).ConfigureAwait(false);
@@ -93,7 +125,7 @@ public sealed class PackageDownloader
                 File.Move(tempPath, destinationFilePath);
                 return destinationFilePath;
             }
-            catch (OperationCanceledException)
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
                 TryDeleteFile(tempPath);
                 throw;
