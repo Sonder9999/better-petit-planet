@@ -25,8 +25,7 @@ public static class MusicReferenceSkinCatalog
 
     private static readonly Lazy<MusicSkinInfo[]> SkinDescriptors = new(() => Definitions.Where(definition => definition.Id != "nahida")
         .Select(definition => new MusicSkinInfo(SelectionId(definition), definition.DisplayName,
-            "music_game_clear", "原版背景、音符与特效", IsBuiltIn: true, IconSource: LoadCover(definition),
-            CharacterName: definition.Character, Region: definition.Region)).ToArray());
+            "BetterPetitPlanet", "七轨瀑布流谱面主题皮肤", IsBuiltIn: true, IconSource: LoadCover(definition))).ToArray());
 
     public static IEnumerable<MusicSkinInfo> Descriptors => SkinDescriptors.Value;
 
@@ -39,7 +38,7 @@ public static class MusicReferenceSkinCatalog
             var bitmap = new BitmapImage();
             bitmap.BeginInit();
             bitmap.CacheOption = BitmapCacheOption.OnLoad;
-            bitmap.DecodePixelWidth = 96;
+            bitmap.DecodePixelWidth = 360;
             bitmap.StreamSource = stream;
             bitmap.EndInit();
             bitmap.Freeze();

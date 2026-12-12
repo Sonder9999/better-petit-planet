@@ -261,7 +261,7 @@ public sealed class MusicPreviewSource : IDisposable
             Metadata = new PetitSongMetadata
             {
                 Title = "七键 / 长按 / 同时按键预览",
-                Artist = "静思浮梦 · 纳西妲",
+                Artist = "七轨谱面预览",
                 Bpm = 120.0,
                 Instrument = "recorder",
                 Key = "C"

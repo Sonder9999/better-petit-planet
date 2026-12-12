@@ -11,6 +11,7 @@
                 <ui:ControlsDictionary />
                 <ResourceDictionary Source="pack://application:,,,/Resources/PetitWarmTheme.xaml" />
                 <ResourceDictionary Source="pack://application:,,,/Resources/PetitControls.xaml" />
+                <ResourceDictionary Source="pack://application:,,,/Resources/PetitInstrumentControls.xaml" />
             </ResourceDictionary.MergedDictionaries>
 
             <!-- Converters -->

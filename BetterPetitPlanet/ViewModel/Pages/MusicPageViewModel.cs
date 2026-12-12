@@ -5,6 +5,7 @@ using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
 using System.Windows;
+using System.Windows.Media;
 using System.Windows.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -12,8 +13,12 @@ using BetterPetitPlanet.Core.Config;
 using BetterPetitPlanet.Core.Process;
 using BetterPetitPlanet.GameTask;
 using BetterPetitPlanet.GameTask.Music.Model;
+using BetterPetitPlanet.GameTask.Music.Overlay;
 using BetterPetitPlanet.GameTask.Music.Rendering;
 using BetterPetitPlanet.GameTask.Music.Service;
+using BetterPetitPlanet.GameTask.Music.Skins;
+using BetterPetitPlanet.View.Controls.Music;
+using BetterPetitPlanet.View.Windows;
 using Serilog;
 using Wpf.Ui.Controls;
 
@@ -33,6 +38,8 @@ public sealed class SongItemViewModel : ObservableObject
 
 public partial class MusicPageViewModel : ObservableObject
 {
+    private const string FluteStudioUrl = "https://petit-flute.hodaru.com/";
+
     private readonly IConfigService _configService;
     private readonly MusicLibraryService _libraryService;
     private readonly MusicPlaybackService _playbackService;
@@ -40,6 +47,9 @@ public partial class MusicPageViewModel : ObservableObject
     private readonly InstrumentDetector? _instrumentDetector;
     private readonly GameTaskManager? _taskManager;
     private readonly MusicSessionCoordinator? _coordinator;
+    private readonly MusicSkinRepository? _skinRepository;
+    private readonly MusicOverlayPresenter? _overlayPresenter;
+    private readonly MainWindowViewModel? _shell;
     private readonly DispatcherTimer? _instrumentCheckTimer;
 
     [ObservableProperty]
@@ -135,6 +145,237 @@ public partial class MusicPageViewModel : ObservableObject
     [ObservableProperty]
     private string _playbackModeToolTip = "播放模式：单曲播放 (弹完停止)";
 
+    public string SongCountText => $"{Songs.Count} / {_allSongs.Count}";
+
+    [ObservableProperty] private string _currentSkinTitle = "静思浮梦";
+    [ObservableProperty] private string _currentSkinSubtitle = "点击右侧配置主题与光效";
+    [ObservableProperty] private ImageSource? _currentSkinThumbnail;
+    [ObservableProperty] private string _overlayStatusText = "WPF 轻量渲染";
+
+    public bool OverlayEnabled
+    {
+        get => _configService.Config.MusicOverlay.Enabled;
+        set
+        {
+            if (_configService.Config.MusicOverlay.Enabled != value)
+            {
+                _configService.Config.MusicOverlay.Enabled = value;
+                _configService.Save();
+                OnPropertyChanged();
+                ApplyOverlayConfig();
+            }
+        }
+    }
+
+    public bool UseGpuOverlay
+    {
+        get => _configService.Config.MusicOverlay.Backend == MusicOverlayBackend.Gpu;
+        set
+        {
+            var next = value ? MusicOverlayBackend.Gpu : MusicOverlayBackend.Wpf;
+            if (_configService.Config.MusicOverlay.Backend != next)
+            {
+                _configService.Config.MusicOverlay.Backend = next;
+                _configService.Save();
+                OnPropertyChanged();
+                ApplyOverlayConfig();
+            }
+        }
+    }
+
+    public int FallDurationMs
+    {
+        get => _configService.Config.MusicOverlay.FallDurationMs;
+        set
+        {
+            int clamped = Math.Clamp(value, 500, 10000);
+            if (_configService.Config.MusicOverlay.FallDurationMs != clamped)
+            {
+                _configService.Config.MusicOverlay.FallDurationMs = clamped;
+                _configService.Save();
+                OnPropertyChanged();
+                ApplyOverlayConfig();
+            }
+        }
+    }
+
+    public int VisualOffsetMs
+    {
+        get => _configService.Config.MusicOverlay.VisualOffsetMs;
+        set
+        {
+            int clamped = Math.Clamp(value, -2000, 2000);
+            if (_configService.Config.MusicOverlay.VisualOffsetMs != clamped)
+            {
+                _configService.Config.MusicOverlay.VisualOffsetMs = clamped;
+                _configService.Save();
+                OnPropertyChanged();
+                ApplyOverlayConfig();
+            }
+        }
+    }
+
+    public double LayoutScale
+    {
+        get => _configService.Config.MusicOverlay.Layout.Scale;
+        set
+        {
+            double clamped = Math.Clamp(value, 0.5, 2.0);
+            if (Math.Abs(_configService.Config.MusicOverlay.Layout.Scale - clamped) > 0.0001)
+            {
+                _configService.Config.MusicOverlay.Layout.Scale = clamped;
+                _configService.Save();
+                OnPropertyChanged();
+                ApplyOverlayConfig();
+            }
+        }
+    }
+
+    public double LayoutX
+    {
+        get => _configService.Config.MusicOverlay.Layout.X;
+        set
+        {
+            var layout = _configService.Config.MusicOverlay.Layout;
+            double clamped = Math.Clamp(value, 0.0, Math.Max(0.0, 1.0 - layout.Width));
+            if (Math.Abs(layout.X - clamped) > 0.0001)
+            {
+                layout.X = clamped;
+                _configService.Save();
+                OnPropertyChanged();
+                ApplyOverlayConfig();
+            }
+        }
+    }
+
+    public double LayoutY
+    {
+        get => _configService.Config.MusicOverlay.Layout.Y;
+        set
+        {
+            var layout = _configService.Config.MusicOverlay.Layout;
+            double clamped = Math.Clamp(value, 0.0, Math.Max(0.0, 1.0 - layout.Height));
+            if (Math.Abs(layout.Y - clamped) > 0.0001)
+            {
+                layout.Y = clamped;
+                _configService.Save();
+                OnPropertyChanged();
+                ApplyOverlayConfig();
+            }
+        }
+    }
+
+    public double LayoutWidth
+    {
+        get => _configService.Config.MusicOverlay.Layout.Width;
+        set
+        {
+            var layout = _configService.Config.MusicOverlay.Layout;
+            double clamped = Math.Clamp(value, 0.1, 1.0 - layout.X);
+            if (Math.Abs(layout.Width - clamped) > 0.0001)
+            {
+                layout.Width = clamped;
+                _configService.Save();
+                OnPropertyChanged();
+                ApplyOverlayConfig();
+            }
+        }
+    }
+
+    public double LayoutHeight
+    {
+        get => _configService.Config.MusicOverlay.Layout.Height;
+        set
+        {
+            var layout = _configService.Config.MusicOverlay.Layout;
+            double clamped = Math.Clamp(value, 0.1, 1.0 - layout.Y);
+            if (Math.Abs(layout.Height - clamped) > 0.0001)
+            {
+                layout.Height = clamped;
+                _configService.Save();
+                OnPropertyChanged();
+                ApplyOverlayConfig();
+            }
+        }
+    }
+
+    public double JudgementLine
+    {
+        get => _configService.Config.MusicOverlay.Layout.JudgementLine;
+        set
+        {
+            var layout = _configService.Config.MusicOverlay.Layout;
+            double clamped = Math.Clamp(value, 0.15, 0.98);
+            if (Math.Abs(layout.JudgementLine - clamped) > 0.0001)
+            {
+                layout.JudgementLine = clamped;
+                _configService.Save();
+                OnPropertyChanged();
+                ApplyOverlayConfig();
+            }
+        }
+    }
+
+    public bool MidiAutoTransposeToC
+    {
+        get => _configService.Config.Music.MidiImport.AutoTransposeToC;
+        set
+        {
+            if (_configService.Config.Music.MidiImport.AutoTransposeToC != value)
+            {
+                _configService.Config.Music.MidiImport.AutoTransposeToC = value;
+                _configService.Save();
+                OnPropertyChanged();
+                _ = RefreshSongsAsync();
+            }
+        }
+    }
+
+    public bool MidiSnapBlackKeysToWhite
+    {
+        get => _configService.Config.Music.MidiImport.SnapBlackKeysToWhite;
+        set
+        {
+            if (_configService.Config.Music.MidiImport.SnapBlackKeysToWhite != value)
+            {
+                _configService.Config.Music.MidiImport.SnapBlackKeysToWhite = value;
+                _configService.Save();
+                OnPropertyChanged();
+                _ = RefreshSongsAsync();
+            }
+        }
+    }
+
+    public bool MidiIgnorePercussionChannel
+    {
+        get => _configService.Config.Music.MidiImport.IgnorePercussionChannel;
+        set
+        {
+            if (_configService.Config.Music.MidiImport.IgnorePercussionChannel != value)
+            {
+                _configService.Config.Music.MidiImport.IgnorePercussionChannel = value;
+                _configService.Save();
+                OnPropertyChanged();
+                _ = RefreshSongsAsync();
+            }
+        }
+    }
+
+    public bool MidiEnableHoldNotes
+    {
+        get => _configService.Config.Music.MidiImport.EnableHoldNotes;
+        set
+        {
+            if (_configService.Config.Music.MidiImport.EnableHoldNotes != value)
+            {
+                _configService.Config.Music.MidiImport.EnableHoldNotes = value;
+                _configService.Save();
+                OnPropertyChanged();
+                _ = RefreshSongsAsync();
+            }
+        }
+    }
+
     public string MusicFolderDisplayText => string.IsNullOrWhiteSpace(SongsDirectory) ? "尚未选择目录" : SongsDirectory;
     public string EmptyLibraryHintText => string.IsNullOrWhiteSpace(SongsDirectory) || !Directory.Exists(SongsDirectory)
         ? "尚未选择有效的曲谱目录，点击右上角“选择目录”导入乐谱"
@@ -172,7 +413,10 @@ public partial class MusicPageViewModel : ObservableObject
         GameProcessDetector? processDetector = null,
         InstrumentDetector? instrumentDetector = null,
         GameTaskManager? taskManager = null,
-        MusicSessionCoordinator? coordinator = null)
+        MusicSessionCoordinator? coordinator = null,
+        MusicSkinRepository? skinRepository = null,
+        MusicOverlayPresenter? overlayPresenter = null,
+        MainWindowViewModel? shell = null)
     {
         _configService = configService;
         _libraryService = libraryService;
@@ -181,6 +425,9 @@ public partial class MusicPageViewModel : ObservableObject
         _instrumentDetector = instrumentDetector;
         _taskManager = taskManager;
         _coordinator = coordinator;
+        _skinRepository = skinRepository;
+        _overlayPresenter = overlayPresenter;
+        _shell = shell;
 
         _songsDirectory = _configService.Config.Music.SongsDirectory;
         bool configDirty = false;
@@ -252,7 +499,161 @@ public partial class MusicPageViewModel : ObservableObject
             CheckInstrumentStatus();
         }
 
+        if (_overlayPresenter != null)
+        {
+            _overlayPresenter.Changed += () => Application.Current?.Dispatcher.InvokeAsync(UpdateOverlayStatusText);
+        }
+
+        RefreshOverlaySummary();
         _ = RefreshSongsAsync();
+    }
+
+    public void RefreshOverlaySummary()
+    {
+        UpdateOverlayStatusText();
+        OnPropertyChanged(nameof(OverlayEnabled));
+        OnPropertyChanged(nameof(UseGpuOverlay));
+        OnPropertyChanged(nameof(FallDurationMs));
+        OnPropertyChanged(nameof(VisualOffsetMs));
+        OnPropertyChanged(nameof(LayoutScale));
+        OnPropertyChanged(nameof(LayoutX));
+        OnPropertyChanged(nameof(LayoutY));
+        OnPropertyChanged(nameof(LayoutWidth));
+        OnPropertyChanged(nameof(LayoutHeight));
+        OnPropertyChanged(nameof(JudgementLine));
+
+        string skinId = _configService.Config.MusicOverlay.SkinId;
+        var infos = _skinRepository?.GetAvailableSkins();
+        var match = infos?.FirstOrDefault(s => InstrumentSkinPageViewModel.IsSkinIdMatch(s.Id, skinId))
+                    ?? infos?.FirstOrDefault();
+
+        if (match != null)
+        {
+            CurrentSkinTitle = string.IsNullOrWhiteSpace(match.DisplayName) ? match.Id : match.DisplayName;
+            CurrentSkinSubtitle = string.IsNullOrWhiteSpace(match.Description) ? "七轨谱面主题皮肤" : match.Description;
+            CurrentSkinThumbnail = match.IconSource ?? InstrumentPlayfieldVisuals.CreateStylizedThumbnail(match);
+        }
+        else
+        {
+            CurrentSkinTitle = "静思浮梦";
+            CurrentSkinSubtitle = "点击右侧配置主题与光效";
+            CurrentSkinThumbnail = MusicSkinRepository.CreateDefaultSkinCover();
+        }
+    }
+
+    private void UpdateOverlayStatusText()
+    {
+        if (!string.IsNullOrWhiteSpace(_overlayPresenter?.RenderError))
+        {
+            OverlayStatusText = _overlayPresenter.RenderError;
+            return;
+        }
+
+        OverlayStatusText = UseGpuOverlay
+            ? "Direct3D 11 硬件加速 · 低延迟粒子与混合模式"
+            : "WPF 轻量矢量渲染 · 兼容性优先";
+    }
+
+    private void ApplyOverlayConfig()
+    {
+        UpdateOverlayStatusText();
+        if (_overlayPresenter != null)
+        {
+            _ = _overlayPresenter.ApplySettingsAsync(_configService.Config.MusicOverlay.Clone());
+        }
+    }
+
+    [RelayCommand]
+    private void OpenFluteStudio()
+    {
+        try
+        {
+            Process.Start(new ProcessStartInfo
+            {
+                FileName = FluteStudioUrl,
+                UseShellExecute = true
+            });
+        }
+        catch (Exception ex)
+        {
+            Log.Warning(ex, "打开在线长笛工坊失败");
+        }
+    }
+
+    [RelayCommand]
+    private void OpenSkinGallery()
+    {
+        _shell?.NavigateByKeyCommand.Execute("InstrumentSkins");
+    }
+
+    [RelayCommand]
+    private void OpenLayoutAdjuster()
+    {
+        var original = _configService.Config.MusicOverlay.Layout;
+        var snapshot = new MusicOverlayLayoutConfig
+        {
+            X = original.X,
+            Y = original.Y,
+            Width = original.Width,
+            Height = original.Height,
+            Scale = original.Scale,
+            JudgementLine = original.JudgementLine
+        };
+
+        GameWindowState? windowState = _processDetector != null
+            ? new GameWindowTracker(_processDetector).Sample()
+            : null;
+
+        var dialog = new InstrumentLayoutAdjustWindow(
+            snapshot,
+            windowState,
+            preview =>
+            {
+                ApplyLayoutValues(preview, save: false);
+            });
+        if (Application.Current?.MainWindow is { } owner)
+        {
+            dialog.Owner = owner;
+        }
+
+        bool? result = dialog.ShowDialog();
+        if (result == true)
+        {
+            ApplyLayoutValues(dialog.ResultLayout, save: true);
+        }
+        else
+        {
+            ApplyLayoutValues(snapshot, save: false);
+        }
+    }
+
+    [RelayCommand]
+    private void ResetLayout()
+    {
+        ApplyLayoutValues(new MusicOverlayLayoutConfig(), save: true);
+    }
+
+    private void ApplyLayoutValues(MusicOverlayLayoutConfig layout, bool save)
+    {
+        var target = _configService.Config.MusicOverlay.Layout;
+        target.X = layout.X;
+        target.Y = layout.Y;
+        target.Width = layout.Width;
+        target.Height = layout.Height;
+        target.Scale = layout.Scale;
+        target.JudgementLine = layout.JudgementLine;
+        if (save)
+        {
+            _configService.Save();
+        }
+
+        OnPropertyChanged(nameof(LayoutScale));
+        OnPropertyChanged(nameof(LayoutX));
+        OnPropertyChanged(nameof(LayoutY));
+        OnPropertyChanged(nameof(LayoutWidth));
+        OnPropertyChanged(nameof(LayoutHeight));
+        OnPropertyChanged(nameof(JudgementLine));
+        ApplyOverlayConfig();
     }
 
     private DateTime _lastContinuousDetectionTime = DateTime.MinValue;
@@ -633,6 +1034,7 @@ public partial class MusicPageViewModel : ObservableObject
         _configService.Save();
         Songs.Clear();
         _allSongs.Clear();
+        OnPropertyChanged(nameof(SongCountText));
     }
 
     [RelayCommand]
@@ -769,6 +1171,7 @@ public partial class MusicPageViewModel : ObservableObject
         {
             Songs.Add(s);
         }
+        OnPropertyChanged(nameof(SongCountText));
     }
 
     partial void OnSearchTextChanged(string value) => ApplyFilter();

@@ -1,0 +1,377 @@
+<UserControl x:Class="BetterPetitPlanet.View.Controls.Music.AutoInstrumentSettings"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
+             xmlns:viewModel="clr-namespace:BetterPetitPlanet.ViewModel.Pages"
+             HorizontalContentAlignment="Stretch"
+             VerticalContentAlignment="Stretch"
+             d:DataContext="{d:DesignInstance Type=viewModel:MusicPageViewModel}"
+             mc:Ignorable="d">
+    <ScrollViewer HorizontalScrollBarVisibility="Disabled"
+                  VerticalScrollBarVisibility="Auto">
+        <StackPanel Margin="0,0,4,0">
+            <!-- 0. 在线长笛工坊入口 -->
+            <Border Margin="0,0,0,12" Padding="14,12" Style="{StaticResource PetitCardStyle}">
+                <DockPanel>
+                    <ui:Button DockPanel.Dock="Right"
+                               Height="32"
+                               Margin="10,0,0,0"
+                               Padding="12,0"
+                               VerticalAlignment="Center"
+                               FontSize="12"
+                               Command="{Binding OpenFluteStudioCommand}"
+                               Content="打开工坊"
+                               Icon="{ui:SymbolIcon Globe24}"
+                               Style="{StaticResource PetitSecondaryPillButtonStyle}"
+                               ToolTip="在浏览器中打开在线长笛工坊 (petit-flute.hodaru.com)" />
+
+                    <Grid VerticalAlignment="Center">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <Border Grid.Column="0"
+                                Width="36"
+                                Height="36"
+                                Margin="0,0,10,0"
+                                VerticalAlignment="Center"
+                                Background="{DynamicResource PetitTintMusicBrush}"
+                                CornerRadius="10">
+                            <ui:SymbolIcon FontSize="17"
+                                           Foreground="{DynamicResource PetitAccentCaramelBrush}"
+                                           Symbol="MusicNote224" />
+                        </Border>
+                        <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                            <TextBlock FontSize="13.5"
+                                       FontWeight="Bold"
+                                       Text="在线长笛工坊"
+                                       TextTrimming="CharacterEllipsis" />
+                            <TextBlock Margin="0,2,0,0"
+                                       Style="{StaticResource PetitMutedLabelStyle}"
+                                       Text="在线试奏、编辑并导出 Petit JSON 曲谱"
+                                       TextWrapping="Wrap" />
+                        </StackPanel>
+                    </Grid>
+                </DockPanel>
+            </Border>
+
+            <!-- 1. 悬浮谱面与皮肤入口 -->
+            <Border Margin="0,0,0,12" Padding="14" Style="{StaticResource PetitCardStyle}">
+                <StackPanel>
+                    <DockPanel Margin="0,0,0,10">
+                        <ui:Button DockPanel.Dock="Right"
+                                   Height="32"
+                                   Padding="13,0"
+                                   FontSize="12"
+                                   Command="{Binding OpenSkinGalleryCommand}"
+                                   Content="皮肤与特效"
+                                   Icon="{ui:SymbolIcon PaintBrush24}"
+                                   Style="{StaticResource PetitPrimaryPillButtonStyle}" />
+
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <Border Width="54"
+                                    Height="36"
+                                    Margin="0,0,10,0"
+                                    Background="{DynamicResource PetitPreviewCanvasBrush}"
+                                    BorderBrush="{DynamicResource PetitBorderBrush}"
+                                    BorderThickness="1"
+                                    CornerRadius="8">
+                                <Border CornerRadius="7">
+                                    <Border.Background>
+                                        <ImageBrush ImageSource="{Binding CurrentSkinThumbnail}" Stretch="UniformToFill" />
+                                    </Border.Background>
+                                </Border>
+                            </Border>
+                            <StackPanel VerticalAlignment="Center">
+                                <TextBlock FontSize="13.5"
+                                           FontWeight="Bold"
+                                           Text="{Binding CurrentSkinTitle}"
+                                           TextTrimming="CharacterEllipsis" />
+                                <TextBlock Margin="0,2,0,0"
+                                           Style="{StaticResource PetitMutedLabelStyle}"
+                                           Text="{Binding CurrentSkinSubtitle}"
+                                           TextTrimming="CharacterEllipsis" />
+                            </StackPanel>
+                        </StackPanel>
+                    </DockPanel>
+
+                    <Rectangle Margin="0,2,0,10" Style="{StaticResource PetitDottedDividerStyle}" />
+
+                    <Grid Margin="0,0,0,8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel VerticalAlignment="Center">
+                            <TextBlock FontSize="13" FontWeight="SemiBold" Text="显示游戏内悬浮谱面" />
+                            <TextBlock Style="{StaticResource PetitMutedLabelStyle}" Text="演奏时在游戏画面叠加七轨下落音符" />
+                        </StackPanel>
+                        <ui:ToggleSwitch Grid.Column="1" VerticalAlignment="Center" IsChecked="{Binding OverlayEnabled, Mode=TwoWay}" />
+                    </Grid>
+
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel VerticalAlignment="Center">
+                            <TextBlock FontSize="13" FontWeight="SemiBold" Text="GPU 硬件加速覆盖层" />
+                            <TextBlock Style="{StaticResource PetitMutedLabelStyle}"
+                                       Text="{Binding OverlayStatusText}"
+                                       TextTrimming="CharacterEllipsis" />
+                        </StackPanel>
+                        <ui:ToggleSwitch Grid.Column="1" VerticalAlignment="Center" IsChecked="{Binding UseGpuOverlay, Mode=TwoWay}" />
+                    </Grid>
+                </StackPanel>
+            </Border>
+
+            <!-- 2. 演奏方式与倍速 -->
+            <Border Margin="0,0,0,12" Padding="14" Style="{StaticResource PetitCardStyle}">
+                <StackPanel>
+                    <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
+                        <ui:SymbolIcon FontSize="16" Foreground="{DynamicResource PetitAccentCaramelBrush}" Symbol="Gauge24" />
+                        <TextBlock Margin="8,0,0,0" Style="{StaticResource PetitSectionTitleStyle}" Text="演奏与倍速" />
+                    </StackPanel>
+
+                    <DockPanel Margin="0,0,0,4">
+                        <TextBlock DockPanel.Dock="Right"
+                                   FontSize="13"
+                                   FontWeight="Bold"
+                                   Foreground="{DynamicResource PetitAccentCaramelBrush}"
+                                   Text="{Binding PlaybackSpeed, StringFormat='{}{0:F2}x'}" />
+                        <TextBlock FontSize="12.5" FontWeight="Medium" Text="演奏速度" />
+                    </DockPanel>
+                    <Slider Minimum="0.25"
+                            Maximum="3.0"
+                            SmallChange="0.05"
+                            TickFrequency="0.05"
+                            IsSnapToTickEnabled="True"
+                            Value="{Binding PlaybackSpeed, Mode=TwoWay}" />
+                    <WrapPanel Margin="0,6,0,10">
+                        <ui:Button Height="26" Padding="10,0" Margin="0,0,6,4" FontSize="11.5"
+                                   Command="{Binding SetPresetSpeedCommand}" CommandParameter="0.8" Content="0.8x"
+                                   Style="{StaticResource PetitSecondaryPillButtonStyle}" />
+                        <ui:Button Height="26" Padding="10,0" Margin="0,0,6,4" FontSize="11.5"
+                                   Command="{Binding SetPresetSpeedCommand}" CommandParameter="1.0" Content="原速"
+                                   Style="{StaticResource PetitSecondaryPillButtonStyle}" />
+                        <ui:Button Height="26" Padding="10,0" Margin="0,0,6,4" FontSize="11.5"
+                                   Command="{Binding SetPresetSpeedCommand}" CommandParameter="1.25" Content="1.25x"
+                                   Style="{StaticResource PetitSecondaryPillButtonStyle}" />
+                        <ui:Button Height="26" Padding="10,0" Margin="0,0,0,4" FontSize="11.5"
+                                   Command="{Binding SetPresetSpeedCommand}" CommandParameter="1.5" Content="1.5x"
+                                   Style="{StaticResource PetitSecondaryPillButtonStyle}" />
+                    </WrapPanel>
+
+                    <Rectangle Margin="0,0,0,10" Style="{StaticResource PetitDottedDividerStyle}" />
+
+                    <Grid Margin="0,0,0,10">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel VerticalAlignment="Center">
+                            <TextBlock FontSize="13" FontWeight="SemiBold" Text="自动按键演奏" />
+                            <TextBlock Style="{StaticResource PetitMutedLabelStyle}" Text="关闭时仅显示下落谱面，供手动跟弹练习" />
+                        </StackPanel>
+                        <ui:ToggleSwitch Grid.Column="1" VerticalAlignment="Center" IsChecked="{Binding AutomaticPlaybackEnabled, Mode=TwoWay}" />
+                    </Grid>
+
+                    <DockPanel Margin="0,0,0,4">
+                        <TextBlock DockPanel.Dock="Right"
+                                   FontSize="12.5"
+                                   FontWeight="SemiBold"
+                                   Text="{Binding PreparationMs, StringFormat='{}{0} ms'}" />
+                        <TextBlock FontSize="12.5" FontWeight="Medium" Text="起奏准备倒计时" />
+                    </DockPanel>
+                    <Slider Minimum="0"
+                            Maximum="8000"
+                            SmallChange="250"
+                            TickFrequency="250"
+                            IsSnapToTickEnabled="True"
+                            Value="{Binding PreparationMs, Mode=TwoWay}" />
+                    <TextBlock Margin="0,2,0,0"
+                               Style="{StaticResource PetitMutedLabelStyle}"
+                               Text="开始演奏前预留的视觉缓冲时长" />
+                </StackPanel>
+            </Border>
+
+            <!-- 3. 按键输入与焦点策略 -->
+            <Border Margin="0,0,0,12" Padding="14" Style="{StaticResource PetitCardStyle}">
+                <StackPanel>
+                    <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
+                        <ui:SymbolIcon FontSize="16" Foreground="{DynamicResource PetitAccentTealBrush}" Symbol="Keyboard24" />
+                        <TextBlock Margin="8,0,0,0" Style="{StaticResource PetitSectionTitleStyle}" Text="输入与焦点策略" />
+                    </StackPanel>
+
+                    <Grid Margin="0,0,0,9">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel VerticalAlignment="Center">
+                            <TextBlock FontSize="13" FontWeight="Medium" Text="鼠标点击输入模式" />
+                            <TextBlock Style="{StaticResource PetitMutedLabelStyle}" Text="开启后点击画面音符键；关闭则使用键盘演奏" />
+                        </StackPanel>
+                        <ui:ToggleSwitch Grid.Column="1" VerticalAlignment="Center" IsChecked="{Binding IsMouseInput, Mode=TwoWay}" />
+                    </Grid>
+
+                    <Grid Margin="0,0,0,9">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel VerticalAlignment="Center">
+                            <TextBlock FontSize="13" FontWeight="Medium" Text="失焦自动暂停" />
+                            <TextBlock Style="{StaticResource PetitMutedLabelStyle}" Text="切出游戏窗口时自动暂停演奏并释放按键" />
+                        </StackPanel>
+                        <ui:ToggleSwitch Grid.Column="1" VerticalAlignment="Center" IsChecked="{Binding AutoPauseOnFocusLost, Mode=TwoWay}" />
+                    </Grid>
+
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel VerticalAlignment="Center">
+                            <TextBlock FontSize="13" FontWeight="Medium" Text="起奏时自动激活游戏" />
+                            <TextBlock Style="{StaticResource PetitMutedLabelStyle}" Text="点击播放时将游戏窗口切至前台" />
+                        </StackPanel>
+                        <ui:ToggleSwitch Grid.Column="1" VerticalAlignment="Center" IsChecked="{Binding AutoFocusGameOnPlayback, Mode=TwoWay}" />
+                    </Grid>
+                </StackPanel>
+            </Border>
+
+            <!-- 4. MIDI 曲谱解析 -->
+            <Border Margin="0,0,0,12" Padding="14" Style="{StaticResource PetitCardStyle}">
+                <StackPanel>
+                    <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
+                        <ui:SymbolIcon FontSize="16" Foreground="{DynamicResource PetitAccentGreenBrush}" Symbol="MusicNote124" />
+                        <TextBlock Margin="8,0,0,0" Style="{StaticResource PetitSectionTitleStyle}" Text="MIDI 曲谱解析" />
+                    </StackPanel>
+
+                    <Grid Margin="0,0,0,8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel VerticalAlignment="Center">
+                            <TextBlock FontSize="13" FontWeight="Medium" Text="单声部主旋律模式" />
+                            <TextBlock Style="{StaticResource PetitMutedLabelStyle}" Text="优先保留主旋律，过滤低音伴奏和弦" />
+                        </StackPanel>
+                        <ui:ToggleSwitch Grid.Column="1" VerticalAlignment="Center" IsChecked="{Binding MidiMelodyOnlyMode, Mode=TwoWay}" />
+                    </Grid>
+
+                    <Expander Header="更多解析选项" IsExpanded="False" Style="{StaticResource PetitExpanderStyle}">
+                        <StackPanel Margin="0,6,0,0">
+                            <DockPanel Margin="0,0,0,6">
+                                <ui:ToggleSwitch DockPanel.Dock="Right" IsChecked="{Binding MidiAutoTransposeToC, Mode=TwoWay}" />
+                                <TextBlock VerticalAlignment="Center" FontSize="12.5" Text="自动移调至 C 调" />
+                            </DockPanel>
+                            <DockPanel Margin="0,0,0,6">
+                                <ui:ToggleSwitch DockPanel.Dock="Right" IsChecked="{Binding MidiSnapBlackKeysToWhite, Mode=TwoWay}" />
+                                <TextBlock VerticalAlignment="Center" FontSize="12.5" Text="黑键就近吸附白键" />
+                            </DockPanel>
+                            <DockPanel Margin="0,0,0,6">
+                                <ui:ToggleSwitch DockPanel.Dock="Right" IsChecked="{Binding MidiIgnorePercussionChannel, Mode=TwoWay}" />
+                                <TextBlock VerticalAlignment="Center" FontSize="12.5" Text="忽略打击乐音轨" />
+                            </DockPanel>
+                            <DockPanel>
+                                <ui:ToggleSwitch DockPanel.Dock="Right" IsChecked="{Binding MidiEnableHoldNotes, Mode=TwoWay}" />
+                                <TextBlock VerticalAlignment="Center" FontSize="12.5" Text="保留长按音符时长" />
+                            </DockPanel>
+                        </StackPanel>
+                    </Expander>
+                </StackPanel>
+            </Border>
+
+            <!-- 5. 谱面节奏与位置 -->
+            <Border Margin="0,0,0,4" Padding="14" Style="{StaticResource PetitCardStyle}">
+                <StackPanel>
+                    <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
+                        <ui:SymbolIcon FontSize="16" Foreground="{DynamicResource PetitAccentTealBrush}" Symbol="ScaleFill24" />
+                        <TextBlock Margin="8,0,0,0" Style="{StaticResource PetitSectionTitleStyle}" Text="谱面节奏与位置" />
+                    </StackPanel>
+
+                    <DockPanel Margin="0,0,0,2">
+                        <TextBlock DockPanel.Dock="Right" FontSize="12" FontWeight="SemiBold" Text="{Binding FallDurationMs, StringFormat='{}{0} ms'}" />
+                        <TextBlock FontSize="12.5" Text="音符下落时长" />
+                    </DockPanel>
+                    <Slider Margin="0,0,0,8" Minimum="500" Maximum="8000" SmallChange="50" TickFrequency="100" IsSnapToTickEnabled="True"
+                            Value="{Binding FallDurationMs, Mode=TwoWay}" />
+
+                    <DockPanel Margin="0,0,0,2">
+                        <TextBlock DockPanel.Dock="Right" FontSize="12" FontWeight="SemiBold" Text="{Binding VisualOffsetMs, StringFormat='{}{0} ms'}" />
+                        <TextBlock FontSize="12.5" Text="视觉时间偏移" />
+                    </DockPanel>
+                    <Slider Margin="0,0,0,10" Minimum="-1000" Maximum="1000" SmallChange="10" TickFrequency="25" IsSnapToTickEnabled="True"
+                            Value="{Binding VisualOffsetMs, Mode=TwoWay}" />
+
+                    <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
+                        <ui:Button Height="32"
+                                   Padding="14,0"
+                                   FontSize="12"
+                                   Command="{Binding OpenLayoutAdjusterCommand}"
+                                   Content="可视化调整位置"
+                                   Icon="{ui:SymbolIcon ArrowMove24}"
+                                   Style="{StaticResource PetitPrimaryPillButtonStyle}" />
+                        <ui:Button Margin="8,0,0,0"
+                                   Height="32"
+                                   Padding="12,0"
+                                   FontSize="12"
+                                   Command="{Binding ResetLayoutCommand}"
+                                   Content="重置布局"
+                                   Style="{StaticResource PetitSecondaryPillButtonStyle}" />
+                    </StackPanel>
+
+                    <Expander Header="精细数值微调" IsExpanded="False" Style="{StaticResource PetitExpanderStyle}">
+                        <StackPanel Margin="0,6,0,0">
+                            <DockPanel>
+                                <TextBlock DockPanel.Dock="Right" FontSize="12" FontWeight="SemiBold" Text="{Binding LayoutScale, StringFormat='{}{0:F2}x'}" />
+                                <TextBlock FontSize="12" Text="音符缩放" />
+                            </DockPanel>
+                            <Slider Margin="0,2,0,8" Minimum="0.5" Maximum="2.0" TickFrequency="0.05" IsSnapToTickEnabled="True"
+                                    Value="{Binding LayoutScale, Mode=TwoWay}" />
+
+                            <DockPanel>
+                                <TextBlock DockPanel.Dock="Right" FontSize="12" FontWeight="SemiBold" Text="{Binding LayoutX, StringFormat='{}{0:P0}'}" />
+                                <TextBlock FontSize="12" Text="左侧边距 X" />
+                            </DockPanel>
+                            <Slider Margin="0,2,0,8" Minimum="0" Maximum="0.9" TickFrequency="0.02" IsSnapToTickEnabled="True"
+                                    Value="{Binding LayoutX, Mode=TwoWay}" />
+
+                            <DockPanel>
+                                <TextBlock DockPanel.Dock="Right" FontSize="12" FontWeight="SemiBold" Text="{Binding LayoutY, StringFormat='{}{0:P0}'}" />
+                                <TextBlock FontSize="12" Text="顶部边距 Y" />
+                            </DockPanel>
+                            <Slider Margin="0,2,0,8" Minimum="0" Maximum="0.9" TickFrequency="0.02" IsSnapToTickEnabled="True"
+                                    Value="{Binding LayoutY, Mode=TwoWay}" />
+
+                            <DockPanel>
+                                <TextBlock DockPanel.Dock="Right" FontSize="12" FontWeight="SemiBold" Text="{Binding LayoutWidth, StringFormat='{}{0:P0}'}" />
+                                <TextBlock FontSize="12" Text="区域宽度" />
+                            </DockPanel>
+                            <Slider Margin="0,2,0,8" Minimum="0.1" Maximum="1.0" TickFrequency="0.02" IsSnapToTickEnabled="True"
+                                    Value="{Binding LayoutWidth, Mode=TwoWay}" />
+
+                            <DockPanel>
+                                <TextBlock DockPanel.Dock="Right" FontSize="12" FontWeight="SemiBold" Text="{Binding LayoutHeight, StringFormat='{}{0:P0}'}" />
+                                <TextBlock FontSize="12" Text="区域高度" />
+                            </DockPanel>
+                            <Slider Margin="0,2,0,8" Minimum="0.1" Maximum="1.0" TickFrequency="0.02" IsSnapToTickEnabled="True"
+                                    Value="{Binding LayoutHeight, Mode=TwoWay}" />
+
+                            <DockPanel>
+                                <TextBlock DockPanel.Dock="Right" FontSize="12" FontWeight="SemiBold" Text="{Binding JudgementLine, StringFormat='{}{0:P0}'}" />
+                                <TextBlock FontSize="12" Text="判定线位置" />
+                            </DockPanel>
+                            <Slider Margin="0,2,0,2" Minimum="0.15" Maximum="0.98" TickFrequency="0.02" IsSnapToTickEnabled="True"
+                                    Value="{Binding JudgementLine, Mode=TwoWay}" />
+                        </StackPanel>
+                    </Expander>
+                </StackPanel>
+            </Border>
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

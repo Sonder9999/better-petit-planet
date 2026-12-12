@@ -1,3 +1,4 @@
+using System.Windows;
 using System.Windows.Controls;
 using BetterPetitPlanet.ViewModel.Pages;
 
@@ -12,5 +13,10 @@ public partial class MusicPage : UserControl
         ViewModel = viewModel;
         DataContext = ViewModel;
         InitializeComponent();
+    }
+
+    private void OnPageLoaded(object sender, RoutedEventArgs e)
+    {
+        ViewModel.RefreshOverlaySummary();
     }
 }

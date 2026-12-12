@@ -1,0 +1,373 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml">
+
+    <!-- 统一 Petit 折叠展开面板（修复标题宽度与双主题适配） -->
+    <Style x:Key="PetitExpanderStyle" TargetType="Expander">
+        <Setter Property="Background" Value="{DynamicResource PetitSubtleBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource PetitBorderBrush}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="Foreground" Value="{DynamicResource PetitTextPrimaryBrush}" />
+        <Setter Property="FontFamily" Value="{StaticResource PetitFontFamily}" />
+        <Setter Property="FontSize" Value="12.5" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Expander">
+                    <Border Background="{TemplateBinding Background}"
+                            BorderBrush="{TemplateBinding BorderBrush}"
+                            BorderThickness="{TemplateBinding BorderThickness}"
+                            CornerRadius="12"
+                            SnapsToDevicePixels="True">
+                        <DockPanel>
+                            <ToggleButton x:Name="HeaderToggle"
+                                          DockPanel.Dock="Top"
+                                          HorizontalAlignment="Stretch"
+                                          HorizontalContentAlignment="Stretch"
+                                          Cursor="Hand"
+                                          Focusable="False"
+                                          IsChecked="{Binding IsExpanded, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}">
+                                <ToggleButton.Template>
+                                    <ControlTemplate TargetType="ToggleButton">
+                                        <Border x:Name="HeaderBd"
+                                                HorizontalAlignment="Stretch"
+                                                Padding="12,9"
+                                                Background="Transparent"
+                                                CornerRadius="11">
+                                            <Grid HorizontalAlignment="Stretch">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                </Grid.ColumnDefinitions>
+                                                <ContentPresenter Grid.Column="0"
+                                                                  HorizontalAlignment="Left"
+                                                                  VerticalAlignment="Center"
+                                                                  Content="{Binding Header, RelativeSource={RelativeSource AncestorType=Expander}}"
+                                                                  ContentTemplate="{Binding HeaderTemplate, RelativeSource={RelativeSource AncestorType=Expander}}"
+                                                                  TextElement.FontWeight="SemiBold"
+                                                                  TextElement.Foreground="{DynamicResource PetitTextPrimaryBrush}" />
+                                                <Path x:Name="Chevron"
+                                                      Grid.Column="1"
+                                                      Margin="12,0,2,0"
+                                                      HorizontalAlignment="Right"
+                                                      VerticalAlignment="Center"
+                                                      Data="M 0 0 L 4.5 4.5 L 9 0"
+                                                      RenderTransformOrigin="0.5,0.5"
+                                                      Stroke="{DynamicResource PetitTextSecondaryBrush}"
+                                                      StrokeEndLineCap="Round"
+                                                      StrokeStartLineCap="Round"
+                                                      StrokeThickness="1.6">
+                                                    <Path.RenderTransform>
+                                                        <RotateTransform Angle="0" />
+                                                    </Path.RenderTransform>
+                                                </Path>
+                                            </Grid>
+                                        </Border>
+                                        <ControlTemplate.Triggers>
+                                            <Trigger Property="IsMouseOver" Value="True">
+                                                <Setter TargetName="HeaderBd" Property="Background" Value="{DynamicResource PetitCardBrush}" />
+                                            </Trigger>
+                                            <Trigger Property="IsChecked" Value="True">
+                                                <Setter TargetName="HeaderBd" Property="CornerRadius" Value="11,11,0,0" />
+                                                <Setter TargetName="Chevron" Property="RenderTransform">
+                                                    <Setter.Value>
+                                                        <RotateTransform Angle="180" />
+                                                    </Setter.Value>
+                                                </Setter>
+                                                <Setter TargetName="Chevron" Property="Stroke" Value="{DynamicResource PetitAccentCaramelBrush}" />
+                                            </Trigger>
+                                        </ControlTemplate.Triggers>
+                                    </ControlTemplate>
+                                </ToggleButton.Template>
+                            </ToggleButton>
+
+                            <Border x:Name="ContentHost"
+                                    Padding="12,2,12,10"
+                                    BorderBrush="{DynamicResource PetitBorderBrush}"
+                                    BorderThickness="0,1,0,0"
+                                    Visibility="Collapsed">
+                                <ContentPresenter />
+                            </Border>
+                        </DockPanel>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsExpanded" Value="True">
+                            <Setter TargetName="ContentHost" Property="Visibility" Value="Visible" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <Style TargetType="Expander" BasedOn="{StaticResource PetitExpanderStyle}" />
+
+    <!-- 曲库列表项与播放进度条共享样式 -->
+    <Style x:Key="PetitMusicListItemStyle" TargetType="ListViewItem">
+        <Setter Property="Margin" Value="2,2" />
+        <Setter Property="Padding" Value="10,8" />
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="Foreground" Value="{DynamicResource PetitTextPrimaryBrush}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="BorderBrush" Value="Transparent" />
+        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+        <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="ListViewItem">
+                    <Border x:Name="ItemBorder"
+                            Padding="{TemplateBinding Padding}"
+                            Background="{TemplateBinding Background}"
+                            BorderBrush="{TemplateBinding BorderBrush}"
+                            BorderThickness="{TemplateBinding BorderThickness}"
+                            CornerRadius="10">
+                        <ContentPresenter />
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="ItemBorder" Property="Background" Value="{DynamicResource PetitSubtleBrush}" />
+                        </Trigger>
+                        <Trigger Property="IsSelected" Value="True">
+                            <Setter TargetName="ItemBorder" Property="Background" Value="{DynamicResource PetitTintMusicBrush}" />
+                            <Setter TargetName="ItemBorder" Property="BorderBrush" Value="{DynamicResource PetitAccentYellowBrush}" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <Style x:Key="PetitPlaybackTrackButtonStyle" TargetType="RepeatButton">
+        <Setter Property="BorderThickness" Value="0" />
+        <Setter Property="Focusable" Value="False" />
+        <Setter Property="IsTabStop" Value="False" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="RepeatButton">
+                    <Grid Background="Transparent">
+                        <Border x:Name="Indicator"
+                                Height="4"
+                                VerticalAlignment="Center"
+                                Background="{TemplateBinding Background}"
+                                CornerRadius="3" />
+                    </Grid>
+                    <ControlTemplate.Triggers>
+                        <DataTrigger Binding="{Binding IsMouseOver, RelativeSource={RelativeSource AncestorType={x:Type Slider}}}" Value="True">
+                            <Setter TargetName="Indicator" Property="Height" Value="6" />
+                        </DataTrigger>
+                        <Trigger Property="Tag" Value="Played">
+                            <Setter TargetName="Indicator" Property="Margin" Value="10,0,-10,0" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <Style x:Key="PetitPlaybackSliderThumbStyle" TargetType="Thumb">
+        <Setter Property="Width" Value="20" />
+        <Setter Property="Height" Value="20" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Thumb">
+                    <Grid Background="Transparent">
+                        <Ellipse x:Name="Halo"
+                                 Width="20"
+                                 Height="20"
+                                 Fill="Transparent"
+                                 Stroke="{DynamicResource PetitAccentYellowBrush}"
+                                 StrokeThickness="2"
+                                 Opacity="0" />
+                        <Ellipse x:Name="ThumbSurface"
+                                 Width="12"
+                                 Height="12"
+                                 Fill="{DynamicResource PetitAccentYellowBrush}"
+                                 Stroke="#FFF8FBFF"
+                                 StrokeThickness="1.5" />
+                    </Grid>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Halo" Property="Opacity" Value="0.28" />
+                            <Setter TargetName="ThumbSurface" Property="Width" Value="14" />
+                            <Setter TargetName="ThumbSurface" Property="Height" Value="14" />
+                        </Trigger>
+                        <Trigger Property="IsDragging" Value="True">
+                            <Setter TargetName="Halo" Property="Opacity" Value="0.45" />
+                            <Setter TargetName="ThumbSurface" Property="Width" Value="16" />
+                            <Setter TargetName="ThumbSurface" Property="Height" Value="16" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <Style x:Key="PetitPlaybackSliderStyle" TargetType="Slider">
+        <Setter Property="Height" Value="26" />
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Slider">
+                    <Grid x:Name="SliderRoot" Background="{TemplateBinding Background}" SnapsToDevicePixels="True">
+                        <Border x:Name="TrackBackground"
+                                Height="4"
+                                VerticalAlignment="Center"
+                                Background="{DynamicResource PetitBorderBrush}"
+                                CornerRadius="3" />
+                        <Track x:Name="PART_Track" Height="20" Margin="-10,0" VerticalAlignment="Center">
+                            <Track.DecreaseRepeatButton>
+                                <RepeatButton Command="{x:Static Slider.DecreaseLarge}"
+                                              Background="{DynamicResource PetitAccentYellowBrush}"
+                                              Style="{StaticResource PetitPlaybackTrackButtonStyle}"
+                                              Tag="Played" />
+                            </Track.DecreaseRepeatButton>
+                            <Track.Thumb>
+                                <Thumb Style="{StaticResource PetitPlaybackSliderThumbStyle}" />
+                            </Track.Thumb>
+                            <Track.IncreaseRepeatButton>
+                                <RepeatButton Command="{x:Static Slider.IncreaseLarge}"
+                                              Background="Transparent"
+                                              Style="{StaticResource PetitPlaybackTrackButtonStyle}" />
+                            </Track.IncreaseRepeatButton>
+                        </Track>
+                    </Grid>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="TrackBackground" Property="Height" Value="6" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <Style x:Key="PetitTrackMarkerButtonStyle" TargetType="Button">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="BorderThickness" Value="0" />
+        <Setter Property="Padding" Value="0" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+        <Setter Property="HorizontalAlignment" Value="Left" />
+        <Setter Property="VerticalAlignment" Value="Center" />
+        <Setter Property="Width" Value="10" />
+        <Setter Property="Height" Value="20" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Button">
+                    <Grid Background="Transparent">
+                        <Border x:Name="MarkerDot"
+                                Width="6"
+                                Height="6"
+                                HorizontalAlignment="Center"
+                                VerticalAlignment="Center"
+                                Background="{DynamicResource PetitAccentCaramelBrush}"
+                                BorderBrush="#40000000"
+                                BorderThickness="1"
+                                CornerRadius="3"
+                                Opacity="0.82" />
+                    </Grid>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="MarkerDot" Property="Width" Value="8" />
+                            <Setter TargetName="MarkerDot" Property="Height" Value="8" />
+                            <Setter TargetName="MarkerDot" Property="CornerRadius" Value="4" />
+                            <Setter TargetName="MarkerDot" Property="Opacity" Value="1.0" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <Style x:Key="PetitSectionMarkerContainerStyle" TargetType="ContentPresenter">
+        <Setter Property="HorizontalAlignment" Value="Left" />
+        <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+
+    <Style x:Key="PetitInstrumentSkinItemStyle" TargetType="ListBoxItem">
+        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+        <Setter Property="Padding" Value="0" />
+        <Setter Property="Margin" Value="0,0,4,10" />
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="ListBoxItem">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="10" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+
+                        <Polygon x:Name="SelectionArrow"
+                                 Grid.Column="0"
+                                 Points="0,0 7,5 0,10"
+                                 HorizontalAlignment="Left"
+                                 VerticalAlignment="Center"
+                                 Fill="{DynamicResource PetitAccentYellowBrush}"
+                                 Visibility="Collapsed" />
+
+                        <Border x:Name="CardRoot"
+                                Grid.Column="1"
+                                Height="96"
+                                Background="{DynamicResource PetitPreviewCanvasBrush}"
+                                BorderBrush="{DynamicResource PetitBorderBrush}"
+                                BorderThickness="1.5"
+                                CornerRadius="12"
+                                SnapsToDevicePixels="True"
+                                Cursor="Hand">
+                            <Border x:Name="ThumbSurface" CornerRadius="10">
+                                <Border.Background>
+                                    <ImageBrush ImageSource="{Binding Thumbnail}" Stretch="UniformToFill" />
+                                </Border.Background>
+                                <Border VerticalAlignment="Bottom"
+                                        Padding="10,20,10,8"
+                                        CornerRadius="0,0,9.5,9.5">
+                                    <Border.Background>
+                                        <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                                            <GradientStop Offset="0" Color="#000D131D" />
+                                            <GradientStop Offset="1" Color="#D80D131D" />
+                                        </LinearGradientBrush>
+                                    </Border.Background>
+                                    <DockPanel>
+                                        <Border DockPanel.Dock="Right"
+                                                Width="20"
+                                                Height="20"
+                                                CornerRadius="10"
+                                                Background="#E64CAF50"
+                                                VerticalAlignment="Center"
+                                                ToolTip="当前已装备"
+                                                Visibility="{Binding IsEquipped, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                            <ui:SymbolIcon FontSize="12" Foreground="White" Symbol="Checkmark24" />
+                                        </Border>
+
+                                        <TextBlock VerticalAlignment="Center"
+                                                   FontSize="13.5"
+                                                   FontWeight="SemiBold"
+                                                   Foreground="#FFFDF6"
+                                                   Text="{Binding DisplayTitle}"
+                                                   TextTrimming="CharacterEllipsis" />
+                                    </DockPanel>
+                                </Border>
+                            </Border>
+                        </Border>
+                    </Grid>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="CardRoot" Property="BorderBrush" Value="{DynamicResource PetitAccentCaramelBrush}" />
+                        </Trigger>
+                        <Trigger Property="IsSelected" Value="True">
+                            <Setter TargetName="CardRoot" Property="BorderBrush" Value="{DynamicResource PetitAccentYellowBrush}" />
+                            <Setter TargetName="CardRoot" Property="BorderThickness" Value="2.5" />
+                            <Setter TargetName="ThumbSurface" Property="CornerRadius" Value="9.5" />
+                            <Setter TargetName="SelectionArrow" Property="Visibility" Value="Visible" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+</ResourceDictionary>

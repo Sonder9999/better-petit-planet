@@ -71,6 +71,7 @@ public partial class MainWindow : FluentWindow
             ["FlowerBreeding"] = (typeof(FlowerBreedingPage), "鲜花杂交", "12+ 种鲜花杂交颜色谱系图", NavFlowerBreeding),
             ["Trigger"] = (typeof(TriggerSettingsPage), "实时触发", "自动拾取与关键词过滤", NavTrigger),
             ["Music"] = (typeof(MusicPage), "自动演奏", "曲谱管理与乐器演奏", NavMusic),
+            ["InstrumentSkins"] = (typeof(InstrumentSkinPage), "演奏皮肤", "七轨谱面主题预览与光效配置", NavInstrumentSkin),
             ["RhythmGame"] = (typeof(RhythmGamePage), "音游助手", "音频同步与节拍辅助", NavRhythm),
             ["AutoFishing"] = (typeof(AutoFishingPage), "自动钓鱼", "咬钩识别与张力控制", NavFishing),
             ["Beachcombing"] = (typeof(BeachcombingPage), "自动赶海", "海滩高亮点识别拾取", NavBeach),

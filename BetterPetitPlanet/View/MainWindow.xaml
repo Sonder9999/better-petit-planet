@@ -205,6 +205,18 @@
                             </StackPanel>
                         </RadioButton>
 
+                        <RadioButton x:Name="NavInstrumentSkin"
+                                     Style="{StaticResource PetitNavButtonStyle}"
+                                     Tag="InstrumentSkins"
+                                     ToolTip="演奏皮肤"
+                                     Click="NavButton_Click">
+                            <StackPanel Orientation="Horizontal">
+                                <ui:SymbolIcon FontSize="16" Symbol="PaintBrush24" />
+                                <TextBlock Margin="10,0,0,0" VerticalAlignment="Center" Text="演奏皮肤"
+                                           Visibility="{Binding IsSidebarCollapsed, Converter={StaticResource BooleanToVisibilityRevertConverter}}" />
+                            </StackPanel>
+                        </RadioButton>
+
                         <RadioButton x:Name="NavRhythm"
                                      Style="{StaticResource PetitNavButtonStyle}"
                                      Tag="RhythmGame"
