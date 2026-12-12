@@ -6,6 +6,7 @@
 param(
     [string]$CondaPrefix = $env:CONDA_PREFIX,
     [string]$CustomOcrModelDirectory = $null,
+    [string]$OutputDir = "",
     [switch]$PackageRelease,
     [switch]$LocalManifest,
     [string]$Repo = "Sonder9999/better-petit-planet",
@@ -16,7 +17,11 @@ param(
 $ErrorActionPreference = "Stop"
 
 $ProjectRoot = $PSScriptRoot
-$ReleaseDir = Join-Path (Split-Path $ProjectRoot -Parent) "release"
+$ReleaseDir = if ([string]::IsNullOrWhiteSpace($OutputDir)) {
+    Join-Path (Split-Path $ProjectRoot -Parent) "release"
+} else {
+    $OutputDir
+}
 $DistDir = Join-Path $ProjectRoot "release-dist"
 $ProjectPath = Join-Path $ProjectRoot "BetterPetitPlanet\BetterPetitPlanet.csproj"
 $UpdaterProjectPath = Join-Path $ProjectRoot "BetterPetitPlanet.Updater\BetterPetitPlanet.Updater.csproj"
@@ -310,11 +315,16 @@ if ($PackageRelease) {
         "data/diagnostics/",
         "data/cache/",
         "data/map_scanner/",
+        "data/blueprint_guide/",
+        "data/snapshots/",
+        "data/validation/",
         "data/songs/",
         "data/music-skins/",
         "data/mihoyo_cookies.json",
         "data/act.mihoyo.com_cookies.json",
         "data/market_best_cache.json",
+        "data/wiki_display_settings.json",
+        "data/wiki_unlocks.json",
         "Assets/Models/Ocr/",
         "Assets/MusicOverlay/Reference/"
     )
@@ -365,9 +375,14 @@ if ($PackageRelease) {
         "data/diagnostics/",
         "data/cache/",
         "data/map_scanner/",
+        "data/blueprint_guide/",
+        "data/snapshots/",
+        "data/validation/",
         "data/mihoyo_cookies.json",
         "data/act.mihoyo.com_cookies.json",
         "data/market_best_cache.json",
+        "data/wiki_display_settings.json",
+        "data/wiki_unlocks.json",
         "Assets/MusicOverlay/Reference/"
     )
     $PortableZipPath = Join-Path $DistDir "BetterPetitPlanet-$Tag-win-x64.zip"

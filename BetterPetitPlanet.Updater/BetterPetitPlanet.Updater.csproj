@@ -2,7 +2,7 @@
 
   <PropertyGroup>
     <AssemblyName>BetterPetitPlanet.Updater</AssemblyName>
-    <Version>0.2.0</Version>
+    <Version>0.6.0</Version>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <OutputType>WinExe</OutputType>
     <TargetFramework>net8.0-windows</TargetFramework>
