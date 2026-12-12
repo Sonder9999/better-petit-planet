@@ -27,7 +27,7 @@
                 <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
 
-            <!-- 1. 实时七轨谱面预览舞台 -->
+            <!-- 1. 实时七轨谱面预览舞台（顶部/底部独立控制条，避免 HwndHost 遮挡并启用 GPU 硬件加速） -->
             <Border Grid.Row="0"
                     Background="{DynamicResource PetitPreviewCanvasBrush}"
                     BorderBrush="{DynamicResource PetitBorderBrush}"
@@ -35,41 +35,28 @@
                     CornerRadius="18"
                     ClipToBounds="True">
                 <Grid>
-                    <controls:InstrumentPlayfieldPreviewControl x:Name="LivePlayfieldPreview"
-                                                                HorizontalAlignment="Stretch"
-                                                                VerticalAlignment="Stretch"
-                                                                Skin="{Binding PreviewSkin}"
-                                                                EffectsConfig="{Binding PreviewOverlayConfig.Effects}"
-                                                                FallDurationMs="{Binding PreviewOverlayConfig.FallDurationMs}"
-                                                                IsPlaying="{Binding IsDemoPlaying}" />
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
 
-                    <!-- 顶部柔和渐变遮罩 -->
-                    <Border Height="84" VerticalAlignment="Top" IsHitTestVisible="False">
-                        <Border.Background>
-                            <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
-                                <GradientStop Offset="0" Color="#A6101722" />
-                                <GradientStop Offset="1" Color="#00101722" />
-                            </LinearGradientBrush>
-                        </Border.Background>
-                    </Border>
+                    <!-- 顶部状态与返回栏 -->
+                    <Border Grid.Row="0"
+                            Padding="14,10"
+                            Background="#E6161D28"
+                            BorderBrush="#22FFFFFF"
+                            BorderThickness="0,0,0,1">
+                        <DockPanel>
+                            <ui:Button DockPanel.Dock="Right"
+                                       Height="30"
+                                       Padding="12,0"
+                                       FontSize="12"
+                                       Command="{Binding BackToAutoInstrumentCommand}"
+                                       Content="返回自动演奏"
+                                       Icon="{ui:SymbolIcon ArrowLeft24}"
+                                       Style="{StaticResource PetitSecondaryPillButtonStyle}" />
 
-                    <!-- 顶部浮层栏 -->
-                    <DockPanel Margin="14,12,14,0" VerticalAlignment="Top">
-                        <ui:Button DockPanel.Dock="Right"
-                                   Height="32"
-                                   Padding="12,0"
-                                   FontSize="12"
-                                   Command="{Binding BackToAutoInstrumentCommand}"
-                                   Content="返回自动演奏"
-                                   Icon="{ui:SymbolIcon ArrowLeft24}"
-                                   Style="{StaticResource PetitSecondaryPillButtonStyle}" />
-
-                        <Border HorizontalAlignment="Left"
-                                Padding="11,5"
-                                Background="#B818202C"
-                                BorderBrush="#38FFFFFF"
-                                BorderThickness="1"
-                                CornerRadius="16">
                             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                                 <ui:SymbolIcon FontSize="15"
                                                Foreground="{DynamicResource PetitAccentYellowBrush}"
@@ -95,54 +82,87 @@
                                                    Text="使用中" />
                                     </StackPanel>
                                 </Border>
+                                <Border x:Name="PreviewBackendBadge"
+                                        Margin="8,0,0,0"
+                                        Padding="7,2"
+                                        Background="#3345B8A1"
+                                        BorderBrush="#5545B8A1"
+                                        BorderThickness="1"
+                                        CornerRadius="9">
+                                    <TextBlock x:Name="PreviewBackendLabel"
+                                               VerticalAlignment="Center"
+                                               FontSize="10.5"
+                                               FontWeight="SemiBold"
+                                               Foreground="#8DE9D5"
+                                               Text="GPU 加速" />
+                                </Border>
                             </StackPanel>
-                        </Border>
-                    </DockPanel>
+                        </DockPanel>
+                    </Border>
 
-                    <!-- 底部示例播控 -->
-                    <StackPanel Margin="14,0,14,12"
-                                HorizontalAlignment="Left"
-                                VerticalAlignment="Bottom"
-                                Orientation="Horizontal">
-                        <ui:Button Height="32"
-                                   Padding="13,0"
-                                   FontSize="12"
-                                   Command="{Binding ToggleDemoPlaybackCommand}"
-                                   Style="{StaticResource PetitPrimaryPillButtonStyle}">
+                    <!-- 中央实时渲染视口：优先 Direct2D + DirectComposition GPU，异常时自动回退 WPF -->
+                    <Grid Grid.Row="1" ClipToBounds="True">
+                        <controls:MusicGpuPlayfieldControl x:Name="GpuPlayfieldPreview"
+                                                           HorizontalAlignment="Stretch"
+                                                           VerticalAlignment="Stretch" />
+                        <controls:InstrumentPlayfieldPreviewControl x:Name="LivePlayfieldPreview"
+                                                                    HorizontalAlignment="Stretch"
+                                                                    VerticalAlignment="Stretch"
+                                                                    Visibility="Collapsed"
+                                                                    Skin="{Binding PreviewSkin}"
+                                                                    EffectsConfig="{Binding PreviewOverlayConfig.Effects}"
+                                                                    FallDurationMs="{Binding PreviewOverlayConfig.FallDurationMs}"
+                                                                    IsPlaying="False" />
+                    </Grid>
+
+                    <!-- 底部示例播控与状态栏 -->
+                    <Border Grid.Row="2"
+                            Padding="14,9"
+                            Background="#E6161D28"
+                            BorderBrush="#22FFFFFF"
+                            BorderThickness="0,1,0,0">
+                        <DockPanel>
+                            <StackPanel DockPanel.Dock="Right"
+                                        Orientation="Horizontal"
+                                        VerticalAlignment="Center"
+                                        Visibility="{Binding IsLoadingSkin, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                <ui:ProgressRing Width="15" Height="15" IsIndeterminate="True" />
+                                <TextBlock Margin="7,0,0,0"
+                                           VerticalAlignment="Center"
+                                           FontSize="11.5"
+                                           Foreground="#D8E0EB"
+                                           Text="正在加载皮肤..." />
+                            </StackPanel>
+
                             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                <ui:SymbolIcon FontSize="14" Symbol="{Binding DemoPlaySymbol}" />
-                                <TextBlock Margin="6,0,0,0" VerticalAlignment="Center" Text="{Binding DemoPlayButtonText}" />
+                                <ui:Button Height="30"
+                                           Padding="13,0"
+                                           FontSize="12"
+                                           Command="{Binding ToggleDemoPlaybackCommand}"
+                                           Style="{StaticResource PetitPrimaryPillButtonStyle}">
+                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                        <ui:SymbolIcon FontSize="14" Symbol="{Binding DemoPlaySymbol}" />
+                                        <TextBlock Margin="6,0,0,0" VerticalAlignment="Center" Text="{Binding DemoPlayButtonText}" />
+                                    </StackPanel>
+                                </ui:Button>
+
+                                <ui:Button Margin="8,0,0,0"
+                                           Width="30"
+                                           Height="30"
+                                           Padding="0"
+                                           Command="{Binding ResetDemoCommand}"
+                                           Icon="{ui:SymbolIcon ArrowCounterclockwise24}"
+                                           Style="{StaticResource PetitSecondaryPillButtonStyle}"
+                                           ToolTip="重置预览" />
+
+                                <TextBlock Margin="12,0,0,0"
+                                           VerticalAlignment="Center"
+                                           FontSize="11.5"
+                                           Foreground="#F4C85D"
+                                           Text="{Binding LoadDiagnostic}"
+                                           TextTrimming="CharacterEllipsis" />
                             </StackPanel>
-                        </ui:Button>
-
-                        <ui:Button Margin="8,0,0,0"
-                                   Width="32"
-                                   Height="32"
-                                   Padding="0"
-                                   Command="{Binding ResetDemoCommand}"
-                                   Icon="{ui:SymbolIcon ArrowCounterclockwise24}"
-                                   Style="{StaticResource PetitSecondaryPillButtonStyle}"
-                                   ToolTip="重置预览" />
-
-                        <TextBlock Margin="12,0,0,0"
-                                   VerticalAlignment="Center"
-                                   FontSize="12"
-                                   Foreground="#F4C85D"
-                                   Text="{Binding LoadDiagnostic}"
-                                   TextTrimming="CharacterEllipsis" />
-                    </StackPanel>
-
-                    <!-- 加载指示 -->
-                    <Border HorizontalAlignment="Center"
-                            VerticalAlignment="Center"
-                            Padding="18,12"
-                            Background="#CC18202C"
-                            CornerRadius="14"
-                            Visibility="{Binding IsLoadingSkin, Converter={StaticResource BooleanToVisibilityConverter}}">
-                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                            <ui:ProgressRing Width="18" Height="18" IsIndeterminate="True" />
-                            <TextBlock Margin="10,0,0,0" VerticalAlignment="Center" Foreground="#FFFDF6" Text="正在加载皮肤资源..." />
-                        </StackPanel>
+                        </DockPanel>
                     </Border>
                 </Grid>
             </Border>

@@ -49,6 +49,9 @@ public sealed class InstrumentPlayfieldPreviewControl : FrameworkElement
     private readonly HashSet<string> _activeKeysBuffer = new(StringComparer.OrdinalIgnoreCase);
     private readonly List<PerformanceEvent> _holdingNotesBuffer = new(8);
     private bool _renderingHooked;
+    private TimeSpan _lastRenderingTime = TimeSpan.MinValue;
+    private long _lastRenderTimestamp;
+    private static readonly long MinFrameIntervalTicks = (long)(Stopwatch.Frequency / 60.0);
 
     public InstrumentPlayfieldPreviewControl()
     {
@@ -179,7 +182,21 @@ public sealed class InstrumentPlayfieldPreviewControl : FrameworkElement
         _renderingHooked = false;
     }
 
-    private void OnCompositionRendering(object? sender, EventArgs e) => InvalidateVisual();
+    private void OnCompositionRendering(object? sender, EventArgs e)
+    {
+        if (e is RenderingEventArgs args)
+        {
+            if (args.RenderingTime == _lastRenderingTime)
+                return;
+            _lastRenderingTime = args.RenderingTime;
+        }
+
+        long now = Stopwatch.GetTimestamp();
+        if (now - _lastRenderTimestamp < MinFrameIntervalTicks)
+            return;
+        _lastRenderTimestamp = now;
+        InvalidateVisual();
+    }
 
     protected override void OnRender(DrawingContext dc)
     {
