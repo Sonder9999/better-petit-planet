@@ -72,6 +72,21 @@ public class InstrumentSkinPerfAndUiTest
                 {
                     Source = new Uri("pack://application:,,,/BetterPetitPlanet;component/Resources/PetitPlanningControls.xaml", UriKind.Absolute)
                 });
+                merged.MergedDictionaries.Add(new ResourceDictionary
+                {
+                    Source = new Uri("pack://application:,,,/BetterPetitPlanet;component/Resources/PetitWikiControls.xaml", UriKind.Absolute)
+                });
+
+                foreach (string starseaKey in new[]
+                {
+                    "ZoneThumbBtnStyle",
+                    "DetailIsletPillStyle",
+                    "MapGhostBtnStyle",
+                    "BadgeClickBtnStyle"
+                })
+                {
+                    Assert.NotNull(merged[starseaKey] as Style);
+                }
 
                 foreach (string key in new[]
                 {

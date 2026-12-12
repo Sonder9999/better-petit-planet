@@ -152,6 +152,11 @@ public partial class MainWindow : FluentWindow
 
     public bool NavigateByKey(string key)
     {
+        if (string.Equals(key, "Recipes", StringComparison.OrdinalIgnoreCase))
+        {
+            key = "Wiki";
+        }
+
         if (!_navRoutes.TryGetValue(key, out var route))
         {
             return false;
