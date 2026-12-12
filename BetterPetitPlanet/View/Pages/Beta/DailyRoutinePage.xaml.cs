@@ -1,3 +1,4 @@
+using System.Windows;
 using System.Windows.Controls;
 using BetterPetitPlanet.ViewModel.Pages.Beta;
 
@@ -12,5 +13,10 @@ public partial class DailyRoutinePage : Page
         ViewModel = viewModel;
         DataContext = viewModel;
         InitializeComponent();
+    }
+
+    private void OnPageLoaded(object sender, RoutedEventArgs e)
+    {
+        ViewModel.OnNavigatedTo();
     }
 }

@@ -333,12 +333,11 @@
                         <RadioButton x:Name="NavDaily"
                                      Style="{StaticResource PetitNavButtonStyle}"
                                      Tag="DailyRoutine"
-                                     ToolTip="全日常编排"
-                                     Visibility="{Binding ShowDailyRoutine, Converter={StaticResource BooleanToVisibilityConverter}}"
+                                     ToolTip="每日待办"
                                      Click="NavButton_Click">
                             <StackPanel Orientation="Horizontal">
                                 <ui:SymbolIcon FontSize="16" Symbol="TaskListSquareLtr24" />
-                                <TextBlock Margin="10,0,0,0" VerticalAlignment="Center" Text="全日常编排"
+                                <TextBlock Margin="10,0,0,0" VerticalAlignment="Center" Text="每日待办"
                                            Visibility="{Binding IsSidebarCollapsed, Converter={StaticResource BooleanToVisibilityRevertConverter}}" />
                             </StackPanel>
                         </RadioButton>

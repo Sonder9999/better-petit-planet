@@ -73,7 +73,7 @@ public partial class MainWindowViewModel : ObservableObject
     public bool ShowAutoTree => ShowBetaFeatures && BetaFeatureFlags.AutoTree;
     public bool ShowAutoFlower => ShowBetaFeatures && BetaFeatureFlags.AutoFlower;
     public bool ShowTreeFlowerFarm => ShowBetaFeatures && BetaFeatureFlags.TreeFlowerFarm;
-    public bool ShowDailyRoutine => ShowBetaFeatures && BetaFeatureFlags.DailyRoutine;
+    public bool ShowDailyRoutine => true;
 
     public bool ShowBetaLabHeader => ShowBetaFeatures && BetaFeatureFlags.AnyEncyclopediaAndLabEnabled;
     public bool ShowRecipes => BetaFeatureFlags.Recipes;

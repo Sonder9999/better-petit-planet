@@ -1,0 +1,86 @@
+{
+  "schemaVersion": 1,
+  "description": "BetterPetitPlanet 每日待办模板示例。可将自定义配置保存到 config/daily_todo_template.json，历史完成时间记录自动保存到 data/state/daily_todo_history.json。",
+  "items": [
+    {
+      "id": "harvest-flowers",
+      "title": "收花",
+      "category": "种植与采集",
+      "notes": "",
+      "extensionKind": null,
+      "enabled": true
+    },
+    {
+      "id": "water-flowers",
+      "title": "给花浇水",
+      "category": "种植与采集",
+      "notes": "",
+      "extensionKind": null,
+      "enabled": true
+    },
+    {
+      "id": "chop-trees",
+      "title": "砍树",
+      "category": "种植与采集",
+      "notes": "",
+      "extensionKind": null,
+      "enabled": true
+    },
+    {
+      "id": "farm-crops",
+      "title": "收菜种地",
+      "category": "种植与采集",
+      "notes": "",
+      "extensionKind": null,
+      "enabled": true
+    },
+    {
+      "id": "cook-dishes",
+      "title": "做料理",
+      "category": "生活制作",
+      "notes": "",
+      "extensionKind": null,
+      "enabled": true
+    },
+    {
+      "id": "neighbor-talk-gift",
+      "title": "友邻对话送礼",
+      "category": "社交互动",
+      "notes": "后续可拓展至各友邻今日对话与送礼明细（预留友邻图鉴联动）",
+      "extensionKind": "NeighborInteraction",
+      "enabled": true
+    },
+    {
+      "id": "tv-shopping",
+      "title": "电视购物",
+      "category": "商店购物",
+      "notes": "",
+      "extensionKind": null,
+      "enabled": true
+    },
+    {
+      "id": "glenn-shop",
+      "title": "格连商店购买",
+      "category": "商店购物",
+      "notes": "",
+      "extensionKind": null,
+      "enabled": true
+    },
+    {
+      "id": "starsea-travel",
+      "title": "星海旅行",
+      "category": "探索日常",
+      "notes": "",
+      "extensionKind": null,
+      "enabled": true
+    },
+    {
+      "id": "neighborhood-daily",
+      "title": "街区日常任务",
+      "category": "探索日常",
+      "notes": "",
+      "extensionKind": null,
+      "enabled": true
+    }
+  ]
+}

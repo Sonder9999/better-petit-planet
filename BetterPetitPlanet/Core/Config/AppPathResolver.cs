@@ -106,6 +106,63 @@ public static class AppPathResolver
         return results;
     }
 
+    /// <summary>
+    /// Resolves a file path under the application's config directory.
+    /// </summary>
+    public static string ConfigPath(string relativePath, string? baseRoot = null)
+    {
+        string root = string.IsNullOrWhiteSpace(baseRoot) ? AppContext.BaseDirectory : Path.GetFullPath(baseRoot);
+        return Path.Combine(root, "config", NormalizeRelativePath(relativePath));
+    }
+
+    /// <summary>
+    /// Resolves a file path under the application's persistent state directory (data/state).
+    /// </summary>
+    public static string StatePath(string relativePath, string? baseRoot = null)
+    {
+        string root = string.IsNullOrWhiteSpace(baseRoot) ? AppContext.BaseDirectory : Path.GetFullPath(baseRoot);
+        return Path.Combine(root, "data", "state", NormalizeRelativePath(relativePath));
+    }
+
+    /// <summary>
+    /// Resolves a file path under the Assets directory, probing search roots if needed.
+    /// </summary>
+    public static string AssetFilePath(string relativePath, string? explicitBaseRoot = null)
+    {
+        string normalized = NormalizeRelativePath(relativePath);
+        if (!string.IsNullOrWhiteSpace(explicitBaseRoot))
+        {
+            string explicitCandidate = Path.Combine(Path.GetFullPath(explicitBaseRoot), "Assets", normalized);
+            if (File.Exists(explicitCandidate))
+            {
+                return explicitCandidate;
+            }
+        }
+
+        string? assetsDir = FindDirectory(
+            "Assets",
+            predicate: dir => File.Exists(Path.Combine(dir, normalized)),
+            includeProjectSubdir: true);
+
+        if (!string.IsNullOrWhiteSpace(assetsDir))
+        {
+            return Path.Combine(assetsDir, normalized);
+        }
+
+        string fallbackRoot = string.IsNullOrWhiteSpace(explicitBaseRoot)
+            ? AppContext.BaseDirectory
+            : Path.GetFullPath(explicitBaseRoot);
+        return Path.Combine(fallbackRoot, "Assets", normalized);
+    }
+
+    private static string NormalizeRelativePath(string relativePath)
+    {
+        return relativePath
+            .Replace('/', Path.DirectorySeparatorChar)
+            .Replace('\\', Path.DirectorySeparatorChar)
+            .TrimStart(Path.DirectorySeparatorChar);
+    }
+
     private static void CollectParentRoots(
         string startDirectory,
         int maxParentLevels,
