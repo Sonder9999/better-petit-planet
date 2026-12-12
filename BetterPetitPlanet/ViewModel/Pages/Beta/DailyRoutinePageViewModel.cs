@@ -6,6 +6,7 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using BetterPetitPlanet.Core.DailyTodo;
+using BetterPetitPlanet.Core.DataSources.Gameta;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 
@@ -14,6 +15,8 @@ namespace BetterPetitPlanet.ViewModel.Pages.Beta;
 public sealed partial class DailyRoutinePageViewModel : ObservableObject
 {
     private readonly DailyTodoStore _store;
+    private readonly WikiUnlockStore? _unlockStore;
+    private readonly Dictionary<string, bool> _expandedStateByItemId = new(StringComparer.OrdinalIgnoreCase);
     private DailyTodoTemplateDocument _template = new();
     private DailyTodoHistoryDocument _history = new();
     private string _currentDateKey = string.Empty;
@@ -38,10 +41,33 @@ public sealed partial class DailyRoutinePageViewModel : ObservableObject
     public IReadOnlyList<string> PresetCategories { get; } =
         ["种植与采集", "生活制作", "社交互动", "商店购物", "探索日常", "自定义"];
 
-    public DailyRoutinePageViewModel(DailyTodoStore store)
+    public DailyRoutinePageViewModel(DailyTodoStore store, WikiUnlockStore? unlockStore = null)
     {
         _store = store;
+        _unlockStore = unlockStore;
+        if (_unlockStore is not null)
+        {
+            _unlockStore.UnlockChanged += OnWikiUnlockChanged;
+        }
         ReloadAll();
+    }
+
+    private void OnWikiUnlockChanged(string kind, string key, bool unlocked)
+    {
+        if (!string.Equals(kind, "neighbor", StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        var dispatcher = System.Windows.Application.Current?.Dispatcher;
+        if (dispatcher is not null && !dispatcher.CheckAccess())
+        {
+            dispatcher.BeginInvoke(RefreshNeighborInteractionRows);
+        }
+        else
+        {
+            RefreshNeighborInteractionRows();
+        }
     }
 
     public void OnNavigatedTo()
@@ -69,18 +95,57 @@ public sealed partial class DailyRoutinePageViewModel : ObservableObject
     private void RebuildRows()
     {
         Items.Clear();
-        var todayCompletions = _history.Days.TryGetValue(_currentDateKey, out var todayRecord)
+        _history.Days.TryGetValue(_currentDateKey, out var todayRecord);
+        var todayCompletions = todayRecord is not null
             ? todayRecord.Completions.ToDictionary(entry => entry.ItemId, StringComparer.OrdinalIgnoreCase)
             : new Dictionary<string, DailyTodoCompletionEntry>(StringComparer.OrdinalIgnoreCase);
+
+        var settledNeighbors = _unlockStore?.GetSettledNeighborsSnapshot() ?? [];
+        var todayInteractions = todayRecord?.NeighborInteractions is not null
+            ? new Dictionary<string, DailyTodoNeighborProgress>(todayRecord.NeighborInteractions, StringComparer.OrdinalIgnoreCase)
+            : new Dictionary<string, DailyTodoNeighborProgress>(StringComparer.OrdinalIgnoreCase);
 
         foreach (var item in _template.Items.Where(entry => entry.Enabled))
         {
             todayCompletions.TryGetValue(item.Id, out var completion);
-            Items.Add(new DailyTodoItemRow(this, item, completion?.CompletedAt));
+            var row = new DailyTodoItemRow(this, item, completion?.CompletedAt);
+            if (row.IsNeighborInteraction)
+            {
+                bool defaultExpanded = _expandedStateByItemId.TryGetValue(row.Id, out bool savedExpanded)
+                    ? savedExpanded
+                    : settledNeighbors.Count > 0;
+                row.LoadSettledNeighbors(settledNeighbors, todayInteractions, defaultExpanded);
+            }
+            Items.Add(row);
         }
 
         UpdateOrderFlags();
         UpdateProgress();
+    }
+
+    public void RefreshNeighborInteractionRows()
+    {
+        _currentDateKey = _store.TodayDateKey();
+        _history = _store.LoadHistory();
+        _history.Days.TryGetValue(_currentDateKey, out var todayRecord);
+
+        var settledNeighbors = _unlockStore?.GetSettledNeighborsSnapshot() ?? [];
+        var todayInteractions = todayRecord?.NeighborInteractions is not null
+            ? new Dictionary<string, DailyTodoNeighborProgress>(todayRecord.NeighborInteractions, StringComparer.OrdinalIgnoreCase)
+            : new Dictionary<string, DailyTodoNeighborProgress>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var row in Items.Where(r => r.IsNeighborInteraction))
+        {
+            bool expanded = _expandedStateByItemId.TryGetValue(row.Id, out bool savedExpanded)
+                ? savedExpanded
+                : settledNeighbors.Count > 0;
+            row.LoadSettledNeighbors(settledNeighbors, todayInteractions, expanded);
+        }
+    }
+
+    internal void RecordRowExpandedState(string itemId, bool expanded)
+    {
+        _expandedStateByItemId[itemId] = expanded;
     }
 
     private void UpdateOrderFlags()
@@ -132,6 +197,18 @@ public sealed partial class DailyRoutinePageViewModel : ObservableObject
             bool dateChanged = !string.Equals(latestDateKey, _currentDateKey, StringComparison.Ordinal);
             _currentDateKey = latestDateKey;
 
+            if (row.IsNeighborInteraction && row.SettledNeighbors.Count > 0)
+            {
+                _store.SetBatchNeighborInteractions(
+                    _currentDateKey,
+                    row.SettledNeighbors.Select(n => (n.NeighborSlug, n.NeighborName)),
+                    completed);
+                foreach (var child in row.SettledNeighbors)
+                {
+                    child.SyncSilent(completed, completed);
+                }
+            }
+
             _history = _store.SetItemCompleted(_currentDateKey, row.TemplateItem, completed);
             DateTimeOffset? completedAt = null;
             if (completed && _history.Days.TryGetValue(_currentDateKey, out var day))
@@ -149,6 +226,10 @@ public sealed partial class DailyRoutinePageViewModel : ObservableObject
             else
             {
                 row.ApplyCompletionTimestamp(completedAt);
+                if (row.IsNeighborInteraction)
+                {
+                    row.NotifyNeighborSummaryChanged();
+                }
                 UpdateProgress();
             }
 
@@ -156,6 +237,57 @@ public sealed partial class DailyRoutinePageViewModel : ObservableObject
             ActionMessage = completed
                 ? $"已记录「{row.Title}」完成于 {completedAt?.ToLocalTime():HH:mm:ss}"
                 : $"已取消今日「{row.Title}」的完成标记";
+        });
+    }
+
+    internal void ToggleNeighborInteraction(DailyTodoItemRow parentRow, DailyTodoNeighborRow neighborRow)
+    {
+        TryChange(() =>
+        {
+            string latestDateKey = _store.TodayDateKey();
+            bool dateChanged = !string.Equals(latestDateKey, _currentDateKey, StringComparison.Ordinal);
+            _currentDateKey = latestDateKey;
+
+            _history = _store.SetNeighborInteraction(
+                _currentDateKey,
+                neighborRow.NeighborSlug,
+                neighborRow.NeighborName,
+                neighborRow.Talked,
+                neighborRow.Gifted);
+
+            bool allDone = parentRow.SettledNeighbors.Count > 0
+                           && parentRow.SettledNeighbors.All(n => n.Talked && n.Gifted);
+
+            if (allDone != parentRow.IsCompleted)
+            {
+                _history = _store.SetItemCompleted(_currentDateKey, parentRow.TemplateItem, allDone);
+                DateTimeOffset? completedAt = null;
+                if (allDone && _history.Days.TryGetValue(_currentDateKey, out var day))
+                {
+                    completedAt = day.Completions
+                        .FirstOrDefault(entry => string.Equals(entry.ItemId, parentRow.Id, StringComparison.OrdinalIgnoreCase))
+                        ?.CompletedAt;
+                }
+
+                if (!dateChanged)
+                {
+                    parentRow.ApplyCompletionTimestamp(completedAt);
+                    UpdateProgress();
+                }
+            }
+
+            if (dateChanged)
+            {
+                TodayHeaderText = _store.LocalNow().ToString("yyyy-MM-dd dddd", CultureInfo.GetCultureInfo("zh-CN"));
+                RebuildRows();
+            }
+            else
+            {
+                parentRow.NotifyNeighborSummaryChanged();
+            }
+
+            RebuildSummaries();
+            ActionMessage = $"已更新「{neighborRow.NeighborName}」今日进度（对话：{(neighborRow.Talked ? "已完成" : "未完成")}，送礼：{(neighborRow.Gifted ? "已完成" : "未完成")}）";
         });
     }
 
@@ -377,12 +509,57 @@ public sealed partial class DailyTodoItemRow : ObservableObject
     public string Notes => TemplateItem.Notes;
     public bool HasNotes => !string.IsNullOrWhiteSpace(TemplateItem.Notes);
     public bool IsExtensible => !string.IsNullOrWhiteSpace(TemplateItem.ExtensionKind);
-    public string ExtensionBadge => TemplateItem.ExtensionKind == "NeighborInteraction" ? "预留友邻联动" : string.Empty;
+    public bool IsNeighborInteraction => string.Equals(TemplateItem.ExtensionKind, "NeighborInteraction", StringComparison.OrdinalIgnoreCase);
+
+    public ObservableCollection<DailyTodoNeighborRow> SettledNeighbors { get; } = [];
 
     [ObservableProperty] private bool _isCompleted;
     [ObservableProperty] private DateTimeOffset? _completedAt;
     [ObservableProperty] private bool _canMoveUp;
     [ObservableProperty] private bool _canMoveDown;
+    [ObservableProperty] private bool _isNeighborsExpanded;
+
+    public bool HasSettledNeighbors => SettledNeighbors.Count > 0;
+    public bool ShowNeighborsPanel => IsNeighborInteraction && HasSettledNeighbors && IsNeighborsExpanded;
+    public string ExpandToggleText => IsNeighborsExpanded ? "收起明细" : "展开明细";
+
+    public string ExtensionBadge
+    {
+        get
+        {
+            if (!IsNeighborInteraction)
+            {
+                return string.Empty;
+            }
+
+            return SettledNeighbors.Count > 0
+                ? $"已入驻 {SettledNeighbors.Count} 位"
+                : "未标记入驻友邻";
+        }
+    }
+
+    public string DisplayNotes
+    {
+        get
+        {
+            if (!IsNeighborInteraction)
+            {
+                return TemplateItem.Notes;
+            }
+
+            if (SettledNeighbors.Count == 0)
+            {
+                return "请在「友邻图鉴」标记当前星球已入驻友邻";
+            }
+
+            int total = SettledNeighbors.Count;
+            int talked = SettledNeighbors.Count(n => n.Talked);
+            int gifted = SettledNeighbors.Count(n => n.Gifted);
+            return $"对话 {talked}/{total} · 送礼 {gifted}/{total}";
+        }
+    }
+
+    public bool HasDisplayNotes => !string.IsNullOrWhiteSpace(DisplayNotes);
 
     public double TitleOpacity => IsCompleted ? 0.58 : 1.0;
 
@@ -402,6 +579,53 @@ public sealed partial class DailyTodoItemRow : ObservableObject
         _isCompleted = completedAt.HasValue;
         _completedAt = completedAt;
         _suppressNotification = false;
+    }
+
+    [RelayCommand]
+    private void ToggleNeighborsExpanded()
+    {
+        IsNeighborsExpanded = !IsNeighborsExpanded;
+        _owner.RecordRowExpandedState(Id, IsNeighborsExpanded);
+    }
+
+    internal void LoadSettledNeighbors(
+        IReadOnlyList<SettledNeighborInfo> settledNeighbors,
+        IReadOnlyDictionary<string, DailyTodoNeighborProgress> todayInteractions,
+        bool expanded)
+    {
+        SettledNeighbors.Clear();
+        foreach (var info in settledNeighbors)
+        {
+            todayInteractions.TryGetValue(info.Slug, out var progress);
+            SettledNeighbors.Add(new DailyTodoNeighborRow(
+                _owner,
+                this,
+                info.Slug,
+                info.Name,
+                info.Nickname,
+                info.ArtUrl,
+                progress?.Talked ?? false,
+                progress?.Gifted ?? false));
+        }
+
+        IsNeighborsExpanded = expanded && SettledNeighbors.Count > 0;
+        NotifyNeighborSummaryChanged();
+    }
+
+    internal void NotifyNeighborSummaryChanged()
+    {
+        OnPropertyChanged(nameof(HasSettledNeighbors));
+        OnPropertyChanged(nameof(ShowNeighborsPanel));
+        OnPropertyChanged(nameof(ExpandToggleText));
+        OnPropertyChanged(nameof(ExtensionBadge));
+        OnPropertyChanged(nameof(DisplayNotes));
+        OnPropertyChanged(nameof(HasDisplayNotes));
+    }
+
+    partial void OnIsNeighborsExpandedChanged(bool value)
+    {
+        OnPropertyChanged(nameof(ShowNeighborsPanel));
+        OnPropertyChanged(nameof(ExpandToggleText));
     }
 
     partial void OnIsCompletedChanged(bool value)
@@ -428,6 +652,78 @@ public sealed partial class DailyTodoItemRow : ObservableObject
         OnPropertyChanged(nameof(TitleOpacity));
         OnPropertyChanged(nameof(CompletedTimeText));
         OnPropertyChanged(nameof(CompletedTooltip));
+    }
+}
+
+public sealed partial class DailyTodoNeighborRow : ObservableObject
+{
+    private readonly DailyRoutinePageViewModel _owner;
+    private readonly DailyTodoItemRow _parentRow;
+    private bool _suppressNotification;
+
+    public string NeighborSlug { get; }
+    public string NeighborName { get; }
+    public string Nickname { get; }
+    public string ArtUrl { get; }
+    public bool HasNickname => !string.IsNullOrWhiteSpace(Nickname);
+    public bool HasArtUrl => !string.IsNullOrWhiteSpace(ArtUrl);
+
+    [ObservableProperty] private bool _talked;
+    [ObservableProperty] private bool _gifted;
+
+    public bool IsAllDone => Talked && Gifted;
+    public double RowOpacity => IsAllDone ? 0.68 : 1.0;
+
+    public DailyTodoNeighborRow(
+        DailyRoutinePageViewModel owner,
+        DailyTodoItemRow parentRow,
+        string slug,
+        string name,
+        string nickname,
+        string artUrl,
+        bool talked,
+        bool gifted)
+    {
+        _owner = owner;
+        _parentRow = parentRow;
+        NeighborSlug = slug;
+        NeighborName = name;
+        Nickname = nickname;
+        ArtUrl = artUrl;
+        _suppressNotification = true;
+        _talked = talked;
+        _gifted = gifted;
+        _suppressNotification = false;
+    }
+
+    internal void SyncSilent(bool talked, bool gifted)
+    {
+        _suppressNotification = true;
+        Talked = talked;
+        Gifted = gifted;
+        _suppressNotification = false;
+        OnPropertyChanged(nameof(IsAllDone));
+        OnPropertyChanged(nameof(RowOpacity));
+    }
+
+    partial void OnTalkedChanged(bool value)
+    {
+        OnPropertyChanged(nameof(IsAllDone));
+        OnPropertyChanged(nameof(RowOpacity));
+        if (!_suppressNotification)
+        {
+            _owner.ToggleNeighborInteraction(_parentRow, this);
+        }
+    }
+
+    partial void OnGiftedChanged(bool value)
+    {
+        OnPropertyChanged(nameof(IsAllDone));
+        OnPropertyChanged(nameof(RowOpacity));
+        if (!_suppressNotification)
+        {
+            _owner.ToggleNeighborInteraction(_parentRow, this);
+        }
     }
 }
 

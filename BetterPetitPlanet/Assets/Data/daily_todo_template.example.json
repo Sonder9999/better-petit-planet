@@ -46,7 +46,7 @@
       "id": "neighbor-talk-gift",
       "title": "友邻对话送礼",
       "category": "社交互动",
-      "notes": "后续可拓展至各友邻今日对话与送礼明细（预留友邻图鉴联动）",
+      "notes": "联动「友邻图鉴」当前星球已入驻友邻，逐位记录今日对话与送礼进度",
       "extensionKind": "NeighborInteraction",
       "enabled": true
     },

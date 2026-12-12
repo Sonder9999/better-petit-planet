@@ -1,12 +1,19 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Text.Json;
 
 namespace BetterPetitPlanet.Core.DataSources.Gameta;
 
+public sealed record SettledNeighborInfo(
+    string Slug,
+    string Name,
+    string Nickname = "",
+    string ArtUrl = "");
+
 /// <summary>
-/// 百科图鉴本地「已解锁」状态持久化存储（独立于远端缓存，刷新百科数据不丢失用户进度）。
+/// 百科图鉴本地「已解锁 / 已入驻」状态持久化存储（独立于远端缓存，刷新百科数据不丢失用户进度）。
 /// </summary>
 public sealed class WikiUnlockStore
 {
@@ -26,7 +33,7 @@ public sealed class WikiUnlockStore
     {
     }
 
-    internal WikiUnlockStore(string filePath)
+    public WikiUnlockStore(string filePath)
     {
         _filePath = filePath;
         _data = LoadFromDisk();
@@ -42,6 +49,104 @@ public sealed class WikiUnlockStore
 
     public bool IsNeighborUnlocked(string? slug) => Contains("neighbor", slug);
     public void SetNeighborUnlocked(string? slug, bool unlocked) => Set("neighbor", slug, unlocked);
+
+    public bool IsNeighborSettled(string? slug) => Contains("neighbor", slug);
+    public int SettledNeighborCount => Count("neighbor");
+
+    public void SetNeighborSettled(
+        string? slug,
+        bool settled,
+        string? name = null,
+        string? nickname = null,
+        string? artUrl = null)
+    {
+        if (string.IsNullOrWhiteSpace(slug)) return;
+        string key = slug.Trim();
+        bool statusChanged;
+        bool profileChanged = false;
+
+        lock (_lock)
+        {
+            var set = _data.Neighbors;
+            statusChanged = settled ? set.Add(key) : set.Remove(key);
+
+            if (settled)
+            {
+                string displayName = string.IsNullOrWhiteSpace(name)
+                    ? (_data.NeighborProfiles.TryGetValue(key, out var existing) && !string.IsNullOrWhiteSpace(existing.Name) ? existing.Name : key)
+                    : name.Trim();
+                string nextNickname = nickname is not null
+                    ? nickname.Trim()
+                    : (_data.NeighborProfiles.TryGetValue(key, out var existingNick) ? existingNick.Nickname : string.Empty);
+                string nextArtUrl = artUrl is not null
+                    ? artUrl.Trim()
+                    : (_data.NeighborProfiles.TryGetValue(key, out var existingArt) ? existingArt.ArtUrl : string.Empty);
+
+                var nextProfile = new SettledNeighborInfo(key, displayName, nextNickname, nextArtUrl);
+                if (!_data.NeighborProfiles.TryGetValue(key, out var prev) || prev != nextProfile)
+                {
+                    _data.NeighborProfiles[key] = nextProfile;
+                    profileChanged = true;
+                }
+            }
+            else if (_data.NeighborProfiles.Remove(key))
+            {
+                profileChanged = true;
+            }
+
+            if (statusChanged || profileChanged)
+            {
+                SaveToDisk();
+            }
+        }
+
+        if (statusChanged)
+        {
+            UnlockChanged?.Invoke("neighbor", key, settled);
+        }
+    }
+
+    public void UpdateSettledNeighborProfile(string? slug, string? name, string? nickname = null, string? artUrl = null)
+    {
+        if (string.IsNullOrWhiteSpace(slug) || string.IsNullOrWhiteSpace(name)) return;
+        string key = slug.Trim();
+        lock (_lock)
+        {
+            if (!_data.Neighbors.Contains(key)) return;
+            var next = new SettledNeighborInfo(
+                key,
+                name.Trim(),
+                nickname?.Trim() ?? string.Empty,
+                artUrl?.Trim() ?? string.Empty);
+            if (_data.NeighborProfiles.TryGetValue(key, out var prev) && prev == next) return;
+            _data.NeighborProfiles[key] = next;
+            SaveToDisk();
+        }
+    }
+
+    public IReadOnlyList<SettledNeighborInfo> GetSettledNeighborsSnapshot()
+    {
+        lock (_lock)
+        {
+            var list = new List<SettledNeighborInfo>(_data.Neighbors.Count);
+            foreach (var slug in _data.Neighbors)
+            {
+                if (_data.NeighborProfiles.TryGetValue(slug, out var profile) && !string.IsNullOrWhiteSpace(profile.Name))
+                {
+                    list.Add(profile with { Slug = slug });
+                }
+                else
+                {
+                    list.Add(new SettledNeighborInfo(slug, slug));
+                }
+            }
+
+            return list
+                .OrderBy(n => n.Name, StringComparer.CurrentCulture)
+                .ThenBy(n => n.Slug, StringComparer.OrdinalIgnoreCase)
+                .ToList();
+        }
+    }
 
     public bool IsItemCollected(string? name) => Contains("item", name);
     public void SetItemCollected(string? name, bool collected) => Set("item", name, collected);
@@ -148,6 +253,9 @@ public sealed class WikiUnlockStore
                         Recipes = new HashSet<string>(parsed.Recipes ?? [], StringComparer.OrdinalIgnoreCase),
                         Islets = new HashSet<string>(parsed.Islets ?? [], StringComparer.OrdinalIgnoreCase),
                         Neighbors = new HashSet<string>(parsed.Neighbors ?? [], StringComparer.OrdinalIgnoreCase),
+                        NeighborProfiles = parsed.NeighborProfiles is null
+                            ? new Dictionary<string, SettledNeighborInfo>(StringComparer.OrdinalIgnoreCase)
+                            : new Dictionary<string, SettledNeighborInfo>(parsed.NeighborProfiles, StringComparer.OrdinalIgnoreCase),
                         CollectedItems = new HashSet<string>(parsed.CollectedItems ?? [], StringComparer.OrdinalIgnoreCase)
                     };
                 }
@@ -184,6 +292,7 @@ public sealed class WikiUnlockStore
         public HashSet<string> Recipes { get; set; } = new(StringComparer.OrdinalIgnoreCase);
         public HashSet<string> Islets { get; set; } = new(StringComparer.OrdinalIgnoreCase);
         public HashSet<string> Neighbors { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+        public Dictionary<string, SettledNeighborInfo> NeighborProfiles { get; set; } = new(StringComparer.OrdinalIgnoreCase);
         public HashSet<string> CollectedItems { get; set; } = new(StringComparer.OrdinalIgnoreCase);
     }
 }

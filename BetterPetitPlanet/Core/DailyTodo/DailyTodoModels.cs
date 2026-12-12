@@ -47,6 +47,22 @@ public sealed record DailyTodoDayRecord
 {
     public string Date { get; init; } = string.Empty;
     public List<DailyTodoCompletionEntry> Completions { get; init; } = [];
+
+    /// <summary>
+    /// Per-neighbor daily chat/gift progress, keyed by neighbor slug (case-insensitive).
+    /// Nullable for backward compatibility with existing daily_todo_history.json files.
+    /// </summary>
+    public Dictionary<string, DailyTodoNeighborProgress>? NeighborInteractions { get; init; }
+}
+
+public sealed record DailyTodoNeighborProgress
+{
+    public string NeighborSlug { get; init; } = string.Empty;
+    public string NeighborName { get; init; } = string.Empty;
+    public bool Talked { get; init; }
+    public DateTimeOffset? TalkedAt { get; init; }
+    public bool Gifted { get; init; }
+    public DateTimeOffset? GiftedAt { get; init; }
 }
 
 public sealed record DailyTodoCompletionEntry
