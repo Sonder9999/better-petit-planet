@@ -3,230 +3,22 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:b="http://schemas.microsoft.com/xaml/behaviors"
              xmlns:behavior="clr-namespace:BetterPetitPlanet.View.Behavior"
+             xmlns:controls="clr-namespace:BetterPetitPlanet.View.Controls.Music"
+             xmlns:converters="clr-namespace:BetterPetitPlanet.View.Converters"
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
-             xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
-             xmlns:converters="clr-namespace:BetterPetitPlanet.View.Converters"
              xmlns:model="clr-namespace:BetterPetitPlanet.GameTask.Music.Model"
+             xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
              xmlns:viewModel="clr-namespace:BetterPetitPlanet.ViewModel.Pages"
+             Loaded="OnPageLoaded"
              d:DataContext="{d:DesignInstance Type=viewModel:MusicPageViewModel}"
              d:DesignHeight="800"
              d:DesignWidth="1180"
-             Foreground="{DynamicResource TextFillColorPrimaryBrush}"
+             Foreground="{DynamicResource PetitTextPrimaryBrush}"
              mc:Ignorable="d">
 
     <UserControl.Resources>
         <converters:ProgressToMarginConverter x:Key="ProgressToMarginConverter" />
-        <Style x:Key="MusicCardStyle" TargetType="Border">
-            <Setter Property="Padding" Value="18" />
-            <Setter Property="Background" Value="{DynamicResource CardBackgroundFillColorDefaultBrush}" />
-            <Setter Property="BorderBrush" Value="{DynamicResource CardStrokeColorDefaultBrush}" />
-            <Setter Property="BorderThickness" Value="1" />
-            <Setter Property="CornerRadius" Value="12" />
-        </Style>
-
-        <Style x:Key="MusicListItemStyle" TargetType="ListViewItem">
-            <Setter Property="Margin" Value="2,1" />
-            <Setter Property="Padding" Value="10,8" />
-            <Setter Property="Background" Value="Transparent" />
-            <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}" />
-            <Setter Property="BorderThickness" Value="1" />
-            <Setter Property="BorderBrush" Value="Transparent" />
-            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
-            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="ListViewItem">
-                        <Border x:Name="ItemBorder"
-                                Padding="{TemplateBinding Padding}"
-                                Background="{TemplateBinding Background}"
-                                BorderBrush="{TemplateBinding BorderBrush}"
-                                BorderThickness="{TemplateBinding BorderThickness}"
-                                CornerRadius="8">
-                            <ContentPresenter />
-                        </Border>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="ItemBorder" Property="Background" Value="{DynamicResource ControlFillColorSecondaryBrush}" />
-                            </Trigger>
-                            <Trigger Property="IsSelected" Value="True">
-                                <Setter TargetName="ItemBorder" Property="Background" Value="{DynamicResource ControlFillColorTertiaryBrush}" />
-                                <Setter TargetName="ItemBorder" Property="BorderBrush" Value="{DynamicResource AccentFillColorDefaultBrush}" />
-                            </Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
-
-        <Style x:Key="PlaybackTrackButtonStyle" TargetType="RepeatButton">
-            <Setter Property="BorderThickness" Value="0" />
-            <Setter Property="Focusable" Value="False" />
-            <Setter Property="IsTabStop" Value="False" />
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="RepeatButton">
-                        <Grid Background="Transparent">
-                            <Border x:Name="Indicator"
-                                    Height="4"
-                                    VerticalAlignment="Center"
-                                    Background="{TemplateBinding Background}"
-                                    CornerRadius="3" />
-                        </Grid>
-                        <ControlTemplate.Triggers>
-                            <DataTrigger Binding="{Binding IsMouseOver, RelativeSource={RelativeSource AncestorType={x:Type Slider}}}" Value="True">
-                                <Setter TargetName="Indicator" Property="Height" Value="6" />
-                            </DataTrigger>
-                            <Trigger Property="Tag" Value="Played">
-                                <Setter TargetName="Indicator" Property="Margin" Value="10,0,-10,0" />
-                            </Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
-
-        <Style x:Key="PlaybackSliderThumbStyle" TargetType="Thumb">
-            <Setter Property="Width" Value="20" />
-            <Setter Property="Height" Value="20" />
-            <Setter Property="Cursor" Value="Hand" />
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="Thumb">
-                        <Grid Background="Transparent">
-                            <Ellipse x:Name="Halo"
-                                     Width="20"
-                                     Height="20"
-                                     Fill="Transparent"
-                                     Stroke="{DynamicResource AccentFillColorDefaultBrush}"
-                                     StrokeThickness="2"
-                                     Opacity="0" />
-                            <Ellipse x:Name="ThumbSurface"
-                                     Width="12"
-                                     Height="12"
-                                     Fill="{DynamicResource AccentFillColorDefaultBrush}"
-                                     Stroke="#FFF8FBFF"
-                                     StrokeThickness="1.5">
-                                <Ellipse.Effect>
-                                    <DropShadowEffect BlurRadius="4"
-                                                      Color="#000000"
-                                                      Opacity="0.2"
-                                                      ShadowDepth="1" />
-                                </Ellipse.Effect>
-                            </Ellipse>
-                        </Grid>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Halo" Property="Opacity" Value="0.22" />
-                                <Setter TargetName="ThumbSurface" Property="Width" Value="14" />
-                                <Setter TargetName="ThumbSurface" Property="Height" Value="14" />
-                            </Trigger>
-                            <Trigger Property="IsDragging" Value="True">
-                                <Setter TargetName="Halo" Property="Opacity" Value="0.36" />
-                                <Setter TargetName="ThumbSurface" Property="Width" Value="16" />
-                                <Setter TargetName="ThumbSurface" Property="Height" Value="16" />
-                            </Trigger>
-                            <DataTrigger Binding="{Binding IsMouseCaptured, RelativeSource={RelativeSource AncestorType=Slider}}" Value="True">
-                                <Setter TargetName="Halo" Property="Opacity" Value="0.36" />
-                                <Setter TargetName="ThumbSurface" Property="Width" Value="16" />
-                                <Setter TargetName="ThumbSurface" Property="Height" Value="16" />
-                            </DataTrigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
-
-        <Style x:Key="PlaybackSliderStyle" TargetType="Slider">
-            <Setter Property="Height" Value="26" />
-            <Setter Property="Background" Value="Transparent" />
-            <Setter Property="Cursor" Value="Hand" />
-            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="Slider">
-                        <Grid x:Name="SliderRoot"
-                              Background="{TemplateBinding Background}"
-                              SnapsToDevicePixels="True">
-                            <Border x:Name="TrackBackground"
-                                    Height="4"
-                                    VerticalAlignment="Center"
-                                    Background="{DynamicResource ControlStrongFillColorDefaultBrush}"
-                                    CornerRadius="3"
-                                    Opacity="0.38" />
-                            <Track x:Name="PART_Track"
-                                   Height="20"
-                                   Margin="-10,0"
-                                   VerticalAlignment="Center">
-                                <Track.DecreaseRepeatButton>
-                                    <RepeatButton Command="{x:Static Slider.DecreaseLarge}"
-                                                  Style="{StaticResource PlaybackTrackButtonStyle}"
-                                                  Tag="Played">
-                                        <RepeatButton.Background>
-                                            <SolidColorBrush Color="{DynamicResource SystemAccentColorSecondary}" />
-                                        </RepeatButton.Background>
-                                    </RepeatButton>
-                                </Track.DecreaseRepeatButton>
-                                <Track.Thumb>
-                                    <Thumb Style="{StaticResource PlaybackSliderThumbStyle}" />
-                                </Track.Thumb>
-                                <Track.IncreaseRepeatButton>
-                                    <RepeatButton Command="{x:Static Slider.IncreaseLarge}"
-                                                  Background="Transparent"
-                                                  Style="{StaticResource PlaybackTrackButtonStyle}" />
-                                </Track.IncreaseRepeatButton>
-                            </Track>
-                        </Grid>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="TrackBackground" Property="Height" Value="6" />
-                                <Setter TargetName="TrackBackground" Property="Opacity" Value="0.5" />
-                            </Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
-
-        <Style x:Key="TrackMarkerButtonStyle" TargetType="Button">
-            <Setter Property="Background" Value="Transparent" />
-            <Setter Property="BorderThickness" Value="0" />
-            <Setter Property="Padding" Value="0" />
-            <Setter Property="Cursor" Value="Hand" />
-            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
-            <Setter Property="HorizontalAlignment" Value="Left" />
-            <Setter Property="VerticalAlignment" Value="Center" />
-            <Setter Property="Width" Value="10" />
-            <Setter Property="Height" Value="20" />
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="Button">
-                        <Grid Background="Transparent">
-                            <!-- 精致小圆点标记 -->
-                            <Border x:Name="MarkerDot"
-                                    Width="6"
-                                    Height="6"
-                                    HorizontalAlignment="Center"
-                                    VerticalAlignment="Center"
-                                    Background="#E0E0E0"
-                                    BorderBrush="#40000000"
-                                    BorderThickness="1"
-                                    CornerRadius="3"
-                                    Opacity="0.75" />
-                        </Grid>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="MarkerDot" Property="Width" Value="8" />
-                                <Setter TargetName="MarkerDot" Property="Height" Value="8" />
-                                <Setter TargetName="MarkerDot" Property="CornerRadius" Value="4" />
-                                <Setter TargetName="MarkerDot" Property="Opacity" Value="1.0" />
-                                <Setter TargetName="MarkerDot" Property="Background" Value="#FFFFFFFF" />
-                            </Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
     </UserControl.Resources>
 
     <Grid>
@@ -235,9 +27,19 @@
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
-        <!-- 上方曲库主面板 (Screenshot 2 对齐) -->
-        <Grid Grid.Row="0" Margin="24,10,24,10">
-            <Border Padding="0" Style="{StaticResource MusicCardStyle}">
+        <!-- 主体双栏工作区：左侧自动演奏配置，右侧曲库 -->
+        <Grid Grid.Row="0" Margin="20,14,20,14">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="4.3*" MinWidth="340" MaxWidth="460" />
+                <ColumnDefinition Width="14" />
+                <ColumnDefinition Width="5.7*" MinWidth="360" />
+            </Grid.ColumnDefinitions>
+
+            <!-- 左侧：自动演奏专属配置面板 -->
+            <controls:AutoInstrumentSettings Grid.Column="0" />
+
+            <!-- 右侧：曲库、筛选与搜索面板 -->
+            <Border Grid.Column="2" Padding="0" Style="{StaticResource PetitCardStyle}">
                 <Grid>
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto" />
@@ -245,76 +47,71 @@
                         <RowDefinition Height="*" />
                     </Grid.RowDefinitions>
 
-                    <!-- Row 0: 顶部标题与目录操作按钮 -->
-                    <Grid Margin="16,12,12,8">
+                    <!-- Row 0: 顶部标题、数量徽章与目录操作（不暴露本地绝对路径） -->
+                    <Grid Margin="16,14,14,8">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
                             <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                            <ColumnDefinition Width="Auto" />
-                            <ColumnDefinition Width="Auto" />
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
 
-                        <TextBlock VerticalAlignment="Center"
-                                   FontSize="17"
-                                   FontWeight="SemiBold"
-                                   Foreground="{DynamicResource TextFillColorPrimaryBrush}"
+                        <TextBlock Grid.Column="0"
+                                   VerticalAlignment="Center"
+                                   Style="{StaticResource PetitSectionTitleStyle}"
                                    Text="我的曲库" />
 
-                        <TextBlock Grid.Column="1"
-                                   Margin="14,0"
-                                   VerticalAlignment="Center"
-                                   FontSize="12"
-                                   Foreground="{DynamicResource TextFillColorTertiaryBrush}"
-                                   TextTrimming="CharacterEllipsis"
-                                   ToolTip="{Binding SongsDirectory}">
-                            <Run Text="曲谱目录：" />
-                            <Run Text="{Binding MusicFolderDisplayText, Mode=OneWay}" />
-                        </TextBlock>
+                        <Border Grid.Column="1"
+                                Margin="8,0,0,0"
+                                Background="{DynamicResource PetitTintMusicBrush}"
+                                Style="{StaticResource PetitBadgeStyle}">
+                            <TextBlock FontSize="11"
+                                       FontWeight="SemiBold"
+                                       Foreground="{DynamicResource PetitAccentCaramelBrush}"
+                                       Text="{Binding SongCountText}" />
+                        </Border>
 
-                        <ui:Button Grid.Column="2"
-                                   Width="36"
-                                   Height="34"
-                                   Margin="0,0,7,0"
-                                   Command="{Binding OpenFolderCommand}"
-                                   Icon="{ui:SymbolIcon Open24}"
-                                   ToolTip="打开当前目录" />
-
-                        <ui:Button Grid.Column="3"
-                                   Height="34"
-                                   Margin="0,0,7,0"
-                                   Appearance="Primary"
-                                   Command="{Binding SelectDirectoryCommand}"
-                                   Content="选择目录"
-                                   Icon="{ui:SymbolIcon FolderOpen24}" />
-
-                        <ui:Button Grid.Column="4"
-                                   Height="34"
-                                   Margin="0,0,7,0"
-                                   Command="{Binding DeleteMusicFolderCommand}"
-                                   Content="删除记录"
-                                   Icon="{ui:SymbolIcon Delete24}" />
-
-                        <ui:Button Grid.Column="5"
-                                   Height="34"
-                                   Command="{Binding OpenSettingsCommand}"
-                                   Content="设置"
-                                   Icon="{ui:SymbolIcon Settings24}" />
+                        <StackPanel Grid.Column="3" Orientation="Horizontal" VerticalAlignment="Center">
+                            <ui:Button Width="32"
+                                       Height="32"
+                                       Padding="0"
+                                       Margin="0,0,6,0"
+                                       Command="{Binding OpenFolderCommand}"
+                                       Icon="{ui:SymbolIcon Open24}"
+                                       Style="{StaticResource PetitSecondaryPillButtonStyle}"
+                                       ToolTip="打开曲谱文件夹" />
+                            <ui:Button Height="32"
+                                       Padding="12,0"
+                                       Margin="0,0,6,0"
+                                       FontSize="12"
+                                       Command="{Binding SelectDirectoryCommand}"
+                                       Content="选择目录"
+                                       Icon="{ui:SymbolIcon FolderOpen24}"
+                                       Style="{StaticResource PetitSecondaryPillButtonStyle}" />
+                            <ui:Button Width="32"
+                                       Height="32"
+                                       Padding="0"
+                                       Command="{Binding DeleteMusicFolderCommand}"
+                                       Icon="{ui:SymbolIcon ArrowUndo24}"
+                                       Style="{StaticResource PetitSecondaryPillButtonStyle}"
+                                       ToolTip="清空目录记录" />
+                        </StackPanel>
                     </Grid>
 
                     <!-- Row 1: 筛选与搜索工具条 -->
-                    <Grid Grid.Row="1" Margin="12,0,12,8">
+                    <Grid Grid.Row="1" Margin="14,0,14,10">
                         <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="120" />
-                            <ColumnDefinition Width="120" />
-                            <ColumnDefinition Width="48" />
+                            <ColumnDefinition Width="*" MinWidth="110" />
+                            <ColumnDefinition Width="116" />
+                            <ColumnDefinition Width="116" />
+                            <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
 
                         <ui:TextBox Grid.Column="0"
                                     Margin="0,0,8,0"
-                                    PlaceholderText="搜索曲名、作者或路径"
+                                    PlaceholderText="搜索曲名或作者"
+                                    ClearButtonEnabled="True"
+                                    Icon="{ui:SymbolIcon Search24}"
                                     Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}" />
 
                         <ComboBox Grid.Column="1"
@@ -330,15 +127,17 @@
                                   ToolTip="按乐器筛选" />
 
                         <ui:Button Grid.Column="3"
-                                   Width="44"
+                                   Width="34"
                                    Height="34"
+                                   Padding="0"
                                    Command="{Binding RefreshSongsCommand}"
+                                   Style="{StaticResource PetitSecondaryPillButtonStyle}"
                                    ToolTip="重新扫描曲谱目录">
-                            <Grid Width="18" Height="18">
+                            <Grid Width="16" Height="16">
                                 <ui:SymbolIcon Symbol="ArrowClockwise24"
                                                Visibility="{Binding IsRefreshing, Converter={StaticResource BooleanToVisibilityRevertConverter}}" />
-                                <ui:ProgressRing Width="18"
-                                                 Height="18"
+                                <ui:ProgressRing Width="16"
+                                                 Height="16"
                                                  IsIndeterminate="True"
                                                  Visibility="{Binding IsRefreshing, Converter={StaticResource BooleanToVisibilityConverter}}" />
                             </Grid>
@@ -346,11 +145,11 @@
                     </Grid>
 
                     <!-- Row 2: 乐曲列表与空状态 -->
-                    <Grid Grid.Row="2" Margin="8,0,8,8">
+                    <Grid Grid.Row="2" Margin="10,0,10,10">
                         <ListView x:Name="MusicListView"
                                   Background="Transparent"
                                   BorderThickness="0"
-                                  ItemContainerStyle="{StaticResource MusicListItemStyle}"
+                                  ItemContainerStyle="{StaticResource PetitMusicListItemStyle}"
                                   ItemsSource="{Binding Songs}"
                                   ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                                   SelectedItem="{Binding SelectedSong, Mode=TwoWay}">
@@ -364,48 +163,56 @@
                                 <DataTemplate>
                                     <Grid Margin="2,0">
                                         <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="38" />
+                                            <ColumnDefinition Width="34" />
                                             <ColumnDefinition Width="*" />
-                                            <ColumnDefinition Width="120" />
-                                            <ColumnDefinition Width="80" />
-                                            <ColumnDefinition Width="70" />
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="64" />
+                                            <ColumnDefinition Width="48" />
                                         </Grid.ColumnDefinitions>
 
                                         <Border Width="30"
                                                 Height="30"
-                                                Background="{DynamicResource ControlFillColorDefaultBrush}"
-                                                CornerRadius="6">
-                                            <ui:SymbolIcon FontSize="16" Symbol="MusicNote216" />
+                                                Background="{DynamicResource PetitSubtleBrush}"
+                                                CornerRadius="8">
+                                            <ui:SymbolIcon FontSize="15"
+                                                           Foreground="{DynamicResource PetitAccentCaramelBrush}"
+                                                           Symbol="MusicNote216" />
                                         </Border>
 
-                                        <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="8,0,0,0">
+                                        <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="8,0,6,0">
                                             <TextBlock FontWeight="SemiBold"
-                                                       Foreground="{DynamicResource TextFillColorPrimaryBrush}"
+                                                       Foreground="{DynamicResource PetitTextPrimaryBrush}"
                                                        Text="{Binding Title}"
                                                        TextTrimming="CharacterEllipsis" />
-                                            <TextBlock FontSize="12" Foreground="{DynamicResource TextFillColorSecondaryBrush}" Text="{Binding Artist}" TextTrimming="CharacterEllipsis" Margin="0,2,0,0" />
+                                            <TextBlock Margin="0,2,0,0"
+                                                       FontSize="11.5"
+                                                       Foreground="{DynamicResource PetitTextSecondaryBrush}"
+                                                       Text="{Binding Artist}"
+                                                       TextTrimming="CharacterEllipsis" />
                                         </StackPanel>
 
                                         <Border Grid.Column="2"
-                                                HorizontalAlignment="Left"
+                                                Margin="0,0,8,0"
+                                                Padding="7,2"
                                                 VerticalAlignment="Center"
-                                                Padding="8,2"
-                                                Background="{DynamicResource ControlFillColorDefaultBrush}"
-                                                CornerRadius="4">
-                                            <TextBlock FontSize="11" Foreground="{DynamicResource TextFillColorSecondaryBrush}" Text="{Binding Instrument}" />
+                                                Background="{DynamicResource PetitSubtleBrush}"
+                                                CornerRadius="6">
+                                            <TextBlock FontSize="10.5"
+                                                       Foreground="{DynamicResource PetitTextSecondaryBrush}"
+                                                       Text="{Binding Instrument}" />
                                         </Border>
 
                                         <TextBlock Grid.Column="3"
                                                    VerticalAlignment="Center"
-                                                   FontSize="12"
-                                                   Foreground="{DynamicResource TextFillColorTertiaryBrush}"
-                                                   Text="{Binding Bpm, StringFormat='BPM {0}'}" />
+                                                   FontSize="11.5"
+                                                   Foreground="{DynamicResource PetitTextMutedBrush}"
+                                                   Text="{Binding Bpm, StringFormat='BPM {0:F0}'}" />
 
                                         <TextBlock Grid.Column="4"
                                                    HorizontalAlignment="Right"
                                                    VerticalAlignment="Center"
-                                                   FontSize="12"
-                                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                                   FontSize="11.5"
+                                                   Foreground="{DynamicResource PetitTextSecondaryBrush}"
                                                    Text="{Binding Duration}" />
                                     </Grid>
                                 </DataTemplate>
@@ -425,25 +232,25 @@
                                 </Style>
                             </Border.Style>
                             <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
-                                <Border Width="64"
-                                        Height="64"
+                                <Border Width="60"
+                                        Height="60"
                                         HorizontalAlignment="Center"
-                                        Background="{DynamicResource ControlFillColorSecondaryBrush}"
-                                        CornerRadius="20">
-                                    <ui:SymbolIcon FontSize="30" Symbol="MusicNote224" />
+                                        Background="{DynamicResource PetitSubtleBrush}"
+                                        CornerRadius="18">
+                                    <ui:SymbolIcon FontSize="28"
+                                                   Foreground="{DynamicResource PetitAccentCaramelBrush}"
+                                                   Symbol="MusicNote224" />
                                 </Border>
-                                <TextBlock Margin="0,16,0,0"
+                                <TextBlock Margin="0,14,0,0"
                                            HorizontalAlignment="Center"
-                                           FontSize="17"
-                                           FontWeight="SemiBold"
-                                           Foreground="{DynamicResource TextFillColorPrimaryBrush}"
+                                           FontSize="16"
+                                           FontWeight="Bold"
                                            Text="曲库还是空的" />
-                                <TextBlock MaxWidth="320"
-                                           Margin="0,7,0,0"
+                                <TextBlock MaxWidth="300"
+                                           Margin="0,6,0,0"
                                            HorizontalAlignment="Center"
                                            TextAlignment="Center"
-                                           FontSize="12"
-                                           Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                           Style="{StaticResource PetitSubtitleStyle}"
                                            Text="{Binding EmptyLibraryHintText}"
                                            TextWrapping="Wrap" />
                             </StackPanel>
@@ -453,14 +260,14 @@
             </Border>
         </Grid>
 
-        <!-- 下方高保真播放控制器 (Screenshot 2 对齐) -->
+        <!-- 下方演奏播放控制栏 -->
         <Border Grid.Row="1"
-                MinHeight="96"
+                MinHeight="92"
                 Padding="0"
                 Panel.ZIndex="10"
-                BorderThickness="0,1,0,0"
-                CornerRadius="0"
-                Style="{StaticResource MusicCardStyle}">
+                Background="{DynamicResource PetitCardBrush}"
+                BorderBrush="{DynamicResource PetitBorderBrush}"
+                BorderThickness="0,1,0,0">
             <Grid>
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto" />
@@ -480,7 +287,7 @@
                             Maximum="{Binding MaximumNoteIndex}"
                             Minimum="0"
                             SmallChange="1"
-                            Style="{StaticResource PlaybackSliderStyle}"
+                            Style="{StaticResource PetitPlaybackSliderStyle}"
                             ToolTip="{Binding CurrentTimeText, StringFormat='播放进度：{0}'}"
                             Value="{Binding CurrentNoteIndex, Mode=TwoWay}">
                         <b:Interaction.Behaviors>
@@ -490,24 +297,18 @@
                         </b:Interaction.Behaviors>
                     </Slider>
 
-                    <!-- 段落标记层 (放置在滑块轨道上方) -->
                     <ItemsControl ItemsSource="{Binding SectionMarkers}"
                                   Background="{x:Null}"
-                                  Focusable="False">
+                                  Focusable="False"
+                                  ItemContainerStyle="{StaticResource PetitSectionMarkerContainerStyle}">
                         <ItemsControl.ItemsPanel>
                             <ItemsPanelTemplate>
                                 <Grid Background="{x:Null}" />
                             </ItemsPanelTemplate>
                         </ItemsControl.ItemsPanel>
-                        <ItemsControl.ItemContainerStyle>
-                            <Style TargetType="ContentPresenter">
-                                <Setter Property="HorizontalAlignment" Value="Left" />
-                                <Setter Property="VerticalAlignment" Value="Center" />
-                            </Style>
-                        </ItemsControl.ItemContainerStyle>
                         <ItemsControl.ItemTemplate>
                             <DataTemplate DataType="{x:Type model:SongSectionMarker}">
-                                <Button Style="{StaticResource TrackMarkerButtonStyle}"
+                                <Button Style="{StaticResource PetitTrackMarkerButtonStyle}"
                                         Command="{Binding DataContext.SeekSectionCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
                                         CommandParameter="{Binding}"
                                         ToolTip="{Binding ToolTipText}">
@@ -524,7 +325,7 @@
                 </Grid>
 
                 <!-- 时间显示条 -->
-                <Grid Margin="20,5,20,0">
+                <Grid Margin="20,4,20,0">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="50" />
                         <ColumnDefinition Width="*" />
@@ -532,18 +333,18 @@
                     </Grid.ColumnDefinitions>
                     <TextBlock VerticalAlignment="Center"
                                FontSize="11"
-                               Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                               Foreground="{DynamicResource PetitTextSecondaryBrush}"
                                Text="{Binding CurrentTimeText}" />
                     <TextBlock Grid.Column="2"
                                HorizontalAlignment="Right"
                                VerticalAlignment="Center"
                                FontSize="11"
-                               Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                               Foreground="{DynamicResource PetitTextSecondaryBrush}"
                                Text="{Binding TotalTimeText}" />
                 </Grid>
 
                 <!-- 控制器操作区 -->
-                <Grid Grid.Row="1" Margin="20,4,20,12">
+                <Grid Grid.Row="1" Margin="20,2,20,12">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*" />
                         <ColumnDefinition Width="Auto" />
@@ -551,101 +352,103 @@
                     </Grid.ColumnDefinitions>
 
                     <!-- 左侧：正在播放信息 -->
-                    <StackPanel MinWidth="180"
-                                VerticalAlignment="Center"
-                                Orientation="Horizontal">
-                        <Border Width="46"
-                                Height="46"
+                    <StackPanel VerticalAlignment="Center" Orientation="Horizontal">
+                        <Border Width="42"
+                                Height="42"
                                 Margin="0,0,12,0"
-                                Background="{DynamicResource AccentFillColorDefaultBrush}"
+                                Background="{DynamicResource PetitAccentYellowBrush}"
                                 CornerRadius="12">
-                            <ui:SymbolIcon FontSize="22"
-                                           Foreground="White"
+                            <ui:SymbolIcon FontSize="20"
+                                           Foreground="#3B332D"
                                            Symbol="MusicNote224" />
                         </Border>
                         <StackPanel VerticalAlignment="Center">
                             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                <TextBlock MaxWidth="190"
-                                           FontSize="14"
-                                           FontWeight="SemiBold"
-                                           Foreground="{DynamicResource TextFillColorPrimaryBrush}"
+                                <TextBlock MaxWidth="170"
+                                           FontSize="13.5"
+                                           FontWeight="Bold"
                                            Text="{Binding CurrentSongTitle}"
                                            TextTrimming="CharacterEllipsis" />
                                 <Border Margin="8,0,0,0"
-                                        Padding="6,1"
+                                        Padding="6,2"
                                         VerticalAlignment="Center"
-                                        Background="#15808080"
-                                        CornerRadius="4">
-                                    <TextBlock FontSize="10"
-                                               FontWeight="Medium"
+                                        Background="{DynamicResource PetitTintAutoBrush}"
+                                        CornerRadius="6">
+                                    <TextBlock MaxWidth="170"
+                                               FontSize="10.5"
+                                               FontWeight="SemiBold"
                                                Foreground="{Binding InstrumentStatusColor}"
-                                               Text="{Binding InstrumentStatusText}" />
+                                               Text="{Binding InstrumentStatusText}"
+                                               ToolTip="{Binding InstrumentStatusText}"
+                                               TextTrimming="CharacterEllipsis" />
                                 </Border>
                             </StackPanel>
-                            <TextBlock Margin="0,3,0,0"
+                            <TextBlock Margin="0,2,0,0"
                                        FontSize="11"
-                                       Foreground="{DynamicResource TextFillColorSecondaryBrush}"
-                                       Text="{Binding CurrentSongSubtitle}" />
+                                       Foreground="{DynamicResource PetitTextSecondaryBrush}"
+                                       Text="{Binding CurrentSongSubtitle}"
+                                       TextTrimming="CharacterEllipsis" />
                         </StackPanel>
                     </StackPanel>
 
                     <!-- 中间：核心播放操作组 -->
-                    <StackPanel Grid.Column="1"
-                                VerticalAlignment="Center"
-                                Orientation="Horizontal">
-                        <ui:Button Width="42"
-                                   Height="42"
-                                   Margin="3,0"
-                                   Appearance="Secondary"
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Orientation="Horizontal">
+                        <ui:Button Width="36"
+                                   Height="36"
+                                   Padding="0"
+                                   Margin="0,0,6,0"
                                    Command="{Binding PreviousTrackCommand}"
                                    Icon="{ui:SymbolIcon Previous24}"
+                                   Style="{StaticResource PetitSecondaryPillButtonStyle}"
                                    ToolTip="上一首" />
-                        <ui:Button Width="50"
-                                   Height="50"
-                                   Margin="4,0"
-                                   Appearance="Primary"
+                        <ui:Button Width="46"
+                                   Height="46"
+                                   Padding="0"
+                                   CornerRadius="23"
+                                   Margin="2,0"
                                    Command="{Binding TogglePlayCommand}"
+                                   Style="{StaticResource PetitPrimaryPillButtonStyle}"
                                    ToolTip="播放/暂停">
-                            <ui:SymbolIcon FontSize="22" Symbol="{Binding PlayPauseSymbol}" />
+                            <ui:SymbolIcon FontSize="20" Symbol="{Binding PlayPauseSymbol}" />
                         </ui:Button>
-                        <ui:Button Width="42"
-                                   Height="42"
-                                   Margin="3,0"
-                                   Appearance="Secondary"
+                        <ui:Button Width="36"
+                                   Height="36"
+                                   Padding="0"
+                                   Margin="6,0,0,0"
                                    Command="{Binding NextTrackCommand}"
                                    Icon="{ui:SymbolIcon Next24}"
+                                   Style="{StaticResource PetitSecondaryPillButtonStyle}"
                                    ToolTip="下一首" />
-                        <ui:Button Width="42"
-                                   Height="42"
-                                   Margin="3,0"
-                                   Appearance="Transparent"
+                        <ui:Button Width="36"
+                                   Height="36"
+                                   Padding="0"
+                                   Margin="6,0,0,0"
                                    Command="{Binding StopCommand}"
                                    Icon="{ui:SymbolIcon Stop24}"
+                                   Style="{StaticResource PetitSecondaryPillButtonStyle}"
                                    ToolTip="停止" />
                     </StackPanel>
 
                     <!-- 右侧：模式与输入方式开关 -->
-                    <StackPanel Grid.Column="2"
-                                HorizontalAlignment="Right"
-                                VerticalAlignment="Center"
-                                Orientation="Horizontal">
-                        <ui:Button Width="42"
-                                   Height="38"
-                                   Appearance="Transparent"
+                    <StackPanel Grid.Column="2" HorizontalAlignment="Right" VerticalAlignment="Center" Orientation="Horizontal">
+                        <ui:Button Width="34"
+                                   Height="34"
+                                   Padding="0"
+                                   Margin="0,0,10,0"
                                    Command="{Binding CyclePlaybackModeCommand}"
+                                   Style="{StaticResource PetitSecondaryPillButtonStyle}"
                                    ToolTip="{Binding PlaybackModeToolTip}">
-                            <ui:SymbolIcon FontSize="18" Symbol="{Binding PlaybackModeSymbol}" />
+                            <ui:SymbolIcon FontSize="16" Symbol="{Binding PlaybackModeSymbol}" />
                         </ui:Button>
-                        <TextBlock Margin="12,0,6,0"
+                        <TextBlock VerticalAlignment="Center"
+                                   FontSize="11.5"
+                                   Foreground="{DynamicResource PetitTextMutedBrush}"
+                                   Text="输入" />
+                        <TextBlock MinWidth="28"
+                                   Margin="5,0,4,0"
                                    VerticalAlignment="Center"
                                    FontSize="12"
-                                   Foreground="{DynamicResource TextFillColorTertiaryBrush}"
-                                   Text="输入方式" />
-                        <TextBlock Width="28"
-                                   Margin="0,0,6,0"
-                                   VerticalAlignment="Center"
-                                   FontSize="12"
-                                   Foreground="{DynamicResource TextFillColorPrimaryBrush}"
+                                   FontWeight="SemiBold"
                                    Text="{Binding InputModeDisplayText}" />
                         <ui:ToggleSwitch VerticalAlignment="Center"
                                          IsChecked="{Binding IsMouseInput, Mode=TwoWay}"

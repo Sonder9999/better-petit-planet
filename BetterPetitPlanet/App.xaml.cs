@@ -242,6 +242,9 @@ public partial class App : Application
             services.AddSingleton<MusicPage>();
             services.AddSingleton<MusicPageViewModel>();
 
+            services.AddSingleton<InstrumentSkinPage>();
+            services.AddSingleton<InstrumentSkinPageViewModel>();
+
             services.AddSingleton<StarfriendMarketPage>();
             services.AddSingleton<StarfriendMarketPageViewModel>();
 

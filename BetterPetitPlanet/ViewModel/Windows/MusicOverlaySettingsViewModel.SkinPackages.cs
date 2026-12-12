@@ -66,10 +66,7 @@ public partial class MusicOverlaySettingsViewModel
         var filtered = string.IsNullOrEmpty(query)
             ? AvailableSkins
             : AvailableSkins.Where(skin =>
-                (skin.CharacterName != null && skin.CharacterName.Contains(query, StringComparison.OrdinalIgnoreCase)) ||
                 (skin.DisplayName != null && skin.DisplayName.Contains(query, StringComparison.OrdinalIgnoreCase)) ||
-                (skin.FullTitle != null && skin.FullTitle.Contains(query, StringComparison.OrdinalIgnoreCase)) ||
-                (skin.Region != null && skin.Region.Contains(query, StringComparison.OrdinalIgnoreCase)) ||
                 (skin.Id != null && (skin.Id.Contains(query, StringComparison.OrdinalIgnoreCase) ||
                                      IsSkinIdMatch(skin.Id, query))));
 

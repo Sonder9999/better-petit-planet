@@ -120,7 +120,7 @@ public sealed class MusicSkinRepository
     {
         var list = new List<MusicSkinInfo>
         {
-            new("default", "原生默认 (静思浮梦)", "BetterPetitPlanet", "须弥纳西妲主题，轻量原生几何与高清矢量花朵渲染", IsBuiltIn: true, IconSource: CreateDefaultSkinCover())
+            new("default", "静思浮梦", "BetterPetitPlanet", "七轨瀑布流谱面主题皮肤，轻量原生几何与高清矢量渲染", IsBuiltIn: true, IconSource: CreateDefaultSkinCover())
         };
 
         try { list.AddRange(MusicReferenceSkinCatalog.Descriptors); }

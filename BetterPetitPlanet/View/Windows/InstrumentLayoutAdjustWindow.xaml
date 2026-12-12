@@ -1,0 +1,149 @@
+<Window x:Class="BetterPetitPlanet.View.Windows.InstrumentLayoutAdjustWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
+        Title="谱面浮层位置调节"
+        WindowStyle="None"
+        AllowsTransparency="True"
+        Background="#44101620"
+        Topmost="True"
+        ShowInTaskbar="False"
+        ResizeMode="NoResize"
+        KeyDown="OnWindowKeyDown">
+    <Grid x:Name="RootGrid">
+        <!-- 可拖拽的谱面轨道区域 -->
+        <Canvas x:Name="OverlayCanvas" Background="Transparent">
+            <Border x:Name="TrackRegionBorder"
+                    Background="#3018283A"
+                    BorderBrush="{DynamicResource PetitAccentYellowBrush}"
+                    BorderThickness="2"
+                    CornerRadius="10">
+                <Grid>
+                    <!-- 七轨示意竖线 -->
+                    <Canvas x:Name="LanePreviewCanvas" IsHitTestVisible="False" />
+
+                    <!-- 拖拽整体区域的手柄层 -->
+                    <Thumb x:Name="MoveThumb"
+                           Cursor="SizeAll"
+                           DragDelta="OnMoveThumbDragDelta">
+                        <Thumb.Template>
+                            <ControlTemplate TargetType="Thumb">
+                                <Border Background="Transparent">
+                                    <Border HorizontalAlignment="Center"
+                                            VerticalAlignment="Top"
+                                            Margin="0,10,0,0"
+                                            Padding="12,5"
+                                            Background="#CC1A222E"
+                                            BorderBrush="#50F4C85D"
+                                            BorderThickness="1"
+                                            CornerRadius="12">
+                                        <TextBlock x:Name="RegionSummaryText"
+                                                   FontSize="12"
+                                                   FontWeight="SemiBold"
+                                                   Foreground="#FFFDF6"
+                                                   Text="拖拽移动轨道区域 · 四角拖拽调整尺寸" />
+                                    </Border>
+                                </Border>
+                            </ControlTemplate>
+                        </Thumb.Template>
+                    </Thumb>
+
+                    <!-- 可上下拖拽的判定线手柄 -->
+                    <Thumb x:Name="JudgementThumb"
+                           Height="18"
+                           VerticalAlignment="Top"
+                           Cursor="SizeNS"
+                           DragDelta="OnJudgementThumbDragDelta">
+                        <Thumb.Template>
+                            <ControlTemplate TargetType="Thumb">
+                                <Grid Background="Transparent">
+                                    <Rectangle Height="3"
+                                               VerticalAlignment="Center"
+                                               Fill="#FF75E0CB" />
+                                    <Border HorizontalAlignment="Center"
+                                            VerticalAlignment="Center"
+                                            Padding="8,1"
+                                            Background="#E61A2A2E"
+                                            BorderBrush="#FF75E0CB"
+                                            BorderThickness="1"
+                                            CornerRadius="8">
+                                        <TextBlock FontSize="10.5"
+                                                   FontWeight="SemiBold"
+                                                   Foreground="#FF75E0CB"
+                                                   Text="上下拖拽判定线" />
+                                    </Border>
+                                </Grid>
+                            </ControlTemplate>
+                        </Thumb.Template>
+                    </Thumb>
+
+                    <!-- 四角缩放手柄 -->
+                    <Thumb Width="14" Height="14" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="-7,-7,0,0"
+                           Cursor="SizeNWSE" Tag="TL" DragDelta="OnResizeThumbDragDelta">
+                        <Thumb.Template>
+                            <ControlTemplate TargetType="Thumb">
+                                <Ellipse Fill="{DynamicResource PetitAccentYellowBrush}" Stroke="#3B332D" StrokeThickness="1.5" />
+                            </ControlTemplate>
+                        </Thumb.Template>
+                    </Thumb>
+                    <Thumb Width="14" Height="14" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,-7,-7,0"
+                           Cursor="SizeNESW" Tag="TR" DragDelta="OnResizeThumbDragDelta">
+                        <Thumb.Template>
+                            <ControlTemplate TargetType="Thumb">
+                                <Ellipse Fill="{DynamicResource PetitAccentYellowBrush}" Stroke="#3B332D" StrokeThickness="1.5" />
+                            </ControlTemplate>
+                        </Thumb.Template>
+                    </Thumb>
+                    <Thumb Width="14" Height="14" HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="-7,0,0,-7"
+                           Cursor="SizeNESW" Tag="BL" DragDelta="OnResizeThumbDragDelta">
+                        <Thumb.Template>
+                            <ControlTemplate TargetType="Thumb">
+                                <Ellipse Fill="{DynamicResource PetitAccentYellowBrush}" Stroke="#3B332D" StrokeThickness="1.5" />
+                            </ControlTemplate>
+                        </Thumb.Template>
+                    </Thumb>
+                    <Thumb Width="14" Height="14" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,-7,-7"
+                           Cursor="SizeNWSE" Tag="BR" DragDelta="OnResizeThumbDragDelta">
+                        <Thumb.Template>
+                            <ControlTemplate TargetType="Thumb">
+                                <Ellipse Fill="{DynamicResource PetitAccentYellowBrush}" Stroke="#3B332D" StrokeThickness="1.5" />
+                            </ControlTemplate>
+                        </Thumb.Template>
+                    </Thumb>
+                </Grid>
+            </Border>
+        </Canvas>
+
+        <!-- 顶部浮动工具栏 -->
+        <Border HorizontalAlignment="Center"
+                VerticalAlignment="Top"
+                Margin="0,18,0,0"
+                Padding="14,10"
+                Style="{StaticResource PetitCardStyle}">
+            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                <StackPanel VerticalAlignment="Center" Margin="0,0,14,0">
+                    <TextBlock FontSize="13" FontWeight="Bold" Text="可视化调整谱面浮层位置" />
+                    <TextBlock x:Name="CoordsText"
+                               Margin="0,2,0,0"
+                               Style="{StaticResource PetitMutedLabelStyle}"
+                               Text="X 0% · Y 0% · W 100% · H 78% · 判定线 95%" />
+                </StackPanel>
+
+                <ui:Button Margin="0,0,8,0"
+                           Height="32"
+                           Content="恢复默认"
+                           Click="OnResetClick"
+                           Style="{StaticResource PetitSecondaryPillButtonStyle}" />
+                <ui:Button Margin="0,0,8,0"
+                           Height="32"
+                           Content="取消"
+                           Click="OnCancelClick"
+                           Style="{StaticResource PetitSecondaryPillButtonStyle}" />
+                <ui:Button Height="32"
+                           Content="保存布局"
+                           Click="OnSaveClick"
+                           Style="{StaticResource PetitPrimaryPillButtonStyle}" />
+            </StackPanel>
+        </Border>
+    </Grid>
+</Window>
