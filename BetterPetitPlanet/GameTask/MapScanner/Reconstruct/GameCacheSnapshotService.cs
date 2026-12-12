@@ -20,7 +20,24 @@ public sealed record GameCacheSnapshot(
     string NavmeshPath,
     IReadOnlyDictionary<string, string> LayerPaths,
     MapKey MapKey,
-    string? UblkCachePath = null);
+    string? UblkCachePath = null,
+    DateTime? NavmeshLastWriteUtc = null,
+    DateTime? LatestBtidLastWriteUtc = null,
+    DateTime? UblkLastWriteUtc = null);
+
+public sealed record DiscoveredCacheSet(
+    string RootPath,
+    string Uid,
+    MapKey MapKey,
+    string NavmeshDir,
+    string BtidDir,
+    string LatestNavmeshPath,
+    DateTime LastWriteUtc,
+    int LayerCount,
+    string? UblkCachePath = null)
+{
+    public string DisplayLabel => $"UID {Uid} · {MapKey.Prefix}";
+}
 
 /// <summary>
 /// Discovers the local Petit Planet BTID/NVDB terrain cache and copies an immutable
@@ -42,24 +59,81 @@ public static partial class GameCacheSnapshotService
     [GeneratedRegex(@"^navmesh_([0-9]+)_([0-9]+)_[-0-9]+\.nav$", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase)]
     private static partial Regex NavmeshFileRegex();
 
+    public static byte[] ReadAllBytesShared(string path)
+    {
+        using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        using var ms = new MemoryStream(fs.CanSeek ? (int)Math.Min(fs.Length, int.MaxValue) : 0);
+        fs.CopyTo(ms);
+        return ms.ToArray();
+    }
+
+    public static IReadOnlyList<DiscoveredCacheSet> DiscoverCacheSets(
+        string? customRootOverride = null,
+        string? gameExecutablePath = null,
+        MapKey? filterKey = null)
+    {
+        var candidateRoots = CollectCandidateCacheRoots(gameExecutablePath, customRootOverride);
+        if (candidateRoots.Count == 0)
+            return [];
+
+        var bestByGroup = new Dictionary<(string Root, string Uid, int Scene, int MapId), GameCacheSnapshot>();
+        foreach (string root in candidateRoots)
+        {
+            foreach (var match in EnumerateValidSets(root, filterKey))
+            {
+                var groupKey = (
+                    Path.GetFullPath(match.SnapshotRoot).ToUpperInvariant(),
+                    match.Uid,
+                    match.MapKey.Scene,
+                    match.MapKey.MapId);
+                if (!bestByGroup.TryGetValue(groupKey, out var existing) ||
+                    File.GetLastWriteTimeUtc(match.NavmeshPath) > File.GetLastWriteTimeUtc(existing.NavmeshPath))
+                {
+                    bestByGroup[groupKey] = match;
+                }
+            }
+        }
+
+        return bestByGroup.Values
+            .Select(item => new DiscoveredCacheSet(
+                RootPath: item.SnapshotRoot,
+                Uid: item.Uid,
+                MapKey: item.MapKey,
+                NavmeshDir: Path.GetDirectoryName(item.NavmeshPath) ?? Path.Combine(item.SnapshotRoot, "Navmesh", $"Uid_{item.Uid}"),
+                BtidDir: Path.Combine(item.SnapshotRoot, "BlockTerrainInfo", $"Uid_{item.Uid}"),
+                LatestNavmeshPath: item.NavmeshPath,
+                LastWriteUtc: File.GetLastWriteTimeUtc(item.NavmeshPath),
+                LayerCount: item.LayerPaths.Count,
+                UblkCachePath: item.UblkCachePath))
+            .OrderByDescending(item => item.LastWriteUtc)
+            .ToList();
+    }
+
     public static GameCacheSnapshot SyncReadOnlySnapshot(
         string destinationRoot,
         string? gameExecutablePath = null,
         MapKey? key = null,
-        ILogger? logger = null)
+        ILogger? logger = null,
+        string? customRootOverride = null,
+        string? uidFilter = null)
     {
-        var candidateRoots = CollectCandidateCacheRoots(gameExecutablePath);
+        var candidateRoots = CollectCandidateCacheRoots(gameExecutablePath, customRootOverride);
         if (candidateRoots.Count == 0)
         {
             throw new DirectoryNotFoundException(
-                "未找到游戏本地缓存目录（LocalLow\\miHoYo）。请先在「设置」中配置游戏路径，或确认已至少登录进入过一次自己星球。");
+                "未找到游戏本地缓存目录（LocalLow\\miHoYo）。请先在「设置」中配置游戏路径，或手动指定缓存目录。");
         }
 
         var discovered = new List<GameCacheSnapshot>();
         foreach (string root in candidateRoots)
         {
             foreach (var match in EnumerateValidSets(root, key))
+            {
+                if (!string.IsNullOrWhiteSpace(uidFilter) &&
+                    !string.Equals(match.Uid, uidFilter, StringComparison.OrdinalIgnoreCase))
+                    continue;
                 discovered.Add(match);
+            }
         }
 
         if (discovered.Count == 0)
@@ -95,6 +169,15 @@ public static partial class GameCacheSnapshotService
             return (fi.Length, fi.LastWriteTimeUtc.Ticks);
         }).ToList();
 
+        DateTime navmeshUtc = new(beforeMeta[0].Ticks, DateTimeKind.Utc);
+        int btidCount = latest.LayerPaths.Count;
+        DateTime? latestBtidUtc = btidCount > 0
+            ? new DateTime(beforeMeta.Skip(1).Take(btidCount).Max(m => m.Ticks), DateTimeKind.Utc)
+            : null;
+        DateTime? ublkUtc = ublkRelPath is not null
+            ? new DateTime(beforeMeta[^1].Ticks, DateTimeKind.Utc)
+            : null;
+
         string digest = ComputeMetaDigest(relPaths, beforeMeta);
         string publishedDir = Path.Combine(destFull, digest);
 
@@ -109,7 +192,10 @@ public static partial class GameCacheSnapshotService
                 Path.GetRelativePath(srcFull, latest.NavmeshPath),
                 latest.LayerPaths.Keys,
                 latest.MapKey,
-                ublkRelPath);
+                ublkRelPath,
+                navmeshUtc,
+                latestBtidUtc,
+                ublkUtc);
         }
 
         Directory.CreateDirectory(destFull);
@@ -148,7 +234,10 @@ public static partial class GameCacheSnapshotService
                 Path.GetRelativePath(srcFull, latest.NavmeshPath),
                 latest.LayerPaths.Keys,
                 latest.MapKey,
-                ublkRelPath);
+                ublkRelPath,
+                navmeshUtc,
+                latestBtidUtc,
+                ublkUtc);
         }
         finally
         {
@@ -159,9 +248,17 @@ public static partial class GameCacheSnapshotService
         }
     }
 
-    private static List<string> CollectCandidateCacheRoots(string? gameExecutablePath)
+    private static List<string> CollectCandidateCacheRoots(string? gameExecutablePath, string? customRootOverride = null)
     {
         var roots = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        // 0. Explicit manual override directory takes priority when specified
+        if (!string.IsNullOrWhiteSpace(customRootOverride) && Directory.Exists(customRootOverride))
+        {
+            AddIfHasNavmesh(roots, customRootOverride);
+            if (roots.Count > 0)
+                return [.. roots];
+        }
 
         // 1. Standard Unity persistentDataPath: %USERPROFILE%\AppData\LocalLow\miHoYo\*
         string localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
@@ -302,7 +399,10 @@ public static partial class GameCacheSnapshotService
         string navRelPath,
         IEnumerable<string> presentLayers,
         MapKey key,
-        string? ublkRelPath = null)
+        string? ublkRelPath = null,
+        DateTime? navmeshLastWriteUtc = null,
+        DateTime? latestBtidLastWriteUtc = null,
+        DateTime? ublkLastWriteUtc = null)
     {
         var layers = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (string layer in presentLayers)
@@ -317,14 +417,27 @@ public static partial class GameCacheSnapshotService
         if (ublkFull is not null && !File.Exists(ublkFull))
             ublkFull = null;
 
-        return new GameCacheSnapshot(root, uid, Path.Combine(root, navRelPath), layers, key, ublkFull);
+        return new GameCacheSnapshot(
+            root,
+            uid,
+            Path.Combine(root, navRelPath),
+            layers,
+            key,
+            ublkFull,
+            navmeshLastWriteUtc,
+            latestBtidLastWriteUtc,
+            ublkLastWriteUtc);
     }
 
     private static void CopyReadOnlyShared(string sourcePath, string destinationPath)
     {
-        using var src = new FileStream(sourcePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-        using var dst = new FileStream(destinationPath, FileMode.Create, FileAccess.Write, FileShare.None);
-        src.CopyTo(dst);
+        DateTime srcUtc = File.GetLastWriteTimeUtc(sourcePath);
+        using (var src = new FileStream(sourcePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+        using (var dst = new FileStream(destinationPath, FileMode.Create, FileAccess.Write, FileShare.None))
+        {
+            src.CopyTo(dst);
+        }
+        try { File.SetLastWriteTimeUtc(destinationPath, srcUtc); } catch { }
     }
 
     private static string ComputeMetaDigest(List<string> relPaths, List<(long Length, long Ticks)> meta)

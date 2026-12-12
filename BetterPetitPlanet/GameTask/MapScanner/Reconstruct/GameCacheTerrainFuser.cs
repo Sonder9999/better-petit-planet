@@ -213,13 +213,46 @@ public static class GameCacheTerrainFuser
         return water;
     }
 
+    /// <summary>
+    /// Expands BTID cell-lattice water cells (c, r) to their 4 corner vertices on PetitMaker's
+    /// 5x5-per-chunk vertex lattice ((r, c), (r, c+1), (r+1, c), (r+1, c+1)), matching UBLK pond footprints.
+    /// </summary>
+    public static bool[,] ExpandBtidWaterToVertexLattice(bool[,] btidWater, byte[,] ground)
+    {
+        int rows = btidWater.GetLength(0);
+        int cols = btidWater.GetLength(1);
+        var expanded = new bool[rows, cols];
+
+        for (int r = 0; r < rows; r++)
+        {
+            for (int c = 0; c < cols; c++)
+            {
+                if (!btidWater[r, c]) continue;
+                for (int dr = 0; dr <= 1; dr++)
+                {
+                    int nr = r + dr;
+                    if ((uint)nr >= (uint)rows) continue;
+                    for (int dc = 0; dc <= 1; dc++)
+                    {
+                        int nc = c + dc;
+                        if ((uint)nc >= (uint)cols) continue;
+                        if (ground[nr, nc] == ZoneGrass)
+                            expanded[nr, nc] = true;
+                    }
+                }
+            }
+        }
+        return expanded;
+    }
+
     public static GameCacheFusionResult FuseToTerrainModel(
         GameCacheSnapshot snapshot,
         NavGrid nav,
         IReadOnlyDictionary<string, bool[,]> layers,
         int cellPx = 32,
         WorldGrid? grid = null,
-        UblkTerrainData? ublk = null)
+        UblkTerrainData? ublk = null,
+        bool alignBtidWaterToVertexLattice = false)
     {
         int rows = nav.Height.GetLength(0);
         int cols = nav.Height.GetLength(1);
@@ -286,6 +319,8 @@ public static class GameCacheTerrainFuser
         else
         {
             inlandWater = DetectInlandWater(ground, nav, layers);
+            if (alignBtidWaterToVertexLattice)
+                inlandWater = ExpandBtidWaterToVertexLattice(inlandWater, ground);
             waterfallSpouts = new bool[rows, cols];
             landElev = new int[rows, cols];
             var known = new bool[rows, cols];

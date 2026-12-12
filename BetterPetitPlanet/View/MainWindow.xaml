@@ -303,6 +303,19 @@
                             </StackPanel>
                         </RadioButton>
 
+                        <RadioButton x:Name="NavBlueprintGuide"
+                                     Style="{StaticResource PetitNavButtonStyle}"
+                                     Tag="BlueprintGuide"
+                                     ToolTip="蓝图施工"
+                                     Visibility="{Binding ShowBlueprintGuide, Converter={StaticResource BooleanToVisibilityConverter}}"
+                                     Click="NavButton_Click">
+                            <StackPanel Orientation="Horizontal">
+                                <ui:SymbolIcon FontSize="16" Symbol="Layer24" />
+                                <TextBlock Margin="10,0,0,0" VerticalAlignment="Center" Text="蓝图施工"
+                                           Visibility="{Binding IsSidebarCollapsed, Converter={StaticResource BooleanToVisibilityRevertConverter}}" />
+                            </StackPanel>
+                        </RadioButton>
+
                         <RadioButton x:Name="NavTreeFlower"
                                      Style="{StaticResource PetitNavButtonStyle}"
                                      Tag="TreeFlowerFarm"

@@ -1,0 +1,276 @@
+<Window x:Class="BetterPetitPlanet.View.Windows.BlueprintMiniOverlayWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="蓝图迷你悬浮窗"
+        Width="380"
+        Height="360"
+        MinWidth="280"
+        MinHeight="280"
+        Topmost="True"
+        ShowInTaskbar="False"
+        WindowStyle="None"
+        AllowsTransparency="True"
+        Background="Transparent"
+        ResizeMode="CanResizeWithGrip"
+        Opacity="{Binding MiniOverlayOpacity}">
+    <Window.Resources>
+        <Style x:Key="OverlayCloseButtonStyle" TargetType="Button">
+            <Setter Property="Width" Value="24" />
+            <Setter Property="Height" Value="24" />
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd"
+                                Width="{TemplateBinding Width}"
+                                Height="{TemplateBinding Height}"
+                                CornerRadius="6"
+                                Background="{TemplateBinding Background}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="#CC4B4B" />
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="#A83838" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="OverlayLayerPillButtonStyle" TargetType="Button">
+            <Setter Property="Padding" Value="8,2" />
+            <Setter Property="Background" Value="{DynamicResource PetitAccentYellowBrush}" />
+            <Setter Property="Foreground" Value="#3B332D" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd"
+                                Padding="{TemplateBinding Padding}"
+                                CornerRadius="9"
+                                Background="{TemplateBinding Background}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Opacity" Value="0.88" />
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Bd" Property="Opacity" Value="0.75" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="OverlayZoomButtonStyle" TargetType="Button">
+            <Setter Property="MinWidth" Value="22" />
+            <Setter Property="Height" Value="20" />
+            <Setter Property="Padding" Value="5,0" />
+            <Setter Property="FontSize" Value="11" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Background" Value="#33FFFFFF" />
+            <Setter Property="Foreground" Value="#FAF7EC" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd"
+                                MinWidth="{TemplateBinding MinWidth}"
+                                Height="{TemplateBinding Height}"
+                                Padding="{TemplateBinding Padding}"
+                                CornerRadius="6"
+                                Background="{TemplateBinding Background}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="#55FFFFFF" />
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="#77FFFFFF" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Window.Resources>
+
+    <Border CornerRadius="14"
+            Background="{DynamicResource PetitCardBrush}"
+            BorderBrush="{DynamicResource PetitAccentYellowBrush}"
+            BorderThickness="1.5">
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="34" />
+                <RowDefinition Height="*" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+
+            <!-- Draggable Header -->
+            <Border Grid.Row="0"
+                    CornerRadius="12,12,0,0"
+                    Background="{DynamicResource PetitSidebarBrush}"
+                    MouseLeftButtonDown="Header_MouseLeftButtonDown">
+                <DockPanel Margin="10,0,6,0" LastChildFill="True">
+                    <Button DockPanel.Dock="Right"
+                            Margin="6,0,0,0"
+                            VerticalAlignment="Center"
+                            Style="{StaticResource OverlayCloseButtonStyle}"
+                            ToolTip="关闭悬浮窗"
+                            Click="CloseButton_Click">
+                        <Path Data="M 1,1 L 9,9 M 9,1 L 1,9"
+                              Width="10" Height="10"
+                              Stroke="#FAF7EC"
+                              StrokeThickness="1.7"
+                              StrokeStartLineCap="Round"
+                              StrokeEndLineCap="Round" />
+                    </Button>
+                    <Button DockPanel.Dock="Right"
+                            Margin="6,0,0,0"
+                            VerticalAlignment="Center"
+                            Style="{StaticResource OverlayLayerPillButtonStyle}"
+                            Command="{Binding CycleLayerFilterCommand}"
+                            ToolTip="点击切换层级">
+                        <TextBlock FontSize="10.5" FontWeight="SemiBold"
+                                   Foreground="#3B332D"
+                                   Text="{Binding ActiveLayerLabel}" />
+                    </Button>
+                    <TextBlock VerticalAlignment="Center"
+                               FontSize="12" FontWeight="SemiBold"
+                               Foreground="{DynamicResource PetitSidebarTextBrush}"
+                               Text="{Binding FocusedZoneLabel}"
+                               TextTrimming="CharacterEllipsis" />
+                </DockPanel>
+            </Border>
+
+            <!-- Interactive Zoomable/Pannable Focused Diff Canvas -->
+            <Border x:Name="OverlayViewport"
+                    Grid.Row="1" Margin="8,8,8,6" CornerRadius="8" ClipToBounds="True"
+                    Cursor="Cross" Focusable="True"
+                    Background="{DynamicResource PetitPreviewCanvasBrush}"
+                    BorderBrush="{DynamicResource PetitBorderBrush}"
+                    BorderThickness="1"
+                    PreviewMouseWheel="OverlayViewport_PreviewMouseWheel"
+                    PreviewMouseLeftButtonDown="OverlayViewport_MouseLeftButtonDown"
+                    PreviewMouseLeftButtonUp="OverlayViewport_MouseLeftButtonUp"
+                    PreviewMouseMove="OverlayViewport_MouseMove"
+                    MouseLeave="OverlayViewport_MouseLeave">
+                <Grid Background="Transparent">
+                    <Image x:Name="OverlayImageControl"
+                           Source="{Binding MiniOverlayImage}"
+                           Stretch="Uniform" Margin="4"
+                           RenderOptions.BitmapScalingMode="NearestNeighbor"
+                           RenderTransformOrigin="0.5,0.5"
+                           IsHitTestVisible="False">
+                        <Image.RenderTransform>
+                            <TransformGroup>
+                                <ScaleTransform x:Name="OverlayScaleTransform" ScaleX="1" ScaleY="1" />
+                                <TranslateTransform x:Name="OverlayTranslateTransform" X="0" Y="0" />
+                            </TransformGroup>
+                        </Image.RenderTransform>
+                    </Image>
+
+                    <!-- Compact Floating Zoom Controls -->
+                    <Border x:Name="OverlayZoomToolbar"
+                            HorizontalAlignment="Right" VerticalAlignment="Top" Margin="6"
+                            Padding="5,3" CornerRadius="10"
+                            Background="#CC262422"
+                            BorderBrush="#44FAF7EC"
+                            BorderThickness="1"
+                            Cursor="Arrow">
+                        <StackPanel Orientation="Horizontal">
+                            <Button Style="{StaticResource OverlayZoomButtonStyle}"
+                                    Click="ZoomOut_Click" ToolTip="缩小" Content="-" />
+                            <TextBlock x:Name="OverlayZoomText"
+                                       Margin="6,0" VerticalAlignment="Center"
+                                       FontSize="10.5" FontWeight="SemiBold"
+                                       Foreground="#FAF7EC"
+                                       Text="100%" />
+                            <Button Style="{StaticResource OverlayZoomButtonStyle}"
+                                    Click="ZoomIn_Click" ToolTip="放大" Content="+" />
+                            <Button Margin="4,0,0,0"
+                                    Style="{StaticResource OverlayZoomButtonStyle}"
+                                    Click="ResetZoom_Click" ToolTip="重置视野（也可双击画布）" Content="重置" />
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Compact Hover Coordinate Tooltip Pill -->
+                    <Border x:Name="OverlayHoverBanner"
+                            HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="6"
+                            Padding="7,3" CornerRadius="8"
+                            Background="#D9262422"
+                            BorderBrush="#44FAF7EC"
+                            BorderThickness="1"
+                            Visibility="Collapsed"
+                            IsHitTestVisible="False">
+                        <TextBlock x:Name="OverlayHoverText"
+                                   FontSize="10.5" FontWeight="Medium"
+                                   Foreground="#FAF7EC"
+                                   TextTrimming="CharacterEllipsis"
+                                   MaxWidth="260" />
+                    </Border>
+
+                    <TextBlock HorizontalAlignment="Center" VerticalAlignment="Center"
+                               FontSize="11.5"
+                               Foreground="{DynamicResource PetitTextMutedBrush}"
+                               Text="等待蓝图或缓存数据"
+                               IsHitTestVisible="False">
+                        <TextBlock.Style>
+                            <Style TargetType="TextBlock">
+                                <Setter Property="Visibility" Value="Visible" />
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding HasDiffImage}" Value="True">
+                                        <Setter Property="Visibility" Value="Collapsed" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </TextBlock.Style>
+                    </TextBlock>
+                </Grid>
+            </Border>
+
+            <!-- Save Pulse Strip -->
+            <Border Grid.Row="2" Margin="8,0,8,6" Padding="8,4" CornerRadius="8"
+                    Background="{DynamicResource PetitSubtleBrush}">
+                <TextBlock FontSize="11"
+                           Foreground="{DynamicResource PetitTextPrimaryBrush}"
+                           Text="{Binding SavePulseText}"
+                           TextTrimming="CharacterEllipsis" />
+            </Border>
+
+            <!-- Opacity & Click-Through Bar -->
+            <Grid Grid.Row="3" Margin="8,0,18,8">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <TextBlock Grid.Column="0" VerticalAlignment="Center" FontSize="11"
+                           Foreground="{DynamicResource PetitTextSecondaryBrush}"
+                           Text="透明度" />
+                <Slider Grid.Column="1" Margin="8,0,10,0" VerticalAlignment="Center"
+                        Minimum="0.25" Maximum="1.0"
+                        Value="{Binding MiniOverlayOpacity, Mode=TwoWay}" />
+                <CheckBox Grid.Column="2" VerticalAlignment="Center"
+                          FontSize="11"
+                          Foreground="{DynamicResource PetitTextPrimaryBrush}"
+                          Content="穿透"
+                          ToolTip="开启后鼠标点击穿透至游戏（可在主界面取消穿透）"
+                          IsChecked="{Binding MiniOverlayClickThrough, Mode=TwoWay}" />
+            </Grid>
+        </Grid>
+    </Border>
+</Window>

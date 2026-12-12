@@ -158,7 +158,7 @@ public static class BtidNvdbParser
     {
         if (!snapshot.LayerPaths.TryGetValue(layerName, out string? path) || !File.Exists(path))
             return [];
-        return ParseBtid(File.ReadAllBytes(path), key ?? snapshot.MapKey);
+        return ParseBtid(GameCacheSnapshotService.ReadAllBytesShared(path), key ?? snapshot.MapKey);
     }
 
     public static int ReadNvdbSurfaceCount(ReadOnlySpan<byte> data)
@@ -178,18 +178,19 @@ public static class BtidNvdbParser
         ReadOnlySpan<byte> nvdbData,
         WorldGrid grid,
         MapKey? key = null,
-        int heightSamples = 6)
+        int heightSamples = 6,
+        bool vertexAligned = false)
     {
         var s0Polys = ParseNvdb(nvdbData, surface: 0, key: key);
         if (s0Polys.Count == 0)
             throw new InvalidDataException("Navmesh Surface_0 is empty.");
 
-        var baseGrid = RasterizeNavmesh(s0Polys, grid, heightSamples);
+        var baseGrid = RasterizeNavmesh(s0Polys, grid, heightSamples, vertexAligned);
 
         const int voxelSamples = 12; // 0.60m / 12 = 0.05m native Unity NavMesh voxel size
         const int subScale = 4;      // 3x3 voxels -> 1 subcell pixel (0.15m) for crisp diagnostics rendering
 
-        using var v0 = RasterizeWalkableVoxels(s0Polys, grid, voxelSamples);
+        using var v0 = RasterizeWalkableVoxels(s0Polys, grid, voxelSamples, vertexAligned);
         var cov0 = ComputeCellCoverage(v0, grid.Height, grid.Width, voxelSamples);
 
         Mat? v1 = null;
@@ -201,7 +202,7 @@ public static class BtidNvdbParser
                 var s1Polys = ParseNvdb(nvdbData, surface: 1, key: key);
                 if (s1Polys.Count > 0)
                 {
-                    v1 = RasterizeWalkableVoxels(s1Polys, grid, voxelSamples);
+                    v1 = RasterizeWalkableVoxels(s1Polys, grid, voxelSamples, vertexAligned);
                     cov1 = ComputeCellCoverage(v1, grid.Height, grid.Width, voxelSamples);
                 }
             }
@@ -224,10 +225,15 @@ public static class BtidNvdbParser
         }
     }
 
-    private static Mat RasterizeWalkableVoxels(IReadOnlyList<NavPolygon> polygons, WorldGrid grid, int samples)
+    private static Mat RasterizeWalkableVoxels(
+        IReadOnlyList<NavPolygon> polygons,
+        WorldGrid grid,
+        int samples,
+        bool vertexAligned = false)
     {
         int sh = grid.Height * samples;
         int sw = grid.Width * samples;
+        double latticeShift = vertexAligned ? 0.5 : 0.0;
         var mask = new Mat(sh, sw, MatType.CV_8UC1, Scalar.All(0));
         var ptsBuf = new Point[6];
 
@@ -239,6 +245,8 @@ public static class BtidNvdbParser
             {
                 var (vx, _, vz) = poly.Vertices[i];
                 var (ex, ey) = grid.WorldToCellEdge(vx, vz);
+                ex += latticeShift;
+                ey += latticeShift;
                 pts[i] = new Point(
                     (int)Math.Round(ex * samples - 0.5),
                     (int)Math.Round(ey * samples - 0.5));
@@ -403,10 +411,15 @@ public static class BtidNvdbParser
         throw new InvalidDataException("Missing NVDB surface.");
     }
 
-    public static NavGrid RasterizeNavmesh(IReadOnlyList<NavPolygon> polygons, WorldGrid grid, int samples = 6)
+    public static NavGrid RasterizeNavmesh(
+        IReadOnlyList<NavPolygon> polygons,
+        WorldGrid grid,
+        int samples = 6,
+        bool vertexAligned = false)
     {
         int sh = grid.Height * samples;
         int sw = grid.Width * samples;
+        double latticeShift = vertexAligned ? 0.5 : 0.0;
         var heightBuf = new float[sh, sw];
         var flagBuf = new ushort[sh, sw];
         for (int y = 0; y < sh; y++)
@@ -428,8 +441,10 @@ public static class BtidNvdbParser
             {
                 var (vx, vy, vz) = poly.Vertices[i];
                 var (ex, ey) = grid.WorldToCellEdge(vx, vz);
+                ex += latticeShift;
+                ey += latticeShift;
                 xy[i] = (ex, ey);
-                // Cell (c, r) covers [c, c+1) x [r, r+1) -> pixel [c*samples, (c+1)*samples)
+                // Cell (c, r) covers [c, c+1) x [r, r+1) (or vertex Voronoi [c-0.5, c+0.5) when vertexAligned)
                 int px = (int)Math.Round(ex * samples - 0.5);
                 int py = (int)Math.Round(ey * samples - 0.5);
                 pts[i] = new Point(px, py);

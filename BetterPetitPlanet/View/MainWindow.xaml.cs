@@ -78,6 +78,7 @@ public partial class MainWindow : FluentWindow
             ["AutoTree"] = (typeof(AutoTreePage), "自动砍树", "单棵砍伐与周边拾取", NavTree),
             ["AutoFlower"] = (typeof(AutoFlowerPage), "自动花田", "花田采摘与灌溉辅助", NavFlower),
             ["MapScanner"] = (typeof(MapScannerPage), "地图扫描", "全景地图自动拼接", NavMap),
+            ["BlueprintGuide"] = (typeof(BlueprintGuidePage), "蓝图施工", "蓝图对比与实时施工向导", NavBlueprintGuide),
             ["TreeFlowerFarm"] = (typeof(TreeFlowerFarmPage), "砍树与花田", "林木花田综合采集", NavTreeFlower),
             ["DailyRoutine"] = (typeof(DailyRoutinePage), "全日常编排", "日常任务流程编排", NavDaily),
             ["ModelingPreview"] = (typeof(ModelingPreviewPage), "建模预览", "岛屿地形预览", NavModeling),

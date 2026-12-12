@@ -109,6 +109,8 @@ public sealed class GeneralConfig
     public bool EnableScreenVisionOverlay { get; set; } = false;
     /// <summary>Delay in milliseconds after detecting zero stamina before pressing Z to eat food.</summary>
     public int AutoEatDelayMs { get; set; } = 3000;
+    /// <summary>Whether the user has acknowledged the read-only local cache notice before entering Blueprint Guide.</summary>
+    public bool BlueprintGuideDisclaimerAccepted { get; set; } = false;
 }
 
 public sealed class AutoPickConfig

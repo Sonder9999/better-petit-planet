@@ -1,0 +1,639 @@
+<Page x:Class="BetterPetitPlanet.View.Pages.Beta.BlueprintGuidePage"
+      xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+      xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+      xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
+      Title="BlueprintGuidePage"
+      Foreground="{DynamicResource PetitTextPrimaryBrush}">
+    <Grid>
+    <!-- Root full-height workspace grid (zero nested ScrollViewers) -->
+    <Grid Margin="16,12,16,14">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <!-- Row 0: Action Toolbar + Save Pulse Banner -->
+        <Grid Grid.Row="0" Margin="0,0,0,10">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" MinWidth="180" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+
+            <Grid Grid.Column="0" Margin="0,0,10,0" VerticalAlignment="Center">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" MaxWidth="360" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <Border Grid.Column="0" Padding="10,4" CornerRadius="12"
+                        Background="{DynamicResource PetitCardBrush}"
+                        BorderBrush="{DynamicResource PetitBorderBrush}"
+                        BorderThickness="1">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <Ellipse Grid.Column="0" Width="8" Height="8" Margin="0,0,7,0" VerticalAlignment="Center">
+                            <Ellipse.Style>
+                                <Style TargetType="Ellipse">
+                                    <Setter Property="Fill" Value="{DynamicResource PetitAccentTealBrush}" />
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsWatching}" Value="True">
+                                            <Setter Property="Fill" Value="{DynamicResource PetitAccentGreenBrush}" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Ellipse.Style>
+                        </Ellipse>
+                        <TextBlock Grid.Column="1" VerticalAlignment="Center" FontSize="12" FontWeight="Medium"
+                                   Foreground="{DynamicResource PetitTextPrimaryBrush}"
+                                   Text="{Binding SavePulseText}"
+                                   TextTrimming="CharacterEllipsis"
+                                   ToolTip="{Binding SavePulseText}" />
+                    </Grid>
+                </Border>
+                <Border Grid.Column="1" Margin="8,0,0,0" Width="22" Height="22" CornerRadius="11"
+                        VerticalAlignment="Center"
+                        Background="{DynamicResource PetitSubtleBrush}"
+                        BorderBrush="{DynamicResource PetitBorderBrush}"
+                        BorderThickness="1"
+                        Cursor="Help"
+                        ToolTipService.InitialShowDelay="100"
+                        ToolTipService.ShowDuration="20000"
+                        ToolTipService.BetweenShowDelay="0"
+                        ToolTipService.Placement="Bottom">
+                    <Border.ToolTip>
+                        <ToolTip MaxWidth="390" Padding="12,10">
+                            <StackPanel>
+                                <TextBlock FontSize="12" FontWeight="SemiBold" Text="蓝图施工使用说明" />
+                                <TextBlock Margin="0,6,0,0" FontSize="11.5" TextWrapping="Wrap"
+                                           Text="只读缓存：仅以只读方式读取 %LocalAppData%\..\LocalLow\miHoYo\星布谷地 下的 Navmesh / BlockTerrainInfo 本地地形缓存，不读内存、不注入进程、不修改游戏文件。" />
+                                <TextBlock Margin="0,5,0,0" FontSize="11.5" TextWrapping="Wrap"
+                                           Text="同步时机：在游戏内进入「星球建设」修改地形后，需点击保存并退出星球建设模式，游戏才会刷新本地地形缓存（仅点保存未退出时缓存不会立即更新）；退出建设后开启「实时监听」会自动同步，也可手动点击「同步缓存」。" />
+                                <TextBlock Margin="0,5,0,0" FontSize="11.5" TextWrapping="Wrap"
+                                           Text="图例说明：蓝色=偏低需垫高，橙红=偏高需铲低，青色=缺水需挖，紫色=多水需填，绿色=已对齐。" />
+                                <TextBlock Margin="0,5,0,0" FontSize="11.5" TextWrapping="Wrap"
+                                           Text="画布操作：滚轮缩放、左键拖拽平移、双击复位、点击左侧分区聚焦。" />
+                            </StackPanel>
+                        </ToolTip>
+                    </Border.ToolTip>
+                    <TextBlock HorizontalAlignment="Center" VerticalAlignment="Center"
+                               FontSize="11.5" FontWeight="Bold"
+                               Foreground="{DynamicResource PetitTextPrimaryBrush}" Text="?" />
+                </Border>
+            </Grid>
+
+            <WrapPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Right">
+                <ui:Button Margin="0,0,6,2" Height="32" Padding="12,0"
+                           Style="{StaticResource PetitPrimaryPillButtonStyle}"
+                           Command="{Binding ImportBlueprintCommand}"
+                           Content="导入蓝图" Icon="{ui:SymbolIcon DocumentAdd24}" />
+                <ui:Button Margin="0,0,6,2" Height="32" Padding="11,0"
+                           Style="{StaticResource PetitSecondaryPillButtonStyle}"
+                           IsEnabled="{Binding CanSyncCache}"
+                           Command="{Binding SyncLiveCacheCommand}"
+                           Content="同步缓存" Icon="{ui:SymbolIcon ArrowSync24}" />
+                <ui:Button Margin="0,0,6,2" Height="32" Padding="11,0"
+                           Style="{StaticResource PetitSecondaryPillButtonStyle}"
+                           IsEnabled="{Binding CanToggleWatch}"
+                           Command="{Binding ToggleLiveWatcherCommand}"
+                           Content="{Binding WatchButtonText}" Icon="{ui:SymbolIcon Eye24}" />
+                <ui:Button Margin="0,0,6,2" Height="32" Padding="11,0"
+                           Style="{StaticResource PetitSecondaryPillButtonStyle}"
+                           IsEnabled="{Binding CanExportJson}"
+                           Command="{Binding ExportPetitMakerJsonCommand}" CommandParameter="full"
+                           ToolTip="导出当前本地缓存为 PetitMaker v3 存档 JSON"
+                           Content="导出存档" Icon="{ui:SymbolIcon Save24}" />
+                <ui:Button Margin="0,0,6,2" Height="32" Padding="10,0"
+                           Style="{StaticResource PetitSecondaryPillButtonStyle}"
+                           IsEnabled="{Binding CanExportJson}"
+                           Command="{Binding ExportPetitMakerJsonCommand}" CommandParameter="terrain"
+                           ToolTip="仅导出纯地形（不含建筑与标注）"
+                           Content="纯地形" />
+                <ui:Button Margin="0,0,0,2" Height="32" Padding="11,0"
+                           Style="{StaticResource PetitDarkPillButtonStyle}"
+                           Command="{Binding ToggleMiniOverlayCommand}"
+                           Content="迷你悬浮窗" Icon="{ui:SymbolIcon PictureInPicture24}" />
+            </WrapPanel>
+        </Grid>
+
+        <!-- Row 1: Layer Filter Tabs + Cache Source Selector -->
+        <Border Grid.Row="1" Margin="0,0,0,10" Padding="10,7" Style="{StaticResource PetitCardStyle}" CornerRadius="14">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+
+                <!-- Segmented Layer Filter -->
+                <Border Grid.Column="0" Padding="3" CornerRadius="17"
+                        Background="{DynamicResource PetitSubtleBrush}">
+                    <StackPanel Orientation="Horizontal">
+                        <RadioButton GroupName="BlueprintLayerFilter" Style="{StaticResource PetitSegmentTabStyle}"
+                                     IsChecked="{Binding IsDeltaOverview, Mode=OneWay}"
+                                     Command="{Binding SelectLayerFilterCommand}" CommandParameter="Delta"
+                                     Content="总览差值" />
+                        <RadioButton GroupName="BlueprintLayerFilter" Style="{StaticResource PetitSegmentTabStyle}"
+                                     IsChecked="{Binding IsLayer1, Mode=OneWay}"
+                                     Command="{Binding SelectLayerFilterCommand}" CommandParameter="L1"
+                                     Content="1层" />
+                        <RadioButton GroupName="BlueprintLayerFilter" Style="{StaticResource PetitSegmentTabStyle}"
+                                     IsChecked="{Binding IsLayer2, Mode=OneWay}"
+                                     Command="{Binding SelectLayerFilterCommand}" CommandParameter="L2"
+                                     Content="2层" />
+                        <RadioButton GroupName="BlueprintLayerFilter" Style="{StaticResource PetitSegmentTabStyle}"
+                                     IsChecked="{Binding IsLayer3, Mode=OneWay}"
+                                     Command="{Binding SelectLayerFilterCommand}" CommandParameter="L3"
+                                     Content="3层" />
+                        <RadioButton GroupName="BlueprintLayerFilter" Style="{StaticResource PetitSegmentTabStyle}"
+                                     IsChecked="{Binding IsLayer4, Mode=OneWay}"
+                                     Command="{Binding SelectLayerFilterCommand}" CommandParameter="L4"
+                                     Content="4层" />
+                        <RadioButton GroupName="BlueprintLayerFilter" Style="{StaticResource PetitSegmentTabStyle}"
+                                     IsChecked="{Binding IsWater, Mode=OneWay}"
+                                     Command="{Binding SelectLayerFilterCommand}" CommandParameter="Water"
+                                     Content="水体" />
+                    </StackPanel>
+                </Border>
+
+                <!-- Cache Source Selector & Manual Override -->
+                <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                    <ComboBox Width="188" Height="30" FontSize="12"
+                              ItemsSource="{Binding AvailableCacheSets}"
+                              SelectedItem="{Binding SelectedCacheSet, Mode=TwoWay}"
+                              DisplayMemberPath="DisplayLabel"
+                              ToolTip="{Binding CacheStatusText}" />
+                    <ui:Button Margin="6,0,0,0" Height="30" Padding="10,0" FontSize="11.5"
+                               Style="{StaticResource PetitSecondaryPillButtonStyle}"
+                               Command="{Binding BrowseCacheFolderCommand}"
+                               ToolTip="手动指定游戏缓存目录（默认自动检测 LocalLow\\miHoYo）"
+                               Content="目录" Icon="{ui:SymbolIcon FolderOpen24}" />
+                    <ui:Button Margin="4,0,0,0" Height="30" Padding="8,0" FontSize="11.5"
+                               Style="{StaticResource PetitSecondaryPillButtonStyle}"
+                               Visibility="{Binding HasManualCacheDir, Converter={StaticResource BooleanToVisibilityConverter}}"
+                               Command="{Binding ClearCacheFolderOverrideCommand}"
+                               ToolTip="恢复自动检测"
+                               Content="自动" />
+                    <CheckBox Margin="10,0,0,0" VerticalAlignment="Center" FontSize="11.5"
+                              Visibility="{Binding IsMiniOverlayOpen, Converter={StaticResource BooleanToVisibilityConverter}}"
+                              IsChecked="{Binding MiniOverlayClickThrough, Mode=TwoWay}"
+                              ToolTip="切换迷你悬浮窗鼠标穿透状态"
+                              Content="穿透" />
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <!-- Row 2: Main 2-Column Workspace (Left Checklist + Right Diff Canvas) -->
+        <Grid Grid.Row="2">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="268" MinWidth="244" MaxWidth="310" />
+                <ColumnDefinition Width="12" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+
+            <!-- Left Column: Summary Stats + Zone Progress Checklist -->
+            <Border Grid.Column="0" Style="{StaticResource PetitCardStyle}" Padding="12">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+
+                    <!-- Blueprint & Completion Summary -->
+                    <StackPanel Grid.Row="0" Margin="0,0,0,8">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Grid.Column="0" Margin="0,0,8,0" FontSize="13.5" FontWeight="SemiBold"
+                                       Text="{Binding BlueprintTitleText}"
+                                       TextTrimming="CharacterEllipsis"
+                                       ToolTip="{Binding BlueprintTitleText}" />
+                            <TextBlock Grid.Column="1" VerticalAlignment="Center" FontSize="13.5" FontWeight="Bold"
+                                       Foreground="{DynamicResource PetitAccentGreenBrush}"
+                                       Text="{Binding CompletionPercent, StringFormat={}{0:F1}%}" />
+                        </Grid>
+                        <ProgressBar Height="6" Margin="0,6,0,0" Minimum="0" Maximum="100"
+                                     Value="{Binding CompletionPercent, Mode=OneWay}" />
+                    </StackPanel>
+
+                    <!-- 4-Way Diff Breakdown Chips -->
+                    <UniformGrid Grid.Row="1" Columns="4" Margin="0,0,0,10">
+                        <Border Margin="0,0,3,0" Padding="4,5" CornerRadius="8" Background="{DynamicResource PetitSubtleBrush}"
+                                ToolTip="当前偏低，需要填高">
+                            <StackPanel HorizontalAlignment="Center">
+                                <TextBlock HorizontalAlignment="Center" FontSize="10" Foreground="#3B82F6" FontWeight="SemiBold" Text="偏低" />
+                                <TextBlock HorizontalAlignment="Center" FontSize="12.5" FontWeight="Bold" Text="{Binding TooLowCount}" />
+                            </StackPanel>
+                        </Border>
+                        <Border Margin="2,0" Padding="4,5" CornerRadius="8" Background="{DynamicResource PetitSubtleBrush}"
+                                ToolTip="当前偏高，需要挖低">
+                            <StackPanel HorizontalAlignment="Center">
+                                <TextBlock HorizontalAlignment="Center" FontSize="10" Foreground="#EA580C" FontWeight="SemiBold" Text="偏高" />
+                                <TextBlock HorizontalAlignment="Center" FontSize="12.5" FontWeight="Bold" Text="{Binding TooHighCount}" />
+                            </StackPanel>
+                        </Border>
+                        <Border Margin="2,0" Padding="4,5" CornerRadius="8" Background="{DynamicResource PetitSubtleBrush}"
+                                ToolTip="目标为水体，当前为陆地">
+                            <StackPanel HorizontalAlignment="Center">
+                                <TextBlock HorizontalAlignment="Center" FontSize="10" Foreground="#0891B2" FontWeight="SemiBold" Text="缺水" />
+                                <TextBlock HorizontalAlignment="Center" FontSize="12.5" FontWeight="Bold" Text="{Binding MissingWaterCount}" />
+                            </StackPanel>
+                        </Border>
+                        <Border Margin="3,0,0,0" Padding="4,5" CornerRadius="8" Background="{DynamicResource PetitSubtleBrush}"
+                                ToolTip="目标为陆地，当前为水体">
+                            <StackPanel HorizontalAlignment="Center">
+                                <TextBlock HorizontalAlignment="Center" FontSize="10" Foreground="#9333EA" FontWeight="SemiBold" Text="多水" />
+                                <TextBlock HorizontalAlignment="Center" FontSize="12.5" FontWeight="Bold" Text="{Binding ExtraWaterCount}" />
+                            </StackPanel>
+                        </Border>
+                    </UniformGrid>
+
+                    <!-- Checklist Header -->
+                    <Grid Grid.Row="2" Margin="0,0,0,6">
+                        <TextBlock VerticalAlignment="Center" FontSize="12.5" FontWeight="SemiBold" Text="分区施工清单" />
+                        <Button HorizontalAlignment="Right" Padding="6,2" FontSize="11"
+                                Background="Transparent" BorderThickness="0" Cursor="Hand"
+                                Foreground="{DynamicResource PetitTextSecondaryBrush}"
+                                Command="{Binding ClearZoneFocusCommand}"
+                                Content="全图视野" />
+                    </Grid>
+
+                    <!-- Uniform Full-Width Zone Checklist -->
+                    <Grid Grid.Row="3">
+                        <ListBox x:Name="ZoneListBox"
+                                 ItemsSource="{Binding Zones}"
+                                 SelectedItem="{Binding SelectedZone, Mode=TwoWay}"
+                                 Background="Transparent"
+                                 BorderThickness="0"
+                                 Padding="0,0,4,0"
+                                 HorizontalContentAlignment="Stretch"
+                                 ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                 ScrollViewer.VerticalScrollBarVisibility="Auto"
+                                 PreviewMouseLeftButtonUp="ZoneListBox_PreviewMouseLeftButtonUp">
+                            <ListBox.ItemContainerStyle>
+                                <Style TargetType="ListBoxItem">
+                                    <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                                    <Setter Property="Padding" Value="0" />
+                                    <Setter Property="Margin" Value="0,0,0,6" />
+                                    <Setter Property="Background" Value="Transparent" />
+                                    <Setter Property="BorderThickness" Value="0" />
+                                    <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+                                    <Setter Property="Cursor" Value="Hand" />
+                                    <Setter Property="Template">
+                                        <Setter.Value>
+                                            <ControlTemplate TargetType="ListBoxItem">
+                                                <Border x:Name="CardBorder"
+                                                        Padding="10,8"
+                                                        CornerRadius="8"
+                                                        Background="{DynamicResource PetitSubtleBrush}"
+                                                        BorderBrush="{DynamicResource PetitBorderBrush}"
+                                                        BorderThickness="1"
+                                                        SnapsToDevicePixels="True">
+                                                    <ContentPresenter HorizontalAlignment="Stretch" />
+                                                </Border>
+                                                <ControlTemplate.Triggers>
+                                                    <Trigger Property="IsMouseOver" Value="True">
+                                                        <Setter TargetName="CardBorder" Property="BorderBrush" Value="#D4A63B" />
+                                                        <Setter TargetName="CardBorder" Property="Background" Value="#20F4C85D" />
+                                                    </Trigger>
+                                                    <Trigger Property="IsSelected" Value="True">
+                                                        <Setter TargetName="CardBorder" Property="BorderBrush" Value="#F4C85D" />
+                                                        <Setter TargetName="CardBorder" Property="BorderThickness" Value="1.5" />
+                                                        <Setter TargetName="CardBorder" Property="Background" Value="#2AF4C85D" />
+                                                    </Trigger>
+                                                </ControlTemplate.Triggers>
+                                            </ControlTemplate>
+                                        </Setter.Value>
+                                    </Setter>
+                                </Style>
+                            </ListBox.ItemContainerStyle>
+                            <ListBox.ItemTemplate>
+                                <DataTemplate>
+                                    <StackPanel>
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Grid.Column="0" Margin="0,0,8,0"
+                                                       FontSize="12" FontWeight="SemiBold"
+                                                       Foreground="{DynamicResource PetitTextPrimaryBrush}"
+                                                       Text="{Binding Name}"
+                                                       TextTrimming="CharacterEllipsis"
+                                                       ToolTip="{Binding Name}" />
+                                            <TextBlock Grid.Column="1" VerticalAlignment="Center"
+                                                       FontSize="11" FontWeight="Medium"
+                                                       Foreground="{DynamicResource PetitTextSecondaryBrush}"
+                                                       Text="{Binding ProgressText}" />
+                                        </Grid>
+
+                                        <Grid Margin="0,5,0,6">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Grid.Column="0" Margin="0,0,8,0" VerticalAlignment="Center"
+                                                       FontSize="10.5"
+                                                       Foreground="{DynamicResource PetitTextMutedBrush}"
+                                                       Text="{Binding BoundsText}"
+                                                       TextTrimming="CharacterEllipsis" />
+                                            <Border Grid.Column="1" CornerRadius="9" Padding="7,1.5" VerticalAlignment="Center">
+                                                <Border.Style>
+                                                    <Style TargetType="Border">
+                                                        <Setter Property="Background" Value="#243B82F6" />
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding LayerFilter}" Value="Water">
+                                                                <Setter Property="Background" Value="#2418C6DA" />
+                                                            </DataTrigger>
+                                                            <DataTrigger Binding="{Binding LayerFilter}" Value="Layer1">
+                                                                <Setter Property="Background" Value="#2422C55E" />
+                                                            </DataTrigger>
+                                                            <DataTrigger Binding="{Binding LayerFilter}" Value="Layer2">
+                                                                <Setter Property="Background" Value="#24F59E0B" />
+                                                            </DataTrigger>
+                                                            <DataTrigger Binding="{Binding LayerFilter}" Value="Layer3">
+                                                                <Setter Property="Background" Value="#24F97316" />
+                                                            </DataTrigger>
+                                                            <DataTrigger Binding="{Binding LayerFilter}" Value="Layer4">
+                                                                <Setter Property="Background" Value="#24A855F7" />
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </Border.Style>
+                                                <TextBlock FontSize="10" FontWeight="SemiBold" Text="{Binding LayerTag}">
+                                                    <TextBlock.Style>
+                                                        <Style TargetType="TextBlock">
+                                                            <Setter Property="Foreground" Value="#60A5FA" />
+                                                            <Style.Triggers>
+                                                                <DataTrigger Binding="{Binding LayerFilter}" Value="Water">
+                                                                    <Setter Property="Foreground" Value="#22D3EE" />
+                                                                </DataTrigger>
+                                                                <DataTrigger Binding="{Binding LayerFilter}" Value="Layer1">
+                                                                    <Setter Property="Foreground" Value="#4ADE80" />
+                                                                </DataTrigger>
+                                                                <DataTrigger Binding="{Binding LayerFilter}" Value="Layer2">
+                                                                    <Setter Property="Foreground" Value="#FBBF24" />
+                                                                </DataTrigger>
+                                                                <DataTrigger Binding="{Binding LayerFilter}" Value="Layer3">
+                                                                    <Setter Property="Foreground" Value="#FB923C" />
+                                                                </DataTrigger>
+                                                                <DataTrigger Binding="{Binding LayerFilter}" Value="Layer4">
+                                                                    <Setter Property="Foreground" Value="#C084FC" />
+                                                                </DataTrigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </TextBlock.Style>
+                                                </TextBlock>
+                                            </Border>
+                                        </Grid>
+
+                                        <ProgressBar Height="3" Minimum="0" Maximum="100"
+                                                     BorderThickness="0"
+                                                     Value="{Binding ProgressPercent, Mode=OneWay}" />
+                                    </StackPanel>
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
+
+                        <TextBlock HorizontalAlignment="Center" VerticalAlignment="Center"
+                                   Margin="12,30" TextAlignment="Center" TextWrapping="Wrap"
+                                   FontSize="12" IsHitTestVisible="False"
+                                   Foreground="{DynamicResource PetitTextMutedBrush}"
+                                   Text="导入蓝图后自动划分高地与水体分区">
+                            <TextBlock.Style>
+                                <Style TargetType="TextBlock">
+                                    <Setter Property="Visibility" Value="Visible" />
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding HasZones}" Value="True">
+                                            <Setter Property="Visibility" Value="Collapsed" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
+                        </TextBlock>
+                    </Grid>
+                </Grid>
+            </Border>
+
+            <!-- Right Column: Interactive Diff Canvas + Hover Inspector -->
+            <Border Grid.Column="2" Style="{StaticResource PetitCardStyle}" Padding="10">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="*" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+
+                    <!-- Zoom/Pan Interactive Viewport -->
+                    <Border x:Name="DiffViewport"
+                            Grid.Row="0"
+                            CornerRadius="10" ClipToBounds="True"
+                            Cursor="Cross" Focusable="True"
+                            Background="{DynamicResource PetitPreviewCanvasBrush}"
+                            BorderBrush="{DynamicResource PetitBorderBrush}"
+                            BorderThickness="1"
+                            PreviewMouseWheel="DiffViewport_PreviewMouseWheel"
+                            PreviewMouseLeftButtonDown="DiffViewport_MouseLeftButtonDown"
+                            PreviewMouseLeftButtonUp="DiffViewport_MouseLeftButtonUp"
+                            PreviewMouseMove="DiffViewport_MouseMove"
+                            MouseLeave="DiffViewport_MouseLeave">
+                        <Grid Background="Transparent">
+                            <Image x:Name="DiffImageControl"
+                                   Source="{Binding DiffImage}"
+                                   Stretch="Uniform" Margin="8"
+                                   RenderOptions.BitmapScalingMode="NearestNeighbor"
+                                   RenderTransformOrigin="0.5,0.5"
+                                   IsHitTestVisible="False">
+                                <Image.RenderTransform>
+                                    <TransformGroup>
+                                        <ScaleTransform x:Name="DiffScaleTransform" ScaleX="1" ScaleY="1" />
+                                        <TranslateTransform x:Name="DiffTranslateTransform" X="0" Y="0" />
+                                    </TransformGroup>
+                                </Image.RenderTransform>
+                            </Image>
+
+                            <!-- Floating Zoom Toolbar -->
+                            <Border x:Name="DiffZoomToolbar"
+                                    HorizontalAlignment="Right" VerticalAlignment="Top" Margin="8"
+                                    Padding="8,4" CornerRadius="14"
+                                    Background="{DynamicResource PetitCardBrush}"
+                                    BorderBrush="{DynamicResource PetitBorderBrush}"
+                                    BorderThickness="1"
+                                    Opacity="0.94" Cursor="Arrow">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock x:Name="DiffZoomText" FontSize="11"
+                                               Foreground="{DynamicResource PetitTextSecondaryBrush}"
+                                               VerticalAlignment="Center" Text="100% · 滚轮缩放 / 拖拽" />
+                                    <ui:Button Margin="8,0,0,0" Padding="7,2" Height="22" FontSize="11"
+                                               CornerRadius="11"
+                                               Background="{DynamicResource PetitSubtleBrush}"
+                                               Foreground="{DynamicResource PetitTextPrimaryBrush}"
+                                               BorderThickness="0"
+                                               Click="ZoomOut_Click" Content="-" />
+                                    <ui:Button Margin="4,0,0,0" Padding="7,2" Height="22" FontSize="11"
+                                               CornerRadius="11"
+                                               Background="{DynamicResource PetitSubtleBrush}"
+                                               Foreground="{DynamicResource PetitTextPrimaryBrush}"
+                                               BorderThickness="0"
+                                               Click="ZoomIn_Click" Content="+" />
+                                    <ui:Button Margin="4,0,0,0" Padding="8,2" Height="22" FontSize="10.5"
+                                               CornerRadius="11"
+                                               Background="{DynamicResource PetitSubtleBrush}"
+                                               Foreground="{DynamicResource PetitTextPrimaryBrush}"
+                                               BorderThickness="0"
+                                               Click="ResetZoom_Click" Content="重置" />
+                                </StackPanel>
+                            </Border>
+
+                            <!-- Empty Canvas State -->
+                            <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False">
+                                <StackPanel.Style>
+                                    <Style TargetType="StackPanel">
+                                        <Setter Property="Visibility" Value="Visible" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding HasDiffImage}" Value="True">
+                                                <Setter Property="Visibility" Value="Collapsed" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </StackPanel.Style>
+                                <TextBlock HorizontalAlignment="Center" FontSize="13.5" FontWeight="SemiBold"
+                                           Foreground="{DynamicResource PetitSidebarTextBrush}"
+                                           Text="导入 PetitMaker 蓝图或同步本地缓存" />
+                                <TextBlock HorizontalAlignment="Center" Margin="0,6,0,0" FontSize="11.5"
+                                           Foreground="{DynamicResource PetitSidebarMutedBrush}"
+                                           Text="蓝色=偏低需填高 · 橙红=偏高需挖低 · 青色=缺水 · 紫色=多水 · 黄框=广场" />
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+
+                    <!-- Bottom Legend & Hover Coordinate Inspector -->
+                    <Grid Grid.Row="1" Margin="2,8,2,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+
+                        <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                            <TextBlock FontSize="11.5" FontWeight="SemiBold"
+                                       Foreground="{DynamicResource PetitTextPrimaryBrush}"
+                                       Text="{Binding HoverCoordText}" />
+                            <TextBlock Margin="10,0,0,0" FontSize="11.5"
+                                       Foreground="{DynamicResource PetitTextSecondaryBrush}"
+                                       Text="{Binding HoverCompareText}"
+                                       TextTrimming="CharacterEllipsis" />
+                            <TextBlock Margin="10,0,0,0" FontSize="11"
+                                       Foreground="{DynamicResource PetitAccentTealBrush}"
+                                       Text="{Binding HoverZoneText}"
+                                       TextTrimming="CharacterEllipsis" />
+                        </StackPanel>
+
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                            <Border Width="9" Height="9" CornerRadius="2" Background="#4498F6" Margin="6,0,3,0" />
+                            <TextBlock FontSize="10.5" Foreground="{DynamicResource PetitTextMutedBrush}" Text="偏低" />
+                            <Border Width="9" Height="9" CornerRadius="2" Background="#F68026" Margin="8,0,3,0" />
+                            <TextBlock FontSize="10.5" Foreground="{DynamicResource PetitTextMutedBrush}" Text="偏高" />
+                            <Border Width="9" Height="9" CornerRadius="2" Background="#18C6DA" Margin="8,0,3,0" />
+                            <TextBlock FontSize="10.5" Foreground="{DynamicResource PetitTextMutedBrush}" Text="缺水" />
+                            <Border Width="9" Height="9" CornerRadius="2" Background="#A848EA" Margin="8,0,3,0" />
+                            <TextBlock FontSize="10.5" Foreground="{DynamicResource PetitTextMutedBrush}" Text="多水" />
+                            <Border Width="9" Height="9" CornerRadius="2" Background="#629464" Margin="8,0,3,0" />
+                            <TextBlock FontSize="10.5" Foreground="{DynamicResource PetitTextMutedBrush}" Text="对齐" />
+                        </StackPanel>
+                    </Grid>
+                </Grid>
+            </Border>
+        </Grid>
+    </Grid>
+
+    <!-- Local-Cache Read-Only Notice & Risk Confirmation Modal -->
+    <Grid Panel.ZIndex="100"
+          Background="#BF1A1613"
+          Visibility="{Binding IsDisclaimerVisible, Converter={StaticResource BooleanToVisibilityConverter}}">
+        <Border MaxWidth="530" Margin="24" Padding="24,22"
+                VerticalAlignment="Center" HorizontalAlignment="Center"
+                CornerRadius="16"
+                Background="{DynamicResource PetitCardBrush}"
+                BorderBrush="{DynamicResource PetitBorderBrush}"
+                BorderThickness="1">
+            <StackPanel>
+                <DockPanel Margin="0,0,0,12" LastChildFill="False">
+                    <TextBlock DockPanel.Dock="Left" VerticalAlignment="Center"
+                               FontSize="16" FontWeight="Bold"
+                               Foreground="{DynamicResource PetitTextPrimaryBrush}"
+                               Text="蓝图施工 · 使用说明与风险提示" />
+                    <Border DockPanel.Dock="Right" Padding="8,2" CornerRadius="10"
+                            Background="#2CF4C85D" VerticalAlignment="Center">
+                        <TextBlock FontSize="11" FontWeight="SemiBold"
+                                   Foreground="#D4A63B" Text="首次进入确认" />
+                    </Border>
+                </DockPanel>
+
+                <Border Padding="12,10" Margin="0,0,0,10" CornerRadius="10"
+                        Background="{DynamicResource PetitSubtleBrush}"
+                        BorderBrush="{DynamicResource PetitBorderBrush}"
+                        BorderThickness="1">
+                    <StackPanel>
+                        <TextBlock FontSize="12.5" FontWeight="SemiBold"
+                                   Foreground="{DynamicResource PetitTextPrimaryBrush}"
+                                   Text="1. 本地只读读取机制" />
+                        <TextBlock Margin="0,4,0,0" FontSize="12" TextWrapping="Wrap" LineHeight="19"
+                                   Foreground="{DynamicResource PetitTextSecondaryBrush}"
+                                   Text="本功能仅以只读方式读取本地磁盘缓存目录 %LocalAppData%\..\LocalLow\miHoYo\星布谷地 下的 Navmesh 与 BlockTerrainInfo 地形缓存文件，不读取游戏内存、不注入进程、不修改任何游戏文件。" />
+                    </StackPanel>
+                </Border>
+
+                <Border Padding="12,10" Margin="0,0,0,10" CornerRadius="10"
+                        Background="{DynamicResource PetitSubtleBrush}"
+                        BorderBrush="{DynamicResource PetitBorderBrush}"
+                        BorderThickness="1">
+                    <StackPanel>
+                        <TextBlock FontSize="12.5" FontWeight="SemiBold"
+                                   Foreground="{DynamicResource PetitTextPrimaryBrush}"
+                                   Text="2. 游戏内同步时机说明" />
+                        <TextBlock Margin="0,4,0,0" FontSize="12" TextWrapping="Wrap" LineHeight="19"
+                                   Foreground="{DynamicResource PetitTextSecondaryBrush}"
+                                   Text="在游戏内进入「星球建设」修改地形后，需点击保存并退出星球建设模式，游戏才会刷新本地地形缓存（仅点保存未退出时缓存不会立即更新）；退出建设后开启「实时监听」会自动同步，也可手动点击「同步缓存」。" />
+                    </StackPanel>
+                </Border>
+
+                <Border Padding="12,10" Margin="0,0,0,14" CornerRadius="10"
+                        Background="#18EA580C"
+                        BorderBrush="#55EA580C"
+                        BorderThickness="1">
+                    <StackPanel>
+                        <TextBlock FontSize="12.5" FontWeight="SemiBold"
+                                   Foreground="#F97316"
+                                   Text="3. 第三方工具风险提示" />
+                        <TextBlock Margin="0,4,0,0" FontSize="12" TextWrapping="Wrap" LineHeight="19"
+                                   Foreground="{DynamicResource PetitTextSecondaryBrush}"
+                                   Text="此类本地只读读取方式通常不会被反作弊监测，但第三方工具仍可能存在未知风险，请您自行评估后再决定是否启用。" />
+                    </StackPanel>
+                </Border>
+
+                <CheckBox Margin="0,0,0,16" FontSize="12.5" FontWeight="Medium"
+                          Foreground="{DynamicResource PetitTextPrimaryBrush}"
+                          IsChecked="{Binding IsDisclaimerChecked, Mode=TwoWay}"
+                          Content="我已了解上述说明，并自愿承担可能存在的风险" />
+
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                    <ui:Button Margin="0,0,10,0" Height="34" Padding="16,0"
+                               Style="{StaticResource PetitSecondaryPillButtonStyle}"
+                               Command="{Binding CancelDisclaimerCommand}"
+                               Content="返回总览" />
+                    <ui:Button Height="34" Padding="18,0"
+                               Style="{StaticResource PetitPrimaryPillButtonStyle}"
+                               IsEnabled="{Binding IsDisclaimerChecked}"
+                               Command="{Binding ConfirmDisclaimerCommand}"
+                               Content="确认进入" />
+                </StackPanel>
+            </StackPanel>
+        </Border>
+    </Grid>
+    </Grid>
+</Page>

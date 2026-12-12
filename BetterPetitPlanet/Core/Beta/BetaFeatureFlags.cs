@@ -9,6 +9,7 @@ public static class BetaFeatureFlags
     // Beta · 玩法与地图
     public static bool RhythmGame => true;
     public static bool MapScanner => true;
+    public static bool BlueprintGuide => true;
     public static bool ModelingPreview => false;
     public static bool MinimapNavigation => false;
 
@@ -26,7 +27,7 @@ public static class BetaFeatureFlags
     public static bool VisionLab => true;
 
     public static bool AnyPlayAndMapEnabled =>
-        RhythmGame || MapScanner || ModelingPreview || MinimapNavigation;
+        RhythmGame || MapScanner || BlueprintGuide || ModelingPreview || MinimapNavigation;
 
     public static bool AnyDailyAutomationEnabled =>
         AutoFishing || Beachcombing || BugCatching || AutoTree || AutoFlower || TreeFlowerFarm || DailyRoutine;

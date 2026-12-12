@@ -26,6 +26,7 @@ using BetterPetitPlanet.GameTask.Music.Overlay;
 using BetterPetitPlanet.GameTask.Music.Rendering;
 using BetterPetitPlanet.GameTask.Music.Service;
 using BetterPetitPlanet.GameTask.Music.Skins;
+using BetterPetitPlanet.GameTask.BlueprintGuide;
 using BetterPetitPlanet.GameTask.MapScanner;
 using BetterPetitPlanet.GameTask.RhythmGame;
 using BetterPetitPlanet.View;
@@ -58,6 +59,7 @@ public partial class App : Application
     private MusicOverlayPresenter? _overlay;
     private IRhythmGameService? _rhythmGame;
     private IMapScannerService? _mapScanner;
+    private IBlueprintGuideService? _blueprintGuide;
     private IAutoFishingService? _autoFishing;
     private IBeachcombingService? _beachcombing;
     private IBugCatchingService? _bugCatching;
@@ -86,6 +88,7 @@ public partial class App : Application
             new("Music session", deadline => _musicSession?.RequestStop(deadline), () => _musicSession?.Completion ?? Task.CompletedTask),
             new("Rhythm game", deadline => _rhythmGame?.RequestStop(deadline), () => _rhythmGame?.Completion ?? Task.CompletedTask),
             new("Map scanner", deadline => _mapScanner?.RequestStop(deadline), () => _mapScanner?.Completion ?? Task.CompletedTask),
+            new("Blueprint guide", deadline => _blueprintGuide?.RequestStop(deadline), () => Task.CompletedTask),
             new("Auto fishing", deadline => _autoFishing?.RequestStop(deadline), () => _autoFishing?.Completion ?? Task.CompletedTask),
             new("Beachcombing", deadline => _beachcombing?.RequestStop(deadline), () => _beachcombing?.Completion ?? Task.CompletedTask),
             new("Bug catching", deadline => _bugCatching?.RequestStop(deadline), () => _bugCatching?.Completion ?? Task.CompletedTask),
@@ -250,6 +253,7 @@ public partial class App : Application
             services.AddSingleton<YoloModelManager>();
             services.AddSingleton<IRhythmGameService, RhythmGameService>();
             services.AddSingleton<IMapScannerService, MapScannerService>();
+            services.AddSingleton<IBlueprintGuideService, BlueprintGuideService>();
             services.AddSingleton<IModelingPreviewService, StubModelingPreviewService>();
             services.AddSingleton<IMinimapNavigationService, StubMinimapNavigationService>();
             services.AddSingleton<IAutoFishingService, AutoFishingService>();
@@ -268,6 +272,8 @@ public partial class App : Application
             services.AddSingleton<RhythmGamePageViewModel>();
             services.AddSingleton<MapScannerPage>();
             services.AddSingleton<MapScannerPageViewModel>();
+            services.AddSingleton<BlueprintGuidePage>();
+            services.AddSingleton<BlueprintGuidePageViewModel>();
             services.AddSingleton<ModelingPreviewPage>();
             services.AddSingleton<ModelingPreviewPageViewModel>();
             services.AddSingleton<MinimapNavigationPage>();
@@ -373,6 +379,7 @@ public partial class App : Application
 
             _rhythmGame = _host.Services.GetRequiredService<IRhythmGameService>();
             _mapScanner = _host.Services.GetRequiredService<IMapScannerService>();
+            _blueprintGuide = _host.Services.GetRequiredService<IBlueprintGuideService>();
             _autoFishing = _host.Services.GetRequiredService<IAutoFishingService>();
             _beachcombing = _host.Services.GetRequiredService<IBeachcombingService>();
             _bugCatching = _host.Services.GetRequiredService<IBugCatchingService>();
