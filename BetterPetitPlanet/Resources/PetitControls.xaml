@@ -1,5 +1,6 @@
 <ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
                     xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml">
     <!-- 字体与间距常量 -->
     <FontFamily x:Key="PetitFontFamily">Microsoft YaHei UI</FontFamily>
@@ -389,4 +390,42 @@
     </Style>
 
     <Style TargetType="ComboBox" BasedOn="{StaticResource PetitComboBoxStyle}" />
+
+    <!-- 顶栏图标按钮（兼容 WindowChrome 命中检测，点击直达按钮本身） -->
+    <Style x:Key="PetitChromeIconButtonStyle" TargetType="Button">
+        <Setter Property="Width" Value="32" />
+        <Setter Property="Height" Value="32" />
+        <Setter Property="Background" Value="{DynamicResource PetitSubtleBrush}" />
+        <Setter Property="Foreground" Value="{DynamicResource PetitTextPrimaryBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource PetitBorderBrush}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+        <Setter Property="shell:WindowChrome.IsHitTestVisibleInChrome" Value="True" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Button">
+                    <Border x:Name="Bd"
+                            Background="{TemplateBinding Background}"
+                            BorderBrush="{TemplateBinding BorderBrush}"
+                            BorderThickness="{TemplateBinding BorderThickness}"
+                            CornerRadius="16"
+                            shell:WindowChrome.IsHitTestVisibleInChrome="True">
+                        <ContentPresenter HorizontalAlignment="Center"
+                                          VerticalAlignment="Center"
+                                          IsHitTestVisible="False" />
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Bd" Property="Background" Value="{DynamicResource PetitCardBrush}" />
+                            <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource PetitAccentYellowBrush}" />
+                        </Trigger>
+                        <Trigger Property="IsPressed" Value="True">
+                            <Setter TargetName="Bd" Property="Background" Value="{DynamicResource PetitInputBrush}" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
 </ResourceDictionary>

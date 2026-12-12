@@ -121,7 +121,20 @@
             <!-- 区块 2：黑白名单过滤 -->
             <Border Margin="0,0,0,12" Style="{StaticResource PetitCardStyle}">
                 <StackPanel>
-                    <TextBlock Margin="0,0,0,10" Style="{StaticResource PetitSectionTitleStyle}" Text="关键词过滤" />
+                    <DockPanel Margin="0,0,0,10">
+                        <ui:Button DockPanel.Dock="Right"
+                                   Height="28"
+                                   Padding="12,0"
+                                   CornerRadius="14"
+                                   FontSize="12"
+                                   Command="{Binding ResetKeywordsCommand}"
+                                   Content="恢复默认"
+                                   ToolTip="将触发白名单与忽略黑名单恢复为默认词条"
+                                   Style="{StaticResource PetitSecondaryPillButtonStyle}" />
+                        <TextBlock VerticalAlignment="Center"
+                                   Style="{StaticResource PetitSectionTitleStyle}"
+                                   Text="关键词过滤" />
+                    </DockPanel>
 
                     <!-- 白名单 -->
                     <DockPanel Margin="0,4,0,8">
@@ -242,7 +255,7 @@
                         </Grid.ColumnDefinitions>
                         <StackPanel VerticalAlignment="Center" ToolTip="捕获新物种出现结算弹窗时自动点击左键跳过">
                             <TextBlock FontWeight="SemiBold" Text="获取新品种弹窗" />
-                            <TextBlock Margin="0,2,0,0" Style="{StaticResource PetitSubtitleStyle}" Text="捕获新物种弹出结算界面时自动点击跳过" />
+                            <TextBlock Margin="0,2,0,0" Style="{StaticResource PetitSubtitleStyle}" Text="捕获新物种弹窗自动跳过" />
                         </StackPanel>
                         <ui:ToggleSwitch Grid.Column="1" IsChecked="{Binding SkipNewSpeciesPopup, Mode=TwoWay}" />
                     </Grid>

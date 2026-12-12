@@ -33,7 +33,7 @@ public sealed class LiveAutoTreeService : IAutoTreeService, IDisposable
     private volatile bool _showRoiOverlay = true;
     private int _detectedTreeCount;
     private double _avgFrameLatencyMs;
-    private string _statusText = "就绪 · 点击「启动预览」查看树木识别画框";
+    private string _statusText = "就绪 · 点击「启动预览」查看树木识别";
     private VisionPreviewSnapshot _previewSnapshot;
     private Mat? _lastFrameClone;
     private IReadOnlyList<VisionOverlayBox> _lastBoxes = Array.Empty<VisionOverlayBox>();
@@ -41,9 +41,9 @@ public sealed class LiveAutoTreeService : IAutoTreeService, IDisposable
 
     public BetaModuleDescriptor Descriptor { get; } = new(
         "auto-tree",
-        "自动砍树",
-        "Beta · 日常自动化",
-        "已接入 · 树木感知",
+        "树木识别",
+        "日常辅助",
+        "识别预览",
         "BetterPetitPlanet.GameTask.Common",
         true);
 
@@ -85,7 +85,7 @@ public sealed class LiveAutoTreeService : IAutoTreeService, IDisposable
     public async Task<string> StartAsync(CancellationToken cancellationToken = default)
     {
         if (Volatile.Read(ref _closing) != 0)
-            return "程序正在退出，无法启动自动砍树感知。";
+            return "程序正在退出，无法启动树木识别。";
 
         if (_isRunning)
             return StatusText;
@@ -109,7 +109,7 @@ public sealed class LiveAutoTreeService : IAutoTreeService, IDisposable
 
             _cts = new CancellationTokenSource();
             _isRunning = true;
-            _statusText = "实时树木检测运行中（tree_v2 · 纯只读画框，无键鼠输入）";
+            _statusText = "树木识别预览运行中（仅识别标注，不执行操作）";
             NotifyStateChanged();
 
             var token = _cts.Token;
@@ -130,7 +130,7 @@ public sealed class LiveAutoTreeService : IAutoTreeService, IDisposable
         {
             if (!_isRunning && _loopTask is null)
             {
-                _statusText = "已停止 · 自动砍树待机中";
+                _statusText = "已停止 · 树木识别待机中";
                 NotifyStateChanged();
                 return _statusText;
             }
@@ -268,8 +268,8 @@ public sealed class LiveAutoTreeService : IAutoTreeService, IDisposable
 
                 var previewBmp = AutomationFrameHelper.ToPreviewBitmapSource(frame, maxWidth: 960);
                 string strip = detector.IsAvailable
-                    ? $"LIVE · {frame.Width}×{frame.Height} · 可砍:{count} (大树:{mature}/竹:{bamboo}/仙人掌:{cactus}) · 中树:{medium} · {emaMs:F1}ms ({provider})"
-                    : "未找到 Assets/Models/Yolo/tree_v2.onnx";
+                    ? $"可砍 {count}（大树 {mature} / 竹 {bamboo} / 仙人掌 {cactus}）· 中树 {medium}"
+                    : "树木识别模型未就绪";
                 string asciiLine = $"Choppable={count} Mature={mature} Bamboo={bamboo} Cactus={cactus} Medium={medium} Provider={provider} {emaMs:F1}ms";
 
                 if (count != lastLoggedCount)
@@ -285,9 +285,9 @@ public sealed class LiveAutoTreeService : IAutoTreeService, IDisposable
                     _lastBoxes = boxes;
                     _lastStatusLine = asciiLine;
                     _previewSnapshot = new VisionPreviewSnapshot(
-                        $"实时树木识别画框预览 ({frame.Width}×{frame.Height})",
+                        "树木实时识别预览",
                         strip,
-                        $"tree_v2.onnx (640px · 4类 mAP50 93.3%) · 平均耗时 {emaMs:F1}ms",
+                        "仅识别标注树木目标，不自动操作",
                         boxes,
                         previewBmp);
                 }
@@ -297,7 +297,8 @@ public sealed class LiveAutoTreeService : IAutoTreeService, IDisposable
                 _statusText = strip;
                 NotifyStateChanged();
 
-                Thread.Sleep(50);
+                int sleepMs = Math.Max(10, 50 - (int)elapsedMs);
+                Thread.Sleep(sleepMs);
             }
         }
         catch (Exception ex)
@@ -313,8 +314,8 @@ public sealed class LiveAutoTreeService : IAutoTreeService, IDisposable
     }
 
     private static VisionPreviewSnapshot BuildIdlePreview() => new(
-        "实时树木识别画框预览",
-        "待机 · 点击左侧「启动预览」查看树木检测画框",
+        "树木实时识别预览",
+        "待机 · 点击「启动预览」查看树木识别",
         string.Empty,
         Array.Empty<VisionOverlayBox>());
 

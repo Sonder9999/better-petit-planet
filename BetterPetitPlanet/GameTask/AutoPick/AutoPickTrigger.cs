@@ -248,10 +248,8 @@ public sealed class AutoPickTrigger : ITaskTrigger, IDisposable
             _logger?.LogInformation("AutoPick [帧 #{Frame}]: OCR 识读结果: '{Text}' (耗时: {Elapsed:F1}ms)",
                 _totalCaptureFrames, recognizedText, swOcr.Elapsed.TotalMilliseconds);
 
-            // 5. 黑名单初筛 (Blacklist check: 命中即忽略不触发)
-            var blacklist = (config.Blacklist != null && config.Blacklist.Count > 0)
-                ? config.Blacklist
-                : ["拾取雪球"];
+            // 5. 黑名单初筛 (Blacklist check: 命中即忽略不触发；显式清空黑名单时不再强制恢复默认词)
+            var blacklist = config.Blacklist ?? AutoPickConfig.DefaultBlacklist;
 
             var hitBlacklist = blacklist.FirstOrDefault(b =>
                 !string.IsNullOrWhiteSpace(b) &&
@@ -264,17 +262,16 @@ public sealed class AutoPickTrigger : ITaskTrigger, IDisposable
                 return;
             }
 
-            // 6. 白名单匹配 (Whitelist check: 未被黑名单拦截且命中白名单)
-            var whitelist = (config.Whitelist != null && config.Whitelist.Count > 0)
-                ? config.Whitelist
-                : (config.Keywords != null && config.Keywords.Count > 0 ? config.Keywords : ["拾取"]);
+            // 6. 白名单匹配 (Whitelist check: 未被黑名单拦截且命中白名单；显式清空白名单时不触发)
+            var whitelist = config.Whitelist ?? AutoPickConfig.DefaultWhitelist;
 
             var matchedKeyword = whitelist.FirstOrDefault(w =>
                 !string.IsNullOrWhiteSpace(w) &&
                 recognizedText.Contains(w.Trim(), StringComparison.OrdinalIgnoreCase));
 
             bool matched = matchedKeyword != null
-                || (recognizedText.Contains("拾") && recognizedText.Contains("取") && whitelist.Contains("拾取"));
+                || (recognizedText.Contains("拾") && recognizedText.Contains("取") &&
+                    whitelist.Any(w => string.Equals(w?.Trim(), "拾取", StringComparison.OrdinalIgnoreCase)));
 
             if (!matched)
             {

@@ -466,9 +466,9 @@ public abstract class HighlightQuickCatchServiceBase : IBetaModuleService, IVisi
                         _lastBoxes = boxes;
                         _lastStatusLine = asciiStatus;
                         _previewSnapshot = new VisionPreviewSnapshot(
-                            $"{PanelTitlePrefix} ({frame.Width}×{frame.Height})",
+                            PanelTitlePrefix,
                             strip,
-                            $"平均耗时 {emaMs:F1}ms · 触发 {_triggerCount} 次 · 详细日志见 data/logs/better_petit_planet.log（F12 急停）",
+                            $"已触发 {_triggerCount} 次 · F12 急停",
                             boxes,
                             previewBmp);
                     }
@@ -496,7 +496,7 @@ public abstract class HighlightQuickCatchServiceBase : IBetaModuleService, IVisi
 
     private VisionPreviewSnapshot BuildIdlePreview() => new(
         PanelTitlePrefix,
-        "待机 · 启动后实时显示画面、工具状态、高亮标与基础检测 ROI 框",
+        "待机 · 启动后实时显示画面与目标识别框",
         IdleFooterNote,
         Array.Empty<VisionOverlayBox>());
 
@@ -519,18 +519,18 @@ public abstract class HighlightQuickCatchServiceBase : IBetaModuleService, IVisi
 /// </summary>
 public sealed class BugCatchingService : HighlightQuickCatchServiceBase, IBugCatchingService
 {
-    private string _bugTimingProfile = "半自动高亮标瞬发 (一期)";
+    private string _bugTimingProfile = "高亮标瞬发";
 
     public override BetaModuleDescriptor Descriptor { get; } = new(
         "bug-catching",
-        "自动捉虫",
-        "Beta · 日常自动化",
-        "已接入 · 半自动瞬发",
+        "捉虫辅助",
+        "日常辅助",
+        "半自动辅助",
         "BetterPetitPlanet.GameTask.Common",
         true);
 
-    protected override string PanelTitlePrefix => "实时视觉预览 (捉虫高亮标 + 基础检测)";
-    protected override string IdleFooterNote => "手持捕虫网（或开启自动切网），视野出现昆虫黄色高亮标即毫秒级挥网；疾跑/跳跃/力气仅显示或补食，不自动切步行";
+    protected override string PanelTitlePrefix => "捉虫实时画面预览";
+    protected override string IdleFooterNote => "手持捕虫网或开启自动切网，出现昆虫高亮标即自动挥网";
 
     public BugCatchingService(
         GameProcessDetector processDetector,
@@ -577,19 +577,19 @@ public sealed class BugCatchingService : HighlightQuickCatchServiceBase, IBugCat
 /// </summary>
 public sealed class BeachcombingService : HighlightQuickCatchServiceBase, IBeachcombingService
 {
-    private string _patrolRoute = "手动跑图 + 高亮标瞬发 (一期)";
+    private string _patrolRoute = "手动跑图 + 高亮标瞬发";
     private string _targetFilter = "全部赶海生物高亮标";
 
     public override BetaModuleDescriptor Descriptor { get; } = new(
         "beachcombing",
-        "自动赶海",
-        "Beta · 日常自动化",
-        "已接入 · 半自动瞬发",
+        "赶海辅助",
+        "日常辅助",
+        "半自动辅助",
         "BetterPetitPlanet.GameTask.Common",
         true);
 
-    protected override string PanelTitlePrefix => "实时视觉预览 (赶海高亮标 + 基础检测)";
-    protected override string IdleFooterNote => "手持赶海夹（或开启自动切夹），视野出现赶海生物黄色高亮标即毫秒级下钳；疾跑/跳跃/力气实时标注，不自动切步行";
+    protected override string PanelTitlePrefix => "赶海实时画面预览";
+    protected override string IdleFooterNote => "手持赶海夹或开启自动切夹，出现赶海高亮标即自动下钳";
 
     public BeachcombingService(
         GameProcessDetector processDetector,

@@ -39,8 +39,8 @@
                                Content="截图留档"
                                Icon="{ui:SymbolIcon Camera24}" />
                     <ui:ToggleSwitch VerticalAlignment="Center"
-                                     OffContent="ROI"
-                                     OnContent="ROI"
+                                     OffContent="画框"
+                                     OnContent="画框"
                                      IsChecked="{Binding ShowRoiOverlay, ElementName=RootControl, Mode=TwoWay}" />
                 </StackPanel>
             </Grid>
@@ -112,7 +112,7 @@
                                    HorizontalAlignment="Center"
                                    FontSize="12"
                                    Foreground="#94A3B8"
-                                   Text="WGC 实时画面与 ROI 检测框预留视口" />
+                                   Text="等待游戏画面" />
                     </StackPanel>
 
                     <!-- Bounding Boxes Overlay -->

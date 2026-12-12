@@ -86,10 +86,10 @@
                                     <ColumnDefinition Width="*" />
                                     <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
-                                <StackPanel Margin="0,0,10,0">
-                                    <TextBlock FontSize="13" FontWeight="Medium" Text="启用实际按键 (SendInput)" />
+                                <StackPanel Margin="0,0,10,0" ToolTip="关闭时仅观察识别结果，确认准确后再开启实际按键">
+                                    <TextBlock FontSize="13" FontWeight="Medium" Text="启用自动按键" />
                                     <TextBlock FontSize="11" Foreground="{DynamicResource TextFillColorTertiaryBrush}"
-                                               Text="观察模式；确认识别准确后再开启" TextWrapping="Wrap" />
+                                               Text="关闭时仅观察，确认准确后再开" TextWrapping="Wrap" />
                                 </StackPanel>
                                 <ui:ToggleSwitch Grid.Column="1" VerticalAlignment="Center"
                                                  IsChecked="{Binding SendInputEnabled, Mode=TwoWay}" />
@@ -147,7 +147,7 @@
                     <Border Style="{StaticResource BppCardStyle}" Margin="0,0,0,12">
                         <StackPanel>
                             <Grid Margin="0,0,0,8">
-                                <TextBlock FontSize="13.5" FontWeight="SemiBold" Text="主持人手势 ROI 实时采样" />
+                                <TextBlock FontSize="13.5" FontWeight="SemiBold" Text="主持人手势实时预览" />
                                 <TextBlock HorizontalAlignment="Right" FontSize="11"
                                            Foreground="{DynamicResource TextFillColorTertiaryBrush}"
                                            Text="{Binding GestureSummaryText}" />

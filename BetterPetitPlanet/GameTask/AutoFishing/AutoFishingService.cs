@@ -835,9 +835,9 @@ public sealed class AutoFishingService : IAutoFishingService, IDisposable
         {
             boxes.Add(new VisionOverlayBox(
                 "tension-lock",
-                "蓝框锁定 ROI",
+                "鱼线检测区",
                 lockRoi.X / w, lockRoi.Y / h, lockRoi.Width / w, lockRoi.Height / h,
-                "#38BDF8",
+                "#F59E0B",
                 IsDashed: true));
         }
 
@@ -847,15 +847,15 @@ public sealed class AutoFishingService : IAutoFishingService, IDisposable
             int ly = Math.Min(line.Y1, line.Y2);
             int lw = Math.Max(12, Math.Abs(line.X2 - line.X1));
             int lh = Math.Max(12, Math.Abs(line.Y2 - line.Y1));
-            string color = obs.Tension.Level switch
+            (string color, string levelText) = obs.Tension.Level switch
             {
-                TensionLevel.RedDanger => "#F43F5E",
-                TensionLevel.YellowCaution => "#F59E0B",
-                _ => "#34D399"
+                TensionLevel.RedDanger => ("#F43F5E", "危险"),
+                TensionLevel.YellowCaution => ("#F59E0B", "警戒"),
+                _ => ("#38BDF8", "安全")
             };
             boxes.Add(new VisionOverlayBox(
                 "tension-line",
-                $"张力线 · {obs.Tension.Level}",
+                $"鱼线 · {levelText}",
                 lx / w, ly / h, lw / w, lh / h,
                 color));
         }
@@ -878,9 +878,9 @@ public sealed class AutoFishingService : IAutoFishingService, IDisposable
         string modeTag = _fishingMode;
         ImageSource? previewImage = CreateFrozenPreviewImage(frame);
         var snap = new VisionPreviewSnapshot(
-            "实时视觉识别画框预览 (鱼竿与收杆)",
-            $"LIVE · {obs.FrameWidth}×{obs.FrameHeight} · {latencyMs:0.0} ms · {intervalMs}ms 轮询 · {modeTag}{(_exclusiveCaptureEngaged ? " · 独占采集" : "")}",
-            $"工具: {_detectedToolText} | 阶段: {_stateMachineStage} | 张力: {_tensionStatusText}",
+            "钓鱼识别预览",
+            $"实时识别 · {modeTag} · {_stateMachineStage}{(_exclusiveCaptureEngaged ? " · 独占采集" : "")}",
+            $"工具：{_detectedToolText} · 张力：{_tensionStatusText}",
             boxes,
             previewImage);
 
@@ -1133,9 +1133,9 @@ public sealed class AutoFishingService : IAutoFishingService, IDisposable
     }
 
     private VisionPreviewSnapshot BuildIdlePreview() => new(
-        "实时视觉识别画框预览 (鱼竿与收杆)",
-        $"就绪 · {_fishingMode} · 等待启动",
-        "双通道咬钩检测：水面黄色鱼钩(主) + 右下角大黄光(副)；已集成 6 种收杆算法（支持实时切换）",
+        "钓鱼识别预览",
+        $"待机 · {_fishingMode}",
+        "装备鱼竿后自动抛竿、提竿并控线收杆",
         Array.Empty<VisionOverlayBox>());
 
     private void NotifyStateChanged() => StateChanged?.Invoke(this, EventArgs.Empty);

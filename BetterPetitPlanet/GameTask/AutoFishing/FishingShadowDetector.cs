@@ -300,6 +300,19 @@ public sealed class FishingShadowDetector : IDisposable
 
     private List<Blob> FindDarkShadows(Mat water, Mat hsv)
     {
+        // Reject open grassland/plains frames where bright green grass dominates and almost no teal/blue water exists.
+        using (Mat grassCheck = new())
+        using (Mat cyanWaterCheck = new())
+        {
+            Cv2.InRange(hsv, new Scalar(35, 110, 120), new Scalar(68, 255, 255), grassCheck);
+            Cv2.InRange(hsv, new Scalar(72, 40, 35), new Scalar(125, 255, 235), cyanWaterCheck);
+            double totalPixels = Math.Max(1.0, hsv.Rows * hsv.Cols);
+            double grassRatio = Cv2.CountNonZero(grassCheck) / totalPixels;
+            double waterRatio = Cv2.CountNonZero(cyanWaterCheck) / totalPixels;
+            if (grassRatio >= 0.40 && waterRatio < 0.12)
+                return new List<Blob>();
+        }
+
         using Mat gray = new();
         Cv2.CvtColor(water, gray, ColorConversionCodes.BGR2GRAY);
         int hW = gray.Rows;

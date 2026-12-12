@@ -5,6 +5,8 @@ using BetterPetitPlanet.Core.Config;
 using BetterPetitPlanet.Core.Services;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using Wpf.Ui.Appearance;
+using Wpf.Ui.Controls;
 
 namespace BetterPetitPlanet.ViewModel;
 
@@ -45,6 +47,13 @@ public partial class MainWindowViewModel : ObservableObject
     public double SidebarWidth => IsSidebarCollapsed ? 64.0 : 200.0;
     public string WindowModeBadgeText => IsSidebarCollapsed ? "紧凑 960x600" : "标准 1120x680";
     public string ThemeBadgeText => _themeService.EffectiveThemeDisplayLabel;
+    public bool IsDarkTheme => _themeService.CurrentEffectiveTheme == ApplicationTheme.Dark;
+    public SymbolRegular ThemeToggleIcon => IsDarkTheme
+        ? SymbolRegular.WeatherSunny24
+        : SymbolRegular.WeatherMoon24;
+    public string ThemeToggleTooltip => IsDarkTheme
+        ? "切换为浅色暖调主题"
+        : "切换为深色可可主题";
 
     public event EventHandler<bool>? CompactModeRequested;
     public event EventHandler<string>? NavigationRequested;
@@ -78,7 +87,24 @@ public partial class MainWindowViewModel : ObservableObject
         _showBetaFeatures = _configService.Config.General.ShowBetaFeatures;
         _compactWindowMode = _configService.Config.General.CompactWindowMode;
         _isInitializing = false;
-        _themeService.ThemeChanged += (_, _) => OnPropertyChanged(nameof(ThemeBadgeText));
+        _themeService.ThemeChanged += (_, _) =>
+        {
+            OnPropertyChanged(nameof(ThemeBadgeText));
+            OnPropertyChanged(nameof(IsDarkTheme));
+            OnPropertyChanged(nameof(ThemeToggleIcon));
+            OnPropertyChanged(nameof(ThemeToggleTooltip));
+        };
+    }
+
+    [RelayCommand]
+    private void ToggleTheme()
+    {
+        string nextMode = IsDarkTheme ? "Light" : "Dark";
+        var general = _configService.Config.General;
+        general.ThemeMode = nextMode;
+        general.AutoSwitchThemeByTime = false;
+        _configService.Save();
+        _themeService.ApplyTheme(nextMode, autoSwitchByTime: false, general.WindowBackdrop);
     }
 
     public void UpdateAutoCollapseForWidth(double windowWidth)

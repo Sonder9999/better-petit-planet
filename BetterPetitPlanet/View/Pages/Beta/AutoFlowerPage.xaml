@@ -7,7 +7,8 @@
     <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
         <StackPanel Margin="{StaticResource PagePadding}">
             <controls:BetaBannerBar Message="{Binding StatusMessage}"
-                                    ContractHint="盛开 / 花苞 / 花苗三阶段视觉感知" />
+                                    ContractHint="实时识别盛开花卉、花苞与花苗（仅识别预览）"
+                                    StatusBadge="识别预览" />
 
             <Grid>
                 <Grid.ColumnDefinitions>
@@ -19,10 +20,10 @@
                 <StackPanel Grid.Column="0">
                     <Border Style="{StaticResource PetitCardStyle}" Margin="0,0,0,12">
                         <StackPanel>
-                            <TextBlock Style="{StaticResource PetitSectionTitleStyle}" Text="花卉感知" />
+                            <TextBlock Style="{StaticResource PetitSectionTitleStyle}" Text="花田识别" />
                             <TextBlock Margin="0,3,0,12"
                                        Style="{StaticResource PetitSubtitleStyle}"
-                                       Text="区分盛开花卉、花苞与花苗" />
+                                       Text="识别盛开花卉、花苞与花苗" />
 
                             <UniformGrid Columns="2" Margin="0,0,0,8">
                                 <ui:Button Margin="0,0,6,0"

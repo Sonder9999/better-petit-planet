@@ -57,7 +57,7 @@
                                 </Grid.ColumnDefinitions>
                                 <StackPanel VerticalAlignment="Center" ToolTip="装备鱼竿时自动长按瞄准实线落点圈并甩竿，自动微调对准鱼影">
                                     <TextBlock FontWeight="SemiBold" Text="自动抛竿" />
-                                    <TextBlock Margin="0,2,0,0" Style="{StaticResource PetitSubtitleStyle}" Text="自动瞄准实线落点并甩钓鱼竿" />
+                                    <TextBlock Margin="0,2,0,0" Style="{StaticResource PetitSubtitleStyle}" Text="装备鱼竿后自动瞄准抛竿" />
                                 </StackPanel>
                                 <ui:ToggleSwitch Grid.Column="1" IsChecked="{Binding AutoCastEnabled, Mode=TwoWay}" />
                             </Grid>
@@ -67,9 +67,9 @@
                                     <ColumnDefinition Width="*" />
                                     <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
-                                <StackPanel VerticalAlignment="Center" ToolTip="水面鱼钩与右下角黄光双通道 8ms 监测咬钩">
+                                <StackPanel VerticalAlignment="Center" ToolTip="水面鱼钩与右下角黄光双通道监测咬钩并提竿">
                                     <TextBlock FontWeight="SemiBold" Text="咬钩提竿" />
-                                    <TextBlock Margin="0,2,0,0" Style="{StaticResource PetitSubtitleStyle}" Text="双通道高频监测咬钩" />
+                                    <TextBlock Margin="0,2,0,0" Style="{StaticResource PetitSubtitleStyle}" Text="监测咬钩后自动提竿" />
                                 </StackPanel>
                                 <ui:ToggleSwitch Grid.Column="1" IsChecked="{Binding AutoHookOnBiteEnabled, Mode=TwoWay}" />
                             </Grid>
@@ -79,7 +79,7 @@
                                     <ColumnDefinition Width="*" />
                                     <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
-                                <StackPanel VerticalAlignment="Center" ToolTip="稳定追踪 4 帧后锁定鱼线 ROI，屏蔽晚霞红岸干扰">
+                                <StackPanel VerticalAlignment="Center" ToolTip="稳定追踪后锁定鱼线区域，减少晚霞岸边干扰">
                                     <TextBlock FontWeight="SemiBold" Text="鱼线锁定" />
                                     <TextBlock Margin="0,2,0,0" Style="{StaticResource PetitSubtitleStyle}" Text="锁定鱼线区域防误判" />
                                 </StackPanel>
@@ -91,9 +91,9 @@
                                     <ColumnDefinition Width="*" />
                                     <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
-                                <StackPanel VerticalAlignment="Center" ToolTip="fishing_v1.onnx (DirectML) 识别鱼影、鱼群、浮漂与落点圈，缺模型自动回退 OpenCV">
+                                <StackPanel VerticalAlignment="Center" ToolTip="优先使用视觉模型识别鱼影、鱼群、浮漂与落点圈，缺模型时自动回退">
                                     <TextBlock FontWeight="SemiBold" Text="鱼影识别" />
-                                    <TextBlock Margin="0,2,0,0" Style="{StaticResource PetitSubtitleStyle}" Text="YOLO 感知鱼影与落点圈" />
+                                    <TextBlock Margin="0,2,0,0" Style="{StaticResource PetitSubtitleStyle}" Text="识别鱼影、浮漂与落点圈" />
                                 </StackPanel>
                                 <ui:ToggleSwitch Grid.Column="1" IsChecked="{Binding EnableShadowDetection, Mode=TwoWay}" />
                             </Grid>
@@ -105,7 +105,7 @@
                                 </Grid.ColumnDefinitions>
                                 <StackPanel VerticalAlignment="Center" ToolTip="待机时力气归零自动按 Z 补食；确认延迟取设置页数值，之后 10 秒冷却。提竿/收线阶段不会触发">
                                     <TextBlock FontWeight="SemiBold" Text="自动补食" />
-                                    <TextBlock Margin="0,2,0,0" Style="{StaticResource PetitSubtitleStyle}" Text="力气归零按 Z 补食，避免打断收杆" />
+                                    <TextBlock Margin="0,2,0,0" Style="{StaticResource PetitSubtitleStyle}" Text="待机力气归零按 Z 补食" />
                                 </StackPanel>
                                 <ui:ToggleSwitch Grid.Column="1" IsChecked="{Binding StaminaGuardEnabled, Mode=TwoWay}" />
                             </Grid>

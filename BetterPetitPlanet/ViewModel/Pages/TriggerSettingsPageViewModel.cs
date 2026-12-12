@@ -198,39 +198,25 @@ public partial class TriggerSettingsPageViewModel : ObservableObject, IDisposabl
             CooldownMs = cfg.CooldownMs;
 
             WhitelistKeywords.Clear();
-            var rawWhitelist = cfg.Whitelist ?? cfg.Keywords;
-            if (rawWhitelist != null)
+            var rawWhitelist = cfg.Whitelist ?? AutoPickConfig.DefaultWhitelist;
+            foreach (var w in rawWhitelist)
             {
-                foreach (var w in rawWhitelist)
+                var trimmed = w?.Trim();
+                if (!string.IsNullOrWhiteSpace(trimmed) && !WhitelistKeywords.Contains(trimmed, StringComparer.OrdinalIgnoreCase))
                 {
-                    var trimmed = w?.Trim();
-                    if (!string.IsNullOrWhiteSpace(trimmed) && !WhitelistKeywords.Contains(trimmed))
-                    {
-                        WhitelistKeywords.Add(trimmed);
-                    }
+                    WhitelistKeywords.Add(trimmed);
                 }
-            }
-            if (WhitelistKeywords.Count == 0)
-            {
-                WhitelistKeywords.Add("拾取");
             }
 
             BlacklistKeywords.Clear();
-            var rawBlacklist = cfg.Blacklist;
-            if (rawBlacklist != null)
+            var rawBlacklist = cfg.Blacklist ?? AutoPickConfig.DefaultBlacklist;
+            foreach (var b in rawBlacklist)
             {
-                foreach (var b in rawBlacklist)
+                var trimmed = b?.Trim();
+                if (!string.IsNullOrWhiteSpace(trimmed) && !BlacklistKeywords.Contains(trimmed, StringComparer.OrdinalIgnoreCase))
                 {
-                    var trimmed = b?.Trim();
-                    if (!string.IsNullOrWhiteSpace(trimmed) && !BlacklistKeywords.Contains(trimmed))
-                    {
-                        BlacklistKeywords.Add(trimmed);
-                    }
+                    BlacklistKeywords.Add(trimmed);
                 }
-            }
-            if (BlacklistKeywords.Count == 0)
-            {
-                BlacklistKeywords.Add("拾取雪球");
             }
 
             if (_autoPickTrigger != null)
@@ -294,7 +280,7 @@ public partial class TriggerSettingsPageViewModel : ObservableObject, IDisposabl
     private void AddWhitelistKeyword()
     {
         var kw = NewWhitelistKeyword?.Trim();
-        if (!string.IsNullOrWhiteSpace(kw) && !WhitelistKeywords.Contains(kw))
+        if (!string.IsNullOrWhiteSpace(kw) && !WhitelistKeywords.Contains(kw, StringComparer.OrdinalIgnoreCase))
         {
             WhitelistKeywords.Add(kw);
             SaveToConfig();
@@ -315,7 +301,7 @@ public partial class TriggerSettingsPageViewModel : ObservableObject, IDisposabl
     private void AddBlacklistKeyword()
     {
         var kw = NewBlacklistKeyword?.Trim();
-        if (!string.IsNullOrWhiteSpace(kw) && !BlacklistKeywords.Contains(kw))
+        if (!string.IsNullOrWhiteSpace(kw) && !BlacklistKeywords.Contains(kw, StringComparer.OrdinalIgnoreCase))
         {
             BlacklistKeywords.Add(kw);
             SaveToConfig();
@@ -330,6 +316,24 @@ public partial class TriggerSettingsPageViewModel : ObservableObject, IDisposabl
         {
             SaveToConfig();
         }
+    }
+
+    [RelayCommand]
+    private void ResetKeywords()
+    {
+        WhitelistKeywords.Clear();
+        foreach (var word in AutoPickConfig.DefaultWhitelist)
+        {
+            WhitelistKeywords.Add(word);
+        }
+
+        BlacklistKeywords.Clear();
+        foreach (var word in AutoPickConfig.DefaultBlacklist)
+        {
+            BlacklistKeywords.Add(word);
+        }
+
+        SaveToConfig();
     }
 
     partial void OnAutoPickEnabledChanged(bool value)

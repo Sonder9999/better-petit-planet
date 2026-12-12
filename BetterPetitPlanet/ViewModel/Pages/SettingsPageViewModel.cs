@@ -21,7 +21,7 @@ public partial class SettingsPageViewModel : ObservableObject
     private readonly MainWindowViewModel _mainWindowViewModel;
     private readonly HomePageViewModel _homePageViewModel;
     private readonly VisionOverlayCoordinator? _visionOverlayCoordinator;
-    private readonly bool _isInitializing;
+    private bool _isInitializing;
 
     public IReadOnlyList<string> ThemeModeOptions { get; } = ["暖色浅色", "深可可暗色", "跟随系统 (Auto)"];
     public IReadOnlyList<string> BackdropOptions { get; } = ["None", "Mica", "Acrylic"];
@@ -106,7 +106,23 @@ public partial class SettingsPageViewModel : ObservableObject
         _customManifestUrl = general.CustomManifestUrl;
         _isInitializing = false;
 
-        _themeService.ThemeChanged += (_, _) => OnPropertyChanged(nameof(CurrentThemePreviewLabel));
+        _themeService.ThemeChanged += (_, _) =>
+        {
+            OnPropertyChanged(nameof(CurrentThemePreviewLabel));
+            var syncedDisplay = MapConfigToDisplayTheme(_themeService.CurrentThemeMode);
+            if (!string.Equals(SelectedThemeMode, syncedDisplay, StringComparison.Ordinal))
+            {
+                _isInitializing = true;
+                try
+                {
+                    SelectedThemeMode = syncedDisplay;
+                }
+                finally
+                {
+                    _isInitializing = false;
+                }
+            }
+        };
     }
 
     [RelayCommand]

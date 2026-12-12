@@ -3,6 +3,7 @@
                  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
                  xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
                  xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+                 xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
                  xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
                  xmlns:viewModel="clr-namespace:BetterPetitPlanet.ViewModel"
                  Title="{Binding WindowTitle}"
@@ -218,11 +219,11 @@
                             </StackPanel>
                         </RadioButton>
 
-                        <!-- 日常自动化 (含 V3 新增功能) -->
+                        <!-- 日常辅助 -->
                         <TextBlock Margin="18,10,12,4"
                                    FontSize="11"
                                    Foreground="{DynamicResource PetitSidebarMutedBrush}"
-                                   Text="日常自动化"
+                                   Text="日常辅助"
                                    Visibility="{Binding IsSidebarCollapsed, Converter={StaticResource BooleanToVisibilityRevertConverter}}" />
 
                         <RadioButton x:Name="NavFishing"
@@ -241,12 +242,12 @@
                         <RadioButton x:Name="NavBeach"
                                      Style="{StaticResource PetitNavButtonStyle}"
                                      Tag="Beachcombing"
-                                     ToolTip="自动赶海"
+                                     ToolTip="赶海辅助"
                                      Visibility="{Binding ShowBeachcombing, Converter={StaticResource BooleanToVisibilityConverter}}"
                                      Click="NavButton_Click">
                             <StackPanel Orientation="Horizontal">
                                 <ui:SymbolIcon FontSize="16" Symbol="Sparkle24" />
-                                <TextBlock Margin="10,0,0,0" VerticalAlignment="Center" Text="自动赶海"
+                                <TextBlock Margin="10,0,0,0" VerticalAlignment="Center" Text="赶海辅助"
                                            Visibility="{Binding IsSidebarCollapsed, Converter={StaticResource BooleanToVisibilityRevertConverter}}" />
                             </StackPanel>
                         </RadioButton>
@@ -254,12 +255,12 @@
                         <RadioButton x:Name="NavBug"
                                      Style="{StaticResource PetitNavButtonStyle}"
                                      Tag="BugCatching"
-                                     ToolTip="自动捉虫"
+                                     ToolTip="捉虫辅助"
                                      Visibility="{Binding ShowBugCatching, Converter={StaticResource BooleanToVisibilityConverter}}"
                                      Click="NavButton_Click">
                             <StackPanel Orientation="Horizontal">
                                 <ui:SymbolIcon FontSize="16" Symbol="Bug24" />
-                                <TextBlock Margin="10,0,0,0" VerticalAlignment="Center" Text="自动捉虫"
+                                <TextBlock Margin="10,0,0,0" VerticalAlignment="Center" Text="捉虫辅助"
                                            Visibility="{Binding IsSidebarCollapsed, Converter={StaticResource BooleanToVisibilityRevertConverter}}" />
                             </StackPanel>
                         </RadioButton>
@@ -267,12 +268,12 @@
                         <RadioButton x:Name="NavTree"
                                      Style="{StaticResource PetitNavButtonStyle}"
                                      Tag="AutoTree"
-                                     ToolTip="自动砍树"
+                                     ToolTip="树木识别"
                                      Visibility="{Binding ShowAutoTree, Converter={StaticResource BooleanToVisibilityConverter}}"
                                      Click="NavButton_Click">
                             <StackPanel Orientation="Horizontal">
                                 <ui:SymbolIcon FontSize="16" Symbol="LeafTwo24" />
-                                <TextBlock Margin="10,0,0,0" VerticalAlignment="Center" Text="自动砍树"
+                                <TextBlock Margin="10,0,0,0" VerticalAlignment="Center" Text="树木识别"
                                            Visibility="{Binding IsSidebarCollapsed, Converter={StaticResource BooleanToVisibilityRevertConverter}}" />
                             </StackPanel>
                         </RadioButton>
@@ -280,12 +281,12 @@
                         <RadioButton x:Name="NavFlower"
                                      Style="{StaticResource PetitNavButtonStyle}"
                                      Tag="AutoFlower"
-                                     ToolTip="自动花田"
+                                     ToolTip="花田识别"
                                      Visibility="{Binding ShowAutoFlower, Converter={StaticResource BooleanToVisibilityConverter}}"
                                      Click="NavButton_Click">
                             <StackPanel Orientation="Horizontal">
                                 <ui:SymbolIcon FontSize="16" Symbol="WeatherSunny24" />
-                                <TextBlock Margin="10,0,0,0" VerticalAlignment="Center" Text="自动花田"
+                                <TextBlock Margin="10,0,0,0" VerticalAlignment="Center" Text="花田识别"
                                            Visibility="{Binding IsSidebarCollapsed, Converter={StaticResource BooleanToVisibilityRevertConverter}}" />
                             </StackPanel>
                         </RadioButton>
@@ -319,12 +320,12 @@
                         <RadioButton x:Name="NavTreeFlower"
                                      Style="{StaticResource PetitNavButtonStyle}"
                                      Tag="TreeFlowerFarm"
-                                     ToolTip="砍树与花田"
+                                     ToolTip="林花识别"
                                      Visibility="{Binding ShowTreeFlowerFarm, Converter={StaticResource BooleanToVisibilityConverter}}"
                                      Click="NavButton_Click">
                             <StackPanel Orientation="Horizontal">
                                 <ui:SymbolIcon FontSize="16" Symbol="LeafThree24" />
-                                <TextBlock Margin="10,0,0,0" VerticalAlignment="Center" Text="砍树与花田"
+                                <TextBlock Margin="10,0,0,0" VerticalAlignment="Center" Text="林花识别"
                                            Visibility="{Binding IsSidebarCollapsed, Converter={StaticResource BooleanToVisibilityRevertConverter}}" />
                             </StackPanel>
                         </RadioButton>
@@ -424,30 +425,49 @@
                 <RowDefinition Height="*" />
             </Grid.RowDefinitions>
 
-            <!-- 暖色顶栏 + 原生窗口控制按钮 -->
+            <!-- 暖色顶栏 + 主题切换 + 原生窗口控制按钮 -->
             <Border Grid.Row="0"
                     Background="{DynamicResource PetitCanvasBrush}"
                     BorderBrush="{DynamicResource PetitBorderBrush}"
                     BorderThickness="0,0,0,1">
-                <Grid>
-                    <ui:TitleBar x:Name="TopTitleBar"
-                                 Height="48"
-                                 ShowMaximize="True"
-                                 ShowMinimize="True"
-                                 ShowClose="True" />
-
-                    <DockPanel Margin="20,0,148,0" VerticalAlignment="Center" IsHitTestVisible="True">
-                        <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" VerticalAlignment="Center">
-                            <TextBlock Style="{StaticResource PetitPageTitleStyle}"
+                <ui:TitleBar x:Name="TopTitleBar"
+                             Height="48"
+                             Padding="20,0,0,0"
+                             ShowMaximize="True"
+                             ShowMinimize="True"
+                             ShowClose="True">
+                    <ui:TitleBar.Header>
+                        <Grid Margin="4,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Grid.Column="0"
+                                       Style="{StaticResource PetitPageTitleStyle}"
                                        VerticalAlignment="Center"
                                        Text="{Binding CurrentPageTitle}" />
-                            <TextBlock Margin="10,0,0,0"
+                            <TextBlock Grid.Column="1"
+                                       Margin="10,0,12,0"
                                        VerticalAlignment="Center"
                                        Style="{StaticResource PetitSubtitleStyle}"
                                        Text="{Binding CurrentPageSubtitle}" />
-                        </StackPanel>
-                    </DockPanel>
-                </Grid>
+                        </Grid>
+                    </ui:TitleBar.Header>
+                    <ui:TitleBar.TrailingContent>
+                        <Button Width="32"
+                                Height="32"
+                                Margin="0,0,8,0"
+                                VerticalAlignment="Center"
+                                Command="{Binding ToggleThemeCommand}"
+                                ToolTip="{Binding ThemeToggleTooltip}"
+                                Style="{StaticResource PetitChromeIconButtonStyle}"
+                                shell:WindowChrome.IsHitTestVisibleInChrome="True">
+                            <ui:SymbolIcon FontSize="16"
+                                           IsHitTestVisible="False"
+                                           Symbol="{Binding ThemeToggleIcon}" />
+                        </Button>
+                    </ui:TitleBar.TrailingContent>
+                </ui:TitleBar>
             </Border>
 
             <!-- 页面承载区 -->
