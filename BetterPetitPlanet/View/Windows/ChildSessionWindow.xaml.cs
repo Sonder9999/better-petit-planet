@@ -17,6 +17,7 @@ public partial class ChildSessionWindow : Window
     private readonly ChildSessionService _service;
     private ChildSessionConfig Config => _service.Settings;
     private bool _closing;
+    private bool _online;
     private uint? _id;
     private CancellationTokenSource? _forwarding;
     private MouseCursorCapture? _capture;
@@ -26,8 +27,6 @@ public partial class ChildSessionWindow : Window
     {
         _service = service;
         InitializeComponent();
-        Module.ItemsSource = ChildSessionModules.Names;
-        Module.SelectedIndex = 0;
         Resolution.ItemsSource = new[] { "1280 × 720", "1600 × 900", "1920 × 1080", "2560 × 1440",
             $"{Config.DesktopWidth} × {Config.DesktopHeight}" }.Distinct().ToArray();
         Watch.IsChecked = Config.WatchModeEnabled;
@@ -65,12 +64,12 @@ public partial class ChildSessionWindow : Window
         _id = id;
         bool connected = state == ChildSessionState.Connected;
         bool online = connected && snapshot != null;
+        _online = online;
         if (!online) Unlock();
         Light.SetResourceReference(System.Windows.Shapes.Shape.FillProperty, online ? "PetitAccentGreenBrush" : "PetitTextMutedBrush");
         AssistantLabel.Text = online ? "助手在线" : "启动分身助手";
         Assistant.IsEnabled = connected && !online;
         Game.IsEnabled = connected && snapshot?.GameRunning != true;
-        StartModule.IsEnabled = StopModule.IsEnabled = StopAll.IsEnabled = online;
         Mouse3D.IsEnabled = online && !Config.WatchModeEnabled;
         Retry.Visibility = state == ChildSessionState.Faulted ? Visibility.Visible : Visibility.Collapsed;
         Logoff.IsEnabled = state != ChildSessionState.Disconnecting;
@@ -89,9 +88,6 @@ public partial class ChildSessionWindow : Window
         Status.Text = $"会话 {id?.ToString() ?? "—"} · {title}" + (online
             ? snapshot!.Capturing ? " · 捕获中" : snapshot.GameRunning ? " · 游戏在线" : " · 游戏未开"
             : " · 助手离线");
-        Summary.Text = online && snapshot!.Modules.Length > 0
-            ? string.Join("、", snapshot.Modules.Select(key => ChildSessionModules.Names.TryGetValue(key, out var name) ? name : key))
-            : "暂无运行模块";
         string message = detail.Length > 0 ? detail : latest;
         if (Latest.ToolTip is TextBlock tooltip && tooltip.Text == message) return;
         Latest.Text = message.Length <= 18 && !message.Contains('\n') ? message :
@@ -120,13 +116,6 @@ public partial class ChildSessionWindow : Window
     private async void LaunchGame(object sender, RoutedEventArgs e) => await RunAsync(() => _service.LaunchAsync(false));
     private async void LaunchAssistant(object sender, RoutedEventArgs e) => await RunAsync(() => _service.LaunchAsync(true));
     private async void RetryConnection(object sender, RoutedEventArgs e) => await RunAsync(() => _service.StartAsync());
-    private async void StartClicked(object sender, RoutedEventArgs e) =>
-        await RunAsync(() => _service.CommandAsync("start_module", (string)Module.SelectedValue));
-    private async void StopClicked(object sender, RoutedEventArgs e)
-    {
-        Unlock();
-        await RunAsync(() => _service.CommandAsync(sender == StopAll ? "stop_all" : "stop_module", (string)Module.SelectedValue));
-    }
 
     private async void LogoffClicked(object sender, RoutedEventArgs e)
     {
@@ -139,7 +128,14 @@ public partial class ChildSessionWindow : Window
     {
         Config.WatchModeEnabled = Watch.IsChecked == true;
         _service.ApplyWatchMode();
-        Mouse3D.IsEnabled = !Config.WatchModeEnabled && StartModule.IsEnabled;
+        Mouse3D.IsEnabled = !Config.WatchModeEnabled && _online;
+        _service.Save();
+    }
+
+    private void MuteChanged(object sender, RoutedEventArgs e)
+    {
+        Config.AudioMuted = Mute.IsChecked == true;
+        _service.ApplyAudioMute();
         _service.Save();
     }
 

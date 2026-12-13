@@ -13,6 +13,8 @@ namespace BetterPetitPlanet.Core.ChildSession;
 
 internal enum ChildSessionState { Stopped, CheckingEnv, Starting, Connecting, Connected, Disconnecting, Faulted }
 
+internal sealed class ChildSessionAuthException(string message) : IOException(message);
+
 internal sealed class ChildSessionService
 {
     private readonly Dispatcher _dispatcher = Dispatcher.CurrentDispatcher;
@@ -93,6 +95,7 @@ internal sealed class ChildSessionService
                     if (_host.ConnectedState != 1) throw new IOException("RDP 登录后已断开");
                     var id = ChildSessionRuntime.GetChildSessionId() ?? throw new IOException("子会话尚未就绪");
                     _host.SetWatchMode(Settings.WatchModeEnabled);
+                    ApplyAudioMute();
                     if (_id != id)
                     {
                         _sequence = 0;
@@ -102,6 +105,10 @@ internal sealed class ChildSessionService
                     _id = id;
                     Update(ChildSessionState.Connected);
                     break;
+                }
+                catch (ChildSessionAuthException)
+                {
+                    throw;
                 }
                 catch (Exception ex) when (n < retries && !attempt.IsCancellationRequested)
                 {
@@ -145,8 +152,22 @@ internal sealed class ChildSessionService
         Log.Information("桌面分身 RDP {Event}", message);
         if (e.Name == "OnLoginComplete") _login?.TrySetResult();
         if (!e.IsTerminalFailure) return;
-        if (_login != null) _login.TrySetException(new IOException(message));
+        if (_login != null)
+        {
+            Exception failure = IsAuthOrCancelFailure(e)
+                ? new ChildSessionAuthException(message)
+                : new IOException(message);
+            _login.TrySetException(failure);
+        }
         else if (State == ChildSessionState.Connected) Update(ChildSessionState.Faulted, message);
+    }
+
+    private static bool IsAuthOrCancelFailure(RdpActiveXEventArgs e)
+    {
+        if (e.Name == "OnLogonError") return true;
+        var token = e.Code?.Split(' ', StringSplitOptions.RemoveEmptyEntries).FirstOrDefault();
+        if (e.Name == "OnDisconnected" && token is "1" or "2" or "2055" or "2308" or "2825") return true;
+        return false;
     }
 
     public void ApplyWatchMode()
@@ -154,6 +175,8 @@ internal sealed class ChildSessionService
         _window?.Unlock();
         _host?.SetWatchMode(Settings.WatchModeEnabled);
     }
+
+    public void ApplyAudioMute() => ChildSessionAudioMute.SetCurrentProcessMuted(Settings.AudioMuted);
 
     public void Save() => _config.Save();
 
@@ -219,6 +242,7 @@ internal sealed class ChildSessionService
                         continue;
                     }
                     if (Settings.WatchModeEnabled) _host.SetWatchMode(true);
+                    ApplyAudioMute();
                     var response = await ChildSessionControlClient.SendAsync(id,
                         new("get_state", LastLogSequence: _sequence), token, 400);
                     if (id == _id && State == ChildSessionState.Connected) Apply(response.Succeeded ? response : null);
@@ -323,6 +347,7 @@ internal sealed class ChildSessionService
     private void Disconnect()
     {
         _window?.Unlock();
+        ChildSessionAudioMute.SetCurrentProcessMuted(false);
         if (_host == null) return;
         _host.DiagnosticEvent -= OnDiagnostic;
         try { _host.Disconnect(); }

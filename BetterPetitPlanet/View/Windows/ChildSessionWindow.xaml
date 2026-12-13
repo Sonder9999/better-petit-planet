@@ -36,7 +36,7 @@
                           ToolTip="只显示画面，阻止键鼠输入分身" />
                 <CheckBox x:Name="Mouse3D" Content="3D 鼠标" Click="MouseChanged"
                           ToolTip="先让分身中的游戏处于前台，按 Alt 或 Esc 释放鼠标" />
-                <CheckBox x:Name="Mute" Content="静音" Click="Reconnect" ToolTip="更改后重新连接" />
+                <CheckBox x:Name="Mute" Content="静音" Click="MuteChanged" ToolTip="静音分身音频（无需重连）" />
                 <CheckBox x:Name="Pin" Content="置顶" Click="DisplayChanged" />
                 <CheckBox x:Name="Ratio" Content="16:9 锁定" Click="DisplayChanged" ToolTip="保持 16:9 画面比例" />
                 <Button x:Name="Configure" Content="连接设置" Click="OpenOptions" />
@@ -60,33 +60,23 @@
         <Grid Grid.Row="1" Background="{DynamicResource PetitPreviewCanvasBrush}" SizeChanged="FitDesktop" x:Name="Viewport">
             <wfi:WindowsFormsHost x:Name="Desktop" HorizontalAlignment="Center" VerticalAlignment="Center" />
         </Grid>
-        <StackPanel Grid.Row="2" Margin="10,5">
-            <WrapPanel>
-                <ComboBox x:Name="Module" MinWidth="136" Margin="2,3,6,3" VerticalAlignment="Center"
-                          DisplayMemberPath="Value" SelectedValuePath="Key" SelectedIndex="0"
-                          ToolTip="沿岸往返需面朝海面，从直线岸段左端开始，按配置格数左右往返" />
-                <Button x:Name="StartModule" Content="启动模块" Click="StartClicked" />
-                <Button x:Name="StopModule" Content="停止模块" Click="StopClicked" />
-                <Button x:Name="StopAll" Content="全部停止" Click="StopClicked" ToolTip="F12 急停" />
-                <Button x:Name="LogButton" Content="运行日志" Click="ShowLogs" />
-                <Popup x:Name="LogPopup" Placement="Top" PlacementTarget="{Binding ElementName=LogButton}" StaysOpen="False">
-                    <ListBox x:Name="LogLines" Width="420" MaxHeight="270" Padding="8"
-                             Background="{DynamicResource PetitCardBrush}" Foreground="{DynamicResource PetitTextPrimaryBrush}"
-                             ScrollViewer.HorizontalScrollBarVisibility="Disabled">
-                        <ListBox.ItemTemplate>
-                            <DataTemplate>
-                                <TextBlock Text="{Binding}" TextWrapping="Wrap" />
-                            </DataTemplate>
-                        </ListBox.ItemTemplate>
-                    </ListBox>
-                </Popup>
-                <TextBlock x:Name="Status" Margin="8,4" VerticalAlignment="Center" TextWrapping="Wrap" />
-            </WrapPanel>
-            <WrapPanel Margin="4,3">
-                <TextBlock x:Name="Summary" TextWrapping="Wrap" Margin="0,0,14,0" />
-                <TextBlock x:Name="Latest" Foreground="{DynamicResource PetitTextSecondaryBrush}"
-                           ToolTipService.ShowDuration="30000" TextWrapping="Wrap" />
-            </WrapPanel>
-        </StackPanel>
+        <WrapPanel Grid.Row="2" Margin="10,6">
+            <Button x:Name="LogButton" Content="运行日志" Click="ShowLogs" />
+            <Popup x:Name="LogPopup" Placement="Top" PlacementTarget="{Binding ElementName=LogButton}" StaysOpen="False">
+                <ListBox x:Name="LogLines" Width="420" MaxHeight="270" Padding="8"
+                         Background="{DynamicResource PetitCardBrush}" Foreground="{DynamicResource PetitTextPrimaryBrush}"
+                         ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                    <ListBox.ItemTemplate>
+                        <DataTemplate>
+                            <TextBlock Text="{Binding}" TextWrapping="Wrap" />
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
+            </Popup>
+            <TextBlock x:Name="Status" Margin="8,4" VerticalAlignment="Center" TextWrapping="Wrap" />
+            <TextBlock x:Name="Latest" Margin="8,4" VerticalAlignment="Center"
+                       Foreground="{DynamicResource PetitTextSecondaryBrush}"
+                       ToolTipService.ShowDuration="30000" TextWrapping="Wrap" />
+        </WrapPanel>
     </Grid>
 </Window>

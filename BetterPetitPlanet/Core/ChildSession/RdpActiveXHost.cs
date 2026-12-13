@@ -134,7 +134,8 @@ internal sealed class RdpActiveXHost : AxHost
             ?? throw new InvalidOperationException("RDP 未返回 SecuredSettings2");
         try
         {
-            SetProperty(secured, "AudioRedirectionMode", config.AudioMuted ? 2 : 0);
+            // Keep RDP audio redirected to this process and mute via WASAPI so toggling mute never reconnects.
+            SetProperty(secured, "AudioRedirectionMode", 0);
             SetProperty(secured, "KeyboardHookMode", config.SendSystemShortcutsToRemote ? 1 : 0);
         }
         finally { Marshal.ReleaseComObject(secured); }
@@ -428,11 +429,13 @@ internal sealed class RdpActiveXEventArgs(
 {
     public string Name { get; } = name;
 
+    public string? Code { get; } = code;
+
     public bool IsTerminalFailure { get; } = isTerminalFailure;
 
     public string ToDiagnosticText()
     {
-        var codeText = code is null ? "" : $" code={code}";
+        var codeText = Code is null ? "" : $" code={Code}";
         var descriptionText = string.IsNullOrWhiteSpace(description) ? "" : $"：{description}";
         return $"{Name}{codeText}{descriptionText}";
     }

@@ -169,7 +169,7 @@ public sealed class ChildSessionTests
                         Assert.True(window.Desktop.ActualWidth <= size.Width);
                         Assert.Null(window.Desktop.Child);
                         Assert.False(window.Mouse3D.IsEnabled);
-                        Assert.True(window.StartModule.IsEnabled);
+                        Assert.True(window.Mute.IsEnabled);
                     }
                 }
                 window.CloseMonitor();
