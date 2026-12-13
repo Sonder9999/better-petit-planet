@@ -5,6 +5,7 @@ using BetterPetitPlanet.GameCapture.BitBlt;
 using BetterPetitPlanet.GameCapture.Engines.PrintWindow;
 using BetterPetitPlanet.GameTask.Common;
 using OpenCvSharp;
+using Vanara.PInvoke;
 using Xunit;
 
 namespace BetterPetitPlanet.Test;
@@ -370,5 +371,45 @@ public sealed class SharedCaptureAndBgInputTest
         Assert.Null(service.CaptureClientFrame((nint)0x500F2));
         Assert.Equal(0, factoryCalls);
         Assert.False(service.IsReady);
+    }
+
+    [Fact]
+    public void PrintWindowSession_ReleaseBufferAfterDispose_FreesInsteadOfPooling()
+    {
+        HWND desktop = User32.GetDesktopWindow();
+        var session = new PrintWindowSession(desktop, 64, 64, usePureBitBlt: true);
+
+        IntPtr buffer = session.AcquireBuffer();
+        var mat = PrintWindowMat.FromPixelData(session, 64, 64, MatType.CV_8UC3, buffer, (64 * 3 + 3) & ~3);
+
+        // Dispose session before frame (exact order that previously leaked Marshal.AllocHGlobal memory)
+        session.Dispose();
+        Assert.True(session.IsDisposed);
+        Assert.Equal(0, session.PooledBufferCount);
+
+        mat.Dispose();
+        mat.Dispose(); // Double-dispose must remain safe
+
+        Assert.Equal(0, session.PooledBufferCount);
+    }
+
+    [Fact]
+    public void PrintWindowSession_ReleaseBuffer_CapsPoolSize()
+    {
+        HWND desktop = User32.GetDesktopWindow();
+        using var session = new PrintWindowSession(desktop, 64, 64, usePureBitBlt: true);
+
+        var buffers = new List<IntPtr>();
+        for (int i = 0; i < PrintWindowSession.MaxPooledBuffers + 3; i++)
+        {
+            buffers.Add(session.AcquireBuffer());
+        }
+
+        foreach (var buffer in buffers)
+        {
+            session.ReleaseBuffer(buffer);
+        }
+
+        Assert.Equal(PrintWindowSession.MaxPooledBuffers, session.PooledBufferCount);
     }
 }

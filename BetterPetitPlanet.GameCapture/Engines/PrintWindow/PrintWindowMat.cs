@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Threading;
 using OpenCvSharp;
 using OpenCvSharp.Internal;
 
@@ -7,7 +8,7 @@ namespace BetterPetitPlanet.GameCapture.Engines.PrintWindow;
 public class PrintWindowMat : Mat
 {
     private readonly PrintWindowSession _session;
-    private readonly IntPtr _data;
+    private IntPtr _data;
 
     private PrintWindowMat(IntPtr ptr, PrintWindowSession session, IntPtr data)
     {
@@ -28,6 +29,10 @@ public class PrintWindowMat : Mat
     protected override void DisposeUnmanaged()
     {
         base.DisposeUnmanaged();
-        _session.ReleaseBuffer(_data);
+        var data = Interlocked.Exchange(ref _data, IntPtr.Zero);
+        if (data != IntPtr.Zero)
+        {
+            _session.ReleaseBuffer(data);
+        }
     }
 }

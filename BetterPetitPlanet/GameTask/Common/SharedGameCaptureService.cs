@@ -145,8 +145,12 @@ public sealed class SharedGameCaptureService : IDisposable
     private readonly Func<long> _clockMs;
     private readonly object _lifecycleLock = new();
     private readonly object _engineLock = new();
+    private readonly object _fallbackLock = new();
 
     private IGameCapture? _activeCapture;
+    private PrintWindowCapture? _fallbackCapture;
+    private nint _fallbackHwnd;
+    private bool _fallbackAutoFix;
     private Thread? _workerThread;
     private CancellationTokenSource? _workerCts;
     private SharedCaptureFrameSnapshot? _latestSnapshot;
@@ -662,6 +666,7 @@ public sealed class SharedGameCaptureService : IDisposable
         }
 
         DisposeCaptureSafe(oldCapture);
+        DisposeFallbackCapture();
         ReplaceSnapshot(null);
     }
 
@@ -705,6 +710,7 @@ public sealed class SharedGameCaptureService : IDisposable
         }
 
         DisposeCaptureSafe(oldCapture);
+        DisposeFallbackCapture();
         ReplaceSnapshot(null);
     }
 
@@ -816,19 +822,47 @@ public sealed class SharedGameCaptureService : IDisposable
 
     private Mat? CaptureSinglePrintWindowFrame(nint hwnd)
     {
-        if (hwnd == IntPtr.Zero) return null;
+        if (_disposed || hwnd == IntPtr.Zero) return null;
 
-        using var pw = new PrintWindowCapture();
-        var settings = BuildStartSettings(CaptureModes.PrintWindow, AutoFixWin11BitBlt);
-        pw.Start(hwnd, settings);
-        using var frame = pw.Capture();
-        pw.Stop();
-        if (frame == null || frame.Frame.Empty() || PrintWindowSession.IsFrameAllBlack(frame.Frame))
+        bool autoFix = AutoFixWin11BitBlt;
+        lock (_fallbackLock)
         {
-            return null;
+            if (_disposed) return null;
+
+            if (_fallbackCapture == null ||
+                !_fallbackCapture.IsCapturing ||
+                _fallbackHwnd != hwnd ||
+                _fallbackAutoFix != autoFix)
+            {
+                DisposeCaptureSafe(_fallbackCapture);
+                _fallbackCapture = new PrintWindowCapture();
+                var settings = BuildStartSettings(CaptureModes.PrintWindow, autoFix);
+                _fallbackCapture.Start(hwnd, settings);
+                _fallbackHwnd = hwnd;
+                _fallbackAutoFix = autoFix;
+            }
+
+            using var frame = _fallbackCapture.Capture();
+            if (frame == null || frame.Frame.Empty() || PrintWindowSession.IsFrameAllBlack(frame.Frame))
+            {
+                return null;
+            }
+
+            return frame.Frame.Clone();
+        }
+    }
+
+    private void DisposeFallbackCapture()
+    {
+        PrintWindowCapture? oldFallback;
+        lock (_fallbackLock)
+        {
+            oldFallback = _fallbackCapture;
+            _fallbackCapture = null;
+            _fallbackHwnd = IntPtr.Zero;
         }
 
-        return frame.Frame.Clone();
+        DisposeCaptureSafe(oldFallback);
     }
 
     private void PublishSnapshot(Mat ownedFrame, long capturedAtMs, nint hwnd, CaptureModes mode, bool isFallback)

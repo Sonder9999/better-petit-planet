@@ -24,6 +24,8 @@ public class PrintWindowSession : IDisposable
 {
     public const string BlackFrameDiagnosticHint = "PrintWindow 捕获全黑，建议切换 WGC 或启用 Win11 兼容修复并重启游戏";
 
+    public const int MaxPooledBuffers = 4;
+
     private readonly HWND _hWnd;
     private readonly object _lockObject = new();
     private readonly bool _usePureBitBlt;
@@ -36,6 +38,7 @@ public class PrintWindowSession : IDisposable
     private HGDIOBJ _oldBitmap;
     private readonly int _bufferSize;
     private readonly ConcurrentStack<IntPtr> _bufferPool = [];
+    private bool _disposed;
 
     public int Width { get; }
     public int Height { get; }
@@ -43,8 +46,19 @@ public class PrintWindowSession : IDisposable
     public bool LastFrameWasBlack { get; private set; }
     public bool UsedBitBltFallback { get; private set; }
     public string? LastDiagnosticHint { get; private set; }
+    public int PooledBufferCount => _bufferPool.Count;
+    public bool IsDisposed
+    {
+        get
+        {
+            lock (_lockObject)
+            {
+                return _disposed;
+            }
+        }
+    }
 
-    public bool Invalid => _hWnd.IsNull || _hdcSrc.IsInvalid || _hdcDest.IsInvalid || _hBitmap.IsInvalid || _bitsPtr == 0;
+    public bool Invalid => _disposed || _hWnd.IsNull || _hdcSrc.IsInvalid || _hdcDest.IsInvalid || _hBitmap.IsInvalid || _bitsPtr == 0;
 
     [DllImport("user32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
@@ -309,7 +323,7 @@ public class PrintWindowSession : IDisposable
     {
         lock (_lockObject)
         {
-            if (User32.IsIconic(_hWnd)) return null;
+            if (_disposed || User32.IsIconic(_hWnd)) return null;
 
             bool TryPrintWindowWithFlush(uint flags) =>
                 PrintWindow(_hWnd, _hdcDest, flags) && Gdi32.GdiFlush();
@@ -366,16 +380,44 @@ public class PrintWindowSession : IDisposable
 
     public IntPtr AcquireBuffer()
     {
-        return _bufferPool.TryPop(out var buffer) ? buffer : Marshal.AllocHGlobal(_bufferSize);
+        lock (_lockObject)
+        {
+            if (_disposed)
+            {
+                throw new ObjectDisposedException(nameof(PrintWindowSession));
+            }
+
+            return _bufferPool.TryPop(out var buffer) ? buffer : Marshal.AllocHGlobal(_bufferSize);
+        }
     }
 
     public void ReleaseBuffer(IntPtr buffer)
     {
-        _bufferPool.Push(buffer);
+        if (buffer == IntPtr.Zero)
+        {
+            return;
+        }
+
+        bool shouldFree;
+        lock (_lockObject)
+        {
+            shouldFree = _disposed || _bufferPool.Count >= MaxPooledBuffers;
+            if (!shouldFree)
+            {
+                _bufferPool.Push(buffer);
+            }
+        }
+
+        if (shouldFree)
+        {
+            Marshal.FreeHGlobal(buffer);
+        }
     }
 
     private void ReleaseResources()
     {
+        _disposed = true;
+
         if (_bitsPtr != 0)
         {
             _bitsPtr = 0;
