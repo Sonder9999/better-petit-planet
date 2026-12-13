@@ -62,6 +62,7 @@ public partial class App : Application
     private ChildSessionModules? _modules;
     private ChildSessionControlServer? _control;
     private ChildSessionMouseInputServer? _mouse;
+    private CancellationTokenSource? _childCleanupCts;
     private Mutex? _childInstance;
     private bool _decidingClose;
 
@@ -98,6 +99,7 @@ public partial class App : Application
         _shutdown = new InputShutdownCoordinator(
         [
             new("Input admission", HardwareInputSimulator.FreezeAdmission, () => Task.CompletedTask),
+            new("Child cleanup", _ => _childCleanupCts?.Cancel(), () => Task.CompletedTask),
             new("Child control", _ => _control?.Dispose(), () => _control?.Completion ?? Task.CompletedTask),
             new("Child mouse", _ => _mouse?.Dispose(), () => _mouse?.Completion ?? Task.CompletedTask),
             new("Child desktop", _ => _desktop?.RequestStop(), () => _desktop?.Completion ?? Task.CompletedTask),
@@ -350,6 +352,7 @@ public partial class App : Application
         base.OnStartup(e);
         if (Role == ChildSessionRole.Child)
         {
+            ShutdownMode = ShutdownMode.OnExplicitShutdown;
             using var process = System.Diagnostics.Process.GetCurrentProcess();
             _childInstance = new Mutex(false, $@"Local\BPP.Child.{ChildId}", out bool unique);
             if (!unique || ChildSessionRuntime.NormalizeChildSessionId(ChildId) == null || process.SessionId != ChildId)
@@ -379,7 +382,10 @@ public partial class App : Application
                 _configuration.Config.General.EnableHomeDynamicBackground = false;
             }
             SharedGameCaptureService.Default.ConfigureFromAppConfig(_configuration);
-            _host.Services.GetRequiredService<BetterPetitPlanet.Core.Services.IThemeService>().Initialize();
+            if (Role == ChildSessionRole.Host)
+            {
+                _host.Services.GetRequiredService<BetterPetitPlanet.Core.Services.IThemeService>().Initialize();
+            }
             _shutdownBudgetMs = Math.Clamp(_host.Services.GetRequiredService<IConfigService>().Config.General.ShutdownBudgetMs, 100, 30000);
 
             bool isAdmin = IsAdministrator();
@@ -418,12 +424,6 @@ public partial class App : Application
             _musicSession = coordinator;
             coordinator.Start();
 
-            _host.Services.GetRequiredService<VisionOverlayCoordinator>().Initialize();
-
-            var overlayPresenter = _host.Services.GetRequiredService<MusicOverlayPresenter>();
-            _overlay = overlayPresenter;
-            overlayPresenter.Start();
-
             _rhythmGame = _host.Services.GetRequiredService<IRhythmGameService>();
             _mapScanner = _host.Services.GetRequiredService<IMapScannerService>();
             _blueprintGuide = _host.Services.GetRequiredService<IBlueprintGuideService>();
@@ -434,6 +434,40 @@ public partial class App : Application
             _autoFlower = _host.Services.GetRequiredService<IAutoFlowerService>();
             _treeFlowerFarm = _host.Services.GetRequiredService<ITreeFlowerFarmService>();
             _visionLab = _host.Services.GetRequiredService<IVisionLabService>();
+            _modules = GetService<ChildSessionModules>();
+            coordinator.InputObserver.EmergencyStop += OnEmergencyStop;
+
+            if (Role == ChildSessionRole.Child)
+            {
+                if (_configuration?.Config.General.AutoStartCapture == true)
+                {
+                    var taskManager = _host.Services.GetRequiredService<GameTaskManager>();
+                    taskManager.Start();
+                }
+
+                _mouse = new ChildSessionMouseInputServer(ChildId, _configuration!.Config.General.ProcessName);
+                _control = new ChildSessionControlServer(ChildId,
+                    (request, token) => _modules.HandleAsync(ChildId, request, ChildLogs, _mouse, token),
+                    () => Dispatcher.BeginInvoke(() => _ = ShutdownHeadlessChildAsync()));
+
+                if (_configuration.Config.ChildSession.AutoCleanStartupApps)
+                {
+                    _childCleanupCts = new CancellationTokenSource();
+                    _ = ChildSessionProcessCleaner.RunStartupCleanupAsync(
+                        ChildId,
+                        _configuration.Config.General.ProcessName,
+                        _childCleanupCts.Token);
+                }
+
+                Log.Information("分身无界面代理已就绪 (Session {SessionId}, PID {Pid})", ChildId, Environment.ProcessId);
+                return;
+            }
+
+            _host.Services.GetRequiredService<VisionOverlayCoordinator>().Initialize();
+
+            var overlayPresenter = _host.Services.GetRequiredService<MusicOverlayPresenter>();
+            _overlay = overlayPresenter;
+            overlayPresenter.Start();
 
             // Pre-resolve ViewModels that listen to background trigger/hotkey events
             _host.Services.GetRequiredService<TriggerSettingsPageViewModel>();
@@ -466,23 +500,8 @@ public partial class App : Application
                 return;
             }
 
-            _modules = GetService<ChildSessionModules>();
-            if (Role == ChildSessionRole.Child)
-            {
-                mainWindow.Title += $" · 分身 {ChildId}（设置仅本次有效）";
-                mainWindow.SuppressActivation = true;
-                mainWindow.ShowActivated = false;
-                _mouse = new ChildSessionMouseInputServer(ChildId, _configuration!.Config.General.ProcessName);
-                _control = new ChildSessionControlServer(ChildId,
-                    (request, token) => _modules.HandleAsync(ChildId, request, ChildLogs, _mouse, token),
-                    () => Dispatcher.BeginInvoke(mainWindow.Close));
-            }
-            else
-            {
-                _desktop = GetService<ChildSessionService>();
-                coordinator.InputObserver.ReleasePointer += _desktop.ReleasePointer;
-            }
-            coordinator.InputObserver.EmergencyStop += OnEmergencyStop;
+            _desktop = GetService<ChildSessionService>();
+            coordinator.InputObserver.ReleasePointer += _desktop.ReleasePointer;
             mainWindow.Closing += OnMainWindowClosing;
             mainWindow.Show();
             mainWindow.Navigate(typeof(HomePage));
@@ -659,6 +678,15 @@ public partial class App : Application
         return _shutdown.Begin(deadlineMs, reason);
     }
 
+    private async Task ShutdownHeadlessChildAsync()
+    {
+        if (Volatile.Read(ref _closing) != 0) return;
+        var report = await BeginShutdown("Host requested child agent shutdown");
+        await FinishHostAsync(report.DeadlineMs);
+        _closePermitted = true;
+        Shutdown(0);
+    }
+
     private async void OnMainWindowClosing(object? sender, CancelEventArgs e)
     {
         if (_closePermitted) return;
@@ -719,6 +747,7 @@ public partial class App : Application
         // WPF may already be shutting its dispatcher down. Never block it waiting for
         // hooks, native input, OCR, persistence, or the dependency provider here.
         _ = BeginShutdown("OnExit best effort");
+        _childCleanupCts?.Dispose();
         _childInstance?.Dispose();
         base.OnExit(e);
     }

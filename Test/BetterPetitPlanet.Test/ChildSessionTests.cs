@@ -135,6 +135,7 @@ public sealed class ChildSessionTests
         Assert.Equal((1920, 1080), (config.ChildSession.DesktopWidth, config.ChildSession.DesktopHeight));
         Assert.True(config.ChildSession.WatchModeEnabled && config.ChildSession.AudioMuted);
         Assert.True(config.ChildSession.AutoLaunchChildApp && !config.ChildSession.AutoLaunchGame);
+        Assert.True(config.ChildSession.AutoCleanStartupApps);
         var copy = JsonConvert.DeserializeObject<AppConfig>(JsonConvert.SerializeObject(config))!;
         Assert.True(double.IsNaN(copy.ChildSession.WindowLeft));
     }
@@ -202,5 +203,28 @@ public sealed class ChildSessionTests
             Assert.Empty(Directory.GetFiles(AppContext.BaseDirectory, relative + ".*.tmp"));
         }
         finally { File.Delete(file); }
+    }
+
+    [Fact]
+    public void StartupCleanerParsesCommandLinesAndEnforcesSessionAndAllowlistGuards()
+    {
+        Assert.Equal("steam", ChildSessionProcessCleaner.ExtractExecutableName("\"C:\\Program Files (x86)\\Steam\\steam.exe\" -silent"));
+        Assert.Equal("Docker Desktop", ChildSessionProcessCleaner.ExtractExecutableName("C:\\Program Files\\Docker\\Docker\\Docker Desktop.exe --autostart"));
+        Assert.Null(ChildSessionProcessCleaner.ExtractExecutableName("C:\\Windows\\System32\\script.bat"));
+        Assert.Null(ChildSessionProcessCleaner.ExtractExecutableName(""));
+
+        var startups = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "steam", "explorer", "PetitPlanet", "BetterPetitPlanet" };
+
+        // Same child session + third-party startup app => clean
+        Assert.True(ChildSessionProcessCleaner.ShouldCleanProcess("steam", 5000, 2, 2, 1, 9000, "PetitPlanet", startups));
+        // Main console session 1 => never touch
+        Assert.False(ChildSessionProcessCleaner.ShouldCleanProcess("steam", 5000, 1, 2, 1, 9000, "PetitPlanet", startups));
+        // Child session equals console session => never touch
+        Assert.False(ChildSessionProcessCleaner.ShouldCleanProcess("steam", 5000, 1, 1, 1, 9000, "PetitPlanet", startups));
+        // Protected system process or app/game/self => never touch
+        Assert.False(ChildSessionProcessCleaner.ShouldCleanProcess("explorer", 5001, 2, 2, 1, 9000, "PetitPlanet", startups));
+        Assert.False(ChildSessionProcessCleaner.ShouldCleanProcess("PetitPlanet", 5002, 2, 2, 1, 9000, "PetitPlanet", startups));
+        Assert.False(ChildSessionProcessCleaner.ShouldCleanProcess("BetterPetitPlanet", 5003, 2, 2, 1, 9000, "PetitPlanet", startups));
+        Assert.False(ChildSessionProcessCleaner.ShouldCleanProcess("steam", 9000, 2, 2, 1, 9000, "PetitPlanet", startups));
     }
 }

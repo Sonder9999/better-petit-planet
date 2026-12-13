@@ -51,6 +51,8 @@
                             <CheckBox x:Name="Keys" Content="转发组合键" ToolTip="将系统组合键发送到分身" />
                             <CheckBox x:Name="AutoApp" Content="自启助手" />
                             <CheckBox x:Name="AutoGame" Content="自启游戏" />
+                            <CheckBox x:Name="CleanStartup" Content="清理多余自启"
+                                      ToolTip="分身启动后自动关闭子会话内的第三方自启软件（不影响主桌面）" />
                             <Button Content="应用设置" Click="ApplyOptions" />
                         </StackPanel>
                     </Border>

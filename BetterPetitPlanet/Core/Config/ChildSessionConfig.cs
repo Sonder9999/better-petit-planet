@@ -6,6 +6,7 @@ public sealed class ChildSessionConfig
     public int DesktopHeight { get; set; } = 1080;
     public bool AutoLaunchChildApp { get; set; } = true;
     public bool AutoLaunchGame { get; set; }
+    public bool AutoCleanStartupApps { get; set; } = true;
     public bool WatchModeEnabled { get; set; } = true;
     public bool AudioMuted { get; set; } = true;
     public bool TopmostEnabled { get; set; }

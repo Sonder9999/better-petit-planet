@@ -205,6 +205,7 @@ public partial class ChildSessionWindow : Window
         Keys.IsChecked = Config.SendSystemShortcutsToRemote;
         AutoGame.IsChecked = Config.AutoLaunchGame;
         AutoApp.IsChecked = Config.AutoLaunchChildApp;
+        CleanStartup.IsChecked = Config.AutoCleanStartupApps;
         Options.PlacementTarget = (UIElement)sender;
         Options.IsOpen = true;
     }
@@ -221,6 +222,7 @@ public partial class ChildSessionWindow : Window
         Config.SendSystemShortcutsToRemote = Keys.IsChecked == true;
         Config.AutoLaunchGame = AutoGame.IsChecked == true;
         Config.AutoLaunchChildApp = AutoApp.IsChecked == true;
+        Config.AutoCleanStartupApps = CleanStartup.IsChecked == true;
         if (reconnect) Reconnect(sender, e);
         else _service.Save();
     }
