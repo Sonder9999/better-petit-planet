@@ -351,4 +351,24 @@ public sealed class SharedCaptureAndBgInputTest
         // Both full-frame and ROI must reuse the exact same single underlying capture instance.
         Assert.Single(created);
     }
+
+    [Fact]
+    public void SharedCapture_InvalidWindowHandle_SkipsEngineCreationWithoutThrowing()
+    {
+        int factoryCalls = 0;
+        using var service = new SharedGameCaptureService(
+            captureFactory: mode =>
+            {
+                factoryCalls++;
+                return new FakeGameCapture(mode, () => null);
+            },
+            staticFallbackProvider: _ => null,
+            pollIntervalMs: 250,
+            windowValidator: _ => false);
+
+        Assert.False(service.EnsureStarted((nint)0x500F2));
+        Assert.Null(service.CaptureClientFrame((nint)0x500F2));
+        Assert.Equal(0, factoryCalls);
+        Assert.False(service.IsReady);
+    }
 }

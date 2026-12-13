@@ -1,4 +1,6 @@
 using System.Diagnostics;
+using System.Threading;
+using System.Windows.Threading;
 using BetterPetitPlanet.GameCapture.Graphics.Helpers;
 using SharpDX.Direct3D11;
 using Vanara.PInvoke;
@@ -17,6 +19,89 @@ namespace BetterPetitPlanet.GameCapture.Graphics;
 
 public class GraphicsCapture(bool captureHdr = false) : IGameCapture
 {
+    /// <summary>
+    /// 可选诊断日志回调（由上层接入 Serilog），避免 WGC 内部异常被 Debug.WriteLine 静默吞掉。
+    /// </summary>
+    public static Action<string>? DiagnosticLog { get; set; }
+
+    private static readonly object WgcDispatcherLock = new();
+    private static Dispatcher? _wgcDispatcher;
+
+    private static Dispatcher? GetOrCreateWgcDispatcher()
+    {
+        var existing = Volatile.Read(ref _wgcDispatcher);
+        if (existing != null && !existing.HasShutdownStarted && !existing.HasShutdownFinished)
+        {
+            return existing;
+        }
+
+        lock (WgcDispatcherLock)
+        {
+            if (_wgcDispatcher != null && !_wgcDispatcher.HasShutdownStarted && !_wgcDispatcher.HasShutdownFinished)
+            {
+                return _wgcDispatcher;
+            }
+
+            using var ready = new ManualResetEventSlim(false);
+            Dispatcher? created = null;
+            var thread = new Thread(() =>
+            {
+                created = Dispatcher.CurrentDispatcher;
+                ready.Set();
+                Dispatcher.Run();
+            })
+            {
+                Name = "WgcCaptureDispatcher",
+                IsBackground = true
+            };
+            thread.SetApartmentState(ApartmentState.STA);
+            thread.Start();
+
+            if (!ready.Wait(TimeSpan.FromSeconds(3)) || created == null)
+            {
+                ReportDiagnostic("WGC 专用 STA Dispatcher 启动超时，回退当前线程执行");
+                return null;
+            }
+
+            Volatile.Write(ref _wgcDispatcher, created);
+            return created;
+        }
+    }
+
+    private static void RunOnWgcThread(Action action, bool bestEffortTimeout = false)
+    {
+        var dispatcher = GetOrCreateWgcDispatcher();
+        if (dispatcher == null || dispatcher.HasShutdownStarted || dispatcher.HasShutdownFinished || dispatcher.CheckAccess())
+        {
+            action();
+            return;
+        }
+
+        if (bestEffortTimeout)
+        {
+            var op = dispatcher.BeginInvoke(action);
+            if (op.Wait(TimeSpan.FromSeconds(2)) != DispatcherOperationStatus.Completed)
+            {
+                action();
+            }
+            return;
+        }
+
+        dispatcher.Invoke(action);
+    }
+
+    private static void ReportDiagnostic(string message)
+    {
+        Debug.WriteLine($"[GraphicsCapture] {message}");
+        try
+        {
+            DiagnosticLog?.Invoke(message);
+        }
+        catch
+        {
+        }
+    }
+
     private nint _hWnd;
 
     private Direct3D11CaptureFramePool? _captureFramePool;
@@ -52,6 +137,7 @@ public class GraphicsCapture(bool captureHdr = false) : IGameCapture
     private int _surfaceHeight;
 
     private long _lastFrameTime;
+    private long _lastErrorLogTickMs;
     private readonly Stopwatch _frameTimer = new();
 
     public void Dispose()
@@ -62,7 +148,12 @@ public class GraphicsCapture(bool captureHdr = false) : IGameCapture
 
     public void Start(nint hWnd, Dictionary<string, object>? settings = null)
     {
-        Stop();
+        RunOnWgcThread(() => StartCore(hWnd));
+    }
+
+    private void StartCore(nint hWnd)
+    {
+        StopCore();
         lock (_d3dSyncLock)
         {
             try
@@ -82,7 +173,8 @@ public class GraphicsCapture(bool captureHdr = false) : IGameCapture
                 // 创建D3D设备
                 _d3dDevice = Direct3D11Helper.CreateDevice();
 
-                // 创建帧池：优先使用 CreateFreeThreaded，确保在无 DispatcherQueue 的后台线程启动时 FrameArrived 也能正常派发
+                // 在专用 STA Dispatcher 线程上使用 Create 兼容 Win10/Win11 WGC 帧回调，
+                // 避免 CreateFreeThreaded 在部分 Win10 环境下 FrameArrived 不派发或跨线程 D3D11 异常。
                 try
                 {
                     if (!_isHdrEnabled)
@@ -91,7 +183,7 @@ public class GraphicsCapture(bool captureHdr = false) : IGameCapture
                     }
 
                     _pixelFormat = DirectXPixelFormat.R16G16B16A16Float;
-                    _captureFramePool = CreateFramePool(
+                    _captureFramePool = Direct3D11CaptureFramePool.Create(
                         _d3dDevice,
                         _pixelFormat,
                         2,
@@ -101,7 +193,7 @@ public class GraphicsCapture(bool captureHdr = false) : IGameCapture
                 {
                     // Fallback
                     _pixelFormat = DirectXPixelFormat.B8G8R8A8UIntNormalized;
-                    _captureFramePool = CreateFramePool(
+                    _captureFramePool = Direct3D11CaptureFramePool.Create(
                         _d3dDevice,
                         _pixelFormat,
                         2,
@@ -134,34 +226,10 @@ public class GraphicsCapture(bool captureHdr = false) : IGameCapture
             }
             catch
             {
-                Stop();
+                StopCore();
                 throw;
             }
         }
-    }
-
-    private static Direct3D11CaptureFramePool CreateFramePool(
-        IDirect3DDevice device,
-        DirectXPixelFormat pixelFormat,
-        int numberOfBuffers,
-        Windows.Graphics.SizeInt32 size)
-    {
-        if (ApiInformation.IsMethodPresent(
-                "Windows.Graphics.Capture.Direct3D11CaptureFramePool",
-                nameof(Direct3D11CaptureFramePool.CreateFreeThreaded)))
-        {
-            return Direct3D11CaptureFramePool.CreateFreeThreaded(
-                device,
-                pixelFormat,
-                numberOfBuffers,
-                size);
-        }
-
-        return Direct3D11CaptureFramePool.Create(
-            device,
-            pixelFormat,
-            numberOfBuffers,
-            size);
     }
 
     /// <summary>
@@ -354,7 +422,16 @@ public class GraphicsCapture(bool captureHdr = false) : IGameCapture
             }
             catch (SharpDXException e)
             {
-                Debug.WriteLine($"SharpDXException in OnFrameArrived: {e.Descriptor}");
+                ReportThrottledError($"OnFrameArrived SharpDXException: {e.Descriptor} (0x{e.HResult:X8})");
+                if (e.ResultCode == SharpDX.DXGI.ResultCode.DeviceRemoved ||
+                    e.ResultCode == SharpDX.DXGI.ResultCode.DeviceReset)
+                {
+                    Direct3D11Helper.ResetDevice();
+                }
+            }
+            catch (Exception e)
+            {
+                ReportThrottledError($"OnFrameArrived Exception: {e.GetType().Name}: {e.Message}");
             }
         }
     }
@@ -581,7 +658,23 @@ public class GraphicsCapture(bool captureHdr = false) : IGameCapture
         }
     }
 
+    private void ReportThrottledError(string message)
+    {
+        long now = Environment.TickCount64;
+        long prev = Volatile.Read(ref _lastErrorLogTickMs);
+        if (prev == 0 || now - prev >= 5_000)
+        {
+            Volatile.Write(ref _lastErrorLogTickMs, now);
+            ReportDiagnostic(message);
+        }
+    }
+
     public void Stop()
+    {
+        RunOnWgcThread(StopCore, bestEffortTimeout: true);
+    }
+
+    private void StopCore()
     {
         lock (_d3dSyncLock)
         {
@@ -626,6 +719,6 @@ public class GraphicsCapture(bool captureHdr = false) : IGameCapture
 
     private void CaptureItemOnClosed(GraphicsCaptureItem sender, object args)
     {
-        Stop();
+        StopCore();
     }
 }
