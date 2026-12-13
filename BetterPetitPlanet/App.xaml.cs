@@ -7,6 +7,7 @@ using System.Windows;
 using System.Windows.Threading;
 using System.Threading.Tasks;
 using BetterPetitPlanet.Core.Beta;
+using BetterPetitPlanet.Core.ChildSession;
 using BetterPetitPlanet.Core.Config;
 using BetterPetitPlanet.Core.DailyTodo;
 using BetterPetitPlanet.Core.DataSources;
@@ -49,6 +50,21 @@ namespace BetterPetitPlanet;
 
 public partial class App : Application
 {
+    private static readonly string[] Arguments = Environment.GetCommandLineArgs();
+    private static readonly int ChildArgument = Array.IndexOf(Arguments, "--child-session");
+    internal static ChildSessionRole Role => ChildArgument < 0 ? ChildSessionRole.Host : ChildSessionRole.Child;
+    private static readonly uint ChildId = ChildArgument >= 0 && ChildArgument + 1 < Arguments.Length &&
+        uint.TryParse(Arguments[ChildArgument + 1], out var id) ? id : 0;
+    private static readonly ChildSessionLog ChildLogs = new();
+    private static string LogName => Role == ChildSessionRole.Child
+        ? $"better_petit_planet.child_{ChildId}.log" : "better_petit_planet.log";
+    private ChildSessionService? _desktop;
+    private ChildSessionModules? _modules;
+    private ChildSessionControlServer? _control;
+    private ChildSessionMouseInputServer? _mouse;
+    private Mutex? _childInstance;
+    private bool _decidingClose;
+
     private GameProcessDetector? _process;
     private TaskTriggerDispatcher? _triggers;
     private GameTaskManager? _capture;
@@ -82,6 +98,10 @@ public partial class App : Application
         _shutdown = new InputShutdownCoordinator(
         [
             new("Input admission", HardwareInputSimulator.FreezeAdmission, () => Task.CompletedTask),
+            new("Child control", _ => _control?.Dispose(), () => _control?.Completion ?? Task.CompletedTask),
+            new("Child mouse", _ => _mouse?.Dispose(), () => _mouse?.Completion ?? Task.CompletedTask),
+            new("Child desktop", _ => _desktop?.RequestStop(), () => _desktop?.Completion ?? Task.CompletedTask),
+            new("Coastal patrol", _ => _modules?.CancelPatrol(), () => _modules?.PatrolCompletion ?? Task.CompletedTask),
             new("Activation", deadline => _process?.RequestStop(deadline), () => Task.CompletedTask),
             new("Dispatch", _ => _triggers?.RequestStop(), () => Task.CompletedTask),
             new("Overlay dispatcher admission", deadline => _overlay?.RequestStop(deadline), () => _overlay?.Completion ?? Task.CompletedTask),
@@ -123,18 +143,21 @@ public partial class App : Application
         {
             var logFolder = Path.Combine(AppContext.BaseDirectory, "data", "logs");
             Directory.CreateDirectory(logFolder);
-            var logFile = Path.Combine(logFolder, "better_petit_planet.log");
+            var logFile = Path.Combine(logFolder, LogName);
 
             var loggerConfiguration = new LoggerConfiguration()
                 .WriteTo.File(
                     logFile,
                     outputTemplate: "[{Timestamp:HH:mm:ss.fff}] [{Level:u3}] {SourceContext}{NewLine}{Message}{NewLine}{Exception}",
-                    rollingInterval: RollingInterval.Day,
+                    rollingInterval: Role == ChildSessionRole.Child ? RollingInterval.Infinite : RollingInterval.Day,
+                    rollOnFileSizeLimit: Role == ChildSessionRole.Child,
+                    fileSizeLimitBytes: Role == ChildSessionRole.Child ? 10_485_760 : 1_073_741_824,
                     retainedFileCountLimit: 14)
                 .WriteTo.Console()
                 .MinimumLevel.Debug()
                 .MinimumLevel.Override("Microsoft", LogEventLevel.Warning);
 
+            if (Role == ChildSessionRole.Child) loggerConfiguration.WriteTo.Sink(ChildLogs);
             Log.Logger = loggerConfiguration.CreateLogger();
 
             logging.ClearProviders();
@@ -143,7 +166,10 @@ public partial class App : Application
         .ConfigureServices((context, services) =>
         {
             // Core & Process
-            services.AddSingleton<IConfigService, ConfigService>();
+            services.AddSingleton<IConfigService>(sp => new ConfigService(sp.GetService<ILogger<ConfigService>>(),
+                readOnly: Role == ChildSessionRole.Child));
+            services.AddSingleton<ChildSessionModules>();
+            if (Role == ChildSessionRole.Host) services.AddSingleton<ChildSessionService>();
             services.AddSingleton(_ => new DailyTodoStore());
             services.AddSingleton<BetterPetitPlanet.Core.Services.IThemeService, BetterPetitPlanet.Core.Services.ThemeService>();
             services.AddSingleton<BetterPetitPlanet.Core.Services.UpdateService>();
@@ -322,6 +348,17 @@ public partial class App : Application
     protected override async void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+        if (Role == ChildSessionRole.Child)
+        {
+            using var process = System.Diagnostics.Process.GetCurrentProcess();
+            _childInstance = new Mutex(false, $@"Local\BPP.Child.{ChildId}", out bool unique);
+            if (!unique || ChildSessionRuntime.NormalizeChildSessionId(ChildId) == null || process.SessionId != ChildId)
+            {
+                Log.Error("分身启动参数与所在会话不匹配或实例已存在");
+                Shutdown(-1);
+                return;
+            }
+        }
         MusicOverlayDiagnostics.Start(System.Windows.Media.RenderCapability.Tier >> 16);
 
         DispatcherUnhandledException += OnDispatcherUnhandledException;
@@ -336,6 +373,11 @@ public partial class App : Application
             await _host.StartAsync();
             await _host.Services.GetRequiredService<IConfigService>().InitializeAsync();
             _configuration = _host.Services.GetRequiredService<IConfigService>();
+            if (Role == ChildSessionRole.Child)
+            {
+                _configuration.Config.General.AutoCheckUpdates = false;
+                _configuration.Config.General.EnableHomeDynamicBackground = false;
+            }
             SharedGameCaptureService.Default.ConfigureFromAppConfig(_configuration);
             _host.Services.GetRequiredService<BetterPetitPlanet.Core.Services.IThemeService>().Initialize();
             _shutdownBudgetMs = Math.Clamp(_host.Services.GetRequiredService<IConfigService>().Config.General.ShutdownBudgetMs, 100, 30000);
@@ -424,6 +466,23 @@ public partial class App : Application
                 return;
             }
 
+            _modules = GetService<ChildSessionModules>();
+            if (Role == ChildSessionRole.Child)
+            {
+                mainWindow.Title += $" · 分身 {ChildId}（设置仅本次有效）";
+                mainWindow.SuppressActivation = true;
+                mainWindow.ShowActivated = false;
+                _mouse = new ChildSessionMouseInputServer(ChildId, _configuration!.Config.General.ProcessName);
+                _control = new ChildSessionControlServer(ChildId,
+                    (request, token) => _modules.HandleAsync(ChildId, request, ChildLogs, _mouse, token),
+                    () => Dispatcher.BeginInvoke(mainWindow.Close));
+            }
+            else
+            {
+                _desktop = GetService<ChildSessionService>();
+                coordinator.InputObserver.ReleasePointer += _desktop.ReleasePointer;
+            }
+            coordinator.InputObserver.EmergencyStop += OnEmergencyStop;
             mainWindow.Closing += OnMainWindowClosing;
             mainWindow.Show();
             mainWindow.Navigate(typeof(HomePage));
@@ -435,7 +494,7 @@ public partial class App : Application
             try
             {
                 MessageBox.Show(
-                    $"应用程序启动失败: {ex.Message}\n\n详细日志请查看: data/logs/better_petit_planet.log",
+                    $"应用程序启动失败: {ex.Message}\n\n详细日志请查看: data/logs/{LogName}",
                     "BetterPetitPlanet 启动错误",
                     MessageBoxButton.OK,
                     MessageBoxImage.Error);
@@ -572,6 +631,24 @@ public partial class App : Application
         }
     }
 
+    private void OnEmergencyStop()
+    {
+        if (Volatile.Read(ref _closing) != 0) return;
+        _mouse?.StopForwarding();
+        _desktop?.ReleasePointer();
+        _ = StopTasksAsync();
+    }
+
+    private async Task StopTasksAsync()
+    {
+        try
+        {
+            await Task.WhenAll(_desktop?.BroadcastStopAsync() ?? Task.CompletedTask,
+                _modules?.EmergencyStopAsync() ?? Task.CompletedTask);
+        }
+        catch (Exception ex) { Log.Error(ex, "F12 急停未完成"); }
+    }
+
     private Task<ShutdownReport> BeginShutdown(string reason)
     {
         long deadlineMs = Environment.TickCount64 + Volatile.Read(ref _shutdownBudgetMs);
@@ -586,7 +663,13 @@ public partial class App : Application
     {
         if (_closePermitted) return;
         e.Cancel = true;
-        if (Volatile.Read(ref _closing) != 0) return;
+        if (Volatile.Read(ref _closing) != 0 || _decidingClose) return;
+        _decidingClose = true;
+        try
+        {
+            if (_desktop != null && sender is Window owner && !await _desktop.ConfirmExitAsync(owner)) return;
+        }
+        finally { _decidingClose = false; }
         var report = await BeginShutdown("Main window closing");
         // We are still on the live dispatcher here; Hook stop was requested only after
         // the original-route cleanup report had been attempted.
@@ -636,6 +719,7 @@ public partial class App : Application
         // WPF may already be shutting its dispatcher down. Never block it waiting for
         // hooks, native input, OCR, persistence, or the dependency provider here.
         _ = BeginShutdown("OnExit best effort");
+        _childInstance?.Dispose();
         base.OnExit(e);
     }
 

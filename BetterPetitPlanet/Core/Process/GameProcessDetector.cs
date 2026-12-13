@@ -10,6 +10,14 @@ namespace BetterPetitPlanet.Core.Process;
 
 public sealed class GameProcessDetector
 {
+    private static readonly int CurrentSessionId = GetCurrentSessionId();
+
+    private static int GetCurrentSessionId()
+    {
+        using var process = System.Diagnostics.Process.GetCurrentProcess();
+        return process.SessionId;
+    }
+
     private static readonly long DiscoveryRefreshIntervalMs = 500;
     private static readonly object ActivationLock = new();
 
@@ -89,12 +97,8 @@ public sealed class GameProcessDetector
     public System.Diagnostics.Process? FindProcess()
     {
         var targetName = TargetProcessName;
-        var processes = System.Diagnostics.Process.GetProcessesByName(targetName);
-        if (processes.Length > 0)
-        {
-            for (int i = 1; i < processes.Length; i++) processes[i].Dispose();
-            return processes[0];
-        }
+        var named = FindNamedProcess(targetName);
+        if (named != null) return named;
 
         var allProcesses = System.Diagnostics.Process.GetProcesses();
         System.Diagnostics.Process? match = null;
@@ -104,6 +108,7 @@ public sealed class GameProcessDetector
             {
                 try
                 {
+                    if (proc.SessionId != CurrentSessionId) continue;
                     if (IsGameProcess(proc.ProcessName) ||
                         proc.MainWindowTitle.Contains("星布谷地", StringComparison.OrdinalIgnoreCase))
                     {
@@ -228,29 +233,25 @@ public sealed class GameProcessDetector
         }
     }
 
-    private (int ProcessId, IntPtr MainWindowHandle) FindCandidateProcess()
+    private static System.Diagnostics.Process? FindNamedProcess(string name)
     {
-        string targetName = TargetProcessName;
-        var namedProcesses = System.Diagnostics.Process.GetProcessesByName(targetName);
-        if (namedProcesses.Length > 0)
+        System.Diagnostics.Process? match = null;
+        foreach (var process in System.Diagnostics.Process.GetProcessesByName(name))
         {
-            int processId = 0;
-            IntPtr mainWindow = IntPtr.Zero;
             try
             {
-                processId = namedProcesses[0].Id;
-                mainWindow = namedProcesses[0].MainWindowHandle;
+                if (match == null && process.SessionId == CurrentSessionId) match = process;
             }
-            catch
-            {
-                // The process may exit while its metadata is read.
-            }
-            finally
-            {
-                foreach (var process in namedProcesses) process.Dispose();
-            }
-            return (processId, mainWindow);
+            catch (InvalidOperationException) { /* Process exited during enumeration. */ }
+            finally { if (match != process) process.Dispose(); }
         }
+        return match;
+    }
+
+    private (int ProcessId, IntPtr MainWindowHandle) FindCandidateProcess()
+    {
+        using var named = FindNamedProcess(TargetProcessName);
+        if (named != null) return (named.Id, named.MainWindowHandle);
 
         var allProcesses = System.Diagnostics.Process.GetProcesses();
         int matchedProcessId = 0;
@@ -261,6 +262,7 @@ public sealed class GameProcessDetector
             {
                 try
                 {
+                    if (process.SessionId != CurrentSessionId) continue;
                     if (IsGameProcess(process.ProcessName) ||
                         process.MainWindowTitle.Contains("星布谷地", StringComparison.OrdinalIgnoreCase))
                     {

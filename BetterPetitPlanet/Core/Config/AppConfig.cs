@@ -4,6 +4,7 @@ namespace BetterPetitPlanet.Core.Config;
 
 public sealed class AppConfig
 {
+    public ChildSessionConfig ChildSession { get; set; } = new();
     public MusicOverlayConfig MusicOverlay { get; set; } = new();
     public GeneralConfig General { get; set; } = new();
     public AutoPickConfig AutoPick { get; set; } = new();

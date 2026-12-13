@@ -38,6 +38,9 @@ public sealed class MusicInputObserver : IDisposable
     private long _incarnation, _wakeVersion, _physicalVersion;
     private int _closing, _disposed, _nativeInFlight, _callbacks, _wakePending;
     private Exception? _pendingFailure;
+    private int _pendingStop, _pendingUnlock;
+    internal event Action? EmergencyStop;
+    internal event Action? ReleasePointer;
     public Func<bool>? CanObserve { get; set; }
     public event Action<string, string, double>? InputObserved;
     public event Action<Exception>? ObservationFailed;
@@ -160,7 +163,13 @@ public sealed class MusicInputObserver : IDisposable
                 bool up = message.ToInt64() is 0x101 or 0x105;
                 if ((down || up) && !IsInjected(info.Flags, info.ExtraInfo))
                 {
-                    _physicalKeys.Apply(registration.Epoch, (ushort)info.ScanCode, (ushort)info.VirtualKey, down, false, (info.Flags & 1) != 0);
+                    bool changed = _physicalKeys.Apply(registration.Epoch, (ushort)info.ScanCode, (ushort)info.VirtualKey, down, false, (info.Flags & 1) != 0);
+                    // Keep the existing Ctrl+F12 music binding independent of bare F12.
+                    if (changed && down && info.VirtualKey == 0x7B && !_physicalKeys.IsHeld(0x11) &&
+                        !_physicalKeys.IsHeld(0x10) && !_physicalKeys.IsHeld(0x12))
+                        Interlocked.Exchange(ref _pendingStop, 1);
+                    if (down && info.VirtualKey is 0x1B or 0x12 or 0xA4 or 0xA5)
+                        Interlocked.Exchange(ref _pendingUnlock, 1);
                     Interlocked.Increment(ref _physicalVersion);
                     Wake();
                 }
@@ -206,6 +215,8 @@ public sealed class MusicInputObserver : IDisposable
         long version = Volatile.Read(ref _wakeVersion);
         try
         {
+            if (Interlocked.Exchange(ref _pendingStop, 0) != 0) EmergencyStop?.Invoke();
+            if (Interlocked.Exchange(ref _pendingUnlock, 0) != 0) ReleasePointer?.Invoke();
             bool observe = false;
             if (Volatile.Read(ref _closing) == 0 && IsTracking)
                 try { observe = CanObserve?.Invoke() ?? false; } catch (Exception ex) { RecordSubscriberFailure(ex); }

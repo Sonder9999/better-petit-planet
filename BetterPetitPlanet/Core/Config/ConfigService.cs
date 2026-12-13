@@ -13,14 +13,16 @@ public sealed class ConfigService : IConfigService
 {
     private readonly ILogger<ConfigService>? _logger;
     private readonly string _configFilePath;
+    private readonly bool _readOnly;
     private AppConfig _config;
     private readonly SemaphoreSlim _saveGate = new(1, 1);
 
     public AppConfig Config => _config;
 
-    public ConfigService(ILogger<ConfigService>? logger = null, string configRelativePath = "config/config.json")
+    public ConfigService(ILogger<ConfigService>? logger = null, string configRelativePath = "config/config.json", bool readOnly = false)
     {
         _logger = logger;
+        _readOnly = readOnly;
         if (Path.IsPathRooted(configRelativePath) || configRelativePath.Contains(".."))
             throw new ArgumentException("配置路径必须相对于应用目录", nameof(configRelativePath));
         _configFilePath = Path.Combine(AppContext.BaseDirectory, configRelativePath);
@@ -43,6 +45,7 @@ public sealed class ConfigService : IConfigService
 
     public async Task SaveAsync()
     {
+        if (_readOnly) return;
         await _saveGate.WaitAsync().ConfigureAwait(false);
         try
         {
@@ -67,7 +70,7 @@ public sealed class ConfigService : IConfigService
             candidate.Validate();
             var document = JObject.FromObject(_config);
             document[nameof(AppConfig.MusicOverlay)] = JObject.FromObject(candidate);
-            await WriteJsonAsync(document.ToString(Formatting.Indented)).ConfigureAwait(false);
+            if (!_readOnly) await WriteJsonAsync(document.ToString(Formatting.Indented)).ConfigureAwait(false);
             _config.MusicOverlay.ApplySettingsFrom(candidate);
         }
         finally
@@ -86,12 +89,16 @@ public sealed class ConfigService : IConfigService
                 Directory.CreateDirectory(directory);
             }
 
-            var temporaryPath = _configFilePath + ".tmp";
-            await File.WriteAllTextAsync(temporaryPath, json).ConfigureAwait(false);
-            if (File.Exists(_configFilePath))
-                File.Replace(temporaryPath, _configFilePath, _configFilePath + ".bak");
-            else
-                File.Move(temporaryPath, _configFilePath);
+            var temporaryPath = $"{_configFilePath}.{Guid.NewGuid():N}.tmp";
+            try
+            {
+                await File.WriteAllTextAsync(temporaryPath, json).ConfigureAwait(false);
+                File.Move(temporaryPath, _configFilePath, overwrite: true);
+            }
+            finally
+            {
+                File.Delete(temporaryPath);
+            }
             try
             {
                 _logger?.LogDebug("Configuration saved to {Path}", _configFilePath);
@@ -129,8 +136,8 @@ public sealed class ConfigService : IConfigService
         {
             if (File.Exists(_configFilePath))
             {
-                var json = File.ReadAllText(_configFilePath);
-                return ParseAndValidate(json);
+                using var reader = OpenSnapshot();
+                return ParseAndValidate(reader.ReadToEnd());
             }
         }
         catch (Exception ex)
@@ -147,7 +154,8 @@ public sealed class ConfigService : IConfigService
         {
             if (File.Exists(_configFilePath))
             {
-                var json = await File.ReadAllTextAsync(_configFilePath).ConfigureAwait(false);
+                using var reader = OpenSnapshot();
+                var json = await reader.ReadToEndAsync().ConfigureAwait(false);
                 return ParseAndValidate(json);
             }
         }
@@ -159,6 +167,10 @@ public sealed class ConfigService : IConfigService
         return new AppConfig();
     }
 
+    // A reader keeps its original snapshot while the host atomically replaces the file.
+    private StreamReader OpenSnapshot() => new(new FileStream(_configFilePath, FileMode.Open,
+        FileAccess.Read, FileShare.Read | FileShare.Delete));
+
     private AppConfig ParseAndValidate(string json)
     {
         var config = JsonConvert.DeserializeObject<AppConfig>(json);
@@ -167,6 +179,7 @@ public sealed class ConfigService : IConfigService
             return new AppConfig();
         }
 
+        config.ChildSession ??= new();
         config.General ??= new();
         config.AutoPick ??= new AutoPickConfig();
         config.Music ??= new();

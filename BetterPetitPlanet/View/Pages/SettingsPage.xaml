@@ -52,7 +52,7 @@
                             <TextBlock FontWeight="SemiBold" Text="动态封面" />
                             <TextBlock Margin="0,2,0,0" Style="{StaticResource PetitSubtitleStyle}" Text="总览页播放官方动态背景" />
                         </StackPanel>
-                        <ui:ToggleSwitch Grid.Column="1" IsChecked="{Binding EnableHomeDynamicBackground, Mode=TwoWay}" />
+                        <ui:ToggleSwitch Grid.Column="1" IsEnabled="{Binding HostSettingsEnabled}" IsChecked="{Binding EnableHomeDynamicBackground, Mode=TwoWay}" />
                     </Grid>
                 </StackPanel>
             </Border>
@@ -164,6 +164,7 @@
                         </StackPanel>
                         <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
                             <ui:Button Margin="0,0,8,0"
+                                       IsEnabled="{Binding HostSettingsEnabled}"
                                        Command="{Binding CheckForUpdatesCommand}"
                                        Content="检查更新"
                                        Style="{StaticResource PetitSecondaryPillButtonStyle}" />
@@ -185,7 +186,7 @@
                             <TextBlock FontWeight="SemiBold" Text="自动查更" />
                             <TextBlock Margin="0,2,0,0" Style="{StaticResource PetitSubtitleStyle}" Text="启动时自动检查新版本" />
                         </StackPanel>
-                        <ui:ToggleSwitch Grid.Column="1" IsChecked="{Binding AutoCheckUpdates, Mode=TwoWay}" />
+                        <ui:ToggleSwitch Grid.Column="1" IsEnabled="{Binding HostSettingsEnabled}" IsChecked="{Binding AutoCheckUpdates, Mode=TwoWay}" />
                     </Grid>
 
                     <Rectangle Style="{StaticResource PetitDottedDividerStyle}" />

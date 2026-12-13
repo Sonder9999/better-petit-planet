@@ -1,6 +1,8 @@
 using System;
 using System.ComponentModel;
 using System.IO;
+using System.Linq;
+using BetterPetitPlanet.Core.ChildSession;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -28,6 +30,7 @@ public partial class HomePage : Page
         ViewModel = viewModel;
         DataContext = ViewModel;
         InitializeComponent();
+        if (App.Role == ChildSessionRole.Child) DesktopCard.Visibility = Visibility.Collapsed;
 
         Loaded += HomePage_Loaded;
         Unloaded += HomePage_Unloaded;
@@ -36,9 +39,51 @@ public partial class HomePage : Page
 
     private void HomePage_Loaded(object sender, RoutedEventArgs e)
     {
+        if (App.Role == ChildSessionRole.Host) CheckDesktop();
         _isPageLoaded = true;
         AttachWindowStateTracking();
         UpdateVideoPlaybackState();
+    }
+
+    private bool CheckDesktop()
+    {
+        var issues = ChildSessionEnvironmentCheck.Collect();
+        bool ready = issues.Count == 0;
+        DesktopLight.SetResourceReference(System.Windows.Shapes.Shape.FillProperty,
+            ready ? "PetitAccentGreenBrush" : "PetitAccentCoralBrush");
+        DesktopHint.Text = ready ? "环境就绪 · 后台挂机" : issues[0].Title + " · 查看详情";
+        DesktopCard.ToolTip = ready ? "在独立桌面运行游戏与助手，F12 同时急停"
+            : string.Join("\n\n", issues.Select(x => x.Title + "\n" + x.Detail));
+        CopyFix.Tag = issues.FirstOrDefault(i => i.Command != null)?.Command;
+        CopyFix.ToolTip = CopyFix.Tag;
+        CopyFix.Visibility = CopyFix.Tag == null ? Visibility.Collapsed : Visibility.Visible;
+        OpenDesktop.Content = ready ? "打开分身" : "查看详情";
+        return ready;
+    }
+
+    private void CheckDesktop_Click(object sender, RoutedEventArgs e) => CheckDesktop();
+
+    private void CopyFix_Click(object sender, RoutedEventArgs e)
+    {
+        try { if (CopyFix.Tag is string command) Clipboard.SetText(command); }
+        catch (Exception ex) { MessageBox.Show(ex.Message, "复制失败"); }
+    }
+
+    private async void OpenDesktop_Click(object sender, RoutedEventArgs e)
+    {
+        if (!CheckDesktop())
+        {
+            MessageBox.Show(Window.GetWindow(this), DesktopCard.ToolTip.ToString(), "分身环境检查");
+            return;
+        }
+        OpenDesktop.IsEnabled = false;
+        try { await App.GetService<ChildSessionService>().StartAsync(); }
+        catch (Exception ex)
+        {
+            Log.Error(ex, "启动桌面分身失败");
+            MessageBox.Show(Window.GetWindow(this), ex.Message, "分身启动失败");
+        }
+        finally { OpenDesktop.IsEnabled = true; }
     }
 
     private void HomePage_Unloaded(object sender, RoutedEventArgs e)

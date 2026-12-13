@@ -108,6 +108,26 @@
                 </Grid>
             </Border>
 
+            <Border x:Name="DesktopCard" Margin="0,0,0,12" Padding="18,12"
+                    CornerRadius="12" Background="{DynamicResource PetitCardBrush}"
+                    BorderBrush="{DynamicResource PetitBorderBrush}" BorderThickness="1">
+                <DockPanel>
+                    <WrapPanel DockPanel.Dock="Right" VerticalAlignment="Center">
+                        <Button x:Name="CopyFix" Content="复制命令" Visibility="Collapsed"
+                                Margin="0,0,8,0" Click="CopyFix_Click" />
+                        <Button Content="重新检测" Margin="0,0,8,0" Click="CheckDesktop_Click" />
+                        <ui:Button x:Name="OpenDesktop" Content="打开分身" Appearance="Primary" Click="OpenDesktop_Click" />
+                    </WrapPanel>
+                    <StackPanel VerticalAlignment="Center">
+                        <TextBlock Text="桌面分身" FontWeight="SemiBold" Foreground="{DynamicResource PetitTextPrimaryBrush}" />
+                        <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
+                            <Ellipse x:Name="DesktopLight" Width="8" Height="8" Margin="0,0,7,0" />
+                            <TextBlock x:Name="DesktopHint" Foreground="{DynamicResource PetitTextSecondaryBrush}" />
+                        </StackPanel>
+                    </StackPanel>
+                </DockPanel>
+            </Border>
+
             <!-- 画面捕获控制卡 (按钮独立叠放于右侧，避免触发 CardExpander 折叠闪动) -->
             <Grid Margin="0,0,0,12">
                 <ui:CardExpander x:Name="CaptureCardExpander"

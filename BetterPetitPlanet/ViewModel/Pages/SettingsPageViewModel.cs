@@ -75,6 +75,8 @@ public partial class SettingsPageViewModel : ObservableObject
 
     public string CurrentThemePreviewLabel => _themeService.EffectiveThemeDisplayLabel;
 
+    public bool HostSettingsEnabled => App.Role == Core.ChildSession.ChildSessionRole.Host;
+
     public SettingsPageViewModel(
         IConfigService configService,
         IThemeService themeService,
