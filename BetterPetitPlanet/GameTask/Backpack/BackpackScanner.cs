@@ -1,0 +1,307 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using BetterPetitPlanet.Core.Process;
+using BetterPetitPlanet.GameTask.Common;
+using OpenCvSharp;
+
+namespace BetterPetitPlanet.GameTask.Backpack;
+
+public sealed class BackpackScanner(IBackpackSession session, IBackpackCatalogProvider catalog,
+    ICollectibleTextRecognizer ocr, string? dataDirectory = null)
+{
+    private static int _active;
+    private readonly string _data = dataDirectory ?? Path.Combine(AppContext.BaseDirectory, "data");
+
+    public BackpackScanner(GameProcessDetector detector)
+        : this(new BackpackSession(detector), new BackpackCatalog(), new WindowsOcrTextRecognizer()) { }
+
+    public async Task<BackpackResult> ScanAsync(BackpackScanOptions? options = null, CancellationToken token = default)
+    {
+        options ??= new();
+        options.Validate();
+        if (Interlocked.Exchange(ref _active, 1) != 0) throw new InvalidOperationException("Backpack scan already running.");
+        try
+        {
+            using var log = new BackpackDiagnostics(_data);
+            string status = "failed";
+            try
+            {
+                token.ThrowIfCancellationRequested();
+                if (!ocr.IsAvailable) throw new InvalidOperationException("Backpack OCR unavailable.");
+                var icons = new BackpackIconLibrary(_data);
+                if (catalog is BackpackCatalog cache)
+                    log.Event("catalog", new { cache.FilesScanned, cache.FilesUsed, cache.Counts, cache.Errors });
+                await session.OpenAsync(options.OpenKey, token).ConfigureAwait(false);
+                await session.WaitAsync(450, token).ConfigureAwait(false);
+                BackpackTab? previous = null;
+                foreach (var target in options.Tabs)
+                {
+                    using var current = session.Capture(token);
+                    var locked = await LockAsync(current, previous ?? target, options, log, token,
+                        initial: previous == null).ConfigureAwait(false);
+                    if (locked != target)
+                    {
+                        await session.ClickAsync(BackpackLayout.TabCenter(target), token).ConfigureAwait(false);
+                        await session.WaitAsync(260, token).ConfigureAwait(false);
+                    }
+                    await ScanTabAsync(target, options, icons, log, token).ConfigureAwait(false);
+                    previous = target;
+                }
+                status = "completed";
+                return log.Result;
+            }
+            catch (OperationCanceledException)
+            {
+                status = "cancelled";
+                throw;
+            }
+            catch (Exception ex)
+            {
+                log.Event("error", new { exception = ex.GetType().Name, ex.Message });
+                throw;
+            }
+            finally { log.Finish(status); }
+        }
+        finally { Volatile.Write(ref _active, 0); }
+    }
+
+    private async Task<BackpackTab> LockAsync(Mat frame, BackpackTab tab, BackpackScanOptions options,
+        BackpackDiagnostics log, CancellationToken token, bool initial = false)
+    {
+        using var title = BackpackLayout.Title.Crop(frame);
+        BackpackTab? expected = initial ? null : tab;
+        string? raw = await log.ReadAsync("title", title, () => ocr.RecognizeAsync(title, token),
+            tab).ConfigureAwait(false);
+        var actual = options.ResolveTitle(raw);
+        bool locked = actual != null && (expected == null || actual == expected);
+        log.Event("category", new { raw, expected, actual, locked, review = locked ? null : log.Review("title", title) });
+        if (!locked) throw new InvalidDataException($"Backpack category mismatch: '{raw}', expected {expected}.");
+        return actual!.Value;
+    }
+
+    private static double Difference(Mat a, Mat b, RelativeRegion region)
+    {
+        using var left = region.Crop(a);
+        using var right = region.Crop(b);
+        return BackpackLayout.Difference(left, right);
+    }
+
+    private async Task<Mat> StablePageAsync(BackpackTab tab, BackpackScanOptions options,
+        BackpackDiagnostics log, CancellationToken token)
+    {
+        for (int i = 0; i < 8; i++)
+        {
+            using var a = session.Capture(token);
+            await session.WaitAsync(55, token).ConfigureAwait(false);
+            using var b = session.Capture(token);
+            if (Difference(a, b, BackpackLayout.Grid) > 1.5) continue;
+            await LockAsync(b, tab, options, log, token).ConfigureAwait(false);
+            return b.Clone();
+        }
+        throw new TimeoutException("Backpack grid did not settle.");
+    }
+
+    private async Task ConfirmBoundaryAsync(Mat frame, int ticks, BackpackTab tab, int page,
+        BackpackScanOptions options, BackpackDiagnostics log, CancellationToken token)
+    {
+        using var reference = BackpackLayout.GrayGrid(frame);
+        await session.ScrollAsync(ticks, token).ConfigureAwait(false);
+        double peak = 0;
+        for (int i = 0; i < 16; i++)
+        {
+            await session.WaitAsync(12, token).ConfigureAwait(false);
+            using var sample = session.Capture(token);
+            using var grid = BackpackLayout.GrayGrid(sample);
+            peak = Math.Max(peak, BackpackLayout.Difference(reference, grid));
+        }
+        using var after = await StablePageAsync(tab, options, log, token).ConfigureAwait(false);
+        using var probe = BackpackLayout.Grid.Crop(after);
+        bool confirmed = peak < .65 && Difference(frame, after, BackpackLayout.Grid) < .65;
+        log.Event("boundaryProbe", new { tab, page, ticks, peak, confirmed,
+            review = confirmed ? null : log.Review("probe", probe) });
+        if (!confirmed) throw new InvalidDataException("Backpack moved during boundary probe.");
+    }
+
+    private async Task<(double[] Rows, ScrollAlignment Alignment)> ScrollAsync(Mat frame, double[] rows,
+        int page, BackpackTab tab, BackpackScanOptions options, BackpackDiagnostics log, CancellationToken token)
+    {
+        bool rewind = page < 0;
+        var samples = new List<Mat>();
+        try
+        {
+            await session.ScrollAsync(rewind ? options.WheelTicks : -options.WheelTicks, token).ConfigureAwait(false);
+            for (int i = 0; i < 12; i++)
+            {
+                await session.WaitAsync(15, token).ConfigureAwait(false);
+                using var sample = session.Capture(token);
+                samples.Add(BackpackLayout.GrayGrid(sample));
+            }
+            using var after = await StablePageAsync(tab, options, log, token).ConfigureAwait(false);
+            double? motion = null;
+            try
+            {
+                var next = BackpackLayout.DetectRows(after);
+                double? Track() => motion = ScrollRowAligner.Track(samples, frame.Size(), rows[0], next[0], rewind, token);
+                bool needsProbe;
+                var alignment = rewind ? ScrollRowAligner.Align(after, next, frame, rows, Track, out needsProbe)
+                    : ScrollRowAligner.Align(frame, rows, after, next, Track, out needsProbe);
+                if (needsProbe)
+                {
+                    using var reference = BackpackLayout.GrayGrid(frame);
+                    if (samples.Any(sample => BackpackLayout.Difference(reference, sample) >= .65))
+                        throw new InvalidDataException("Unresolved motion on periodic backpack grid.");
+                    int ticks = options.WheelTicks == 1 ? 2 : 1;
+                    await ConfirmBoundaryAsync(after, rewind ? ticks : -ticks, tab, page, options, log, token)
+                        .ConfigureAwait(false);
+                }
+                log.Event(rewind ? "rewind" : "scroll", new { tab, page, alignment.RowsAdvanced,
+                    alignment.DeltaY, alignment.Error, alignment.AtBottom, motion });
+                after.CopyTo(frame);
+                return (next, alignment);
+            }
+            catch (InvalidDataException ex)
+            {
+                using var oldGrid = BackpackLayout.Grid.Crop(frame);
+                using var newGrid = BackpackLayout.Grid.Crop(after);
+                log.Event("alignmentUncertain", new { tab, page, rewind, motion, ex.Message,
+                    before = log.Review("before", oldGrid), after = log.Review("after", newGrid) });
+                throw;
+            }
+        }
+        finally { foreach (var sample in samples) sample.Dispose(); }
+    }
+
+    private async Task ScanTabAsync(BackpackTab tab, BackpackScanOptions options, BackpackIconLibrary icons,
+        BackpackDiagnostics log, CancellationToken token)
+    {
+        using var frame = await StablePageAsync(tab, options, log, token).ConfigureAwait(false);
+        double[] rows = BackpackLayout.DetectRows(frame);
+        // A previously visited tab can retain its scroll offset.
+        for (int attempt = 0; ; attempt++)
+        {
+            if (attempt >= options.PageLimit) throw new TimeoutException("Could not reach top of backpack.");
+            var top = await ScrollAsync(frame, rows, -1, tab, options, log, token).ConfigureAwait(false);
+            rows = top.Rows;
+            if (top.Alignment.AtBottom) break;
+        }
+
+        var visited = new HashSet<SlotKey>();
+        int first = 0;
+        for (int page = 0; page < options.PageLimit; page++)
+        {
+            using var coins = BackpackLayout.Coins.Crop(frame);
+            var gold = await log.ReadAsync("coins", coins, () => BackpackNumbers.ReadAsync(coins, true, token),
+                tab, page: page).ConfigureAwait(false);
+            log.Page(tab, page, first, rows, gold, coins);
+            for (int row = 0; row < rows.Length; row++)
+            for (int col = 0; col < 4; col++)
+            {
+                token.ThrowIfCancellationRequested();
+                var key = new SlotKey(tab, first + row, col);
+                if (!visited.Add(key)) continue;
+                var point = BackpackLayout.Center(rows[row], col);
+                using var slot = BackpackLayout.Slot(point).Crop(frame);
+                if (BackpackLayout.IsEmpty(slot))
+                {
+                    log.Empty(key);
+                    continue;
+                }
+                await ReadSlotAsync(frame, slot, point, key, icons, log, token).ConfigureAwait(false);
+            }
+
+            using var before = session.Capture(token);
+            await LockAsync(before, tab, options, log, token).ConfigureAwait(false);
+            before.CopyTo(frame);
+            var (next, alignment) = await ScrollAsync(frame, rows, page, tab, options, log, token).ConfigureAwait(false);
+            if (alignment.AtBottom) return;
+            first += alignment.RowsAdvanced;
+            rows = next;
+        }
+        throw new TimeoutException($"Page limit reached for {tab}.");
+    }
+
+    private async Task ReadSlotAsync(Mat frame, Mat slot, Point2d point, SlotKey key,
+        BackpackIconLibrary icons, BackpackDiagnostics log, CancellationToken token)
+    {
+        using var badge = BackpackLayout.Badge(point).Crop(frame);
+        var quantity = await log.ReadAsync("badge", badge, () => BackpackNumbers.ReadAsync(badge, false, token),
+            key.TabId, key, slot).ConfigureAwait(false);
+        var rating = key.TabId == BackpackTab.Creatures ? CreatureRating.Read(slot) : StarRating.None;
+        bool missingRating = key.TabId == BackpackTab.Creatures && rating == StarRating.None;
+        var icon = new IconPreprocessor(slot);
+        var match = icons.Match(key.TabId, rating, icon);
+        bool clicked = !match.Accepted || missingRating;
+        bool confusion = match.Hardened;
+        ItemIdentity? item = null;
+        NameMatch name;
+        string tag = $"{key.TabId}-{key.LogicalRow}-{key.Col}";
+        string? badgeReview = quantity.UsedOcr || quantity.Count == null ? log.Review($"badge-{tag}", badge) : null;
+        if (quantity.UsedOcr) log.BadgeFallback(key, quantity, badgeReview!);
+        bool timedOut = false;
+        if (clicked)
+        {
+            var detail = await ReadDetailAsync(frame, slot, point, key, log, token).ConfigureAwait(false);
+            name = detail.Name;
+            timedOut = detail.TimedOut;
+            if (!missingRating && detail.Confirmed && name.CalibratedName is { } label)
+            {
+                item = new(key.TabId, label, rating);
+                confusion |= icons.Learn(item, icon);
+            }
+        }
+        else
+        {
+            item = match.Top1!.Item;
+            name = new(null, item.Name, key.TabId, null, MatchSource.Icon);
+        }
+        bool review = item == null || badgeReview != null || (clicked && match.Top1 != null);
+        log.Record(new(key, item, quantity, name, match, clicked, confusion,
+            review ? log.Review(tag, slot) : null) { DetailTimedOut = timedOut, BadgeReview = badgeReview, Rating = rating });
+    }
+
+    private async Task<(NameMatch Name, bool Confirmed, bool TimedOut)> ReadDetailAsync(Mat frame, Mat slot,
+        Point2d point, SlotKey key, BackpackDiagnostics log, CancellationToken token)
+    {
+        using var before = session.Capture(token);
+        var region = BackpackLayout.Slot(point);
+        if (Difference(frame, before, BackpackLayout.Title) > 2 || Difference(frame, before, region) > 10)
+            throw new InvalidDataException("Backpack changed before selection.");
+        log.Fallback(key);
+        await session.ClickAsync(point, token).ConfigureAwait(false);
+        await session.WaitAsync(135, token).ConfigureAwait(false);
+        for (int attempt = 0; attempt < 5; attempt++)
+        {
+            using var a = session.Capture(token);
+            await session.WaitAsync(50, token).ConfigureAwait(false);
+            using var b = session.Capture(token);
+            if (Difference(frame, b, BackpackLayout.Title) > 2)
+                throw new InvalidDataException("Backpack category changed during selection.");
+            if (Difference(a, b, BackpackLayout.Detail) > 1 || Difference(a, b, BackpackLayout.Grid) > 1.5)
+                continue;
+            bool changedName = Difference(before, b, BackpackLayout.Detail) >= 1;
+            bool changedPreview = Difference(before, b, BackpackLayout.Preview) >= 4 &&
+                Difference(a, b, BackpackLayout.Preview) <= 1;
+            bool selected = BackpackLayout.GainedSelection(before, b, point);
+            if (!changedName && !changedPreview && !selected) continue;
+            using var first = BackpackLayout.Detail.Crop(a);
+            using var second = BackpackLayout.Detail.Crop(b);
+            // Windows OCR exposes no confidence. Require agreement across two stable frames.
+            log.NameOcr(key);
+            var name = catalog.Calibrate(key.TabId, await log.ReadAsync("detail", first,
+                () => ocr.RecognizeAsync(first, token), key.TabId, key, slot).ConfigureAwait(false));
+            var check = catalog.Calibrate(key.TabId, await log.ReadAsync("detailCheck", second,
+                () => ocr.RecognizeAsync(second, token), key.TabId, key, slot).ConfigureAwait(false));
+            bool confirmed = name.VerifiedFor(key.TabId) && check.VerifiedFor(key.TabId) &&
+                name.CalibratedName == check.CalibratedName;
+            log.Event("detail", new { key, name, check, confirmed, changedName, changedPreview, selected,
+                review = confirmed ? null : log.Review("detail", second) });
+            return (name, confirmed, false);
+        }
+        log.Timeout(key);
+        return (new(null, null, null, null, MatchSource.Unknown), false, true);
+    }
+}

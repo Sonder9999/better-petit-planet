@@ -1,0 +1,43 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using BetterPetitPlanet.GameTask.Common;
+
+namespace BetterPetitPlanet.GameTask.Backpack;
+
+public sealed record BackpackScanOptions
+{
+    public string OpenKey { get; init; } = "E";
+    public BackpackTab[] Tabs { get; init; } = Enum.GetValues<BackpackTab>();
+    public int WheelTicks { get; init; } = 1;
+    public int PageLimit { get; init; } = 100;
+    public IReadOnlyDictionary<string, BackpackTab> Titles { get; init; } = new Dictionary<string, BackpackTab>
+    {
+        ["消耗品"] = BackpackTab.Consumables,
+        ["种植及材料"] = BackpackTab.Planting,
+        ["种植与材料"] = BackpackTab.Planting,
+        ["生物"] = BackpackTab.Creatures,
+        ["服装"] = BackpackTab.Clothes,
+        ["服饰"] = BackpackTab.Clothes,
+        ["家具"] = BackpackTab.Furniture,
+        ["其他"] = BackpackTab.Other,
+        ["其它"] = BackpackTab.Other,
+        ["杂物"] = BackpackTab.Other
+    };
+
+    public BackpackTab? ResolveTitle(string? text)
+    {
+        string value = CollectibleOcrCorrectionMap.Empty.Normalize(text).Trim('·', '•', '.', '。');
+        return Titles.TryGetValue(value, out var tab) ? tab : null;
+    }
+
+    internal void Validate()
+    {
+        if (OpenKey is not ("E" or "Tab")) throw new ArgumentException("Expected E or Tab.", nameof(OpenKey));
+        if (WheelTicks is < 1 or > 5) throw new ArgumentOutOfRangeException(nameof(WheelTicks));
+        if (PageLimit < 1) throw new ArgumentOutOfRangeException(nameof(PageLimit));
+        if (Tabs.Length == 0 || Tabs.Distinct().Count() != Tabs.Length ||
+            Tabs.Any(t => !Enum.IsDefined(t) || !Titles.Values.Contains(t)))
+            throw new ArgumentException("Expected distinct tabs with known titles.", nameof(Tabs));
+    }
+}

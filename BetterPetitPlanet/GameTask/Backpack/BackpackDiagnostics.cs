@@ -1,0 +1,116 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Text.Json;
+using System.Threading.Tasks;
+using OpenCvSharp;
+
+namespace BetterPetitPlanet.GameTask.Backpack;
+
+public readonly record struct SlotKey(BackpackTab TabId, int LogicalRow, int Col);
+public sealed record BackpackSlot(SlotKey Key, ItemIdentity? Item, Quantity Quantity, NameMatch Name,
+    IconMatch Match, bool Clicked, bool Confusion, string? Review)
+{
+    public bool DetailTimedOut { get; init; }
+    public bool UsedNameOcr => Clicked && !DetailTimedOut;
+    public string? BadgeReview { get; init; }
+    public StarRating Rating { get; init; }
+}
+public sealed record BackpackTotal(ItemIdentity Item, int Count, int Slots, bool LowerBound);
+public sealed record BackpackResult(string DiagnosticsDirectory, int? Coins, IReadOnlyList<BackpackSlot> Slots)
+{
+    public BackpackTotal[] Totals => Slots.Where(s => s.Item != null).GroupBy(s => s.Item!)
+        .Select(g => new BackpackTotal(g.Key, g.Sum(s => s.Quantity.Count ?? 0), g.Count(),
+            g.Any(s => s.Quantity.LowerBound || s.Quantity.Count == null))).ToArray();
+}
+
+internal sealed class BackpackDiagnostics : IDisposable
+{
+    private readonly Stopwatch _timer = Stopwatch.StartNew();
+    private readonly string _root;
+    private readonly StreamWriter _events;
+    private readonly List<BackpackSlot> _slots = [];
+    private int _empty, _attempts, _nameOcr, _timeouts, _badgeOcr, _coinOcr;
+    public int? Coins { get; private set; }
+    public BackpackResult Result => new(_root, Coins, _slots.ToArray());
+
+    public BackpackDiagnostics(string dataDirectory)
+    {
+        _root = Path.Combine(dataDirectory, "backpack_scanner", "diagnostics", $"{DateTime.UtcNow:yyyyMMdd-HHmmss}-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(Path.Combine(_root, "review_queue"));
+        _events = new StreamWriter(Path.Combine(_root, "events.jsonl")) { AutoFlush = true };
+    }
+
+    public void Event(string type, object data) => _events.WriteLine(JsonSerializer.Serialize(
+        new { timestamp = DateTimeOffset.UtcNow, type, data }, BackpackIconLibrary.Json));
+
+    public string Review(string tag, Mat crop)
+    {
+        string path = Path.Combine("review_queue", $"{tag}-{Guid.NewGuid():N}.png");
+        File.WriteAllBytes(Path.Combine(_root, path), crop.ToBytes(".png"));
+        return path;
+    }
+
+    public async Task<T> ReadAsync<T>(string stage, Mat crop, Func<Task<T>> recognize, BackpackTab tab,
+        SlotKey? key = null, Mat? slot = null, int? page = null)
+    {
+        try { return await recognize().ConfigureAwait(false); }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            Event("ocrFailure", new
+            {
+                stage, tab, key, page, exception = ex.GetType().Name, ex.Message,
+                review = Review(stage, crop), slotReview = slot == null ? null : Review("slot", slot)
+            });
+            throw;
+        }
+    }
+
+    public void Page(BackpackTab tab, int page, int first, double[] rows, Quantity gold, Mat coins)
+    {
+        Coins = gold.Count ?? Coins;
+        if (gold.UsedOcr) _coinOcr++;
+        Event("page", new { tab, page, first, rows, coins = gold.Count, gold.UsedOcr,
+            review = gold.Count == null || gold.UsedOcr ? Review("coins", coins) : null });
+    }
+
+    public void Empty(SlotKey key) { _empty++; Event("empty", key); }
+    public void Fallback(SlotKey key) { _attempts++; Event("fallback", key); }
+    public void NameOcr(SlotKey key) { _nameOcr++; Event("nameOcr", key); }
+    public void Timeout(SlotKey key) { _timeouts++; Event("staleDetail", key); }
+    public void BadgeFallback(SlotKey key, Quantity quantity, string review)
+    {
+        _badgeOcr++;
+        Event("badgeFallback", new { key, quantity, review });
+    }
+
+    public void Record(BackpackSlot slot)
+    {
+        _slots.Add(slot);
+        Event("slot", slot);
+    }
+
+    public void Finish(string status)
+    {
+        var totals = Result.Totals;
+        var summary = new
+        {
+            status, Coins, totalSlots = _slots.Count + _empty, occupiedSlots = _slots.Count, emptySlots = _empty,
+            totalItems = _slots.Sum(s => s.Quantity.Count ?? 0), identifiedItems = totals.Sum(t => t.Count),
+            unidentifiedItems = _slots.Where(s => s.Item == null).Sum(s => s.Quantity.Count ?? 0),
+            totalItemsLowerBound = _slots.Any(s => s.Quantity.LowerBound || s.Quantity.Count == null),
+            unknownNames = _slots.Count(s => s.Item == null), unknownQuantities = _slots.Count(s => s.Quantity.Count == null),
+            fastPathRate = (double)_slots.Count(s => !s.Clicked) / Math.Max(1, _slots.Count),
+            fallbackAttempts = _attempts, ocrFallbacks = _nameOcr, detailTimeouts = _timeouts,
+            badgeOcrFallbacks = _badgeOcr, coinOcrFallbacks = _coinOcr,
+            catalogHits = _slots.Count(s => s.UsedNameOcr && s.Item != null
+                && s.Name.CatalogCategory == s.Key.TabId), unknown = _slots.Count(s => s.Item == null || s.Quantity.Count == null),
+            elapsedMs = _timer.ElapsedMilliseconds, totals
+        };
+        File.WriteAllBytes(Path.Combine(_root, "summary.json"), JsonSerializer.SerializeToUtf8Bytes(summary, BackpackIconLibrary.Json));
+    }
+
+    public void Dispose() => _events.Dispose();
+}
