@@ -13,6 +13,11 @@ namespace BetterPetitPlanet.GameTask.Backpack;
 public sealed class BackpackScanner(IBackpackSession session, IBackpackCatalogProvider catalog,
     ICollectibleTextRecognizer ocr, string? dataDirectory = null)
 {
+    private readonly record struct CapturedPage(BackpackTab Tab, int Page, int FirstRow, double[] Rows, Mat Frame);
+    private readonly record struct DetailGuard(bool HasOpenDetail, IconPreprocessor? LastClickedIcon);
+    private sealed record PendingSlot(SlotKey Key, Point2d Point, Mat Slot, Quantity Quantity,
+        StarRating Rating, bool MissingRating, IconPreprocessor Icon, IconMatch InitialMatch, string Tag, string? BadgeReview);
+
     private static int _active;
     private readonly string _data = dataDirectory ?? Path.Combine(AppContext.BaseDirectory, "data");
 
@@ -32,25 +37,19 @@ public sealed class BackpackScanner(IBackpackSession session, IBackpackCatalogPr
             {
                 token.ThrowIfCancellationRequested();
                 if (!ocr.IsAvailable) throw new InvalidOperationException("Backpack OCR unavailable.");
-                var icons = new BackpackIconLibrary(_data);
+                var seeds = options.UseGameAssetSeeds && catalog is BackpackCatalog bc ? bc.IconSeeds : null;
+                var icons = new BackpackIconLibrary(_data, seeds);
                 if (catalog is BackpackCatalog cache)
-                    log.Event("catalog", new { cache.FilesScanned, cache.FilesUsed, cache.Counts, cache.Errors });
+                    log.Event("catalog", new { cache.FilesScanned, cache.FilesUsed, cache.GameTableItemsLoaded,
+                        cache.Counts, cache.Errors, seededIcons = icons.SeededCount, mode = options.ScanMode });
                 await session.OpenAsync(options.OpenKey, token).ConfigureAwait(false);
                 await session.WaitAsync(450, token).ConfigureAwait(false);
-                BackpackTab? previous = null;
-                foreach (var target in options.Tabs)
-                {
-                    using var current = session.Capture(token);
-                    var locked = await LockAsync(current, previous ?? target, options, log, token,
-                        initial: previous == null).ConfigureAwait(false);
-                    if (locked != target)
-                    {
-                        await session.ClickAsync(BackpackLayout.TabCenter(target), token).ConfigureAwait(false);
-                        await session.WaitAsync(260, token).ConfigureAwait(false);
-                    }
-                    await ScanTabAsync(target, options, icons, log, token).ConfigureAwait(false);
-                    previous = target;
-                }
+
+                if (options.ScanMode == BackpackScanMode.CaptureFirstOffline)
+                    await ScanCaptureFirstOfflineAsync(options, icons, log, token).ConfigureAwait(false);
+                else
+                    await ScanCaptureAndClickAsync(options, icons, log, token).ConfigureAwait(false);
+
                 status = "completed";
                 return log.Result;
             }
@@ -67,6 +66,60 @@ public sealed class BackpackScanner(IBackpackSession session, IBackpackCatalogPr
             finally { log.Finish(status); }
         }
         finally { Volatile.Write(ref _active, 0); }
+    }
+
+    private async Task ScanCaptureAndClickAsync(BackpackScanOptions options, BackpackIconLibrary icons,
+        BackpackDiagnostics log, CancellationToken token)
+    {
+        BackpackTab? previous = null;
+        foreach (var target in options.Tabs)
+        {
+            await SwitchToTabAsync(target, previous, options, log, token).ConfigureAwait(false);
+            await ScanTabOnlineAsync(target, options, icons, log, token).ConfigureAwait(false);
+            previous = target;
+        }
+    }
+
+    private async Task ScanCaptureFirstOfflineAsync(BackpackScanOptions options, BackpackIconLibrary icons,
+        BackpackDiagnostics log, CancellationToken token)
+    {
+        var captured = new List<CapturedPage>();
+        try
+        {
+            // Phase 1: Pure scroll-and-capture across all tabs with zero slot clicks.
+            BackpackTab? previous = null;
+            foreach (var target in options.Tabs)
+            {
+                await SwitchToTabAsync(target, previous, options, log, token).ConfigureAwait(false);
+                await CaptureTabPagesAsync(target, options, log, captured, token).ConfigureAwait(false);
+                previous = target;
+            }
+
+            // Phase 2: Offline batch icon matching and badge recognition (no game input).
+            var visited = new HashSet<SlotKey>();
+            foreach (var page in captured)
+            {
+                token.ThrowIfCancellationRequested();
+                await ProcessPageOfflineAsync(page, visited, icons, log, token).ConfigureAwait(false);
+            }
+        }
+        finally
+        {
+            foreach (var page in captured) page.Frame.Dispose();
+        }
+    }
+
+    private async Task SwitchToTabAsync(BackpackTab target, BackpackTab? previous, BackpackScanOptions options,
+        BackpackDiagnostics log, CancellationToken token)
+    {
+        using var current = session.Capture(token);
+        var locked = await LockAsync(current, previous ?? target, options, log, token,
+            initial: previous == null).ConfigureAwait(false);
+        if (locked != target)
+        {
+            await session.ClickAsync(BackpackLayout.TabCenter(target), token).ConfigureAwait(false);
+            await session.WaitAsync(260, token).ConfigureAwait(false);
+        }
     }
 
     private async Task<BackpackTab> LockAsync(Mat frame, BackpackTab tab, BackpackScanOptions options,
@@ -175,10 +228,9 @@ public sealed class BackpackScanner(IBackpackSession session, IBackpackCatalogPr
         finally { foreach (var sample in samples) sample.Dispose(); }
     }
 
-    private async Task ScanTabAsync(BackpackTab tab, BackpackScanOptions options, BackpackIconLibrary icons,
+    private async Task<double[]> RewindTabToTopAsync(Mat frame, BackpackTab tab, BackpackScanOptions options,
         BackpackDiagnostics log, CancellationToken token)
     {
-        using var frame = await StablePageAsync(tab, options, log, token).ConfigureAwait(false);
         double[] rows = BackpackLayout.DetectRows(frame);
         // A previously visited tab can retain its scroll offset.
         for (int attempt = 0; ; attempt++)
@@ -186,17 +238,115 @@ public sealed class BackpackScanner(IBackpackSession session, IBackpackCatalogPr
             if (attempt >= options.PageLimit) throw new TimeoutException("Could not reach top of backpack.");
             var top = await ScrollAsync(frame, rows, -1, tab, options, log, token).ConfigureAwait(false);
             rows = top.Rows;
-            if (top.Alignment.AtBottom) break;
+            if (top.Alignment.AtBottom) return rows;
         }
+    }
 
-        var visited = new HashSet<SlotKey>();
+    private async Task CaptureTabPagesAsync(BackpackTab tab, BackpackScanOptions options, BackpackDiagnostics log,
+        List<CapturedPage> output, CancellationToken token)
+    {
+        using var frame = await StablePageAsync(tab, options, log, token).ConfigureAwait(false);
+        double[] rows = await RewindTabToTopAsync(frame, tab, options, log, token).ConfigureAwait(false);
         int first = 0;
         for (int page = 0; page < options.PageLimit; page++)
         {
-            using var coins = BackpackLayout.Coins.Crop(frame);
-            var gold = await log.ReadAsync("coins", coins, () => BackpackNumbers.ReadAsync(coins, true, token),
-                tab, page: page).ConfigureAwait(false);
-            log.Page(tab, page, first, rows, gold, coins);
+            output.Add(new CapturedPage(tab, page, first, rows, frame.Clone()));
+            var (next, alignment) = await ScrollAsync(frame, rows, page, tab, options, log, token).ConfigureAwait(false);
+            int nextFirst = first + alignment.RowsAdvanced;
+            if (alignment.AtBottom)
+            {
+                // Preserve newly revealed bottom row if visible complete row count grew on the settled final frame.
+                if (nextFirst + next.Length > first + rows.Length)
+                    output.Add(new CapturedPage(tab, page + 1, nextFirst, next, frame.Clone()));
+                return;
+            }
+            first = nextFirst;
+            rows = next;
+        }
+        throw new TimeoutException($"Page limit reached for {tab}.");
+    }
+
+    private async Task ProcessPageOfflineAsync(CapturedPage page, HashSet<SlotKey> visited,
+        BackpackIconLibrary icons, BackpackDiagnostics log, CancellationToken token)
+    {
+        using var coins = BackpackLayout.Coins.Crop(page.Frame);
+        var gold = await log.ReadAsync("coins", coins, () => BackpackNumbers.ReadAsync(coins, true, token),
+            page.Tab, page: page.Page).ConfigureAwait(false);
+        log.Page(page.Tab, page.Page, page.FirstRow, page.Rows, gold, coins);
+        for (int row = 0; row < page.Rows.Length; row++)
+        for (int col = 0; col < 4; col++)
+        {
+            token.ThrowIfCancellationRequested();
+            var key = new SlotKey(page.Tab, page.FirstRow + row, col);
+            if (!visited.Add(key)) continue;
+            var point = BackpackLayout.Center(page.Rows[row], col);
+            using var slot = BackpackLayout.Slot(point).Crop(page.Frame);
+            if (BackpackLayout.IsEmpty(slot)) { log.Empty(key); continue; }
+            using var badge = BackpackLayout.Badge(point).Crop(page.Frame);
+            var quantity = await log.ReadAsync("badge", badge, () => BackpackNumbers.ReadAsync(badge, false, token),
+                key.TabId, key, slot).ConfigureAwait(false);
+            var rating = key.TabId == BackpackTab.Creatures ? CreatureRating.Read(slot) : StarRating.None;
+            bool missingRating = key.TabId == BackpackTab.Creatures && rating == StarRating.None;
+            var icon = new IconPreprocessor(slot);
+            var match = icons.Match(key.TabId, rating, icon);
+            string tag = $"{key.TabId}-{key.LogicalRow}-{key.Col}";
+            string? badgeReview = quantity.UsedOcr || quantity.Count == null ? log.Review($"badge-{tag}", badge) : null;
+            if (quantity.UsedOcr) log.BadgeFallback(key, quantity, badgeReview!);
+            bool accepted = match.Accepted && !missingRating;
+            ItemIdentity? item = accepted ? match.Top1!.Item : null;
+            NameMatch name = accepted
+                ? new(null, item!.Name, key.TabId, null, MatchSource.Icon)
+                : new(null, null, null, null, MatchSource.Unknown);
+            bool review = item == null || badgeReview != null;
+            log.Record(new(key, item, quantity, name, match, false, match.Hardened,
+                review ? log.Review(tag, slot) : null) { BadgeReview = badgeReview, Rating = rating });
+        }
+    }
+
+    private async Task ScanTabOnlineAsync(BackpackTab tab, BackpackScanOptions options, BackpackIconLibrary icons,
+        BackpackDiagnostics log, CancellationToken token)
+    {
+        using var frame = await StablePageAsync(tab, options, log, token).ConfigureAwait(false);
+        double[] rows = await RewindTabToTopAsync(frame, tab, options, log, token).ConfigureAwait(false);
+        var visited = new HashSet<SlotKey>();
+        var guard = new DetailGuard(false, null);
+        int first = 0;
+        for (int page = 0; page < options.PageLimit; page++)
+        {
+            guard = await ProcessPageOnlineAsync(frame, tab, page, first, rows, visited, guard, icons, log, token)
+                .ConfigureAwait(false);
+            using var before = session.Capture(token);
+            await LockAsync(before, tab, options, log, token).ConfigureAwait(false);
+            before.CopyTo(frame);
+            var (next, alignment) = await ScrollAsync(frame, rows, page, tab, options, log, token).ConfigureAwait(false);
+            int nextFirst = first + alignment.RowsAdvanced;
+            if (alignment.AtBottom)
+            {
+                // Fix QA P1: process any newly visible unvisited rows on the settled bottom frame before returning.
+                if (nextFirst + next.Length > first + rows.Length)
+                    await ProcessPageOnlineAsync(frame, tab, page + 1, nextFirst, next, visited, guard, icons, log, token)
+                        .ConfigureAwait(false);
+                return;
+            }
+            first = nextFirst;
+            rows = next;
+        }
+        throw new TimeoutException($"Page limit reached for {tab}.");
+    }
+
+    private async Task<DetailGuard> ProcessPageOnlineAsync(Mat frame, BackpackTab tab, int page, int first,
+        double[] rows, HashSet<SlotKey> visited, DetailGuard guard, BackpackIconLibrary icons,
+        BackpackDiagnostics log, CancellationToken token)
+    {
+        using var coins = BackpackLayout.Coins.Crop(frame);
+        var gold = await log.ReadAsync("coins", coins, () => BackpackNumbers.ReadAsync(coins, true, token),
+            tab, page: page).ConfigureAwait(false);
+        log.Page(tab, page, first, rows, gold, coins);
+
+        // Step 1: Batch-match all slots on the page in memory first (zero clicks).
+        var uncertain = new List<PendingSlot>();
+        try
+        {
             for (int row = 0; row < rows.Length; row++)
             for (int col = 0; col < 4; col++)
             {
@@ -204,67 +354,80 @@ public sealed class BackpackScanner(IBackpackSession session, IBackpackCatalogPr
                 var key = new SlotKey(tab, first + row, col);
                 if (!visited.Add(key)) continue;
                 var point = BackpackLayout.Center(rows[row], col);
-                using var slot = BackpackLayout.Slot(point).Crop(frame);
+                var slot = BackpackLayout.Slot(point).Crop(frame);
                 if (BackpackLayout.IsEmpty(slot))
                 {
+                    slot.Dispose();
                     log.Empty(key);
                     continue;
                 }
-                await ReadSlotAsync(frame, slot, point, key, icons, log, token).ConfigureAwait(false);
+                using var badge = BackpackLayout.Badge(point).Crop(frame);
+                var quantity = await log.ReadAsync("badge", badge, () => BackpackNumbers.ReadAsync(badge, false, token),
+                    key.TabId, key, slot).ConfigureAwait(false);
+                var rating = key.TabId == BackpackTab.Creatures ? CreatureRating.Read(slot) : StarRating.None;
+                bool missingRating = key.TabId == BackpackTab.Creatures && rating == StarRating.None;
+                var icon = new IconPreprocessor(slot);
+                var match = icons.Match(key.TabId, rating, icon);
+                string tag = $"{key.TabId}-{key.LogicalRow}-{key.Col}";
+                string? badgeReview = quantity.UsedOcr || quantity.Count == null ? log.Review($"badge-{tag}", badge) : null;
+                if (quantity.UsedOcr) log.BadgeFallback(key, quantity, badgeReview!);
+                if (match.Accepted && !missingRating)
+                {
+                    var item = match.Top1!.Item;
+                    log.Record(new(key, item, quantity, new(null, item.Name, key.TabId, null, MatchSource.Icon),
+                        match, false, match.Hardened, badgeReview != null ? log.Review(tag, slot) : null)
+                    { BadgeReview = badgeReview, Rating = rating });
+                    slot.Dispose();
+                }
+                else
+                {
+                    uncertain.Add(new(key, point, slot, quantity, rating, missingRating, icon, match, tag, badgeReview));
+                }
             }
 
-            using var before = session.Capture(token);
-            await LockAsync(before, tab, options, log, token).ConfigureAwait(false);
-            before.CopyTo(frame);
-            var (next, alignment) = await ScrollAsync(frame, rows, page, tab, options, log, token).ConfigureAwait(false);
-            if (alignment.AtBottom) return;
-            first += alignment.RowsAdvanced;
-            rows = next;
-        }
-        throw new TimeoutException($"Page limit reached for {tab}.");
-    }
-
-    private async Task ReadSlotAsync(Mat frame, Mat slot, Point2d point, SlotKey key,
-        BackpackIconLibrary icons, BackpackDiagnostics log, CancellationToken token)
-    {
-        using var badge = BackpackLayout.Badge(point).Crop(frame);
-        var quantity = await log.ReadAsync("badge", badge, () => BackpackNumbers.ReadAsync(badge, false, token),
-            key.TabId, key, slot).ConfigureAwait(false);
-        var rating = key.TabId == BackpackTab.Creatures ? CreatureRating.Read(slot) : StarRating.None;
-        bool missingRating = key.TabId == BackpackTab.Creatures && rating == StarRating.None;
-        var icon = new IconPreprocessor(slot);
-        var match = icons.Match(key.TabId, rating, icon);
-        bool clicked = !match.Accepted || missingRating;
-        bool confusion = match.Hardened;
-        ItemIdentity? item = null;
-        NameMatch name;
-        string tag = $"{key.TabId}-{key.LogicalRow}-{key.Col}";
-        string? badgeReview = quantity.UsedOcr || quantity.Count == null ? log.Review($"badge-{tag}", badge) : null;
-        if (quantity.UsedOcr) log.BadgeFallback(key, quantity, badgeReview!);
-        bool timedOut = false;
-        if (clicked)
-        {
-            var detail = await ReadDetailAsync(frame, slot, point, key, log, token).ConfigureAwait(false);
-            name = detail.Name;
-            timedOut = detail.TimedOut;
-            if (!missingRating && detail.Confirmed && name.CalibratedName is { } label)
+            // Step 2: Click only uncertain slots, re-checking the icon library in case an earlier slot on this page learned it.
+            foreach (var pending in uncertain)
             {
-                item = new(key.TabId, label, rating);
-                confusion |= icons.Learn(item, icon);
+                token.ThrowIfCancellationRequested();
+                var match = icons.Match(pending.Key.TabId, pending.Rating, pending.Icon);
+                if (match.Accepted && !pending.MissingRating)
+                {
+                    var item = match.Top1!.Item;
+                    log.Record(new(pending.Key, item, pending.Quantity,
+                        new(null, item.Name, pending.Key.TabId, null, MatchSource.Icon),
+                        match, false, match.Hardened, pending.BadgeReview != null ? log.Review(pending.Tag, pending.Slot) : null)
+                    { BadgeReview = pending.BadgeReview, Rating = pending.Rating });
+                    continue;
+                }
+                var detail = await ReadDetailAsync(frame, pending.Slot, pending.Point, pending.Key, pending.Icon,
+                    guard, log, token).ConfigureAwait(false);
+                ItemIdentity? learned = null;
+                bool confusion = match.Hardened;
+                if (!pending.MissingRating && detail.Confirmed && detail.Name.CalibratedName is { } label)
+                {
+                    learned = new(pending.Key.TabId, label, pending.Rating);
+                    confusion |= icons.Learn(learned, pending.Icon);
+                    guard = new(true, pending.Icon);
+                }
+                else if (detail.Confirmed)
+                {
+                    guard = new(true, pending.Icon);
+                }
+                bool review = learned == null || pending.BadgeReview != null || match.Top1 != null;
+                log.Record(new(pending.Key, learned, pending.Quantity, detail.Name, match, true, confusion,
+                    review ? log.Review(pending.Tag, pending.Slot) : null)
+                { DetailTimedOut = detail.TimedOut, BadgeReview = pending.BadgeReview, Rating = pending.Rating });
             }
         }
-        else
+        finally
         {
-            item = match.Top1!.Item;
-            name = new(null, item.Name, key.TabId, null, MatchSource.Icon);
+            foreach (var pending in uncertain) pending.Slot.Dispose();
         }
-        bool review = item == null || badgeReview != null || (clicked && match.Top1 != null);
-        log.Record(new(key, item, quantity, name, match, clicked, confusion,
-            review ? log.Review(tag, slot) : null) { DetailTimedOut = timedOut, BadgeReview = badgeReview, Rating = rating });
+        return guard;
     }
 
     private async Task<(NameMatch Name, bool Confirmed, bool TimedOut)> ReadDetailAsync(Mat frame, Mat slot,
-        Point2d point, SlotKey key, BackpackDiagnostics log, CancellationToken token)
+        Point2d point, SlotKey key, IconPreprocessor icon, DetailGuard guard, BackpackDiagnostics log, CancellationToken token)
     {
         using var before = session.Capture(token);
         var region = BackpackLayout.Slot(point);
@@ -286,7 +449,11 @@ public sealed class BackpackScanner(IBackpackSession session, IBackpackCatalogPr
             bool changedPreview = Difference(before, b, BackpackLayout.Preview) >= 4 &&
                 Difference(a, b, BackpackLayout.Preview) <= 1;
             bool selected = BackpackLayout.GainedSelection(before, b, point);
-            if (!changedName && !changedPreview && !selected) continue;
+            // Fix QA P1: once a detail card is already open on this tab, gold border alone cannot prove detail refresh
+            // unless the newly clicked slot visually matches the previously displayed item (same-item multi-slot case).
+            bool sameItemSelection = selected && guard.LastClickedIcon != null && icon.Score(guard.LastClickedIcon) >= .88;
+            bool detailReady = changedName || changedPreview || (!guard.HasOpenDetail && selected) || sameItemSelection;
+            if (!detailReady) continue;
             using var first = BackpackLayout.Detail.Crop(a);
             using var second = BackpackLayout.Detail.Crop(b);
             // Windows OCR exposes no confidence. Require agreement across two stable frames.
@@ -298,7 +465,7 @@ public sealed class BackpackScanner(IBackpackSession session, IBackpackCatalogPr
             bool confirmed = name.VerifiedFor(key.TabId) && check.VerifiedFor(key.TabId) &&
                 name.CalibratedName == check.CalibratedName;
             log.Event("detail", new { key, name, check, confirmed, changedName, changedPreview, selected,
-                review = confirmed ? null : log.Review("detail", second) });
+                sameItemSelection, review = confirmed ? null : log.Review("detail", second) });
             return (name, confirmed, false);
         }
         log.Timeout(key);

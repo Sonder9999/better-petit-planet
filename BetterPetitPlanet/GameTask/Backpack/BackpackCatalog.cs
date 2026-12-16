@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using BetterPetitPlanet.Core.DataSources.Contracts;
 using BetterPetitPlanet.Core.DataSources.Gameta;
 using BetterPetitPlanet.GameTask.Common;
@@ -30,6 +31,14 @@ public sealed class BackpackCatalog : IBackpackCatalogProvider
 {
     private sealed record Collection(string Kind, List<Entry> Items);
     private sealed record Entry(string Name);
+    private sealed record GameItemRow(
+        int Id,
+        [property: JsonPropertyName("zh_Hans")] string? ZhHans,
+        [property: JsonPropertyName("bag_type")] int BagType,
+        string? Category,
+        [property: JsonPropertyName("icon_s")] string? IconS,
+        [property: JsonPropertyName("icon_b")] string? IconB);
+
     // Verified in the backpack detail card, absent from Gameta's recipe names.
     private static readonly (BackpackTab Tab, string Name)[] Supplements =
     [
@@ -39,22 +48,27 @@ public sealed class BackpackCatalog : IBackpackCatalogProvider
     private readonly Dictionary<BackpackTab, HashSet<string>> _names = Enum.GetValues<BackpackTab>()
         .ToDictionary(t => t, _ => new HashSet<string>(StringComparer.Ordinal));
     private readonly Dictionary<(BackpackTab Tab, string Alias), string?> _aliases = new();
+    private readonly Dictionary<string, ItemIdentity> _iconSeeds = new(StringComparer.OrdinalIgnoreCase);
     private readonly CollectibleOcrCorrectionMap _corrections;
     private readonly List<string> _errors = [];
     public int FilesScanned { get; private set; }
     public int FilesUsed { get; private set; }
+    public int GameTableItemsLoaded { get; private set; }
     public IReadOnlyList<string> Errors => _errors;
     public IReadOnlyDictionary<BackpackTab, int> Counts => _names.ToDictionary(p => p.Key, p => p.Value.Count);
+    public IReadOnlyDictionary<string, ItemIdentity> IconSeeds => _iconSeeds;
     public int UniqueNames => _names.Values.SelectMany(set => set).Distinct().Count();
 
     public BackpackCatalog(string? richDirectory = null, CollectibleOcrCorrectionMap? corrections = null,
-        string? legacyDirectory = null)
+        string? legacyDirectory = null, string? itemTablePath = null)
     {
         _corrections = corrections ?? CollectibleOcrNormalizer.GetCurrentMap();
-        string cache = Path.Combine(AppContext.BaseDirectory, "data", "cache");
+        string dataRoot = Path.Combine(AppContext.BaseDirectory, "data");
+        string cache = Path.Combine(dataRoot, "cache");
         Load(richDirectory ?? Path.Combine(cache, "gameta-rich"), false);
         if (richDirectory == null || legacyDirectory != null)
             Load(legacyDirectory ?? Path.Combine(cache, "gameta"), true);
+        LoadItemTable(itemTablePath ?? ResolveDefaultItemTablePath(dataRoot));
         foreach (var (tab, name) in Supplements) _names[tab].Add(name);
         foreach (var (tab, names) in _names)
         foreach (string name in names)
@@ -63,6 +77,92 @@ public sealed class BackpackCatalog : IBackpackCatalogProvider
             if (alias.Length > 0 && name != alias && !_aliases.TryAdd((tab, alias), name))
                 _aliases[(tab, alias)] = null;
         }
+    }
+
+    private static string? ResolveDefaultItemTablePath(string dataRoot)
+    {
+        string direct = Path.Combine(dataRoot, "backpack_assets", "items_full.json");
+        if (File.Exists(direct)) return direct;
+        string cwd = Path.Combine(Directory.GetCurrentDirectory(), "data", "backpack_assets", "items_full.json");
+        return File.Exists(cwd) ? cwd : null;
+    }
+
+    private void LoadItemTable(string? path)
+    {
+        if (string.IsNullOrWhiteSpace(path) || !File.Exists(path)) return;
+        FilesScanned++;
+        try
+        {
+            var rows = JsonSerializer.Deserialize<List<GameItemRow>>(File.ReadAllBytes(path), Json);
+            if (rows == null) return;
+            foreach (var row in rows)
+            {
+                if (string.IsNullOrWhiteSpace(row.ZhHans)) continue;
+                string name = row.ZhHans.Trim();
+                if (name.Contains("测试", StringComparison.Ordinal) || name.Contains("占位", StringComparison.Ordinal))
+                    continue;
+                if (MapGameItemTab(row.BagType, row.Category) is not { } tab) continue;
+                _names[tab].Add(name);
+                GameTableItemsLoaded++;
+                var identity = new ItemIdentity(tab, name, StarRating.None);
+                RegisterIconSeed(row.IconS, identity);
+                RegisterIconSeed(row.IconB, identity);
+            }
+            FilesUsed++;
+        }
+        catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException)
+        {
+            _errors.Add($"items_full: {ex.Message}");
+        }
+    }
+
+    private void RegisterIconSeed(string? iconPath, ItemIdentity identity)
+    {
+        if (string.IsNullOrWhiteSpace(iconPath)) return;
+        string stem = Path.GetFileNameWithoutExtension(iconPath).Trim();
+        if (stem.Length > 0) _iconSeeds.TryAdd(stem, identity);
+    }
+
+    private static BackpackTab? MapGameItemTab(int bagType, string? category)
+    {
+        string cat = category ?? string.Empty;
+        if (bagType is 204 or 300 or 37 or 81 or 852 or 853
+            || cat.Contains("食物") || cat.Contains("菜谱") || cat.Contains("特饮")
+            || cat.Contains("烟花") || cat.Contains("礼包") || cat.Contains("肥")
+            || cat.Contains("漂流星") || cat.Contains("宝箱") || cat.Contains("扩容券"))
+            return BackpackTab.Consumables;
+        if (bagType is 7 or 50 or 26 or 66
+            || cat.Contains("河鱼") || cat.Contains("海鱼") || cat.Contains("螃蟹")
+            || cat.Contains("蝴蝶") || cat.Contains("甲虫") || cat.Contains("飞蛾")
+            || cat.Contains("龙虾") || cat.Contains("虾") || cat.Contains("贝壳")
+            || cat.Contains("蜻蜓") || cat.Contains("蜜蜂") || cat.Contains("海星")
+            || cat.Contains("蜗牛") || cat.Contains("海胆") || cat.Contains("赶海生物")
+            || cat.Contains("沙滩生物") || cat.Contains("蚂蚁") || cat.Contains("螳螂")
+            || cat.Contains("蜥蜴") || cat.Contains("沙蚕") || cat.Contains("珊瑚"))
+            return BackpackTab.Creatures;
+        if (bagType is 27 or 74 or 75 or 77 or 73 or 76 or 8 or 69 or 3 or 1 or 2 or 32 or 15 or 22 or 72
+            || cat.Contains("花株") || cat.Contains("种子") || cat.Contains("果苗")
+            || cat.Contains("果实") || cat.Contains("生长苗") || cat.Contains("枯萎苗")
+            || cat.Contains("材料") || cat.Contains("Diy素材") || cat.Contains("矿产")
+            || cat.Contains("木材") || cat.Contains("蘑菇") || cat.Contains("食材"))
+            return BackpackTab.Planting;
+        if (bagType is 20 or 501
+            || cat.Contains("服装") || cat.Contains("鞋") || cat.Contains("帽")
+            || cat.Contains("头饰") || cat.Contains("外套") || cat.Contains("裙")
+            || cat.Contains("裤") || cat.Contains("袜") || cat.Contains("手套")
+            || cat.Contains("衬衫") || cat.Contains("卫衣") || cat.Contains("毛衣")
+            || cat.Contains("饰品") || cat.Contains("眼镜") || cat.Contains("头盔"))
+            return BackpackTab.Clothes;
+        if (bagType is 9 or 500 or 800 or 29 or 35 or 19 or 31
+            || cat.Contains("家具") || cat.Contains("盆栽") || cat.Contains("椅")
+            || cat.Contains("桌") || cat.Contains("柜") || cat.Contains("灯")
+            || cat.Contains("床") || cat.Contains("地板") || cat.Contains("墙面")
+            || cat.Contains("地毯") || cat.Contains("装饰") || cat.Contains("建筑")
+            || cat.Contains("创想卡") || cat.Contains("图纸"))
+            return BackpackTab.Furniture;
+        if (bagType is 10 or 80 or 101 or 18 or 82 or 83 or 84 or 320 or 41)
+            return BackpackTab.Other;
+        return null;
     }
 
     private void Load(string directory, bool legacy)

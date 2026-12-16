@@ -5,12 +5,28 @@ using BetterPetitPlanet.GameTask.Common;
 
 namespace BetterPetitPlanet.GameTask.Backpack;
 
+public enum BackpackScanMode
+{
+    /// <summary>
+    /// Capture each page, batch-match all slots by icon first, and click only uncertain/unknown slots.
+    /// </summary>
+    CaptureAndClickUncertain,
+
+    /// <summary>
+    /// Scroll and capture all tabs first with zero slot clicks to release user input immediately,
+    /// then run icon matching and badge recognition offline (uncertain slots go to review_queue).
+    /// </summary>
+    CaptureFirstOffline
+}
+
 public sealed record BackpackScanOptions
 {
     public string OpenKey { get; init; } = "E";
     public BackpackTab[] Tabs { get; init; } = Enum.GetValues<BackpackTab>();
     public int WheelTicks { get; init; } = 1;
     public int PageLimit { get; init; } = 100;
+    public BackpackScanMode ScanMode { get; init; } = BackpackScanMode.CaptureAndClickUncertain;
+    public bool UseGameAssetSeeds { get; init; } = true;
     public IReadOnlyDictionary<string, BackpackTab> Titles { get; init; } = new Dictionary<string, BackpackTab>
     {
         ["消耗品"] = BackpackTab.Consumables,
@@ -36,6 +52,7 @@ public sealed record BackpackScanOptions
         if (OpenKey is not ("E" or "Tab")) throw new ArgumentException("Expected E or Tab.", nameof(OpenKey));
         if (WheelTicks is < 1 or > 5) throw new ArgumentOutOfRangeException(nameof(WheelTicks));
         if (PageLimit < 1) throw new ArgumentOutOfRangeException(nameof(PageLimit));
+        if (!Enum.IsDefined(ScanMode)) throw new ArgumentOutOfRangeException(nameof(ScanMode));
         if (Tabs.Length == 0 || Tabs.Distinct().Count() != Tabs.Length ||
             Tabs.Any(t => !Enum.IsDefined(t) || !Titles.Values.Contains(t)))
             throw new ArgumentException("Expected distinct tabs with known titles.", nameof(Tabs));

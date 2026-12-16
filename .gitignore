@@ -21,6 +21,9 @@ release-dist/
 # Data & Storage Isolation (AGENT requirement: no music scores in git)
 data/songs/
 data/music-skins/
+data/backpack_assets/
+data/backpack_icons/
+data/backpack_scanner/
 data/logs/
 data/snapshots/
 data/cache/
