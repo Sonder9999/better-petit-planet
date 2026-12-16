@@ -10,7 +10,7 @@ using OpenCvSharp;
 
 namespace BetterPetitPlanet.GameTask.Backpack;
 
-public sealed class BackpackScanner(IBackpackSession session, IBackpackCatalogProvider catalog,
+public sealed partial class BackpackScanner(IBackpackSession session, IBackpackCatalogProvider catalog,
     ICollectibleTextRecognizer ocr, string? dataDirectory = null)
 {
     private readonly record struct CapturedPage(BackpackTab Tab, int Page, int FirstRow, double[] Rows, Mat Frame);
@@ -24,7 +24,11 @@ public sealed class BackpackScanner(IBackpackSession session, IBackpackCatalogPr
     public BackpackScanner(GameProcessDetector detector)
         : this(new BackpackSession(detector), new BackpackCatalog(), new WindowsOcrTextRecognizer()) { }
 
-    public async Task<BackpackResult> ScanAsync(BackpackScanOptions? options = null, CancellationToken token = default)
+    public Task<BackpackResult> ScanAsync(BackpackScanOptions? options = null, CancellationToken token = default)
+        => ScanAsync(options, null, token);
+
+    public async Task<BackpackResult> ScanAsync(BackpackScanOptions? options,
+        IProgress<BackpackScanProgress>? progress, CancellationToken token = default)
     {
         options ??= new();
         options.Validate();
@@ -37,25 +41,30 @@ public sealed class BackpackScanner(IBackpackSession session, IBackpackCatalogPr
             {
                 token.ThrowIfCancellationRequested();
                 if (!ocr.IsAvailable) throw new InvalidOperationException("Backpack OCR unavailable.");
-                var seeds = options.UseGameAssetSeeds && catalog is BackpackCatalog bc ? bc.IconSeeds : null;
-                var icons = new BackpackIconLibrary(_data, seeds);
+                progress?.Report(new("初始化", "正在加载图标识别模板与道具目录..."));
+                var icons = new BackpackIconLibrary(_data, options.UseGameAssetSeeds);
                 if (catalog is BackpackCatalog cache)
                     log.Event("catalog", new { cache.FilesScanned, cache.FilesUsed, cache.GameTableItemsLoaded,
-                        cache.Counts, cache.Errors, seededIcons = icons.SeededCount, mode = options.ScanMode });
+                        cache.Counts, cache.Errors, datasetTemplates = icons.DatasetTemplateCount,
+                        runtimePrototypes = icons.RuntimePrototypeCount, mode = options.ScanMode });
+                progress?.Report(new("打开背包", $"已就绪（{icons.DatasetTemplateCount} 个模板），正在打开背包..."));
                 await session.OpenAsync(options.OpenKey, token).ConfigureAwait(false);
                 await session.WaitAsync(450, token).ConfigureAwait(false);
 
                 if (options.ScanMode == BackpackScanMode.CaptureFirstOffline)
-                    await ScanCaptureFirstOfflineAsync(options, icons, log, token).ConfigureAwait(false);
+                    await ScanCaptureFirstOfflineAsync(options, icons, log, progress, token).ConfigureAwait(false);
                 else
-                    await ScanCaptureAndClickAsync(options, icons, log, token).ConfigureAwait(false);
+                    await ScanCaptureAndClickAsync(options, icons, log, progress, token).ConfigureAwait(false);
 
                 status = "completed";
+                progress?.Report(new("扫描完成", $"已识别 {log.IdentifiedCount} 格，待补充 {log.UnknownCount} 格",
+                    null, 0, log.IdentifiedCount, log.UnknownCount));
                 return log.Result;
             }
             catch (OperationCanceledException)
             {
                 status = "cancelled";
+                progress?.Report(new("已取消", "背包扫描已停止", null, 0, log.IdentifiedCount, log.UnknownCount));
                 throw;
             }
             catch (Exception ex)
@@ -69,19 +78,19 @@ public sealed class BackpackScanner(IBackpackSession session, IBackpackCatalogPr
     }
 
     private async Task ScanCaptureAndClickAsync(BackpackScanOptions options, BackpackIconLibrary icons,
-        BackpackDiagnostics log, CancellationToken token)
+        BackpackDiagnostics log, IProgress<BackpackScanProgress>? progress, CancellationToken token)
     {
         BackpackTab? previous = null;
         foreach (var target in options.Tabs)
         {
             await SwitchToTabAsync(target, previous, options, log, token).ConfigureAwait(false);
-            await ScanTabOnlineAsync(target, options, icons, log, token).ConfigureAwait(false);
+            await ScanTabOnlineAsync(target, options, icons, log, progress, token).ConfigureAwait(false);
             previous = target;
         }
     }
 
     private async Task ScanCaptureFirstOfflineAsync(BackpackScanOptions options, BackpackIconLibrary icons,
-        BackpackDiagnostics log, CancellationToken token)
+        BackpackDiagnostics log, IProgress<BackpackScanProgress>? progress, CancellationToken token)
     {
         var captured = new List<CapturedPage>();
         try
@@ -91,15 +100,19 @@ public sealed class BackpackScanner(IBackpackSession session, IBackpackCatalogPr
             foreach (var target in options.Tabs)
             {
                 await SwitchToTabAsync(target, previous, options, log, token).ConfigureAwait(false);
-                await CaptureTabPagesAsync(target, options, log, captured, token).ConfigureAwait(false);
+                await CaptureTabPagesAsync(target, options, log, captured, progress, token).ConfigureAwait(false);
                 previous = target;
             }
 
             // Phase 2: Offline batch icon matching and badge recognition (no game input).
             var visited = new HashSet<SlotKey>();
-            foreach (var page in captured)
+            for (int i = 0; i < captured.Count; i++)
             {
                 token.ThrowIfCancellationRequested();
+                var page = captured[i];
+                progress?.Report(new("离线识别",
+                    $"截屏已完成（可自由操作游戏），正在离线匹配第 {i + 1}/{captured.Count} 页...",
+                    page.Tab, captured.Count, log.IdentifiedCount, log.UnknownCount));
                 await ProcessPageOfflineAsync(page, visited, icons, log, token).ConfigureAwait(false);
             }
         }
@@ -243,7 +256,7 @@ public sealed class BackpackScanner(IBackpackSession session, IBackpackCatalogPr
     }
 
     private async Task CaptureTabPagesAsync(BackpackTab tab, BackpackScanOptions options, BackpackDiagnostics log,
-        List<CapturedPage> output, CancellationToken token)
+        List<CapturedPage> output, IProgress<BackpackScanProgress>? progress, CancellationToken token)
     {
         using var frame = await StablePageAsync(tab, options, log, token).ConfigureAwait(false);
         double[] rows = await RewindTabToTopAsync(frame, tab, options, log, token).ConfigureAwait(false);
@@ -251,6 +264,7 @@ public sealed class BackpackScanner(IBackpackSession session, IBackpackCatalogPr
         for (int page = 0; page < options.PageLimit; page++)
         {
             output.Add(new CapturedPage(tab, page, first, rows, frame.Clone()));
+            progress?.Report(new("截屏采集中", $"正在截屏 {TabLabel(tab)}（已采 {output.Count} 页）", tab, output.Count));
             var (next, alignment) = await ScrollAsync(frame, rows, page, tab, options, log, token).ConfigureAwait(false);
             int nextFirst = first + alignment.RowsAdvanced;
             if (alignment.AtBottom)
@@ -287,7 +301,7 @@ public sealed class BackpackScanner(IBackpackSession session, IBackpackCatalogPr
                 key.TabId, key, slot).ConfigureAwait(false);
             var rating = key.TabId == BackpackTab.Creatures ? CreatureRating.Read(slot) : StarRating.None;
             bool missingRating = key.TabId == BackpackTab.Creatures && rating == StarRating.None;
-            var icon = new IconPreprocessor(slot);
+            var icon = icons.ExtractFeature(slot);
             var match = icons.Match(key.TabId, rating, icon);
             string tag = $"{key.TabId}-{key.LogicalRow}-{key.Col}";
             string? badgeReview = quantity.UsedOcr || quantity.Count == null ? log.Review($"badge-{tag}", badge) : null;
@@ -304,7 +318,7 @@ public sealed class BackpackScanner(IBackpackSession session, IBackpackCatalogPr
     }
 
     private async Task ScanTabOnlineAsync(BackpackTab tab, BackpackScanOptions options, BackpackIconLibrary icons,
-        BackpackDiagnostics log, CancellationToken token)
+        BackpackDiagnostics log, IProgress<BackpackScanProgress>? progress, CancellationToken token)
     {
         using var frame = await StablePageAsync(tab, options, log, token).ConfigureAwait(false);
         double[] rows = await RewindTabToTopAsync(frame, tab, options, log, token).ConfigureAwait(false);
@@ -313,6 +327,8 @@ public sealed class BackpackScanner(IBackpackSession session, IBackpackCatalogPr
         int first = 0;
         for (int page = 0; page < options.PageLimit; page++)
         {
+            progress?.Report(new("混合扫描", $"正在识别 {TabLabel(tab)} 第 {page + 1} 页...",
+                tab, page + 1, log.IdentifiedCount, log.UnknownCount));
             guard = await ProcessPageOnlineAsync(frame, tab, page, first, rows, visited, guard, icons, log, token)
                 .ConfigureAwait(false);
             using var before = session.Capture(token);
@@ -366,7 +382,7 @@ public sealed class BackpackScanner(IBackpackSession session, IBackpackCatalogPr
                     key.TabId, key, slot).ConfigureAwait(false);
                 var rating = key.TabId == BackpackTab.Creatures ? CreatureRating.Read(slot) : StarRating.None;
                 bool missingRating = key.TabId == BackpackTab.Creatures && rating == StarRating.None;
-                var icon = new IconPreprocessor(slot);
+                var icon = icons.ExtractFeature(slot);
                 var match = icons.Match(key.TabId, rating, icon);
                 string tag = $"{key.TabId}-{key.LogicalRow}-{key.Col}";
                 string? badgeReview = quantity.UsedOcr || quantity.Count == null ? log.Review($"badge-{tag}", badge) : null;

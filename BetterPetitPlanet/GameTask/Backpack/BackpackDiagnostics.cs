@@ -10,6 +10,10 @@ using OpenCvSharp;
 namespace BetterPetitPlanet.GameTask.Backpack;
 
 public readonly record struct SlotKey(BackpackTab TabId, int LogicalRow, int Col);
+public sealed record BackpackScanProgress(string Stage, string Detail, BackpackTab? CurrentTab = null,
+    int PagesCaptured = 0, int IdentifiedSlots = 0, int UnknownSlots = 0);
+public sealed record BackpackAssetSummary(int DatasetTemplates, int CatalogItems, int RuntimePrototypes,
+    bool HasDataset, bool HasCatalog);
 public sealed record BackpackSlot(SlotKey Key, ItemIdentity? Item, Quantity Quantity, NameMatch Name,
     IconMatch Match, bool Clicked, bool Confusion, string? Review)
 {
@@ -21,6 +25,10 @@ public sealed record BackpackSlot(SlotKey Key, ItemIdentity? Item, Quantity Quan
 public sealed record BackpackTotal(ItemIdentity Item, int Count, int Slots, bool LowerBound);
 public sealed record BackpackResult(string DiagnosticsDirectory, int? Coins, IReadOnlyList<BackpackSlot> Slots)
 {
+    public int IdentifiedCount => Slots.Count(s => s.Item != null);
+    public int UnknownCount => Slots.Count(s => s.Item == null);
+    public double FastPathRate => Slots.Count == 0 ? 0 : (double)Slots.Count(s => !s.Clicked) / Slots.Count;
+    public BackpackSlot[] PendingSlots => Slots.Where(s => s.Item == null).ToArray();
     public BackpackTotal[] Totals => Slots.Where(s => s.Item != null).GroupBy(s => s.Item!)
         .Select(g => new BackpackTotal(g.Key, g.Sum(s => s.Quantity.Count ?? 0), g.Count(),
             g.Any(s => s.Quantity.LowerBound || s.Quantity.Count == null))).ToArray();
@@ -86,11 +94,29 @@ internal sealed class BackpackDiagnostics : IDisposable
         Event("badgeFallback", new { key, quantity, review });
     }
 
+    public void SeedExisting(BackpackResult previous)
+    {
+        Coins = previous.Coins;
+        _slots.Clear();
+        _slots.AddRange(previous.Slots);
+    }
+
     public void Record(BackpackSlot slot)
     {
         _slots.Add(slot);
         Event("slot", slot);
     }
+
+    public void ReplaceOrRecord(BackpackSlot slot)
+    {
+        int index = _slots.FindIndex(s => s.Key == slot.Key);
+        if (index >= 0) _slots[index] = slot;
+        else _slots.Add(slot);
+        Event("slotResolved", slot);
+    }
+
+    public int IdentifiedCount => _slots.Count(s => s.Item != null);
+    public int UnknownCount => _slots.Count(s => s.Item == null);
 
     public void Finish(string status)
     {

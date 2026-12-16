@@ -238,6 +238,18 @@
                                    Text="日常辅助"
                                    Visibility="{Binding IsSidebarCollapsed, Converter={StaticResource BooleanToVisibilityRevertConverter}}" />
 
+                        <RadioButton x:Name="NavBackpack"
+                                     Style="{StaticResource PetitNavButtonStyle}"
+                                     Tag="BackpackScanner"
+                                     ToolTip="背包扫描"
+                                     Click="NavButton_Click">
+                            <StackPanel Orientation="Horizontal">
+                                <ui:SymbolIcon FontSize="16" Symbol="Box24" />
+                                <TextBlock Margin="10,0,0,0" VerticalAlignment="Center" Text="背包扫描"
+                                           Visibility="{Binding IsSidebarCollapsed, Converter={StaticResource BooleanToVisibilityRevertConverter}}" />
+                            </StackPanel>
+                        </RadioButton>
+
                         <RadioButton x:Name="NavFishing"
                                      Style="{StaticResource PetitNavButtonStyle}"
                                      Tag="AutoFishing"

@@ -309,6 +309,8 @@ public partial class App : Application
             services.AddSingleton<FlowerBreedingPageViewModel>();
             services.AddSingleton<VisionLabPage>();
             services.AddSingleton<VisionLabPageViewModel>();
+            services.AddSingleton<BackpackScannerPage>();
+            services.AddSingleton<BackpackScannerPageViewModel>();
 
             services.AddTransient<BetterPetitPlanet.ViewModel.Windows.MusicOverlaySettingsViewModel>();
         })

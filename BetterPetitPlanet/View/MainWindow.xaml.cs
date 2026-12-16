@@ -73,6 +73,7 @@ public partial class MainWindow : FluentWindow
             ["Music"] = (typeof(MusicPage), "自动演奏", "曲谱管理与乐器演奏", NavMusic),
             ["InstrumentSkins"] = (typeof(InstrumentSkinPage), "演奏皮肤", "七轨谱面主题预览与光效配置", NavInstrumentSkin),
             ["RhythmGame"] = (typeof(RhythmGamePage), "音游助手", "音频同步与节拍辅助", NavRhythm),
+            ["BackpackScanner"] = (typeof(BackpackScannerPage), "背包扫描", "全量图标离线匹配与库存统计", NavBackpack),
             ["AutoFishing"] = (typeof(AutoFishingPage), "自动钓鱼", "鱼影识别、抛竿与张力收杆", NavFishing),
             ["Beachcombing"] = (typeof(BeachcombingPage), "赶海辅助", "高亮识别与半自动下钳", NavBeach),
             ["BugCatching"] = (typeof(BugCatchingPage), "捉虫辅助", "高亮识别与半自动挥网", NavBug),

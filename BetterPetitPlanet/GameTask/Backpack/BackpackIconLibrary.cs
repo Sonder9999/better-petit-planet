@@ -1,9 +1,11 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Threading.Tasks;
 using OpenCvSharp;
 
 namespace BetterPetitPlanet.GameTask.Backpack;
@@ -33,17 +35,50 @@ public sealed class BackpackIconLibrary
         [JsonPropertyName("confusion_pairs")] public List<Pair> Pairs { get; init; } = [];
     }
 
+    private sealed class DatasetIndexFile
+    {
+        [JsonPropertyName("total_templates")] public int TotalTemplates { get; init; }
+        [JsonPropertyName("masks")] public DatasetMasks? Masks { get; init; }
+        [JsonPropertyName("templates")] public List<DatasetTemplateRow> Templates { get; init; } = [];
+    }
+
+    private sealed class DatasetMasks
+    {
+        [JsonPropertyName("core_safe")] public string? CoreSafe { get; init; }
+        [JsonPropertyName("quality_ring")] public string? QualityRing { get; init; }
+    }
+
+    private sealed class DatasetTemplateRow
+    {
+        [JsonPropertyName("quality")] public int Quality { get; init; }
+        [JsonPropertyName("primary_zh")] public string? PrimaryZh { get; init; }
+        [JsonPropertyName("item_names_zh")] public List<string>? ItemNamesZh { get; init; }
+        [JsonPropertyName("bag_types")] public List<int>? BagTypes { get; init; }
+        [JsonPropertyName("categories")] public List<string>? Categories { get; init; }
+        [JsonPropertyName("is_ambiguous_multi_item")] public bool IsAmbiguousMultiItem { get; init; }
+        [JsonPropertyName("composite_rel")] public string? CompositeRel { get; init; }
+    }
+
+    private sealed record SeedTemplateEntry(ItemIdentity Item, ItemQuality Quality, string FilePath, bool AmbiguousInTab);
+    private sealed record LoadedSeed(ItemIdentity Item, ItemQuality Quality, IconPreprocessor Feature, bool AmbiguousInTab);
+
     internal static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
     {
         Converters = { new JsonStringEnumConverter() }
     };
     private readonly LibraryIndex _index;
-    private readonly Dictionary<ItemIdentity, List<IconPreprocessor>> _seeded = new();
     private readonly string _path, _images;
+    private readonly Dictionary<BackpackTab, List<SeedTemplateEntry>> _seedManifest = new();
+    private readonly ConcurrentDictionary<BackpackTab, LoadedSeed[]> _loadedTabSeeds = new();
+    private readonly object _seedLock = new();
+    public byte[]? CoreSafeMask { get; private set; }
+    public byte[]? QualityRingMask { get; private set; }
     public int ConfusionCount => _index.Pairs.Count;
-    public int SeededCount { get; private set; }
+    public int RuntimePrototypeCount => _index.Items.Count(p => p.Verified && p.Features.Count > 0);
+    public int DatasetTemplateCount { get; private set; }
+    public int SeededCount => _loadedTabSeeds.Values.Sum(v => v.Length);
 
-    public BackpackIconLibrary(string dataDirectory, IReadOnlyDictionary<string, ItemIdentity>? iconSeeds = null)
+    public BackpackIconLibrary(string dataDirectory, bool useRecognitionDataset = true)
     {
         string root = Path.Combine(dataDirectory, "backpack_icons");
         _path = Path.Combine(root, "index.json");
@@ -51,116 +86,153 @@ public sealed class BackpackIconLibrary
         Directory.CreateDirectory(_images);
         _index = File.Exists(_path) ? JsonSerializer.Deserialize<LibraryIndex>(File.ReadAllBytes(_path), Json)
             ?? throw new InvalidDataException("Invalid backpack icon index.") : new();
+        if (useRecognitionDataset)
+            LoadRecognitionDatasetManifest(dataDirectory);
         // Legacy indexes may contain unlisted OCR guesses. Retain them on disk only.
         foreach (var entry in _index.Items.Where(p => p.Verified))
         foreach (var id in entry.Images)
         {
             using var mat = Cv2.ImDecode(File.ReadAllBytes(ImagePath(id)), ImreadModes.Color);
             if (mat.Empty()) throw new InvalidDataException($"Invalid backpack prototype {id}.");
-            entry.Features.Add(new(mat, true));
+            entry.Features.Add(new(mat, true, CoreSafeMask, QualityRingMask));
         }
-        if (iconSeeds is { Count: > 0 })
-            LoadGameAssetSeeds(dataDirectory, iconSeeds);
     }
 
     private string ImagePath(Guid id) => Path.Combine(_images, $"{id:N}.png");
 
-    private void LoadGameAssetSeeds(string dataDirectory, IReadOnlyDictionary<string, ItemIdentity> iconSeeds)
-    {
-        string? assetDir = ResolveAssetDirectory(dataDirectory);
-        if (assetDir == null) return;
-        string iconsDir = Path.Combine(assetDir, "icons");
-        if (!Directory.Exists(iconsDir)) return;
+    public IconPreprocessor ExtractFeature(Mat slot) => new(slot, false, CoreSafeMask, QualityRingMask);
 
-        using var slotBg = LoadSlotBackground(Path.Combine(assetDir, "slot_bg.png"));
-        foreach (string file in Directory.EnumerateFiles(iconsDir, "*.png"))
+    private void LoadRecognitionDatasetManifest(string dataDirectory)
+    {
+        string? datasetDir = ResolveDatasetDirectory(dataDirectory);
+        if (datasetDir == null) return;
+        string indexPath = Path.Combine(datasetDir, "dataset_index.json");
+        if (!File.Exists(indexPath)) return;
+        try
         {
-            string stem = Path.GetFileNameWithoutExtension(file);
-            string key = stem.StartsWith("sp_", StringComparison.OrdinalIgnoreCase) || stem.StartsWith("tex_", StringComparison.OrdinalIgnoreCase)
-                ? stem[(stem.IndexOf('_') + 1)..] : stem;
-            if (!iconSeeds.TryGetValue(key, out var identity) && !iconSeeds.TryGetValue(stem, out identity))
-                continue;
-            try
+            var manifest = JsonSerializer.Deserialize<DatasetIndexFile>(File.ReadAllBytes(indexPath), Json);
+            if (manifest == null) return;
+            CoreSafeMask = LoadMask72(datasetDir, manifest.Masks?.CoreSafe);
+            QualityRingMask = LoadMask72(datasetDir, manifest.Masks?.QualityRing);
+
+            foreach (var row in manifest.Templates)
             {
-                using var raw = Cv2.ImDecode(File.ReadAllBytes(file), ImreadModes.Unchanged);
-                if (raw.Empty()) continue;
-                using var composited = CompositeOnSlot(raw, slotBg);
-                var feature = new IconPreprocessor(composited, true);
-                if (!_seeded.TryGetValue(identity, out var list))
-                    _seeded[identity] = list = [];
-                if (list.Count < 2)
+                if (string.IsNullOrWhiteSpace(row.CompositeRel)) continue;
+                string fullPath = Path.Combine(datasetDir, row.CompositeRel.Replace('/', Path.DirectorySeparatorChar));
+                if (!File.Exists(fullPath)) continue;
+                var quality = Enum.IsDefined((ItemQuality)row.Quality) ? (ItemQuality)row.Quality : ItemQuality.Unknown;
+                var resolvedTabs = ResolveTemplateTabs(row);
+                foreach (var (tab, name, ambiguousInTab) in resolvedTabs)
                 {
-                    list.Add(feature);
-                    SeededCount++;
+                    if (!_seedManifest.TryGetValue(tab, out var list))
+                        _seedManifest[tab] = list = [];
+                    list.Add(new(new ItemIdentity(tab, name, StarRating.None), quality, fullPath, ambiguousInTab));
+                    DatasetTemplateCount++;
                 }
             }
-            catch (Exception ex) when (ex is IOException or OpenCVException or UnauthorizedAccessException)
-            {
-                // Skip unreadable local asset files without breaking live scanning.
-            }
+        }
+        catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException)
+        {
+            // Keep runtime library operational even if optional local dataset is unreadable.
         }
     }
 
-    private static string? ResolveAssetDirectory(string dataDirectory)
+    private static List<(BackpackTab Tab, string Name, bool AmbiguousInTab)> ResolveTemplateTabs(DatasetTemplateRow row)
     {
-        string direct = Path.Combine(dataDirectory, "backpack_assets");
+        var results = new List<(BackpackTab, string, bool)>();
+        var bagTypes = row.BagTypes ?? [];
+        var categories = row.Categories ?? [];
+        var names = (row.ItemNamesZh ?? []).Where(n => !string.IsNullOrWhiteSpace(n)
+            && !n.Contains("测试", StringComparison.Ordinal) && !n.Contains("占位", StringComparison.Ordinal)).Distinct().ToList();
+        if (names.Count == 0 && !string.IsNullOrWhiteSpace(row.PrimaryZh))
+            names.Add(row.PrimaryZh.Trim());
+        if (names.Count == 0) return results;
+
+        var tabs = new HashSet<BackpackTab>();
+        foreach (int bt in bagTypes)
+        {
+            if (BackpackCatalog.MapGameItemTab(bt, categories.FirstOrDefault()) is { } t) tabs.Add(t);
+        }
+        foreach (string cat in categories)
+        {
+            if (BackpackCatalog.MapGameItemTab(-1, cat) is { } t) tabs.Add(t);
+        }
+        foreach (var tab in tabs)
+        {
+            string picked = PickNameForTab(tab, names, row.PrimaryZh);
+            bool ambiguousInTab = row.IsAmbiguousMultiItem && names.Count > 1 && tabs.Count == 1;
+            results.Add((tab, picked, ambiguousInTab));
+        }
+        return results;
+    }
+
+    private static string PickNameForTab(BackpackTab tab, List<string> names, string? primary)
+    {
+        if (names.Count == 1) return names[0];
+        if (tab == BackpackTab.Furniture)
+        {
+            var nonCard = names.FirstOrDefault(n => !n.StartsWith("创想卡", StringComparison.Ordinal));
+            if (nonCard != null) return nonCard;
+        }
+        if (tab == BackpackTab.Consumables)
+        {
+            var nonRecipe = names.FirstOrDefault(n => !n.StartsWith("菜谱", StringComparison.Ordinal));
+            if (nonRecipe != null) return nonRecipe;
+        }
+        return !string.IsNullOrWhiteSpace(primary) ? primary.Trim() : names[0];
+    }
+
+    private static string? ResolveDatasetDirectory(string dataDirectory)
+    {
+        string direct = Path.Combine(dataDirectory, "backpack_assets", "recognition_dataset");
         if (Directory.Exists(direct)) return direct;
-        string cwd = Path.Combine(Directory.GetCurrentDirectory(), "data", "backpack_assets");
+        string cwd = Path.Combine(Directory.GetCurrentDirectory(), "data", "backpack_assets", "recognition_dataset");
         return Directory.Exists(cwd) ? cwd : null;
     }
 
-    private static Mat LoadSlotBackground(string path)
+    private static byte[]? LoadMask72(string datasetDir, string? relPath)
     {
-        const int side = 72;
-        if (File.Exists(path))
-        {
-            using var raw = Cv2.ImDecode(File.ReadAllBytes(path), ImreadModes.Color);
-            if (!raw.Empty())
-            {
-                var resized = new Mat();
-                Cv2.Resize(raw, resized, new Size(side, side), interpolation: InterpolationFlags.Area);
-                return resized;
-            }
-        }
-        return new Mat(side, side, MatType.CV_8UC3, new Scalar(236, 245, 250));
+        if (string.IsNullOrWhiteSpace(relPath)) return null;
+        string path = Path.Combine(datasetDir, relPath.Replace('/', Path.DirectorySeparatorChar));
+        if (!File.Exists(path)) return null;
+        using var raw = Cv2.ImDecode(File.ReadAllBytes(path), ImreadModes.Grayscale);
+        if (raw.Empty()) return null;
+        using var resized = new Mat();
+        Cv2.Resize(raw, resized, new Size(IconPreprocessor.Side, IconPreprocessor.Side), interpolation: InterpolationFlags.Nearest);
+        resized.GetArray(out byte[] data);
+        return data;
     }
 
-    private static Mat CompositeOnSlot(Mat sprite, Mat background)
+    private LoadedSeed[] EnsureTabSeedsLoaded(BackpackTab tab)
     {
-        const int side = 72;
-        const int inner = 58;
-        var canvas = background.Clone();
-        double scale = Math.Min((double)inner / Math.Max(1, sprite.Width), (double)inner / Math.Max(1, sprite.Height));
-        int w = Math.Max(1, (int)Math.Round(sprite.Width * scale));
-        int h = Math.Max(1, (int)Math.Round(sprite.Height * scale));
-        int ox = (side - w) / 2, oy = (side - h) / 2;
-
-        using var scaled = new Mat();
-        Cv2.Resize(sprite, scaled, new Size(w, h), interpolation: InterpolationFlags.Area);
-        if (scaled.Channels() == 4)
+        if (_loadedTabSeeds.TryGetValue(tab, out var cached)) return cached;
+        lock (_seedLock)
         {
-            var src = scaled.GetGenericIndexer<Vec4b>();
-            var dst = canvas.GetGenericIndexer<Vec3b>();
-            for (int y = 0; y < h; y++)
-            for (int x = 0; x < w; x++)
+            if (_loadedTabSeeds.TryGetValue(tab, out cached)) return cached;
+            if (!_seedManifest.TryGetValue(tab, out var entries) || entries.Count == 0)
             {
-                var px = src[y, x];
-                if (px.Item3 == 0) continue;
-                float a = px.Item3 / 255f;
-                var bg = dst[oy + y, ox + x];
-                dst[oy + y, ox + x] = new Vec3b(
-                    (byte)Math.Clamp(px.Item0 * a + bg.Item0 * (1f - a), 0, 255),
-                    (byte)Math.Clamp(px.Item1 * a + bg.Item1 * (1f - a), 0, 255),
-                    (byte)Math.Clamp(px.Item2 * a + bg.Item2 * (1f - a), 0, 255));
+                _loadedTabSeeds[tab] = [];
+                return [];
             }
+            var loaded = new ConcurrentBag<LoadedSeed>();
+            Parallel.ForEach(entries, entry =>
+            {
+                try
+                {
+                    using var mat = Cv2.ImDecode(File.ReadAllBytes(entry.FilePath), ImreadModes.Color);
+                    if (mat.Empty()) return;
+                    var feature = new IconPreprocessor(mat, true, CoreSafeMask, QualityRingMask);
+                    loaded.Add(new(entry.Item, entry.Quality, feature, entry.AmbiguousInTab));
+                }
+                catch (Exception ex) when (ex is IOException or OpenCVException or UnauthorizedAccessException)
+                {
+                    // Skip broken local image files.
+                }
+            });
+            var array = loaded.ToArray();
+            _loadedTabSeeds[tab] = array;
+            return array;
         }
-        else
-        {
-            using var bgr = scaled.Channels() == 1 ? scaled.CvtColor(ColorConversionCodes.GRAY2BGR) : scaled.Clone();
-            using var roi = new Mat(canvas, new Rect(ox, oy, w, h));
-            bgr.CopyTo(roi);
-        }
-        return canvas;
     }
 
     public IconMatch Match(BackpackTab tab, StarRating rating, IconPreprocessor icon)
@@ -171,15 +243,15 @@ public sealed class BackpackIconLibrary
             double score = entry.Features.Max(icon.Score);
             scores[entry.Item] = (score, entry.THigh, entry.MSafe, entry.THigh >= .96);
         }
-        foreach (var (seedItem, features) in _seeded)
+
+        var seeds = EnsureTabSeedsLoaded(tab);
+        if (seeds.Length > 0)
         {
-            if (seedItem.Tab != tab) continue;
-            if (seedItem.Rating != rating && !(tab == BackpackTab.Creatures && seedItem.Rating == StarRating.None))
-                continue;
-            var resolved = seedItem.Rating == rating ? seedItem : seedItem with { Rating = rating };
-            double score = features.Max(icon.Score);
-            if (!scores.TryGetValue(resolved, out var existing) || score > existing.Score)
-                scores[resolved] = (score, .92, .06, false);
+            bool filterQuality = icon.Quality != ItemQuality.Unknown;
+            ScoreSeeds(seeds, tab, rating, icon, filterQuality ? icon.Quality : null, scores);
+            double bestSoFar = scores.Count > 0 ? scores.Values.Max(v => v.Score) : 0;
+            if (filterQuality && bestSoFar < .85)
+                ScoreSeeds(seeds, tab, rating, icon, null, scores);
         }
 
         var best = scores.OrderByDescending(p => p.Value.Score).Take(2).ToArray();
@@ -192,6 +264,23 @@ public sealed class BackpackIconLibrary
             threshold, top.Value.MSafe, top.Value.Hardened);
     }
 
+    private static void ScoreSeeds(LoadedSeed[] seeds, BackpackTab tab, StarRating rating, IconPreprocessor icon,
+        ItemQuality? qualityFilter, Dictionary<ItemIdentity, (double Score, double THigh, double MSafe, bool Hardened)> scores)
+    {
+        foreach (var seed in seeds)
+        {
+            if (qualityFilter != null && seed.Quality != ItemQuality.Unknown && seed.Quality != qualityFilter)
+                continue;
+            var resolved = tab == BackpackTab.Creatures && seed.Item.Rating == StarRating.None
+                ? seed.Item with { Rating = rating } : seed.Item;
+            double score = seed.Feature.Score(icon);
+            double tHigh = seed.AmbiguousInTab ? .98 : .92;
+            double mSafe = seed.AmbiguousInTab ? .09 : .06;
+            if (!scores.TryGetValue(resolved, out var existing) || score > existing.Score)
+                scores[resolved] = (score, tHigh, mSafe, seed.AmbiguousInTab);
+        }
+    }
+
     // Explicit human review of a raw slot crop from the run's review_queue.
     public void ConfirmReviewed(ItemIdentity item, Mat slot)
     {
@@ -199,7 +288,7 @@ public sealed class BackpackIconLibrary
             || (item.Tab == BackpackTab.Creatures) != (item.Rating != StarRating.None) || slot.Empty()
             || BackpackLayout.IsEmpty(slot))
             throw new ArgumentException("Invalid reviewed backpack item or slot.");
-        Learn(item, new IconPreprocessor(slot));
+        Learn(item, ExtractFeature(slot));
     }
 
     internal bool Learn(ItemIdentity item, IconPreprocessor icon)

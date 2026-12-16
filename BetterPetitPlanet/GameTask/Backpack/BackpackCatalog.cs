@@ -123,7 +123,7 @@ public sealed class BackpackCatalog : IBackpackCatalogProvider
         if (stem.Length > 0) _iconSeeds.TryAdd(stem, identity);
     }
 
-    private static BackpackTab? MapGameItemTab(int bagType, string? category)
+    internal static BackpackTab? MapGameItemTab(int bagType, string? category)
     {
         string cat = category ?? string.Empty;
         if (bagType is 204 or 300 or 37 or 81 or 852 or 853
