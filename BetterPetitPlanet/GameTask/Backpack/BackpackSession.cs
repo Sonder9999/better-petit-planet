@@ -34,9 +34,16 @@ public sealed class BackpackSession(GameProcessDetector detector) : IBackpackSes
 
     public Mat Capture(CancellationToken token)
     {
-        Guard(token);
-        return AutomationFrameHelper.CaptureClientFrame(_window, out _)
-            ?? throw new IOException("Cannot capture game client.");
+        for (int attempt = 0; attempt < 12; attempt++)
+        {
+            Guard(token);
+            bool allowFallback = attempt >= 8;
+            var frame = AutomationFrameHelper.CaptureClientFrame(_window, out _, allowFallback);
+            if (frame is not null)
+                return frame;
+            Thread.Sleep(80);
+        }
+        throw new IOException("Cannot capture game client.");
     }
 
     public async Task OpenAsync(string key, CancellationToken token)
@@ -71,16 +78,18 @@ public sealed class BackpackSession(GameProcessDetector detector) : IBackpackSes
     {
         Guard(token);
         AutomationFrameHelper.SetCursorNormalized(AutomationFrameHelper.ReadClientRect(_window), point.X, point.Y);
+        Mouse(User32.MOUSEEVENTF.MOUSEEVENTF_MOVE);
     }
 
     public async Task ClickAsync(Point2d point, CancellationToken token)
     {
         Move(point, token);
-        await Task.Delay(30, token).ConfigureAwait(false);
+        await Task.Delay(65, token).ConfigureAwait(false);
         Guard(token);
         Mouse(User32.MOUSEEVENTF.MOUSEEVENTF_LEFTDOWN);
-        try { await Task.Delay(35, token).ConfigureAwait(false); }
+        try { await Task.Delay(65, token).ConfigureAwait(false); }
         finally { Mouse(User32.MOUSEEVENTF.MOUSEEVENTF_LEFTUP); }
+        await Task.Delay(40, token).ConfigureAwait(false);
         Move(new(.934, .785), token);
     }
 

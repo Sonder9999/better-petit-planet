@@ -100,6 +100,19 @@ public static class BackpackLayout
         return Gold(newSlot) - Gold(oldSlot) > Cv2.CountNonZero(rim) * .2;
     }
 
+    internal static bool HasSelection(Mat frame, Point2d point)
+    {
+        using var slot = Slot(point).Crop(frame);
+        using var rim = new Mat(slot.Size(), MatType.CV_8UC1, Scalar.Black);
+        int radius = slot.Height / 2;
+        rim.Circle(new Point(slot.Width / 2, radius), (int)(radius * .95), Scalar.White, Math.Max(2, radius / 7));
+        using var hsv = slot.CvtColor(ColorConversionCodes.BGR2HSV);
+        using var mask = new Mat();
+        Cv2.InRange(hsv, new Scalar(12, 80, 185), new Scalar(36, 255, 255), mask);
+        Cv2.BitwiseAnd(mask, rim, mask);
+        return Cv2.CountNonZero(mask) > Cv2.CountNonZero(rim) * .2;
+    }
+
     public static bool IsEmpty(Mat slot)
     {
         using var interior = new RelativeRegion(.2, .2, .6, .6).Crop(slot);
@@ -151,6 +164,8 @@ public static class ScrollRowAligner
         var best = candidates.MinBy(c => c.Error);
         if (best.Error > 18) throw new InvalidDataException("No reliable backpack row overlap.");
         bool ambiguous = candidates.Any(c => c.RowsAdvanced != best.RowsAdvanced && c.Error <= best.Error + .75);
+        if (!ambiguous && stationary && best.AtBottom)
+            return best;
         if (ambiguous || stationary)
         {
             double? motion = track?.Invoke();
@@ -175,12 +190,15 @@ public static class ScrollRowAligner
 
     // Unwrap the periodic first-row phase in the commanded direction. A jump
     // too large to follow, or only one changed frame, cannot resolve a tie.
+    // Small elastic overscroll bounces at the top/bottom boundary that return
+    // to the exact starting phase are treated as zero net motion.
     internal static double? Track(List<Mat> samples, Size size, double start, double end, bool rewind,
         CancellationToken token)
     {
         const double pitch = BackpackLayout.Pitch;
-        double distance = 0, previous = start;
+        double distance = 0, maxExcursion = 0, previous = start;
         int moving = 0;
+        bool hadBackwardBounce = false;
         foreach (double phase in samples.Select(sample =>
         {
             token.ThrowIfCancellationRequested();
@@ -188,13 +206,19 @@ public static class ScrollRowAligner
         }).Append(end))
         {
             double step = rewind ? phase - previous : previous - phase;
-            if (step < -pitch * .25) step += pitch;
-            if (step > pitch * .95) step -= pitch;
-            if (step < -.00463 || step > pitch * .7) return null;
+            if (step < -pitch * .35) step += pitch;
+            if (step > pitch * .65) step -= pitch;
+            if (step > pitch * .65 || step < -pitch * .35) return null;
+            if (step < -.00463) hadBackwardBounce = true;
             if (step > .00463) moving++;
             distance += step;
+            maxExcursion = Math.Max(maxExcursion, Math.Abs(distance));
             previous = phase;
         }
+        if (Math.Abs(distance) < .00463 && maxExcursion < pitch * .85)
+            return 0.0;
+        if (hadBackwardBounce || distance < -.00463)
+            return null;
         return distance > .00463 && moving < 2 ? null : distance;
     }
 

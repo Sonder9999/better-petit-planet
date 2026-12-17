@@ -25,7 +25,10 @@ public sealed partial class BackpackScanner
     {
         string root = dataDirectory ?? Path.Combine(AppContext.BaseDirectory, "data");
         var icons = new BackpackIconLibrary(root, useRecognitionDataset: true);
-        var catalog = new BackpackCatalog();
+        var catalog = new BackpackCatalog(
+            richDirectory: Path.Combine(root, "cache", "gameta-rich"),
+            legacyDirectory: Path.Combine(root, "cache", "gameta"),
+            itemTablePath: Path.Combine(root, "backpack_assets", "items_full.json"));
         return new(
             DatasetTemplates: icons.DatasetTemplateCount,
             CatalogItems: catalog.GameTableItemsLoaded,

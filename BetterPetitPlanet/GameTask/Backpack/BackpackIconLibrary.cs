@@ -274,7 +274,7 @@ public sealed class BackpackIconLibrary
             var resolved = tab == BackpackTab.Creatures && seed.Item.Rating == StarRating.None
                 ? seed.Item with { Rating = rating } : seed.Item;
             double score = seed.Feature.Score(icon);
-            double tHigh = seed.AmbiguousInTab ? .98 : .92;
+            double tHigh = seed.AmbiguousInTab ? .98 : .82;
             double mSafe = seed.AmbiguousInTab ? .09 : .06;
             if (!scores.TryGetValue(resolved, out var existing) || score > existing.Score)
                 scores[resolved] = (score, tHigh, mSafe, seed.AmbiguousInTab);

@@ -131,7 +131,7 @@ public sealed partial class BackpackScanner(IBackpackSession session, IBackpackC
         if (locked != target)
         {
             await session.ClickAsync(BackpackLayout.TabCenter(target), token).ConfigureAwait(false);
-            await session.WaitAsync(260, token).ConfigureAwait(false);
+            await session.WaitAsync(420, token).ConfigureAwait(false);
         }
     }
 
@@ -300,13 +300,12 @@ public sealed partial class BackpackScanner(IBackpackSession session, IBackpackC
             var quantity = await log.ReadAsync("badge", badge, () => BackpackNumbers.ReadAsync(badge, false, token),
                 key.TabId, key, slot).ConfigureAwait(false);
             var rating = key.TabId == BackpackTab.Creatures ? CreatureRating.Read(slot) : StarRating.None;
-            bool missingRating = key.TabId == BackpackTab.Creatures && rating == StarRating.None;
             var icon = icons.ExtractFeature(slot);
             var match = icons.Match(key.TabId, rating, icon);
             string tag = $"{key.TabId}-{key.LogicalRow}-{key.Col}";
             string? badgeReview = quantity.UsedOcr || quantity.Count == null ? log.Review($"badge-{tag}", badge) : null;
             if (quantity.UsedOcr) log.BadgeFallback(key, quantity, badgeReview!);
-            bool accepted = match.Accepted && !missingRating;
+            bool accepted = match.Accepted;
             ItemIdentity? item = accepted ? match.Top1!.Item : null;
             NameMatch name = accepted
                 ? new(null, item!.Name, key.TabId, null, MatchSource.Icon)
@@ -381,13 +380,13 @@ public sealed partial class BackpackScanner(IBackpackSession session, IBackpackC
                 var quantity = await log.ReadAsync("badge", badge, () => BackpackNumbers.ReadAsync(badge, false, token),
                     key.TabId, key, slot).ConfigureAwait(false);
                 var rating = key.TabId == BackpackTab.Creatures ? CreatureRating.Read(slot) : StarRating.None;
-                bool missingRating = key.TabId == BackpackTab.Creatures && rating == StarRating.None;
+                const bool missingRating = false;
                 var icon = icons.ExtractFeature(slot);
                 var match = icons.Match(key.TabId, rating, icon);
                 string tag = $"{key.TabId}-{key.LogicalRow}-{key.Col}";
                 string? badgeReview = quantity.UsedOcr || quantity.Count == null ? log.Review($"badge-{tag}", badge) : null;
                 if (quantity.UsedOcr) log.BadgeFallback(key, quantity, badgeReview!);
-                if (match.Accepted && !missingRating)
+                if (match.Accepted)
                 {
                     var item = match.Top1!.Item;
                     log.Record(new(key, item, quantity, new(null, item.Name, key.TabId, null, MatchSource.Icon),
@@ -451,11 +450,11 @@ public sealed partial class BackpackScanner(IBackpackSession session, IBackpackC
             throw new InvalidDataException("Backpack changed before selection.");
         log.Fallback(key);
         await session.ClickAsync(point, token).ConfigureAwait(false);
-        await session.WaitAsync(135, token).ConfigureAwait(false);
-        for (int attempt = 0; attempt < 5; attempt++)
+        await session.WaitAsync(150, token).ConfigureAwait(false);
+        for (int attempt = 0; attempt < 8; attempt++)
         {
             using var a = session.Capture(token);
-            await session.WaitAsync(50, token).ConfigureAwait(false);
+            await session.WaitAsync(60, token).ConfigureAwait(false);
             using var b = session.Capture(token);
             if (Difference(frame, b, BackpackLayout.Title) > 2)
                 throw new InvalidDataException("Backpack category changed during selection.");
@@ -465,10 +464,11 @@ public sealed partial class BackpackScanner(IBackpackSession session, IBackpackC
             bool changedPreview = Difference(before, b, BackpackLayout.Preview) >= 4 &&
                 Difference(a, b, BackpackLayout.Preview) <= 1;
             bool selected = BackpackLayout.GainedSelection(before, b, point);
+            bool hasSelection = selected || BackpackLayout.HasSelection(b, point);
             // Fix QA P1: once a detail card is already open on this tab, gold border alone cannot prove detail refresh
             // unless the newly clicked slot visually matches the previously displayed item (same-item multi-slot case).
-            bool sameItemSelection = selected && guard.LastClickedIcon != null && icon.Score(guard.LastClickedIcon) >= .88;
-            bool detailReady = changedName || changedPreview || (!guard.HasOpenDetail && selected) || sameItemSelection;
+            bool sameItemSelection = hasSelection && guard.LastClickedIcon != null && icon.Score(guard.LastClickedIcon) >= .82;
+            bool detailReady = changedName || changedPreview || (!guard.HasOpenDetail && hasSelection) || sameItemSelection;
             if (!detailReady) continue;
             using var first = BackpackLayout.Detail.Crop(a);
             using var second = BackpackLayout.Detail.Crop(b);

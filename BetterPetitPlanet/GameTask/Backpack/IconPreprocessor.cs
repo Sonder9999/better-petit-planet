@@ -27,7 +27,12 @@ public sealed class IconPreprocessor
 
     internal IconPreprocessor(Mat slot, bool normalized, byte[]? coreSafeMask = null, byte[]? qualityRingMask = null)
     {
-        using var crop = normalized ? slot.Clone() : new RelativeRegion(.0814, .0814, .8372, .8372).Crop(slot);
+        bool useExternalMask = coreSafeMask is { Length: Side * Side };
+        using var crop = normalized
+            ? slot.Clone()
+            : (useExternalMask
+                ? new RelativeRegion(.04, .04, .92, .92).Crop(slot)
+                : new RelativeRegion(.0814, .0814, .8372, .8372).Crop(slot));
         using var icon = new Mat();
         Cv2.Resize(crop, icon, new Size(Side, Side), interpolation: InterpolationFlags.Area);
         using var lab = new Mat();
@@ -40,7 +45,6 @@ public sealed class IconPreprocessor
         var center = new List<Vec3b>();
         var included = new List<(int Y, int X, bool Center)>();
         _histogram = new float[18 * 8 * 4];
-        bool useExternalMask = coreSafeMask is { Length: Side * Side };
         for (int y = 0; y < Side; y++)
         for (int x = 0; x < Side; x++)
         {
