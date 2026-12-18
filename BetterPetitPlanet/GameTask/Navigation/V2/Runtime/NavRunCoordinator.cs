@@ -349,7 +349,8 @@ public sealed class NavRunCoordinator : INavRunCoordinator
         // Ensure live patrol tasks always start with a True-North (0 deg) camera, even if a prior run
         // was interrupted mid-turn or left the camera rotated away from north.
         if (request.Mode == RunMode.Live &&
-            request.Case is NavCase.FishCoast or NavCase.FishInland or NavCase.HarvestTrees or NavCase.DiscoverTrees &&
+            request.Case is NavCase.FishCoast or NavCase.FishInland or NavCase.HarvestTrees or NavCase.DiscoverTrees
+                or NavCase.PointToPoint or NavCase.JumpChain or NavCase.CoastV1 or NavCase.CoastV2 or NavCase.LakeCover &&
             grid.Metadata.SupportsRescue &&
             ctx.Unstuck is not null)
         {

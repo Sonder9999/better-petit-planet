@@ -113,7 +113,8 @@ public static class TreeSwingVision
             Rect[] strips =
             [
                 new Rect((int)(w * 0.18), (int)(h * 0.56), Math.Max(16, (int)(w * 0.22)), Math.Max(16, (int)(h * 0.32))),
-                new Rect((int)(w * 0.60), (int)(h * 0.56), Math.Max(16, (int)(w * 0.22)), Math.Max(16, (int)(h * 0.32)))
+                new Rect((int)(w * 0.60), (int)(h * 0.56), Math.Max(16, (int)(w * 0.22)), Math.Max(16, (int)(h * 0.32))),
+                new Rect((int)(w * 0.36), (int)(h * 0.66), Math.Max(16, (int)(w * 0.28)), Math.Max(16, (int)(h * 0.24)))
             ];
 
             int totalCandidateBlobs = 0;
@@ -152,7 +153,7 @@ public static class TreeSwingVision
                 }
 
                 using var strong = new Mat();
-                Cv2.Threshold(maxCh, strong, 48, 255, ThresholdTypes.Binary);
+                Cv2.Threshold(maxCh, strong, 38, 255, ThresholdTypes.Binary);
 
                 using var hsvB = new Mat();
                 Cv2.CvtColor(roiB, hsvB, ColorConversionCodes.BGR2HSV);
@@ -160,8 +161,8 @@ public static class TreeSwingVision
                 using var warmRich = new Mat();
                 using var warmLight = new Mat();
                 using var warmMask = new Mat();
-                Cv2.InRange(hsvB, new Scalar(4, 65, 65), new Scalar(26, 255, 255), warmRich);
-                Cv2.InRange(hsvB, new Scalar(8, 45, 165), new Scalar(25, 255, 255), warmLight);
+                Cv2.InRange(hsvB, new Scalar(4, 55, 65), new Scalar(28, 255, 255), warmRich);
+                Cv2.InRange(hsvB, new Scalar(8, 38, 155), new Scalar(28, 255, 255), warmLight);
                 Cv2.BitwiseOr(warmRich, warmLight, warmMask);
 
                 using var warmChanged = new Mat();
@@ -176,8 +177,8 @@ public static class TreeSwingVision
                     maxWarmChangedRatio = warmRatio;
 
                 Cv2.FindContours(cleaned, out Point[][] contours, out _, RetrievalModes.External, ContourApproximationModes.ApproxSimple);
-                double minBlobArea = Math.Max(45.0, stripArea * (w <= 720 ? 0.0025 : 0.0085));
-                double maxBlobArea = stripArea * (w <= 720 ? 0.095 : 0.055);
+                double minBlobArea = Math.Max(36.0, stripArea * 0.0018);
+                double maxBlobArea = stripArea * (w <= 720 ? 0.095 : 0.065);
 
                 foreach (var c in contours)
                 {
@@ -191,7 +192,7 @@ public static class TreeSwingVision
 
                     double aspect = bbox.Width / (double)bbox.Height;
                     double fill = area / Math.Max(1.0, bbox.Width * bbox.Height);
-                    if (aspect is >= 0.25 and <= 4.0 && fill >= 0.28)
+                    if (aspect is >= 0.25 and <= 4.0 && fill >= 0.25)
                     {
                         totalCandidateBlobs++;
                         double ratio = area / stripArea;

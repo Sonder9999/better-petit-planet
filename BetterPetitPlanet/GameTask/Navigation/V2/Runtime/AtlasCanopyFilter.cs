@@ -24,7 +24,8 @@ public sealed class AtlasCanopyFilter(
     YoloModelManager? models = null,
     Func<CancellationToken, ValueTask<TreeDetectionFrame?>>? detect = null,
     Func<Atlas, Mat?>? atlasLoader = null,
-    double horizontalFovDeg = 75) : ITreeDiscovery
+    double horizontalFovDeg = 75,
+    bool retainUnrenderedFlora = false) : ITreeDiscovery
 {
     public ImmutableArray<TreeCandidate> FilterCanopies(INavGridProvider grid,
         ImmutableArray<TreeCandidate> candidates, CancellationToken ct)
@@ -49,6 +50,10 @@ public sealed class AtlasCanopyFilter(
                 if (score == null) output.Add(tree);
                 else if (score >= .45)
                     output.Add(tree with { Confidence = Math.Clamp(.4 * tree.Confidence + .6 * score.Value, 0, 1) });
+                else if (retainUnrenderedFlora && score == 0)
+                    // Bamboo and cacti exist in NVDB/BTID physical cores but are not rendered as canopies on the M-map.
+                    // Retain them as low-prior candidates so on-arrival YOLO VerifyMatureAsync can authorize or reject them.
+                    output.Add(tree with { Confidence = Math.Min(tree.Confidence, .35) });
             }
             return output.ToImmutable();
         }
@@ -157,6 +162,10 @@ public sealed class AtlasCanopyFilter(
     // base, not from the center of the elevated crown.
     private const double FootY = .63, CellWidth = .067, CellHeight = .085;
 
+    private static bool IsHarvestableTree(YoloDetection d) =>
+        d.ModelKind == YoloModelKind.Tree &&
+        (d.Key == "tree_mature" || d.Key == "bamboo" || d.Key == "cactus");
+
     internal async Task<GridPoint?> LocateTrunkAsync(TreeStand stand, CancellationToken ct)
     {
         var tree = stand.Tree;
@@ -167,7 +176,7 @@ public sealed class AtlasCanopyFilter(
         double best = 2.25, next = double.PositiveInfinity;
         foreach (var d in sample.Detections)
         {
-            if (d.ModelKind != YoloModelKind.Tree || d.ClassId != 0 || d.Key != "tree_mature" ||
+            if (!IsHarvestableTree(d) ||
                 d.Confidence < .45f || d.NormH < .20 || d.NormY + d.NormH >= .98) continue;
             double x = (d.NormX + d.NormW / 2 - .5) / CellWidth;
             double y = (d.NormY + d.NormH - FootY) / CellHeight;
@@ -259,11 +268,16 @@ public sealed class AtlasCanopyFilter(
                 YoloDetection? match = null;
                 double bestDist = double.PositiveInfinity;
                 double secondDist = double.PositiveInfinity;
+                double bestMismatchDist = double.PositiveInfinity;
                 foreach (var d in sample.Detections)
                 {
                     double center = d.NormX + d.NormW / 2, bottom = d.NormY + d.NormH;
                     if (d.ModelKind != YoloModelKind.Tree || !(d.NormW is > 0 and <= 1 && d.NormH is > 0 and <= 1 &&
                         bottom is >= .18 and <= 1.001)) continue;
+                    bool harvestable = IsHarvestableTree(d);
+                    // In dense groves, foreground crowns clipped at the bottom frame edge are frequently
+                    // classified as tree_medium/tree_sapling and must not veto a mature tree behind them.
+                    bool bottomClippedNonMature = !harvestable && bottom >= .94;
                     if (melee)
                     {
                         bool edgeClipped = d.NormX <= .02 || d.NormX + d.NormW >= .98;
@@ -277,9 +291,10 @@ public sealed class AtlasCanopyFilter(
                         }
                         if (!inX || bottom < .25) continue;
                         double dist = Math.Abs(center - projectedX);
-                        if (d.Key != "tree_mature" || d.ClassId != 0)
+                        if (!harvestable)
                         {
-                            if (dist <= .12) return Reject("ClassMismatch");
+                            if (!bottomClippedNonMature && dist <= .12 && dist < bestMismatchDist)
+                                bestMismatchDist = dist;
                             continue;
                         }
                         if (dist < bestDist)
@@ -298,12 +313,18 @@ public sealed class AtlasCanopyFilter(
                     {
                         continue;
                     }
+                    if (!harvestable)
+                    {
+                        if (!bottomClippedNonMature) return Reject("ClassMismatch");
+                        continue;
+                    }
                     // A second plausible trunk or a conflicting class makes the association unsafe.
                     if (match != null) return Reject("AmbiguousTrunk");
-                    if (d.Key != "tree_mature" || d.ClassId != 0) return Reject("ClassMismatch");
                     if (!(d.Confidence is >= .45f and <= 1) || d.NormH < .16) return Reject("WeakDetection");
                     match = d;
                 }
+                if (melee && match is null && double.IsFinite(bestMismatchDist))
+                    return Reject("ClassMismatch");
                 if (melee && match is not null)
                 {
                     if (secondDist < .08 && Math.Abs(secondDist - bestDist) < .035) return Reject("AmbiguousTrunk");

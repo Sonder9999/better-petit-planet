@@ -249,7 +249,7 @@ internal sealed class LiveNavigationRuntimeFactory(
                 treeToolDetector, treeWheelDetector)
             : null;
         var treeDiscovery = treeTask
-            ? new AtlasCanopyFilter(mapSource, captureSource, yoloModels, atlasLoader: ResolveAtlasImage)
+            ? new AtlasCanopyFilter(mapSource, captureSource, yoloModels, atlasLoader: ResolveAtlasImage, retainUnrenderedFlora: true)
             : null;
 
         var lifetime = new LiveLifetimeDisposer(inputSession, localizer, spaceDetector, templates, detEngine, monitor,
