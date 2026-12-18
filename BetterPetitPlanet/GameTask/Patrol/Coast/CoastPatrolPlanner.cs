@@ -86,7 +86,7 @@ public sealed class CoastPatrolPlanner : ICoastPatrolPlanner
         }
         var policy = new RoutePolicy(fine, TravelMode.Walk, departure.Forbidden, inland.ToImmutable());
         var graph = new WalkGraph(grid, obstacles, policy, ct);
-        var reachable = graph.Reachable(departure.Exit);
+        var reachable = graph.ReachableFromStart(departure.Exit);
         var uncovered = points.Where(p => !reachable.Contains(p.Cell)).Select(p => p.Cell).ToImmutableArray();
         points.RemoveAll(p => !reachable.Contains(p.Cell));
         if (points.Count == 0) return new([], policy, departure.Path, uncovered, 0, mode);
@@ -150,14 +150,32 @@ public sealed class CoastPatrolPlanner : ICoastPatrolPlanner
     {
         private bool Blocked(CellId id) => policy.Forbidden.Contains(id) || obstacles.Blocked.Contains(id);
 
-        private IEnumerable<NavEdge> Edges(CellId id)
+        private IEnumerable<NavEdge> Edges(CellId id, bool allowAllWalkable = false)
         {
             foreach (var edge in grid.EdgesFrom(id))
             {
                 if (!policy.AllowDiagonal && id.Col != edge.To.Col && id.Row != edge.To.Row) continue;
                 if (Blocked(edge.To) || edge.Swept.Any(Blocked)) continue;
-                if (grid.TryGet(edge.To, out var cell) && CoastContour.Dry(cell)) yield return edge;
+                if (!grid.TryGet(edge.To, out var cell)) continue;
+                if (allowAllWalkable ? GridEdgeBuilder.Walkable(cell) : CoastContour.Dry(cell))
+                    yield return edge;
             }
+        }
+
+        internal HashSet<CellId> ReachableFromStart(CellId start)
+        {
+            var seen = new HashSet<CellId>();
+            if (Blocked(start) || !grid.TryGet(start, out _)) return seen;
+            var queue = new Queue<CellId>();
+            queue.Enqueue(start);
+            seen.Add(start);
+            while (queue.TryDequeue(out var cell))
+            {
+                ct.ThrowIfCancellationRequested();
+                foreach (var edge in Edges(cell, allowAllWalkable: true))
+                    if (seen.Add(edge.To)) queue.Enqueue(edge.To);
+            }
+            return seen;
         }
 
         internal HashSet<CellId> Reachable(CellId start)
@@ -177,7 +195,12 @@ public sealed class CoastPatrolPlanner : ICoastPatrolPlanner
         }
 
         // Connect nearby samples on the grid so a break in the shoreline cannot create a jump.
-        internal List<NavEdge> Connect(CellId from, CellId to)
+        internal List<NavEdge> Connect(CellId from, CellId to) =>
+            TryConnect(from, to, allowAllWalkable: false)
+            ?? TryConnect(from, to, allowAllWalkable: true)
+            ?? throw new NavPlanException("CoastDisconnected", to, "No return path between coast samples");
+
+        private List<NavEdge>? TryConnect(CellId from, CellId to, bool allowAllWalkable)
         {
             var parent = new Dictionary<CellId, NavEdge>();
             var cost = new Dictionary<CellId, double> { [from] = 0 };
@@ -197,7 +220,7 @@ public sealed class CoastPatrolPlanner : ICoastPatrolPlanner
                     path.Reverse();
                     return path;
                 }
-                foreach (var edge in Edges(cell))
+                foreach (var edge in Edges(cell, allowAllWalkable))
                 {
                     var next = edge.To;
                     double distance = cost[cell] + edge.LengthM + policy.ExtraSeconds.GetValueOrDefault(next);
@@ -210,7 +233,7 @@ public sealed class CoastPatrolPlanner : ICoastPatrolPlanner
                     queue.Enqueue(next, distance + estimate * grid.Metadata.Spec.MetersPerCell);
                 }
             }
-            throw new NavPlanException("CoastDisconnected", to, "No return path between coast samples");
+            return null;
         }
     }
 }
