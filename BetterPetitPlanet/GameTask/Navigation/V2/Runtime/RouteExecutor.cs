@@ -164,10 +164,10 @@ public sealed class RouteExecutor
                 {
                     plan = _planner.Rehearse(_grid, overlaySnap, subRequest, ct);
                 }
-                catch (NavPlanException ex) when (ex.Code == "UnsupportedStart" && !startRechecked &&
+                catch (NavPlanException ex) when (ex.Code is "UnsupportedStart" or "NoPath" && !startRechecked &&
                     _localizer is not null && (_camera.PendingDepth == 0 || _allowMapFixInView))
                 {
-                    // A bank pulse or coast drift may leave the predicted start without support.
+                    // A bank pulse, cliff drift, or isolated pocket estimate may leave the predicted start unsupported or disconnected.
                     // Re-measure once, without relaxing the planner's clearance checks.
                     startRechecked = true;
                     var fix = await TryAnchorAsync(0, true, Suppression.None, null, true, goalIdx, -1, ct).ConfigureAwait(false);

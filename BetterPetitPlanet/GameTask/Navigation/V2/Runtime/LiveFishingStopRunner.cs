@@ -416,8 +416,15 @@ public sealed class LiveFishingStopRunner(
                     break;
                 case FishingMouseClickCommand when _slot is { } slot:
                     _slot = null;
-                    await input.ClickAsync(slot, ct).ConfigureAwait(false);
-                    Log.Information("NavV2 Fishing rod slot clicked {Slot}", slot);
+                    try
+                    {
+                        await input.ClickAsync(slot, ct).ConfigureAwait(false);
+                        Log.Information("NavV2 Fishing rod slot clicked {Slot}", slot);
+                    }
+                    catch (InvalidOperationException ex) when (ex.Message.StartsWith("CursorMismatch", StringComparison.Ordinal))
+                    {
+                        Log.Warning("NavV2 Fishing rod slot click skipped (wheel closed / cursor locked): {Msg}", ex.Message);
+                    }
                     break;
                 case FishingMouseClickCommand click:
                     await input.HoldAsync(KeyMask.LeftMouse, TimeSpan.FromMilliseconds(click.HoldMs), ct).ConfigureAwait(false);
