@@ -137,9 +137,19 @@ public static class MapUiInspector
             if (MaskRatio(fullHsv, ToPixelRect(frame.Cols, frame.Rows, roi), GoldLo, GoldHi) >= 0.12)
                 trHits++;
         }
-        bool hasWorldTopHud = tlGold >= 0.18 && trHits >= 3;
+        bool hasWorldTopHud = (tlGold >= 0.12 && trHits >= 3) || trHits >= 4;
 
-        // Bottom neighbor dock on map screen has a uniform dark gray band around ny=[0.89, 0.97]
+        // Bottom neighbor dock on map screen has a uniform dark gray band around ny=[0.89, 0.97],
+        // and the bottom-left map tab bar ("友邻 / 设施 / 房屋") always displays one bright gold-yellow active pill.
+        // Requiring either the active map tab pill or the yellow region-load toggle prevents nighttime gray stone floors
+        // in the 3D world from ever triggering a false-positive IsMapScreen.
+        double mapTabYellowRatio = MaskRatio(
+            fullHsv,
+            ToPixelRect(frame.Cols, frame.Rows, uiConfig.MapTabBarRoi),
+            new Scalar(14, 95, 165),
+            new Scalar(38, 255, 255));
+        bool hasMapTabPill = mapTabYellowRatio >= 0.12;
+
         var dockRect = ToPixelRect(frame.Cols, frame.Rows, new NormalizedRect(0.20, 0.89, 0.80, 0.97));
         using var dockRoi = new Mat(frame, dockRect);
         Cv2.MeanStdDev(dockRoi, out var dockMeanVec, out var dockStdVec);
@@ -154,7 +164,7 @@ public static class MapUiInspector
         double dockStd = Math.Sqrt(varTotal / 3.0);
 
         bool isMapScreen = !hasWorldTopHud &&
-            ((dockStd < 60.0 && dockMean >= 45.0 && dockMean <= 110.0) || regionLoadEnabled);
+            (regionLoadEnabled || (hasMapTabPill && dockStd < 60.0 && dockMean >= 45.0 && dockMean <= 115.0));
 
         var safeRect = ToPixelRect(frame.Cols, frame.Rows, uiConfig.SafeMapCrop);
         using var safeHsv = new Mat(fullHsv, safeRect);
@@ -173,7 +183,7 @@ public static class MapUiInspector
             Math.Round(grassRatio, 4),
             Math.Round(sandRatio, 4),
             Math.Round(plazaRatio, 4),
-            Math.Round(cliffRatio, 4));
+            Math.Round(cliffRatio, 4)) { HasWorldHud = hasWorldTopHud };
     }
 
     public static (bool IsConfirmedMap, string Evidence) VerifyMapScreenWithOcr(
@@ -184,6 +194,10 @@ public static class MapUiInspector
         var visualState = InspectMapUi(frame, uiConfig);
         if (frame.Empty())
             return (false, "空帧");
+        // OCR on foliage or world task labels can hallucinate a map tab word.
+        // Positive 3D-world HUD evidence must win over such a crop-only match.
+        if (visualState.HasWorldHud)
+            return (false, "检测到世界 HUD，拒绝地图 OCR 假阳性");
 
         if (ocrEngine is { IsAvailable: true })
         {

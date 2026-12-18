@@ -50,6 +50,7 @@ public sealed class MapPlayerDetection
     public Point2d PlayerPos { get; init; }
     public Rect? NameplateBBox { get; init; }
     public string? NameText { get; set; }
+    public int BlueNameplatePixels { get; init; }
     public MapOrangeArrowInfo? OrangeArrow { get; init; }
     public MapWhiteArrowInfo? WhiteArrow { get; init; }
     public double Confidence { get; init; }
@@ -69,7 +70,7 @@ public sealed record MapPlayerLocateFrameResult(
 
 /// <summary>
 /// Fast, resolution-independent player locator for Petit Planet's M world map.
-/// Combines 2D UI cream-white + dark-brown-stroke nameplate anchoring, vignette-invariant
+/// Combines cream-white and blue outlined nameplate anchoring, vignette-invariant
 /// chrominance orange-arrow localization (with blurred-edge fallback), 2D off-screen white-arrow
 /// direction estimation, and fast crop-only DirectML OCR verification.
 /// </summary>
@@ -94,7 +95,11 @@ public static class MapPlayerLocator
         string? targetName = null,
         IOcrEngine? ocrEngine = null,
         bool applyHudMask = true,
-        double? scaleOverride = null)
+        double? scaleOverride = null,
+        bool requireBlueLocalNameplate = false,
+        bool allowNameplateOnlyFallback = false,
+        bool allowGlobalOrangeFallback = true,
+        byte[]? knownPlate = null)
     {
         if (frameBgr is null || frameBgr.Empty())
             return new MapPlayerLocateFrameResult(MapPlayerLocateState.NotFound, null, Array.Empty<MapPlayerDetection>(), 0, 0, 0, 0, 0);
@@ -106,18 +111,56 @@ public static class MapPlayerLocator
 
         using var validMask = BuildValidMask(h, w, applyHudMask);
         var (plates, creamMask, strokeBlobs) = DetectNameplateCandidates(frameBgr, validMask, scale);
+        int candidatePlateCount = plates.Count; // Template recovery is not independent evidence for learning.
 
         var detections = new List<MapPlayerDetection>();
         var usedOrangeCenters = new List<Point2d>();
 
         try
         {
+            // Background can merge with glyphs during a pan. Recover the label only,
+            // then use the normal arrow and identity checks on the current frame.
+            if (plates.Count == 0 && knownPlate is not null)
+            {
+                using var template = Cv2.ImDecode(knownPlate, ImreadModes.Grayscale);
+                if (template.Width <= w && template.Height <= h && !template.Empty())
+                {
+                    using var gray = new Mat();
+                    using var scores = new Mat();
+                    Cv2.CvtColor(frameBgr, gray, ColorConversionCodes.BGR2GRAY);
+                    Cv2.MatchTemplate(gray, template, scores, TemplateMatchModes.CCoeffNormed);
+                    Cv2.MinMaxLoc(scores, out _, out double score, out _, out Point point);
+                    var box = new Rect(point, template.Size());
+                    using var valid = new Mat(validMask, box);
+                    if (score >= .85 && Cv2.CountNonZero(valid) == box.Width * box.Height) plates.Add(box);
+                }
+            }
             foreach (var plate in plates)
             {
-                var orange = FindLocalOrangeArrow(frameBgr, plate, scale);
-                if (orange is not null)
+                int bluePixels = CountBlueNameplatePixels(frameBgr, plate);
+                var center = new Point2d(plate.X + plate.Width * .5, plate.Y + plate.Height * .5 + 47 * scale);
+                var orange = FindLocalOrangeArrow(frameBgr, plate, scale, applyHudMask, excludeAvatarCore: allowNameplateOnlyFallback);
+                // At the lower HUD boundary, hair or a clipped body can pass the relaxed orange mask.
+                // A real direction marker orbits the avatar instead of occupying its centre.
+                if (allowNameplateOnlyFallback && orange is not null &&
+                    double.Hypot(orange.Centroid.X - center.X, orange.Centroid.Y - center.Y) < 12 * scale)
+                    orange = null;
+                var white = FindLocalWhiteArrow(plate, creamMask, strokeBlobs, scale);
+
+                // When a nameplate sits in the M-map viewport edge band and carries a crisp off-screen white triangle,
+                // never let warm brown roofs/stairs/chimneys underneath the edge nameplate spoof an InView orange arrow.
+                bool plateInEdgeBand = plate.Y < h * 0.24 || plate.Y + plate.Height > h * 0.62 ||
+                                       plate.X < w * 0.18 || plate.X + plate.Width > w * 0.82;
+                bool preferOffScreen = white is not null && plateInEdgeBand &&
+                    (orange is null || orange.IsBlurred || orange.Confidence < 0.82);
+
+                if (orange is not null && !preferOffScreen)
                 {
-                    var playerPos = EstimatePlayerCenter(plate, orange, scale);
+                    // The arrow orbits the avatar when facing changes. A complete blue label
+                    // provides a stable center; keep its anchor bias in registration uncertainty.
+                    var playerPos = allowNameplateOnlyFallback || bluePixels >= 35 * scale * scale
+                        ? center
+                        : EstimatePlayerCenter(plate, orange, scale);
                     bool nearEdge = IsNearEdge(playerPos, w, h) || orange.IsBlurred;
                     double conf = Math.Min(1.0, 0.55 + 0.45 * orange.Confidence);
                     detections.Add(new MapPlayerDetection
@@ -125,6 +168,7 @@ public static class MapPlayerLocator
                         State = MapPlayerLocateState.InView,
                         PlayerPos = playerPos,
                         NameplateBBox = plate,
+                        BlueNameplatePixels = bluePixels,
                         OrangeArrow = orange,
                         Confidence = conf,
                         Source = orange.IsBlurred ? "nameplate_blur_edge" : "nameplate_anchor",
@@ -134,7 +178,6 @@ public static class MapPlayerLocator
                     continue;
                 }
 
-                var white = FindLocalWhiteArrow(plate, creamMask, strokeBlobs, scale);
                 if (white is not null)
                 {
                     double conf = Math.Min(1.0, 0.50 + 0.50 * white.Confidence);
@@ -143,17 +186,41 @@ public static class MapPlayerLocator
                         State = MapPlayerLocateState.OffScreen,
                         PlayerPos = new Point2d(plate.X + plate.Width * 0.5, plate.Y + plate.Height * 0.5),
                         NameplateBBox = plate,
+                        BlueNameplatePixels = bluePixels,
                         WhiteArrow = white,
                         Confidence = conf,
                         Source = "nameplate_anchor",
                         IsNearViewportEdge = true
                     });
+                    continue;
+                }
+
+                // Opt-in fallback for runtime navigation: when the player's orange arrow is temporarily hidden
+                // behind a dark cliff wall, tree canopy, or house overhang, the crisp nameplate still yields (X, Y)
+                // position so navigation does not crash mid-climb or mid-detour.
+                // Require banner-like nameplate aspect/width so square plaza tiles never spoof a nameplate.
+                if (allowNameplateOnlyFallback && plate.Width >= 42.0 * scale && plate.Width >= plate.Height * 1.6)
+                {
+                    // Use the same physical anchor on both sides of an occlusion.
+                    if (center.Y >= h) continue;
+                    var fallbackPos = center;
+                    detections.Add(new MapPlayerDetection
+                    {
+                        State = MapPlayerLocateState.InView,
+                        PlayerPos = fallbackPos,
+                        NameplateBBox = plate,
+                        BlueNameplatePixels = bluePixels,
+                        OrangeArrow = null,
+                        Confidence = 0.45,
+                        Source = "nameplate_arrow_occluded",
+                        IsNearViewportEdge = IsNearEdge(fallbackPos, w, h)
+                    });
                 }
             }
 
-            // Stage 3: Global orange arrow fallback only if nameplate stage found no IN_VIEW player
-            bool hasInView = detections.Any(d => d.State == MapPlayerLocateState.InView);
-            if (applyHudMask && !hasInView)
+            // A white off-screen indicator takes precedence over unpaired orange roofs.
+            if (allowGlobalOrangeFallback && applyHudMask && detections.Count == 0 &&
+                !requireBlueLocalNameplate && string.IsNullOrWhiteSpace(targetName))
             {
                 var globalArrows = FindGlobalOrangeArrows(frameBgr, validMask, scale);
                 double minSep = 28.0 * scale;
@@ -197,18 +264,25 @@ public static class MapPlayerLocator
                     det.NameText = ReadNameplateCrop(frameBgr, plate, scale, ocrEngine);
                 }
             }
+
+            // Reject terrain/plaza-tile false positives (e.g. OCR="口"/"一"/"导") on weak/arrowless detections
+            // so MapPlayerNavigationController pans to uncover a real player hidden behind bottom-left HUD!
+            detections.RemoveAll(det =>
+                (det.Source == "nameplate_arrow_occluded" && CountReadableNameChars(det.NameText) < 2) ||
+                (det.Source == "nameplate_blur_edge" && CountReadableNameChars(det.NameText) < 2 &&
+                 (det.OrangeArrow is null || det.OrangeArrow.Confidence < 0.72)));
         }
 
         swOcr.Stop();
 
-        var primary = SelectPrimary(detections, targetName);
+        var primary = SelectPrimary(detections, targetName, scale, requireBlueLocalNameplate);
         var state = primary?.State ?? MapPlayerLocateState.NotFound;
 
         return new MapPlayerLocateFrameResult(
             state,
             primary,
             detections,
-            plates.Count,
+            candidatePlateCount,
             swCv.Elapsed.TotalMilliseconds,
             swOcr.Elapsed.TotalMilliseconds,
             w,
@@ -288,6 +362,29 @@ public static class MapPlayerLocator
         return mask;
     }
 
+    /// <summary>Regions that cannot provide static landmarks for viewport registration.</summary>
+    public static IReadOnlyList<Rect> GetViewportExclusions(MapPlayerLocateFrameResult result)
+    {
+        ArgumentNullException.ThrowIfNull(result);
+        int w = result.FrameWidth, h = result.FrameHeight;
+        var exclusions = HudExcludeRects.Select(r => MapUiInspector.ToPixelRect(w, h, r)).ToList();
+        var bounds = new Rect(0, 0, w, h);
+        int margin = Math.Max(1, (int)Math.Round(12 * h / RefHeight));
+        foreach (var player in result.AllDetections)
+        {
+            if (player.NameplateBBox is { } nameplate)
+                exclusions.Add(Expand(nameplate));
+            if (player.OrangeArrow is { } arrow)
+                exclusions.Add(Expand(arrow.BBox));
+            if (player.WhiteArrow is { } offscreen)
+                exclusions.Add(Expand(offscreen.BBox));
+        }
+        return exclusions;
+
+        Rect Expand(Rect r) => new Rect(r.X - margin, r.Y - margin,
+            r.Width + 2 * margin, r.Height + 2 * margin).Intersect(bounds);
+    }
+
     private static (List<Rect> Plates, Mat CreamMask, List<StrokeBlob> StrokeBlobs) DetectNameplateCandidates(
         Mat frameBgr,
         Mat validMask,
@@ -337,6 +434,24 @@ public static class MapPlayerLocator
 
         using var strokedCream = new Mat();
         Cv2.BitwiseAnd(creamMask, nearDark, strokedCream);
+
+        // Local-player labels on early/alternate accounts use saturated sky-blue fill,
+        // not the warm cream fill used by other players. Keep the cream-only mask for
+        // white off-screen arrows, but admit blue glyphs to the same stroke/shape checks.
+        using var blueMask = new Mat();
+        Cv2.InRange(frameBgr, new Scalar(170, 90, 20), new Scalar(255, 225, 175), blueMask);
+        using var brSub = new Mat();
+        using var bgSub = new Mat();
+        using var blueDominant = new Mat();
+        Cv2.Subtract(bCh, rCh, brSub);
+        Cv2.Subtract(bCh, gCh, bgSub);
+        Cv2.Compare(brSub, new Scalar(65), blueDominant, CmpType.GE);
+        Cv2.BitwiseAnd(blueMask, blueDominant, blueMask);
+        Cv2.Compare(bgSub, new Scalar(25), blueDominant, CmpType.GE);
+        Cv2.BitwiseAnd(blueMask, blueDominant, blueMask);
+        Cv2.BitwiseAnd(blueMask, validMask, blueMask);
+        Cv2.BitwiseAnd(blueMask, nearDark, blueMask);
+        Cv2.BitwiseOr(strokedCream, blueMask, strokedCream);
 
         using var labels = new Mat();
         using var stats = new Mat();
@@ -388,7 +503,11 @@ public static class MapPlayerLocator
             double fillLum = Cv2.Mean(subLum, subComp).Val0;
 
             double darkRatio = ComputeRingDarkRatio(subLum, ring, fillLum, 172.0, 42.0);
-            if (darkRatio >= 0.45)
+            using var blueSub = new Mat(blueMask, subRect);
+            bool blueGlyph = Cv2.Mean(blueSub, subComp).Val0 >= 127;
+            // Thin split strokes (e.g. 八) have more antialiased edge pixels in their
+            // ring than dense glyphs. Blue's chroma gate already rejects terrain.
+            if (darkRatio >= (blueGlyph ? 0.38 : 0.45))
             {
                 using var dstSub = new Mat(glyphMask, subRect);
                 Cv2.BitwiseOr(dstSub, subComp, dstSub);
@@ -396,6 +515,8 @@ public static class MapPlayerLocator
             }
         }
 
+        // Preserve thin blue glyphs too: dropping the first character biases the label center.
+        Cv2.BitwiseOr(glyphMask, blueMask, glyphMask);
         // Tight horizontal merge so characters join while an off-screen left/right white arrow stays separate
         int mw = Math.Max(4, (int)Math.Round(8.0 * scale));
         int mh = Math.Max(1, (int)Math.Round(4.0 * scale));
@@ -445,6 +566,27 @@ public static class MapPlayerLocator
 
         plates.Sort((a, b) => a.Y != b.Y ? a.Y.CompareTo(b.Y) : a.X.CompareTo(b.X));
         return (plates, creamMask, strokeBlobs);
+    }
+
+    private static int CountBlueNameplatePixels(Mat frame, Rect plate)
+    {
+        using var crop = new Mat(frame, plate);
+        using var mask = new Mat();
+        Cv2.InRange(crop, new Scalar(170, 90, 20), new Scalar(255, 225, 175), mask);
+        var channels = Cv2.Split(crop);
+        try
+        {
+            using var difference = new Mat();
+            using var dominant = new Mat();
+            Cv2.Subtract(channels[0], channels[2], difference);
+            Cv2.Compare(difference, new Scalar(65), dominant, CmpType.GE);
+            Cv2.BitwiseAnd(mask, dominant, mask);
+            Cv2.Subtract(channels[0], channels[1], difference);
+            Cv2.Compare(difference, new Scalar(25), dominant, CmpType.GE);
+            Cv2.BitwiseAnd(mask, dominant, mask);
+        }
+        finally { foreach (var channel in channels) channel.Dispose(); }
+        return Cv2.CountNonZero(mask);
     }
 
     private static unsafe double ComputeRingDarkRatio(Mat subLum, Mat ringMask, double fillLum, double strokeLumMax, double minContrast)
@@ -574,7 +716,8 @@ public static class MapPlayerLocator
         return (mask, hsv, lab);
     }
 
-    private static MapOrangeArrowInfo? FindLocalOrangeArrow(Mat frameBgr, Rect plate, double scale)
+    private static MapOrangeArrowInfo? FindLocalOrangeArrow(
+        Mat frameBgr, Rect plate, double scale, bool applyHudMask, bool excludeAvatarCore = false)
     {
         int h = frameBgr.Rows;
         int w = frameBgr.Cols;
@@ -589,12 +732,31 @@ public static class MapPlayerLocator
         int x2 = Math.Min(w, (int)Math.Round(pcx) + dxRad);
         int y1 = Math.Max(0, (int)Math.Round(pcy) + dyMin);
         int y2 = Math.Min(h, (int)Math.Round(pcy) + dyMax);
+        // Labels remain useful near the bottom edge, but orange UI triangles
+        // in the tab band cannot establish a player heading.
+        if (applyHudMask) y2 = Math.Min(y2, (int)Math.Floor(h * 0.684));
         if (x2 - x1 < 8 || y2 - y1 < 8)
             return null;
 
         var roiRect = new Rect(x1, y1, x2 - x1, y2 - y1);
         using var roi = new Mat(frameBgr, roiRect);
+        using var validMask = BuildValidMask(h, w, applyHudMask);
+        using var validRoi = new Mat(validMask, roiRect);
         var playerHint = new Point2d(pcx, pcy + 47.0 * scale);
+        double minOrbitDist = excludeAvatarCore ? 12.0 * scale : 0.0;
+
+        // Pass 0: High-brightness orange pass separates the luminous arrow (V~245) from adjacent
+        // dark-brown pond walls, wooden fences, or cliff rims (V~70-115) before dimmer vignette fallbacks.
+        var (brightMask, hsv0, lab0) = SegmentOrangeMask(roi, sMin: 165, vMin: 155, labAMin: 148, rgRatioMin: 1.36, rbDiffMin: 80);
+        using (brightMask)
+        using (hsv0)
+        using (lab0)
+        {
+            Cv2.BitwiseAnd(brightMask, validRoi, brightMask);
+            var brightFound = SearchOrangeInMask(roi, brightMask, hsv0, lab0, x1, y1, scale, playerHint, strict: false, relaxedBlur: false, minOrbitDist: minOrbitDist);
+            if (brightFound is not null)
+                return brightFound;
+        }
 
         // Pass 1: Standard vignette-invariant orange arrow
         var (omaskRaw, hsv, lab) = SegmentOrangeMask(roi, sMin: 138, vMin: 40, labAMin: 139, rgRatioMin: 1.36, rbDiffMin: 38);
@@ -602,7 +764,8 @@ public static class MapPlayerLocator
         using (hsv)
         using (lab)
         {
-            var found = SearchOrangeInMask(roi, omaskRaw, hsv, lab, x1, y1, scale, playerHint, strict: false, relaxedBlur: false);
+            Cv2.BitwiseAnd(omaskRaw, validRoi, omaskRaw);
+            var found = SearchOrangeInMask(roi, omaskRaw, hsv, lab, x1, y1, scale, playerHint, strict: false, relaxedBlur: false, minOrbitDist: minOrbitDist);
             if (found is not null)
                 return found;
 
@@ -610,18 +773,30 @@ public static class MapPlayerLocator
             using var ker = Cv2.GetStructuringElement(MorphShapes.Rect, new Size(kClose, kClose));
             using var closed = new Mat();
             Cv2.MorphologyEx(omaskRaw, closed, MorphTypes.Close, ker);
-            found = SearchOrangeInMask(roi, closed, hsv, lab, x1, y1, scale, playerHint, strict: false, relaxedBlur: false);
+            found = SearchOrangeInMask(roi, closed, hsv, lab, x1, y1, scale, playerHint, strict: false, relaxedBlur: false, minOrbitDist: minOrbitDist);
             if (found is not null)
                 return found;
         }
 
         // Pass 2: Extreme-blur edge fallback (handles heavy DOF blur at bottom/right map edges)
         var (blurMask, hsv2, lab2) = SegmentOrangeMask(roi, sMin: 105, vMin: 35, labAMin: 134, rgRatioMin: 1.24, rbDiffMin: 26);
+        Cv2.BitwiseAnd(blurMask, validRoi, blurMask);
         using (blurMask)
         using (hsv2)
         using (lab2)
         {
-            return SearchOrangeInMask(roi, blurMask, hsv2, lab2, x1, y1, scale, playerHint, strict: false, relaxedBlur: true);
+            var blurred = SearchOrangeInMask(roi, blurMask, hsv2, lab2, x1, y1, scale, playerHint, strict: false, relaxedBlur: true, minOrbitDist: minOrbitDist);
+            if (blurred is not null)
+                return blurred;
+
+            // At low render scale, antialiased orange marker pixels can bridge into the
+            // avatar/scene directly above it. Preserve the same chroma and geometry gates,
+            // but split one-pixel bridges before the final local-arrow search.
+            int kOpen = Math.Max(3, ((int)Math.Round(3.0 * scale)) | 1);
+            using var ker = Cv2.GetStructuringElement(MorphShapes.Rect, new Size(kOpen, kOpen));
+            using var opened = new Mat();
+            Cv2.MorphologyEx(blurMask, opened, MorphTypes.Open, ker);
+            return SearchOrangeInMask(roi, opened, hsv2, lab2, x1, y1, scale, playerHint, strict: false, relaxedBlur: true, minOrbitDist: minOrbitDist);
         }
     }
 
@@ -635,7 +810,8 @@ public static class MapPlayerLocator
         double scale,
         Point2d? playerHint,
         bool strict,
-        bool relaxedBlur)
+        bool relaxedBlur,
+        double minOrbitDist = 0.0)
     {
         using var labels = new Mat();
         using var stats = new Mat();
@@ -672,6 +848,8 @@ public static class MapPlayerLocator
             if (playerHint is { } hint)
             {
                 double dist = double.Hypot(info.Centroid.X - hint.X, info.Centroid.Y - hint.Y);
+                if (minOrbitDist > 0.0 && dist < minOrbitDist)
+                    continue;
                 double distScore = Math.Max(0.0, 1.0 - dist / Math.Max(1.0, 65.0 * scale));
                 score = 0.65 * info.Confidence + 0.35 * distScore;
             }
@@ -1120,7 +1298,11 @@ public static class MapPlayerLocator
         }
     }
 
-    private static MapPlayerDetection? SelectPrimary(List<MapPlayerDetection> detections, string? targetName)
+    internal static MapPlayerDetection? SelectPrimary(
+        List<MapPlayerDetection> detections,
+        string? targetName,
+        double scale,
+        bool requireBlueLocalNameplate)
     {
         if (detections.Count == 0) return null;
 
@@ -1150,9 +1332,41 @@ public static class MapPlayerLocator
             }
             if (bestFuzzy is not null) return bestFuzzy;
 
-            if (detections.Any(d => !string.IsNullOrWhiteSpace(d.NameText)))
+            // Off-screen indicators carry the local-player-only white arrow and frequently clip
+            // their leading/trailing characters against the left/right viewport edge (e.g. "杏菜" from "八奈見杏菜").
+            var clippedOffScreen = detections
+                .Where(d => d.State == MapPlayerLocateState.OffScreen &&
+                            d.WhiteArrow is not null &&
+                            !string.IsNullOrWhiteSpace(d.NameText) &&
+                            CountReadableNameChars(d.NameText) >= 2 &&
+                            norm.Contains(d.NameText!.Trim(), StringComparison.OrdinalIgnoreCase))
+                .OrderByDescending(d => d.NameText!.Trim().Length)
+                .ThenByDescending(d => d.Confidence)
+                .FirstOrDefault();
+            if (clippedOffScreen is not null) return clippedOffScreen;
+
+            if (requireBlueLocalNameplate ||
+                detections.Any(d => !string.IsNullOrWhiteSpace(d.NameText)) ||
+                detections.All(d => d.Source == "global_orange_fallback"))
                 return null;
         }
+
+        // On global clients where the local player uses a blue nameplate alongside cream NPC labels,
+        // prefer the unique blue label if present; on CN clients all nameplates are cream-white,
+        // so preserve standard nameplate-anchor selection unless strict blue-only mode is requested.
+        var blueLocal = detections
+            .Where(d => d.BlueNameplatePixels >= 35 * scale * scale && d.NameplateBBox is not null)
+            .ToArray();
+        if (blueLocal.Length == 1)
+            return blueLocal[0];
+        if (requireBlueLocalNameplate || blueLocal.Length > 1 ||
+            (detections.Count > 1 && detections.All(d => d.OrangeArrow is null && d.WhiteArrow is null)))
+            return null;
+
+        // The white directional marker belongs to the local player, even with a visible NPC label.
+        var edge = detections.Where(d => d.State == MapPlayerLocateState.OffScreen && d.WhiteArrow is not null)
+            .OrderByDescending(d => d.Confidence).FirstOrDefault();
+        if (edge is not null) return edge;
 
         return detections
             .OrderByDescending(d => d.State == MapPlayerLocateState.InView)
@@ -1184,6 +1398,18 @@ public static class MapPlayerLocator
             }
         }
         return 1.0 - costs[^1] / (double)Math.Max(target.Length, observed.Length);
+    }
+
+    private static int CountReadableNameChars(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return 0;
+        int count = 0;
+        foreach (char ch in text)
+        {
+            if (char.IsLetterOrDigit(ch) || (ch >= 0x4E00 && ch <= 0x9FFF))
+                count++;
+        }
+        return count;
     }
 
     private static bool IsNearEdge(Point2d pos, int w, int h)

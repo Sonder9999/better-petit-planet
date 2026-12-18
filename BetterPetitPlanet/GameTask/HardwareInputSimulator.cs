@@ -39,6 +39,7 @@ public readonly record struct KeyIdentity(ushort Scancode, ushort Vk, bool Exten
 public static class HardwareInputSimulator
 {
     public static nuint MusicInputMarker => 0x4250504D;
+    internal static nuint AutomationInputMarker => 0x42505046; // Preserve the existing dwExtraInfo signature.
     private static ILogger? _logger;
 
     /// <summary>
@@ -56,6 +57,7 @@ public static class HardwareInputSimulator
     public static InputOwner MusicOwner { get; } = new("MusicPlayback");
     public static InputOwner LegacyOwner { get; } = new("Legacy");
     private static readonly InputOwnershipRegistry Ownership = new();
+    internal static InputOwnershipRegistry Registry => Ownership;
     public static bool IsClosing => Ownership.IsClosing;
     public static InputRegistrySnapshot CapturePublishedSnapshot() => Ownership.CapturePublishedSnapshot();
     public static void FreezeAdmission(long deadlineMs) => Ownership.FreezeAdmission(deadlineMs);
@@ -150,7 +152,7 @@ public static class HardwareInputSimulator
         // No hook/guard is unavailable observation, so retain the release obligation.
         return PhysicalKeyGuard?.Invoke(scancode, vk, extended) ?? true;
     }
-    private static InputPhysicalObservation ObservePhysical(ushort scan, ushort vk, bool extended, long epoch)
+    internal static InputPhysicalObservation ObservePhysical(ushort scan, ushort vk, bool extended, long epoch)
     {
         if (ObservationProvider != null) return ObservationProvider(scan, vk, extended, epoch);
         // Compatibility-only epoch zero; production installs the observer's epoch-aware provider.
@@ -349,17 +351,41 @@ public static class HardwareInputSimulator
         Func<IReadOnlyList<OwnedKeyCommand>, OwnedKeySubmission> sender, InputRoute route) =>
         Ownership.Submit(owner, commands, sender, IsUserPhysicallyHolding, false, route, ObservePhysical);
 
-    private static OwnedKeySubmission SendNativeBatch(IReadOnlyList<OwnedKeyCommand> commands)
+    internal static OwnedKeySubmission SubmitOwnedBatch(InputOwnershipRegistry registry, InputOwner owner,
+        IReadOnlyList<OwnedKeyCommand> commands, Func<IReadOnlyList<OwnedKeyCommand>, OwnedKeySubmission> sender,
+        InputRoute route, Func<ushort, ushort, bool, long, InputPhysicalObservation> observe) =>
+        registry.Submit(owner, commands, sender, IsUserPhysicallyHolding, route: route, observationProvider: observe);
+
+    private enum DownRejection { Closing = -1, ForegroundLost = -2, ObserverUnavailable = -3, PhysicallyHeld = -4, PhysicalStateUnknown = -5 }
+
+    internal static OwnedKeySubmission SendNativeBatch(IReadOnlyList<OwnedKeyCommand> commands) =>
+        SendNativeBatch(commands, ObservePhysical);
+
+    internal static OwnedKeySubmission SendNativeBatch(IReadOnlyList<OwnedKeyCommand> commands,
+        Func<ushort, ushort, bool, long, InputPhysicalObservation> observePhysical,
+        Func<User32.INPUT[], uint>? sendInput = null)
     {
         // Guard immediately before the native call, including legacy and music batches.
         // Reject only the suffix starting at the first forbidden Down, preserving prefix counts.
-        int allowed = commands.Count;
-        if (IsClosing || ForegroundGuard?.Invoke() == false || !ObservePhysical(0, 0, false, 0).Available)
+        DownRejection rejection = 0;
+        int allowed = 0;
+        for (; allowed < commands.Count; allowed++)
         {
-            allowed = 0;
-            while (allowed < commands.Count && !commands[allowed].IsDown) allowed++;
+            var key = commands[allowed];
+            if (!key.IsDown) continue;
+            rejection = IsClosing ? DownRejection.Closing : ForegroundGuard?.Invoke() == false ? DownRejection.ForegroundLost
+                : observePhysical(key.Scancode, key.Vk, key.Extended, 0) switch
+                {
+                    { Available: false } => DownRejection.ObserverUnavailable,
+                    { State: InputPhysicalState.Held } => DownRejection.PhysicallyHeld,
+                    { State: InputPhysicalState.Released or InputPhysicalState.NoDownSeen } => 0,
+                    _ => DownRejection.PhysicalStateUnknown
+                };
+            if (rejection == 0) continue;
+            Serilog.Log.Warning("Keyboard Down rejected: {Reason} ({Code}), scan={Scan}, vk={Vk}", rejection, (int)rejection, key.Scancode, key.Vk);
+            break;
         }
-        if (allowed == 0) return new(0, 5);
+        if (allowed == 0) return new(0, (int)rejection);
         var inputs = commands.Take(allowed).Select(command => new User32.INPUT
         {
             type = User32.INPUTTYPE.INPUT_KEYBOARD,
@@ -374,9 +400,11 @@ public static class HardwareInputSimulator
                 dwExtraInfo = (IntPtr)MusicInputMarker
             }
         }).ToArray();
-        uint sent = User32.SendInput((uint)inputs.Length, inputs, Marshal.SizeOf<User32.INPUT>());
+        uint sent = sendInput?.Invoke(inputs) ?? User32.SendInput((uint)inputs.Length, inputs, Marshal.SizeOf<User32.INPUT>());
+        if (sent == allowed) return new(sent, (int)rejection);
         int error = Marshal.GetLastWin32Error();
-        return new(sent, allowed < commands.Count && sent == allowed ? 5 : error);
+        Serilog.Log.Warning("Keyboard SendInput incomplete: {Sent}/{Allowed}, Win32Error={Error}", sent, allowed, error);
+        return new(sent, error);
     }
 
     public static bool SendBackgroundKey(InputOwner owner, IntPtr hwnd, string keyName, bool isKeyUp)

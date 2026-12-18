@@ -272,7 +272,7 @@ public sealed class MusicHotkeyApplyTest
     }
 
     [Fact]
-    public async Task Dispose_WaitsForPendingApplyTransactionBeforeReleasingHook()
+    public async Task Dispose_CompletionWaitsForPendingApplyTransactionBeforeReleasingHook()
     {
         var configService = new MemoryConfigService();
         var hook = new FakeHotkeyHook();
@@ -283,22 +283,15 @@ public sealed class MusicHotkeyApplyTest
         var applyTask = hotkeyService.ApplyHotkeysAsync(CreateHotkeyConfig("F7"));
         await configService.HeldSaveEntered!.Task.WaitAsync(TimeSpan.FromSeconds(5));
 
-        var disposeStarted = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var disposeTask = Task.Run(() =>
-        {
-            disposeStarted.TrySetResult(true);
-            hotkeyService.Dispose();
-        });
-        await disposeStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
-
-        Assert.NotSame(disposeTask, await Task.WhenAny(disposeTask, Task.Delay(100)));
+        hotkeyService.Dispose();
+        Assert.False(hotkeyService.Completion.IsCompleted);
         Assert.Equal("F7", hotkeyService.ActiveConfig.ToggleAutoPickHotkey);
         Assert.Contains((User32.HotKeyModifiers.MOD_NONE, Keys.F7), hook.RegisteredKeys);
         Assert.Equal(6, hook.RegisteredKeys.Count);
 
         configService.ReleaseHeldSave!.TrySetResult(true);
         var applyResult = await applyTask;
-        await disposeTask;
+        await hotkeyService.Completion.WaitAsync(TimeSpan.FromSeconds(5));
 
         Assert.True(applyResult.Success);
         Assert.Equal(string.Empty, hotkeyService.ActiveConfig.ToggleAutoPickHotkey);

@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using BetterPetitPlanet.GameTask.Common;
 using BetterPetitPlanet.GameTask.Common.Yolo;
 
 namespace BetterPetitPlanet.GameTask.AutoFishing;
@@ -183,6 +182,8 @@ public sealed record FishingControlOptions
     public double MaxCastNormY { get; init; } = 0.72;
     public double MaxCastDistFromPlayer { get; init; } = 0.56;
     public bool AutoAimYawEnabled { get; init; } = true;
+    internal bool AllowIdleYaw { get; init; } = true;
+    internal bool BankPatrol { get; init; }
     public int SolidLockConfirmMs { get; init; } = 45;
     public int SolidOcclusionGraceMs { get; init; } = 80;
     public int OutOfRangeTimeoutMs { get; init; } = 2200;

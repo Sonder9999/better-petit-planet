@@ -97,7 +97,8 @@ public class PrintWindowSession : IDisposable
                         biWidth = Width,
                         biHeight = -Height, // Top-down image
                         biPlanes = 1,
-                        biBitCount = 24,
+                        // DWM may return black for a 24-bit destination on Win10.
+                        biBitCount = 32,
                         biCompression = Gdi32.BitmapCompressionMode.BI_RGB,
                         biSizeImage = 0
                     }
@@ -319,11 +320,12 @@ public class PrintWindowSession : IDisposable
             DiagnosticHint: BlackFrameDiagnosticHint);
     }
 
-    public unsafe Mat? GetImage()
+    public Mat? GetImage()
     {
         lock (_lockObject)
         {
-            if (_disposed || User32.IsIconic(_hWnd)) return null;
+            if (Invalid || User32.IsIconic(_hWnd)) return null;
+            using var dib = Mat.FromPixelData(Height, Width, MatType.CV_8UC4, _bitsPtr);
 
             bool TryPrintWindowWithFlush(uint flags) =>
                 PrintWindow(_hWnd, _hdcDest, flags) && Gdi32.GdiFlush();
@@ -344,7 +346,7 @@ public class PrintWindowSession : IDisposable
                 _usePureBitBlt,
                 TryPrintWindowWithFlush,
                 TryBitBltWithFlush,
-                () => IsBufferAllBlack(_bitsPtr, Width, Height, _stride));
+                () => IsFrameAllBlack(dib));
 
             LastFrameWasBlack = outcome.IsAllBlack;
             UsedBitBltFallback = outcome.UsedBitBltFallback;
@@ -353,28 +355,19 @@ public class PrintWindowSession : IDisposable
             if (!outcome.Succeeded) return null;
 
             var buffer = AcquireBuffer();
-            var src = (byte*)_bitsPtr.ToPointer();
-            var dest = (byte*)buffer.ToPointer();
-            var size = _bufferSize;
-            var longSize = size / 8;
-            var remaining = size % 8;
-
-            var src64 = (long*)src;
-            var dest64 = (long*)dest;
-            for (var i = 0; i < longSize; i++)
+            Mat? frame = null;
+            try
             {
-                dest64[i] = src64[i];
+                frame = PrintWindowMat.FromPixelData(this, Height, Width, MatType.CV_8UC3, buffer, _stride);
+                Cv2.CvtColor(dib, frame, ColorConversionCodes.BGRA2BGR);
+                return frame;
             }
-
-            var src8 = (byte*)(src64 + longSize);
-            var dest8 = (byte*)(dest64 + longSize);
-            for (var i = 0; i < remaining; i++)
+            catch
             {
-                dest8[i] = src8[i];
+                if (frame is null) ReleaseBuffer(buffer);
+                else frame.Dispose();
+                throw;
             }
-
-            var step = (long)_stride;
-            return PrintWindowMat.FromPixelData(this, Height, Width, MatType.CV_8UC3, buffer, step);
         }
     }
 

@@ -2,6 +2,7 @@ using System;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Threading;
+using BetterPetitPlanet.GameTask.Music.Service;
 
 namespace BetterPetitPlanet.GameTask.AutoFishing;
 
@@ -15,7 +16,7 @@ public sealed class PlayerInputActivityMonitor : IDisposable
     /// Signature written into MOUSEINPUT/KEYBDINPUT dwExtraInfo by our own automation layer
     /// so our hook always recognizes self-generated input in addition to LLKHF/LLMHF_INJECTED.
     /// </summary>
-    public static readonly UIntPtr ProgramInputSignature = new(0x42505046u); // "BPPF"
+    public static readonly UIntPtr ProgramInputSignature = HardwareInputSimulator.AutomationInputMarker;
 
     private const int WhKeyboardLl = 13;
     private const int WhMouseLl = 14;
@@ -25,11 +26,14 @@ public sealed class PlayerInputActivityMonitor : IDisposable
     private const uint WmSysKeyUp = 0x0105;
     private const uint WmMouseMove = 0x0200;
     private const uint WmLButtonDown = 0x0201;
+    private const uint WmLButtonUp = 0x0202;
+    private const uint WmRButtonUp = 0x0205;
     private const uint WmRButtonDown = 0x0204;
     private const uint WmMButtonDown = 0x0207;
     private const uint WmMouseWheel = 0x020A;
     private const uint WmQuit = 0x0012;
 
+    private const uint LlkhfExtended = 0x01;
     private const uint LlkhfInjected = 0x00000010;
     private const uint LlkhfLowerIlInjected = 0x00000002;
     private const uint LlmhfInjected = 0x00000001;
@@ -61,6 +65,32 @@ public sealed class PlayerInputActivityMonitor : IDisposable
     private int _disposed;
 
     private int _heldMoveMask;
+    private int _leftHeld, _rightHeld;
+    private static long _nextEpoch;
+    private readonly long _epoch = Interlocked.Increment(ref _nextEpoch);
+    private readonly PhysicalKeyboardState _keyboard = new();
+
+    internal InputPhysicalObservation ObserveKey(ushort scanCode, ushort vk, bool extended, long epoch)
+    {
+        if (!IsHookActive || epoch != 0 && epoch != _epoch || scanCode == 0 && vk is 0 or > 255)
+            return new(_epoch, false, InputPhysicalState.Unknown);
+        var state = _keyboard.GetObservation(scanCode, vk, extended, _epoch) switch
+        {
+            PhysicalKeyObservation.ObservedHeld => InputPhysicalState.Held,
+            PhysicalKeyObservation.ObservedReleased => InputPhysicalState.Released,
+            PhysicalKeyObservation.ObservingNoDownSeen => InputPhysicalState.NoDownSeen,
+            _ => InputPhysicalState.Unknown
+        };
+        return new(_epoch, state != InputPhysicalState.Unknown, state);
+    }
+
+    internal InputPhysicalObservation ObserveButton(ushort vk, long epoch)
+    {
+        if (!IsHookActive || epoch != 0 && epoch != _epoch || vk is not (1 or 2))
+            return new(_epoch, false, InputPhysicalState.Unknown);
+        int held = vk == 1 ? Volatile.Read(ref _leftHeld) : Volatile.Read(ref _rightHeld);
+        return new(_epoch, true, held != 0 ? InputPhysicalState.Held : InputPhysicalState.Released);
+    }
     private long _lastMoveKeyTickMs;
     private long _lastMouseActivityTickMs;
     private bool _hasLastMousePos;
@@ -69,6 +99,7 @@ public sealed class PlayerInputActivityMonitor : IDisposable
 
     public PlayerInputActivityMonitor()
     {
+        _keyboard.BeginObservationEpoch(_epoch);
         _hookThread = new Thread(RunHookMessageLoop)
         {
             Name = "BPP-ManualInputMonitor",
@@ -78,7 +109,10 @@ public sealed class PlayerInputActivityMonitor : IDisposable
         _readyEvent.Wait(TimeSpan.FromMilliseconds(500));
     }
 
-    public bool IsHookActive => _hookInstalled;
+    public bool IsHookActive => _hookInstalled && Volatile.Read(ref _disposed) == 0;
+
+    internal bool WaitForHooks(CancellationToken ct) =>
+        _readyEvent.Wait(TimeSpan.FromSeconds(2), ct) && IsHookActive;
 
     /// <summary>
     /// Returns true if the player is currently holding any movement key, is still inside the post-movement
@@ -128,6 +162,16 @@ public sealed class PlayerInputActivityMonitor : IDisposable
         IntPtr moduleHandle = GetModuleHandle(null);
         _keyboardHook = SetWindowsHookEx(WhKeyboardLl, _keyboardProc, moduleHandle, 0);
         _mouseHook = SetWindowsHookEx(WhMouseLl, _mouseProc, moduleHandle, 0);
+        // Seed pre-existing holds once, before this session can send input. Polling later
+        // would confuse our own injected Down with a physical press.
+        for (ushort vk = 8; vk < 256; vk++)
+        {
+            if (vk is 0x10 or 0x11 or 0x12 || (GetAsyncKeyState(vk) & 0x8000) == 0) continue;
+            uint scan = MapVirtualKey(vk, 4); // MAPVK_VK_TO_VSC_EX
+            _keyboard.Apply((ushort)(scan & 0xff), vk, true, false, (scan >> 8) == 0xe0);
+        }
+        _leftHeld = GetAsyncKeyState(1) & 0x8000;
+        _rightHeld = GetAsyncKeyState(2) & 0x8000;
         _hookInstalled = _keyboardHook != IntPtr.Zero && _mouseHook != IntPtr.Zero;
         _readyEvent.Set();
 
@@ -137,7 +181,7 @@ public sealed class PlayerInputActivityMonitor : IDisposable
             return;
         }
 
-        while (GetMessage(out var msg, IntPtr.Zero, 0, 0) > 0)
+        while (IsHookActive && GetMessage(out var msg, IntPtr.Zero, 0, 0) > 0)
         {
             TranslateMessage(ref msg);
             DispatchMessage(ref msg);
@@ -151,28 +195,22 @@ public sealed class PlayerInputActivityMonitor : IDisposable
         if (nCode >= 0)
         {
             var info = Marshal.PtrToStructure<KbdLlHookStruct>(lParam);
-            bool isInjected = (info.Flags & (LlkhfInjected | LlkhfLowerIlInjected)) != 0
-                              || info.ExtraInfo == ProgramInputSignature;
-            if (!isInjected)
-            {
-                int bit = MapMovementKeyBit((int)info.VkCode);
-                if (bit != 0)
-                {
-                    uint msg = (uint)wParam.ToInt64();
-                    if (msg is WmKeyDown or WmSysKeyDown)
-                    {
-                        SetMaskBit(bit, pressed: true);
-                        Interlocked.Exchange(ref _lastMoveKeyTickMs, Environment.TickCount64);
-                    }
-                    else if (msg is WmKeyUp or WmSysKeyUp)
-                    {
-                        SetMaskBit(bit, pressed: false);
-                        Interlocked.Exchange(ref _lastMoveKeyTickMs, Environment.TickCount64);
-                    }
-                }
-            }
+            RecordKey((uint)wParam.ToInt64(), (ushort)info.ScanCode, (ushort)info.VkCode, info.Flags, info.ExtraInfo);
         }
         return CallNextHookEx(_keyboardHook, nCode, wParam, lParam);
+    }
+
+    internal void RecordKey(uint message, ushort scanCode, ushort vk, uint flags, UIntPtr extraInfo)
+    {
+        if (message is not (WmKeyDown or WmSysKeyDown or WmKeyUp or WmSysKeyUp) ||
+            (flags & (LlkhfInjected | LlkhfLowerIlInjected)) != 0 ||
+            extraInfo == ProgramInputSignature || extraInfo == HardwareInputSimulator.MusicInputMarker) return;
+        bool down = message is WmKeyDown or WmSysKeyDown;
+        _keyboard.Apply(scanCode, vk, down, false, (flags & LlkhfExtended) != 0);
+        int bit = MapMovementKeyBit(vk);
+        if (bit == 0) return;
+        SetMaskBit(bit, down);
+        Interlocked.Exchange(ref _lastMoveKeyTickMs, Environment.TickCount64);
     }
 
     private IntPtr MouseHookCallback(int nCode, IntPtr wParam, IntPtr lParam)
@@ -185,6 +223,8 @@ public sealed class PlayerInputActivityMonitor : IDisposable
             if (!isInjected)
             {
                 uint msg = (uint)wParam.ToInt64();
+                if (msg is WmLButtonDown or WmLButtonUp) Volatile.Write(ref _leftHeld, msg == WmLButtonDown ? 1 : 0);
+                if (msg is WmRButtonDown or WmRButtonUp) Volatile.Write(ref _rightHeld, msg == WmRButtonDown ? 1 : 0);
                 if (msg == WmMouseMove)
                 {
                     if (_hasLastMousePos)
@@ -274,9 +314,7 @@ public sealed class PlayerInputActivityMonitor : IDisposable
             PostThreadMessage(_hookThreadId, WmQuit, IntPtr.Zero, IntPtr.Zero);
         }
 
-        try { _hookThread.Join(TimeSpan.FromMilliseconds(400)); }
-        catch { /* ignore */ }
-        _readyEvent.Dispose();
+        if (_hookThread.Join(TimeSpan.FromMilliseconds(400))) _readyEvent.Dispose();
     }
 
     private delegate IntPtr LowLevelHookProc(int nCode, IntPtr wParam, IntPtr lParam);
@@ -344,6 +382,9 @@ public sealed class PlayerInputActivityMonitor : IDisposable
     [DllImport("user32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool PostThreadMessage(uint idThread, uint msg, IntPtr wParam, IntPtr lParam);
+
+    [DllImport("user32.dll")]
+    private static extern uint MapVirtualKey(uint code, uint mapType);
 
     [DllImport("user32.dll")]
     private static extern short GetAsyncKeyState(int vKey);

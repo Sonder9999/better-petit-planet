@@ -1,0 +1,216 @@
+using System;
+using System.Collections.Generic;
+using System.Collections.Immutable;
+using System.Linq;
+using System.Threading;
+using BetterPetitPlanet.GameTask.Navigation.V2.Contracts;
+using BetterPetitPlanet.GameTask.Navigation.V2.Planning;
+
+namespace BetterPetitPlanet.GameTask.Patrol.Coast;
+
+public sealed class CoastPatrolPlanner : ICoastPatrolPlanner
+{
+    public CoastTour Plan(INavGridProvider grid, ObstacleView obstacles, CellId start,
+        CoastMode mode, bool clockwise, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        var departure = DockDeparture.Find(grid, obstacles, start, ct);
+        var coast = new CoastContour(grid, ct);
+        bool fine = mode == CoastMode.Fine;
+        var dockApron = ImmutableHashSet.CreateBuilder<CellId>();
+        foreach (var d in departure.Forbidden)
+        {
+            dockApron.Add(d);
+            if (!fine) continue;
+            // Keep a 4-cell safety apron around Region.Dock free of coast stops and penalized in routing,
+            // while keeping departure.Exit unboxed when starting on the pier.
+            for (int dx = -4; dx <= 4; dx++)
+            for (int dy = -4; dy <= 4; dy++)
+            {
+                var n = new CellId(d.Col + dx, d.Row + dy, d.Layer);
+                if (grid.TryGet(n, out _)) dockApron.Add(n);
+            }
+        }
+        var traceForbidden = dockApron.ToImmutable();
+        var points = coast.Trace(grid, obstacles, clockwise, ct, hugWaterline: fine, forbidden: traceForbidden);
+        var waterlineDist = new Dictionary<CellId, int>();
+        if (fine && points.Count > 0)
+        {
+            // Keep dist=0 (exact waterline) free of extra cost, gently discourage dist=1..2 so A*
+            // hugs the ocean edge closely (maximizing castable fish shadows) instead of cutting chords inland.
+            var bfs = new Queue<(CellId Id, int Dist)>();
+            foreach (var p in points)
+            {
+                if (waterlineDist.TryAdd(p.Cell, 0))
+                    bfs.Enqueue((p.Cell, 0));
+            }
+            while (bfs.Count > 0)
+            {
+                ct.ThrowIfCancellationRequested();
+                var (cur, dist) = bfs.Dequeue();
+                if (dist >= 2) continue;
+                for (int dx = -1; dx <= 1; dx++)
+                for (int dy = -1; dy <= 1; dy++)
+                {
+                    if (dx == 0 && dy == 0) continue;
+                    var n = new CellId(cur.Col + dx, cur.Row + dy, cur.Layer);
+                    if (grid.TryGet(n, out var nc) && CoastContour.Dry(nc) && (nc.Tags & CoastContour.Band) != 0 && waterlineDist.TryAdd(n, dist + 1))
+                        bfs.Enqueue((n, dist + 1));
+                }
+            }
+        }
+        var inland = ImmutableDictionary.CreateBuilder<CellId, double>();
+        foreach (var cell in grid.Cells)
+        {
+            ct.ThrowIfCancellationRequested();
+            if (!CoastContour.Dry(cell)) continue;
+            if (fine)
+            {
+                if (!waterlineDist.TryGetValue(cell.Id, out int d))
+                    inland[cell.Id] = 0.90;
+                else if (d == 2)
+                    inland[cell.Id] = 0.50;
+            }
+            else if ((cell.Tags & CoastContour.Band) == 0)
+            {
+                inland[cell.Id] = 0.15;
+            }
+        }
+        if (fine)
+        {
+            foreach (var n in traceForbidden)
+            {
+                if (!departure.Forbidden.Contains(n))
+                    inland[n] = 5.0;
+            }
+        }
+        var policy = new RoutePolicy(fine, TravelMode.Walk, departure.Forbidden, inland.ToImmutable());
+        var graph = new WalkGraph(grid, obstacles, policy, ct);
+        var reachable = graph.Reachable(departure.Exit);
+        var uncovered = points.Where(p => !reachable.Contains(p.Cell)).Select(p => p.Cell).ToImmutableArray();
+        points.RemoveAll(p => !reachable.Contains(p.Cell));
+        if (points.Count == 0) return new([], policy, departure.Path, uncovered, 0, mode);
+
+        var first = points.MinBy(p => coast.Length(departure.Exit, p.Cell));
+        int begin = points.IndexOf(first);
+        var stops = ImmutableArray.CreateBuilder<PatrolStop>();
+        double arc = 0;
+        var covered = ImmutableHashSet.CreateBuilder<CellId>();
+        covered.Add(first.Cell);
+        Stop(first, keyTarget: true);
+        double spacing = (fine ? 16 : 5) * grid.Metadata.Spec.MetersPerCell;
+        double along = 0;
+        var previous = first;
+        for (int i = 1; i <= points.Count; i++)
+        {
+            ct.ThrowIfCancellationRequested();
+            var point = At(i);
+            along += coast.Length(At(i - 1).Cell, point.Cell);
+            if (i < points.Count) covered.Add(point.Cell);
+            if (i < points.Count && along < spacing && !Corner(i)) continue;
+
+            var path = graph.Connect(previous.Cell, point.Cell);
+            for (int j = 0; j < path.Count; j++)
+            {
+                var edge = path[j];
+                arc += edge.LengthM;
+                if (fine || j == path.Count - 1) continue;
+                var next = path[j + 1];
+                if (edge.BearingDeg != next.BearingDeg || arc - stops[^1].ArcLengthM >= spacing)
+                    Stop(coast.NearestWater(edge.To));
+            }
+            Stop(point, keyTarget: i == points.Count);
+            previous = point;
+            along = 0;
+        }
+        return new(stops.ToImmutable(), policy, departure.Path, uncovered, arc, mode);
+
+        CoastContour.Point At(int i) => points[(begin + i + points.Count) % points.Count];
+
+        bool Corner(int i)
+        {
+            var a = At(i - 1).Cell;
+            var b = At(i).Cell;
+            var c = At(i + 1).Cell;
+            return (b.Col - a.Col) * (c.Col - b.Col) + (b.Row - a.Row) * (c.Row - b.Row) <= 0;
+        }
+
+        void Stop(CoastContour.Point point, bool keyTarget = false)
+        {
+            double? view = fine ? NavMath.Wrap180(90 * Math.Round(point.WaterYawDeg / 90)) : null;
+            if (view == -180) view = 180;
+            stops.Add(new(new NavGoal(point.Cell, 1.15, keyTarget, null), point.WaterYawDeg,
+                point.WaterBodyId, covered.ToImmutable(), arc, view));
+            covered.Clear();
+        }
+    }
+
+    private sealed class WalkGraph(INavGridProvider grid, ObstacleView obstacles,
+        RoutePolicy policy, CancellationToken ct)
+    {
+        private bool Blocked(CellId id) => policy.Forbidden.Contains(id) || obstacles.Blocked.Contains(id);
+
+        private IEnumerable<NavEdge> Edges(CellId id)
+        {
+            foreach (var edge in grid.EdgesFrom(id))
+            {
+                if (!policy.AllowDiagonal && id.Col != edge.To.Col && id.Row != edge.To.Row) continue;
+                if (Blocked(edge.To) || edge.Swept.Any(Blocked)) continue;
+                if (grid.TryGet(edge.To, out var cell) && CoastContour.Dry(cell)) yield return edge;
+            }
+        }
+
+        internal HashSet<CellId> Reachable(CellId start)
+        {
+            var seen = new HashSet<CellId>();
+            if (Blocked(start) || !grid.TryGet(start, out _)) return seen;
+            var queue = new Queue<CellId>();
+            queue.Enqueue(start);
+            seen.Add(start);
+            while (queue.TryDequeue(out var cell))
+            {
+                ct.ThrowIfCancellationRequested();
+                foreach (var edge in Edges(cell))
+                    if (seen.Add(edge.To)) queue.Enqueue(edge.To);
+            }
+            return seen;
+        }
+
+        // Connect nearby samples on the grid so a break in the shoreline cannot create a jump.
+        internal List<NavEdge> Connect(CellId from, CellId to)
+        {
+            var parent = new Dictionary<CellId, NavEdge>();
+            var cost = new Dictionary<CellId, double> { [from] = 0 };
+            var queue = new PriorityQueue<CellId, double>();
+            queue.Enqueue(from, 0);
+            while (queue.TryDequeue(out var cell, out _))
+            {
+                ct.ThrowIfCancellationRequested();
+                if (cell == to)
+                {
+                    var path = new List<NavEdge>();
+                    while (cell != from)
+                    {
+                        path.Add(parent[cell]);
+                        cell = path[^1].From;
+                    }
+                    path.Reverse();
+                    return path;
+                }
+                foreach (var edge in Edges(cell))
+                {
+                    var next = edge.To;
+                    double distance = cost[cell] + edge.LengthM + policy.ExtraSeconds.GetValueOrDefault(next);
+                    if (parent.TryGetValue(cell, out var last) && last.BearingDeg != edge.BearingDeg)
+                        distance += 0.05;
+                    if (cost.TryGetValue(next, out var known) && known <= distance) continue;
+                    cost[next] = distance;
+                    parent[next] = edge;
+                    double estimate = NavMath.Distance(to.Col - next.Col, to.Row - next.Row);
+                    queue.Enqueue(next, distance + estimate * grid.Metadata.Spec.MetersPerCell);
+                }
+            }
+            throw new NavPlanException("CoastDisconnected", to, "No return path between coast samples");
+        }
+    }
+}

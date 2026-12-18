@@ -7,12 +7,16 @@
     <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
         <StackPanel Margin="{StaticResource PagePadding}">
             <controls:BetaBannerBar Message="{Binding StatusMessage}"
-                                    ContractHint="手持赶海夹跑图，检出赶海高亮标自动下钳（F12 急停）"
-                                    StatusBadge="半自动辅助" />
+                                    ContractHint="手持赶海夹跑图或开启全海滩循环巡逻 · 检出高亮标自动下钳（F12 急停）"
+                                    StatusBadge="支持全海滩巡逻" />
 
-            <Grid>
+            <Grid x:Name="BeachcombingLayout" SizeChanged="OnBeachcombingLayoutSizeChanged">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
                 <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="1*" MinWidth="280" MaxWidth="370" />
+                    <ColumnDefinition Width="1*" MinWidth="280" MaxWidth="380" />
                     <ColumnDefinition Width="14" />
                     <ColumnDefinition Width="1.4*" MinWidth="320" />
                 </Grid.ColumnDefinitions>
@@ -20,11 +24,38 @@
                 <StackPanel Grid.Column="0">
                     <Border Style="{StaticResource PetitCardStyle}" Margin="0,0,0,12">
                         <StackPanel>
-                            <TextBlock Style="{StaticResource PetitSectionTitleStyle}" Text="赶海辅助" />
-                            <TextBlock Margin="0,3,0,12"
+                            <TextBlock Style="{StaticResource PetitSectionTitleStyle}" Text="赶海设置" />
+                            <TextBlock Margin="0,3,0,10"
                                        Style="{StaticResource PetitSubtitleStyle}"
-                                       Text="检出赶海高亮标自动下钳"
-                                       ToolTip="手动手持赶海夹跑图，出现赶海生物高亮标自动下钳，力气归零按 Z 补食" />
+                                       Text="检出赶海高亮标自动下钳。自动补食可在「设置」中调整。"
+                                       TextWrapping="Wrap" />
+
+                            <TextBlock Margin="0,2,0,5" FontWeight="SemiBold" Text="巡逻模式" />
+                            <ComboBox HorizontalAlignment="Stretch"
+                                      ItemsSource="{Binding PatrolRoutes}"
+                                      SelectedItem="{Binding PatrolRoute, Mode=TwoWay}"
+                                      IsEnabled="{Binding CanChangePatrol}" />
+                            <TextBlock Margin="0,6,0,8"
+                                       Style="{StaticResource PetitSubtitleStyle}"
+                                       Text="{Binding PatrolHintText}"
+                                       TextWrapping="Wrap" />
+
+                            <Rectangle Style="{StaticResource PetitDottedDividerStyle}" />
+
+                            <Grid Margin="0,6,0,12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel VerticalAlignment="Center"
+                                            ToolTip="发现赶海生物高亮标但未手持赶海夹时，自动打开工具轮盘切换">
+                                    <TextBlock FontWeight="SemiBold" Text="自动切赶海夹" />
+                                    <TextBlock Margin="0,2,0,0"
+                                               Style="{StaticResource PetitSubtitleStyle}"
+                                               Text="未持赶海夹时自动轮盘切换" />
+                                </StackPanel>
+                                <ui:ToggleSwitch Grid.Column="1" IsChecked="{Binding AutoSwitchClampEnabled, Mode=TwoWay}" />
+                            </Grid>
 
                             <UniformGrid Columns="2">
                                 <ui:Button Margin="0,0,6,0"
@@ -57,7 +88,8 @@
                     </Border>
                 </StackPanel>
 
-                <controls:VisionPreviewPanel Grid.Column="2"
+                <controls:VisionPreviewPanel x:Name="BeachcombingPreview"
+                                             Grid.Column="2"
                                              PanelTitle="{Binding Preview.PanelTitle}"
                                              StatusStripText="{Binding Preview.StatusStripText}"
                                              FooterNote="{Binding Preview.FooterNote}"

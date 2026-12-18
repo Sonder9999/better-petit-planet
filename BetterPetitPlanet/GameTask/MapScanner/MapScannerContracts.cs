@@ -24,6 +24,7 @@ public sealed record MapUiConfig
     public NormalizedRect RegionLoadToggleRoi { get; init; } = new(0.865, 0.032, 0.922, 0.080);
     public NormalizedPoint RegionLoadToggleClick { get; init; } = new(0.892, 0.056);
     public double RegionLoadYellowThreshold { get; init; } = 0.22;
+    public NormalizedPoint ZoomTrackTop { get; init; } = new(0.036, 0.369);
     public NormalizedPoint ZoomPlusClick { get; init; } = new(0.036, 0.312);
     public NormalizedPoint ZoomMinusClick { get; init; } = new(0.036, 0.606);
     public NormalizedRect SafeMapCrop { get; init; } = new(0.08, 0.12, 0.92, 0.68);
@@ -54,6 +55,8 @@ public sealed record MapScannerOptions
     public bool ExportTerrainAndPetitMaker { get; init; } = false;
     public string? GameExecutablePath { get; init; }
     public string? CacheSnapshotDirectory { get; init; }
+    public string? CacheUid { get; init; }
+    public MapKey? CacheMapKey { get; init; }
     public MapUiConfig Ui { get; init; } = new();
 }
 
@@ -67,6 +70,7 @@ public sealed record MapUiState(
     double PlazaRatio,
     double CliffEdgeRatio)
 {
+    public bool HasWorldHud { get; init; }
     public double LandRatio => GrassRatio + SandRatio + PlazaRatio;
 }
 

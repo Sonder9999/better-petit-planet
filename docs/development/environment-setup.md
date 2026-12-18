@@ -2,7 +2,7 @@
 
 本文档面向参与 BetterPetitPlanet 开发或从源码自行编译的开发者，说明所需环境、未入库外部资源（OCR 模型与测试曲谱）的获取方式以及本地构建步骤。
 
-> 如果你是玩家，无需阅读本文档或配置任何开发环境，直接前往 [GitHub Releases](https://github.com/Sonder9999/better-petit-planet/releases) 下载打包好的 `.zip` 压缩包解压即可使用。
+> 如果你是玩家，无需阅读本文档或配置任何开发环境，直接前往本仓库的 GitHub Releases 下载打包好的 `.zip` 压缩包解压即可使用。
 
 ---
 
@@ -18,7 +18,7 @@
 
 ## 2. 下载未入库的外部资源（重要）
 
-开发者克隆源码后，需要前往项目的 [GitHub Releases](https://github.com/Sonder9999/better-petit-planet/releases) 页面，下载单独发布的附件并放入以下相对路径中：
+开发者克隆源码后，需要前往本仓库的 GitHub Releases 页面，下载单独发布的附件并放入以下相对路径中：
 
 1. **OCR 识别模型**（约 10 MB）：
    - 下载文件：`ch_PP-OCRv3_rec_infer.onnx`
@@ -65,7 +65,7 @@ better_petit_planet/
 
 1. 克隆代码仓库：
    ```bash
-   git clone https://github.com/Sonder9999/better-petit-planet.git
+   git clone <repository-url> better-petit-planet
    cd better-petit-planet
    ```
 

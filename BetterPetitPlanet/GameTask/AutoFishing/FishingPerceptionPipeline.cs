@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using BetterPetitPlanet.GameTask.Common;
 using BetterPetitPlanet.GameTask.Common.Yolo;
 using OpenCvSharp;
 
@@ -8,7 +7,7 @@ namespace BetterPetitPlanet.GameTask.AutoFishing;
 
 /// <summary>
 /// Coordinated perception pipeline for rod detection, Tab tool wheel, dual-channel bite, tension line tracking,
-/// and YOLO11 fishing perception (fishing_v1.onnx: 6 classes) with OpenCV fallback.
+/// and YOLO11 fishing perception (fishing_v2.onnx: 6 classes) with OpenCV fallback.
 /// Zero disk IO during Analyze; disposes all temporary OpenCvSharp Mats deterministically.
 /// </summary>
 public sealed class FishingPerceptionPipeline : IDisposable
@@ -29,10 +28,12 @@ public sealed class FishingPerceptionPipeline : IDisposable
     private readonly bool _ownsTemplates;
     private long _lastYoloRunMs = long.MinValue;
     private ShadowResult _cachedYoloShadow = new();
+    private IReadOnlyList<YoloDetection> _lastRawYoloDetections = Array.Empty<YoloDetection>();
     private bool _yoloConfirmedValid;
 
     public bool PreferFiveSchool { get; set; }
     public bool HasFishingYolo => _yoloModels?.GetOrLoad(YoloModelKind.Fishing).IsAvailable == true;
+    public IReadOnlyList<YoloDetection> LastRawYoloDetections => _lastRawYoloDetections;
 
     public FishingPerceptionPipeline(
         FishingTemplateBank? templates = null,
@@ -59,6 +60,7 @@ public sealed class FishingPerceptionPipeline : IDisposable
         FishMotionTracker.Reset();
         _lastYoloRunMs = long.MinValue;
         _cachedYoloShadow = new ShadowResult();
+        _lastRawYoloDetections = Array.Empty<YoloDetection>();
     }
 
     public FishingFrameObservation Analyze(
@@ -66,7 +68,8 @@ public sealed class FishingPerceptionPipeline : IDisposable
         long nowMs = 0,
         bool matchWheelSlots = true,
         bool detectShadow = false,
-        bool detectAimRing = false)
+        bool detectAimRing = false,
+        bool skipAimWhileTabVisible = false)
     {
         if (bgr is null || bgr.Empty())
         {
@@ -84,6 +87,8 @@ public sealed class FishingPerceptionPipeline : IDisposable
         Cv2.CvtColor(bgr, sharedHsv, ColorConversionCodes.BGR2HSV);
 
         var currentTool = CurrentToolDetector.Detect(bgr);
+        if (skipAimWhileTabVisible && currentTool.TabVisible)
+            detectShadow = detectAimRing = false;
         var toolWheel = ToolWheelDetector.Detect(bgr, matchSlots: matchWheelSlots);
         bool isNonFishingTool = CurrentToolDetector.IsNonFishingTool(currentTool.Tool);
 
@@ -181,8 +186,17 @@ public sealed class FishingPerceptionPipeline : IDisposable
                 if (nowMs > 0 && _lastYoloRunMs != long.MinValue && (nowMs - _lastYoloRunMs) < minInterval)
                     return _cachedYoloShadow;
 
-                var detections = yolo.Detect(bgr);
-                var result = BuildYoloShadowResult(detections, yolo.ExecutionProviderName, bgr.Width, bgr.Height);
+                // Query YOLO at 0.15 so hard low-confidence samples (0.15..0.35) can be mined without extra inference,
+                // while keeping runtime fishing predictions strictly >= 0.25 (and aim rings >= 0.40).
+                var rawDetections = yolo.Detect(bgr, confThreshold: FishingSampleCollector.HardLowConfMin);
+                _lastRawYoloDetections = rawDetections;
+                var runtimeDetections = new List<YoloDetection>(rawDetections.Count);
+                for (int i = 0; i < rawDetections.Count; i++)
+                {
+                    if (rawDetections[i].Confidence >= 0.25f)
+                        runtimeDetections.Add(rawDetections[i]);
+                }
+                var result = BuildYoloShadowResult(runtimeDetections, yolo.ExecutionProviderName, bgr.Width, bgr.Height);
                 _lastYoloRunMs = nowMs;
                 _cachedYoloShadow = result;
                 _yoloConfirmedValid = true;
@@ -205,6 +219,8 @@ public sealed class FishingPerceptionPipeline : IDisposable
 
         foreach (var d in shadow.SafeYoloDetections)
         {
+            if (d.Confidence < 0.40f)
+                continue;
             if (d.ClassId == 4 && (bestSolid is null || d.Confidence > bestSolid.Confidence))
                 bestSolid = d;
             else if (d.ClassId == 5 && (bestDashed is null || d.Confidence > bestDashed.Confidence))

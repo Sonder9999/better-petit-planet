@@ -24,7 +24,7 @@
                             <TextBlock Margin="0,3,0,12"
                                        Style="{StaticResource PetitSubtitleStyle}"
                                        Text="检出昆虫高亮标自动挥网"
-                                       ToolTip="手动手持捕虫网跑图，出现昆虫高亮标自动挥网，力气归零按 Z 补食" />
+                                       ToolTip="手持捕虫网跑图，出现昆虫高亮标时自动挥网。自动补食可在「设置」中调整。" />
 
                             <UniformGrid Columns="2">
                                 <ui:Button Margin="0,0,6,0"

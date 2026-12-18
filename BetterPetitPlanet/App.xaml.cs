@@ -29,6 +29,8 @@ using BetterPetitPlanet.GameTask.Music.Service;
 using BetterPetitPlanet.GameTask.Music.Skins;
 using BetterPetitPlanet.GameTask.BlueprintGuide;
 using BetterPetitPlanet.GameTask.MapScanner;
+using BetterPetitPlanet.GameTask.Navigation.V2;
+using BetterPetitPlanet.GameTask.Navigation.V2.Runtime;
 using BetterPetitPlanet.GameTask.RhythmGame;
 using BetterPetitPlanet.View;
 using BetterPetitPlanet.View.Pages;
@@ -57,6 +59,7 @@ public partial class App : Application
     private MusicPlaybackService? _playback;
     private MusicSessionCoordinator? _musicSession;
     private HotkeyService? _hotkeys;
+    private EmergencyStop? _emergencyStop;
     private MusicOverlayPresenter? _overlay;
     private IRhythmGameService? _rhythmGame;
     private IMapScannerService? _mapScanner;
@@ -72,6 +75,7 @@ public partial class App : Application
     private int _shutdownBudgetMs = 2000;
     private int _closing;
     private bool _closePermitted;
+    private bool _isHeadlessNavCase;
     private readonly InputShutdownCoordinator _shutdown;
     private readonly TaskCompletionSource _finishHostCompletion = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private int _finishingHost;
@@ -86,6 +90,7 @@ public partial class App : Application
             new("Dispatch", _ => _triggers?.RequestStop(), () => Task.CompletedTask),
             new("Overlay dispatcher admission", deadline => _overlay?.RequestStop(deadline), () => _overlay?.Completion ?? Task.CompletedTask),
             new("Hotkeys", deadline => _hotkeys?.RequestStop(deadline), () => _hotkeys?.Completion ?? Task.CompletedTask),
+            new("Navigation V2", deadline => _emergencyStop?.Shutdown(deadline), () => _emergencyStop?.Completion ?? Task.CompletedTask),
             new("Music session", deadline => _musicSession?.RequestStop(deadline), () => _musicSession?.Completion ?? Task.CompletedTask),
             new("Rhythm game", deadline => _rhythmGame?.RequestStop(deadline), () => _rhythmGame?.Completion ?? Task.CompletedTask),
             new("Map scanner", deadline => _mapScanner?.RequestStop(deadline), () => _mapScanner?.Completion ?? Task.CompletedTask),
@@ -161,6 +166,9 @@ public partial class App : Application
             services.AddSingleton<TaskTriggerDispatcher>();
             services.AddSingleton<GameTaskManager>();
             services.AddSingleton<AutomationSceneCoordinator>();
+            services.AddSingleton(sp => StaminaGuardController.Shared(
+                sp.GetRequiredService<GameProcessDetector>(), sp.GetRequiredService<IConfigService>(),
+                sp.GetRequiredService<ILogger<StaminaGuardController>>(), sp.GetRequiredService<AutomationSceneCoordinator>()));
 
             // AutoPick services
             services.AddSingleton<IOcrEngine>(sp =>
@@ -222,7 +230,8 @@ public partial class App : Application
             services.AddSingleton<MusicSkinRepository>();
             services.AddSingleton<MusicOverlayPresenter>();
 
-            // Hotkey service
+            // Hotkey & Navigation V2 emergency stop
+            services.AddSingleton<EmergencyStop>();
             services.AddSingleton<HotkeyService>();
 
             // Navigation
@@ -260,7 +269,7 @@ public partial class App : Application
             services.AddSingleton<IMapScannerService, MapScannerService>();
             services.AddSingleton<IBlueprintGuideService, BlueprintGuideService>();
             services.AddSingleton<IModelingPreviewService, StubModelingPreviewService>();
-            services.AddSingleton<IMinimapNavigationService, StubMinimapNavigationService>();
+            services.AddNavigationV2();
             services.AddSingleton<IAutoFishingService, AutoFishingService>();
             services.AddSingleton<IBeachcombingService, BeachcombingService>();
             services.AddSingleton<IBugCatchingService, BugCatchingService>();
@@ -342,6 +351,13 @@ public partial class App : Application
             _host.Services.GetRequiredService<BetterPetitPlanet.Core.Services.IThemeService>().Initialize();
             _shutdownBudgetMs = Math.Clamp(_host.Services.GetRequiredService<IConfigService>().Config.General.ShutdownBudgetMs, 100, 30000);
 
+            if (NavCaseRunner.TryParseArgs(e.Args, out var navCaseCli) && navCaseCli is not null)
+            {
+                int navExitCode = await RunHeadlessNavCaseAsync(navCaseCli);
+                Environment.Exit(navExitCode);
+                return;
+            }
+
             bool isAdmin = IsAdministrator();
             if (isAdmin)
             {
@@ -398,10 +414,11 @@ public partial class App : Application
             // Pre-resolve ViewModels that listen to background trigger/hotkey events
             _host.Services.GetRequiredService<TriggerSettingsPageViewModel>();
 
-            // Initialize Global Hotkeys
+            // Keep desktop hotkeys active alongside the independent F12 stop hook.
+            _emergencyStop = _host.Services.GetRequiredService<EmergencyStop>();
             var hotkeyService = _host.Services.GetRequiredService<HotkeyService>();
             _hotkeys = hotkeyService;
-            hotkeyService.Initialize();
+            hotkeyService.Initialize(includeConfiguredHotkeys: true);
 
             // 仅在用户显式开启「打开程序自动开启」时，启动软件时尝试开启一次截图器（手动停止后不再自动重启）
             if (_configuration?.Config.General.AutoStartCapture == true)
@@ -448,6 +465,41 @@ public partial class App : Application
             }
             Shutdown(-1);
         }
+    }
+
+    private async Task<int> RunHeadlessNavCaseAsync(NavCaseCliOptions cli)
+    {
+        _isHeadlessNavCase = true;
+        // Headless CLI mode never creates or activates MainWindow so game foreground focus is never stolen.
+        if (cli.AllowLive)
+        {
+            var detector = _host.Services.GetRequiredService<GameProcessDetector>();
+            _process = detector;
+            HardwareInputSimulator.ForegroundGuard = detector.IsGameForegroundCached;
+            _emergencyStop = _host.Services.GetRequiredService<EmergencyStop>();
+            var hotkeyService = _host.Services.GetRequiredService<HotkeyService>();
+            _hotkeys = hotkeyService;
+            hotkeyService.Initialize();
+        }
+
+        var runner = _host.Services.GetRequiredService<NavCaseRunner>();
+        var report = await runner.RunAsync(cli, CancellationToken.None);
+
+        Log.Information("NavCase CLI 退出: ExitCode={ExitCode}, Outcome={Outcome}, Failure={Failure}, Summary={Summary}",
+            report.ExitCode, report.Result?.Outcome, report.ErrorMessage, report.SummaryPath);
+
+        if (cli.AllowLive)
+        {
+            var shutdownReport = await BeginShutdown("NavCase CLI exit");
+            await FinishHostAsync(shutdownReport.DeadlineMs);
+        }
+        else
+        {
+            await _host.StopAsync(TimeSpan.FromSeconds(2));
+            Log.CloseAndFlush();
+        }
+
+        return report.ExitCode;
     }
 
     private async Task RunSilentReviewCaptureAsync(MainWindow mainWindow, string pagesCsv, string outputDir)
@@ -620,7 +672,8 @@ public partial class App : Application
                 Log.Warning("Input shutdown report PersistenceFailed: {Errors}", string.Join("; ", evidence.Errors));
                 return Task.CompletedTask;
             });
-        await Step("Configuration save", () => _configuration?.SaveAsync() ?? Task.CompletedTask);
+        if (!_isHeadlessNavCase)
+            await Step("Configuration save", () => _configuration?.SaveAsync() ?? Task.CompletedTask);
         await Step("Host stop", async () =>
         {
             long remaining = deadlineMs - Environment.TickCount64;

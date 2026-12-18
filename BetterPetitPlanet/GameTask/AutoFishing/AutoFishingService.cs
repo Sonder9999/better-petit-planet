@@ -14,8 +14,11 @@ using BetterPetitPlanet.Core.Beta;
 using BetterPetitPlanet.Core.Config;
 using BetterPetitPlanet.Core.Process;
 using BetterPetitPlanet.GameTask.AutoFishing.Algorithms;
+using BetterPetitPlanet.GameTask.Navigation.V2.Runtime;
 using BetterPetitPlanet.GameTask.Common;
 using BetterPetitPlanet.GameTask.Common.Yolo;
+using BetterPetitPlanet.GameTask.MapScanner.Navigation;
+using BetterPetitPlanet.GameTask.Patrol.Fishing;
 using Microsoft.Extensions.Logging;
 using OpenCvSharp;
 using OpenCvSharp.Extensions;
@@ -27,24 +30,21 @@ namespace BetterPetitPlanet.GameTask.AutoFishing;
 /// Live auto-fishing assistant service (Part 1: Rod detection + Auto-Equip + Bite Hook + Normal/Fast Reeling).
 /// Runs a guarded background capture/perception loop with dynamic 33ms/8ms polling and guaranteed input release.
 /// </summary>
-public sealed class AutoFishingService : IAutoFishingService, IDisposable
+public sealed class AutoFishingService : IAutoFishingService, IFishingPatrolActions, IDisposable
 {
     private const int VkF12 = 0x7B;
-
-    /// <summary>体力图标检测降频间隔；8ms 高频阶段不做模板匹配。</summary>
-    private const int StaminaProbeIntervalMs = 150;
-
-    /// <summary>归零观测中断容忍窗口（与 StaminaGuardController 内部一致）：短于该间隔的丢检不重置 3s 计时。</summary>
-    private const long StaminaObservationGapToleranceMs = 800;
 
     private readonly IConfigService _configService;
     private readonly GameProcessDetector _processDetector;
     private readonly YoloModelManager _yoloModels;
+    private readonly INavRunCoordinator? _navigation;
+    private volatile FishingPatrolMap? _island;
+    private volatile NavRunRequest? _patrolRequest;
     private readonly ILogger<AutoFishingService> _logger;
     private readonly AutomationSceneCoordinator? _sceneCoordinator;
     private readonly InputOwner _inputOwner = new("AutoFishing");
-    private readonly InputOwner _staminaOwner = new("AutoFishingStamina");
-    private readonly StaminaGuardController _staminaGuard;
+    private readonly StaminaGuardController _stamina;
+    private readonly AutomationPriorityGate _patrolGate;
     private readonly SemaphoreSlim _lifecycleLock = new(1, 1);
     private readonly object _stateLock = new();
 
@@ -73,11 +73,36 @@ public sealed class AutoFishingService : IAutoFishingService, IDisposable
     private string _targetShadowFilter;
     private bool _redLineTapControlEnabled;
     private bool _landMaskStuckGuardEnabled;
-    private bool _staminaGuardEnabled;
     private bool _autoCastEnabled;
+    private int _autoCastDelayMs;
     private bool _autoHookOnBiteEnabled;
     private bool _enableLineRegionLock;
     private bool _enableShadowDetection;
+    private bool _patrolActive;
+    private int _roundBaseCount;
+
+    public FishingPatrolMode PatrolMode
+    {
+        get => FishingPatrolModeExtensions.FromConfig(_configService.Config.AutoFishing.PatrolMode);
+        set
+        {
+            if (_isRunning || !Enum.IsDefined(value)) return;
+            _configService.Config.AutoFishing.PatrolMode = value.ToString();
+            _configService.Save();
+            NotifyStateChanged();
+        }
+    }
+
+    public bool RequireBlueLocalNameplate
+    {
+        get => _configService.Config.AutoFishing.RequireBlueLocalNameplate;
+        set
+        {
+            if (_isRunning) return;
+            _configService.Config.AutoFishing.RequireBlueLocalNameplate = value;
+            _configService.Save();
+        }
+    }
 
     public BetaModuleDescriptor Descriptor { get; } = new(
         "auto-fishing",
@@ -98,23 +123,19 @@ public sealed class AutoFishingService : IAutoFishingService, IDisposable
         GameProcessDetector processDetector,
         YoloModelManager yoloModels,
         ILogger<AutoFishingService> logger,
-        AutomationSceneCoordinator? sceneCoordinator = null)
+        AutomationSceneCoordinator? sceneCoordinator = null,
+        StaminaGuardController? stamina = null,
+        INavRunCoordinator? navigation = null)
     {
         _configService = configService;
         _processDetector = processDetector;
         _yoloModels = yoloModels;
+        _navigation = navigation;
         _logger = logger;
         _sceneCoordinator = sceneCoordinator;
+        _patrolGate = new AutomationPriorityGate(sceneCoordinator, Descriptor.ModuleId);
         _sceneCoordinator?.RegisterScene(Descriptor.ModuleId, this);
-        // 守卫只负责按一次 Z + 10 秒冷却 + 无食物检测。
-        // 3 秒延迟改在钓鱼循环里自己计时（用于避开收杆后摇）：以「首次检测到归零的时刻」为起点，
-        // 用当前时间减去起点判断是否满 3 秒，中间漏检几次也不会重置计时。
-        // triggerDelayMs=0 让守卫跳过它内部基于「连续可见」的计时分支，接到调用就立即按 Z。
-        _staminaGuard = new StaminaGuardController(
-            processDetector,
-            _staminaOwner,
-            logger,
-            triggerDelayMs: 0);
+        _stamina = stamina ?? StaminaGuardController.Shared(processDetector, configService, logger, sceneCoordinator);
 
         var cfg = _configService.Config.AutoFishing;
         var initialAlgo = FishingReelAlgorithmRegistry.ParseConfigKey(cfg.ReelMode);
@@ -133,11 +154,11 @@ public sealed class AutoFishingService : IAutoFishingService, IDisposable
             _configService.Save();
         }
         _autoCastEnabled = cfg.AutoCastEnabled;
+        _autoCastDelayMs = Math.Clamp(cfg.AutoCastDelayMs, 0, 10000);
         _autoHookOnBiteEnabled = cfg.AutoHookOnBiteEnabled;
         _enableLineRegionLock = cfg.EnableLineRegionLock;
         _enableShadowDetection = cfg.EnableShadowDetection;
         _landMaskStuckGuardEnabled = false;
-        _staminaGuardEnabled = cfg.StaminaGuardEnabled;
 
         _previewSnapshot = BuildIdlePreview();
     }
@@ -209,6 +230,20 @@ public sealed class AutoFishingService : IAutoFishingService, IDisposable
         }
     }
 
+    public int AutoCastDelayMs
+    {
+        get => _autoCastDelayMs;
+        set
+        {
+            int clamped = Math.Clamp(value, 0, 10000);
+            if (_autoCastDelayMs == clamped) return;
+            _autoCastDelayMs = clamped;
+            _configService.Config.AutoFishing.AutoCastDelayMs = clamped;
+            _configService.Save();
+            NotifyStateChanged();
+        }
+    }
+
     public bool AutoHookOnBiteEnabled
     {
         get => _autoHookOnBiteEnabled;
@@ -254,21 +289,6 @@ public sealed class AutoFishingService : IAutoFishingService, IDisposable
         set { _landMaskStuckGuardEnabled = value; NotifyStateChanged(); }
     }
 
-    public bool StaminaGuardEnabled
-    {
-        get => _staminaGuardEnabled;
-        set
-        {
-            if (_staminaGuardEnabled == value) return;
-            _staminaGuardEnabled = value;
-            _configService.Config.AutoFishing.StaminaGuardEnabled = value;
-            _configService.Save();
-            if (!value)
-                _staminaGuard.ResetCooldown();
-            NotifyStateChanged();
-        }
-    }
-
     public bool ShowRoiOverlay
     {
         get => _showRoiOverlay;
@@ -289,6 +309,45 @@ public sealed class AutoFishingService : IAutoFishingService, IDisposable
             return _previewSnapshot;
     }
 
+    private const string MissingAtlasMessage = "已读取地形，请完成地图扫描后重新读取缓存。";
+    public string IslandCacheStatus => _island?.Label ?? "未读取本地缓存";
+
+    internal bool OwnsPatrol(Guid runId) => _patrolRequest?.RunId == runId;
+
+    public async Task ReadIslandCacheAsync(CancellationToken cancellationToken = default)
+    {
+        await _lifecycleLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            if (_isRunning || Volatile.Read(ref _closing) != 0) return;
+            _island = null;
+            _statusText = "正在读取岛屿地形…";
+            NotifyStateChanged();
+            _island = await FishingPatrolMap.ReadAsync(_configService.Config.General.GameExecutablePath,
+                cancellationToken).ConfigureAwait(false);
+            _statusText = _island.HasAtlas ? "已读取本地缓存" : MissingAtlasMessage;
+        }
+        catch (OperationCanceledException) { _statusText = "已取消读取"; }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "读取钓鱼巡视缓存失败");
+            _statusText = ex is IOException ? ex.Message : "读取失败，请进入自己的岛屿后重试。";
+        }
+        finally
+        {
+            _lifecycleLock.Release();
+            NotifyStateChanged();
+        }
+    }
+
+    internal static string? PatrolBlockReason(FishingPatrolMode mode, bool hasCache, bool hasModel)
+    {
+        if (mode == FishingPatrolMode.Stationary) return null;
+        if (!hasCache) return "请先读取本地缓存，再开始巡视。";
+        if (!hasModel) return "缺少鱼影模型 fishing_v2.onnx，请安装模型后重试。";
+        return null;
+    }
+
     public async Task<string> StartAsync(CancellationToken cancellationToken = default)
     {
         if (Volatile.Read(ref _closing) != 0)
@@ -297,34 +356,53 @@ public sealed class AutoFishingService : IAutoFishingService, IDisposable
         if (_isRunning)
             return StatusText;
 
-        if (_sceneCoordinator is not null)
-        {
-            var (ok, error) = await _sceneCoordinator.PrepareSceneStartAsync(Descriptor.ModuleId, this, cancellationToken).ConfigureAwait(false);
-            if (!ok)
-            {
-                _statusText = error;
-                NotifyStateChanged();
-                return _statusText;
-            }
-        }
-
         await _lifecycleLock.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            if (_isRunning)
-                return StatusText;
+            if (_isRunning || Volatile.Read(ref _closing) != 0) return StatusText;
 
-            _cts = new CancellationTokenSource();
+            var patrolMode = PatrolMode;
+            NavRunRequest? request = null;
+            if (patrolMode != FishingPatrolMode.Stationary)
+            {
+                var island = _island;
+                var reason = PatrolBlockReason(patrolMode, island is not null,
+                    _yoloModels.IsModelFilePresent(YoloModelKind.Fishing));
+                if (island is { HasAtlas: false }) reason ??= MissingAtlasMessage;
+                if (reason is not null || _navigation is null)
+                {
+                    _statusText = reason ?? "导航服务未就绪。";
+                    NotifyStateChanged();
+                    return _statusText;
+                }
+                request = island!.CreateRun(patrolMode);
+            }
+
+            if (_sceneCoordinator is not null)
+            {
+                var (ok, error) = await _sceneCoordinator.PrepareSceneStartAsync(Descriptor.ModuleId, this, cancellationToken).ConfigureAwait(false);
+                if (!ok)
+                {
+                    _statusText = error;
+                    NotifyStateChanged();
+                    return _statusText;
+                }
+            }
+
+            _cts?.Dispose();
+            _cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            _patrolRequest = request;
             _isRunning = true;
             _caughtCount = 0;
             _goldenShadowCount = 0;
-            _staminaGuard.ResetCooldown();
             _statusText = $"运行中 · {_fishingMode} · 按 F12 急停";
             _stateMachineStage = "监测鱼竿与咬钩";
             NotifyStateChanged();
 
             var token = _cts.Token;
-            _loopTask = Task.Run(() => RunLoop(token), CancellationToken.None);
+            _loopTask = request is null
+                ? Task.Run(() => RunLoopAsync(token), CancellationToken.None)
+                : Task.Run(() => RunPatrolAsync(request, token), CancellationToken.None);
             _completion = _loopTask;
             return _statusText;
         }
@@ -349,14 +427,11 @@ public sealed class AutoFishingService : IAutoFishingService, IDisposable
             _cts?.Cancel();
             if (_loopTask is { } task)
             {
-                try { await task.WaitAsync(TimeSpan.FromSeconds(2), cancellationToken).ConfigureAwait(false); }
-                catch { /* best effort */ }
+                await task.WaitAsync(cancellationToken).ConfigureAwait(false);
             }
 
             ReleaseLeftMouseSafe();
             HardwareInputSimulator.ReleaseOwnedKeys(_inputOwner);
-            HardwareInputSimulator.ReleaseOwnedKeys(_staminaOwner);
-            _staminaGuard.ResetCooldown();
             _cts?.Dispose();
             _cts = null;
             _loopTask = null;
@@ -381,8 +456,6 @@ public sealed class AutoFishingService : IAutoFishingService, IDisposable
         ReleaseExclusiveCapture();
         ReleaseLeftMouseSafe();
         HardwareInputSimulator.ReleaseOwnedKeys(_inputOwner);
-        HardwareInputSimulator.ReleaseOwnedKeys(_staminaOwner);
-        _staminaGuard.ResetCooldown();
     }
 
     public Task<string> CaptureSnapshotAsync(CancellationToken cancellationToken = default)
@@ -426,38 +499,233 @@ public sealed class AutoFishingService : IAutoFishingService, IDisposable
         }
     }
 
-    private void RunLoop(CancellationToken ct)
+    private async Task RunPatrolAsync(NavRunRequest request, CancellationToken ct)
     {
+        _patrolActive = true;
+        try
+        {
+            ct.ThrowIfCancellationRequested();
+            if (!_yoloModels.GetOrLoad(YoloModelKind.Fishing).IsAvailable)
+                throw new InvalidOperationException("无法加载鱼影模型 fishing_v2.onnx，请检查模型和运行日志。");
+            _stateMachineStage = PatrolMode.DisplayName();
+            _statusText = $"{_stateMachineStage} · 请切回游戏，F12 停止";
+            NotifyStateChanged();
+            await _patrolGate.RunAsync(async token =>
+            {
+                var result = await _navigation!.RunAsync(request, token).ConfigureAwait(false);
+                _statusText = result.Outcome switch
+                {
+                    "Completed" => $"巡视完成 · 钓获 {_caughtCount} 条",
+                    "Cancelled" => "巡视已停止",
+                    "Busy" => "导航正在运行，请先停止当前任务。",
+                    _ => $"巡视中止：{result.FailureCode ?? result.Outcome}"
+                };
+            }, ct).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            _statusText = "巡视已停止 · 已释放键鼠输入";
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "钓鱼巡视中止");
+            _statusText = $"巡视中止：{ex.Message}";
+        }
+        finally
+        {
+            ((IFishingPatrolActions)this).ReleaseInputs();
+            _sceneCoordinator?.ReleaseTriggerLease(Descriptor.ModuleId);
+            _patrolRequest = null;
+            _patrolActive = false;
+            _stateMachineStage = "已停止";
+            _isRunning = false;
+            _logger.LogInformation("[FishingPatrol] Stopped OWNED_KEYS={Count}", HardwareInputSimulator.GetOwnedKeys().Count);
+            _sceneCoordinator?.NotifySceneStopped(Descriptor.ModuleId);
+            NotifyStateChanged();
+        }
+    }
+
+    private FishingPerceptionPipeline? _quickScanPipeline;
+    private readonly object _quickScanLock = new();
+
+    internal readonly record struct QuickScanResult(
+        bool HasCastable,
+        bool HasCenteredMoveTarget,
+        int RawCount,
+        int CastableCount,
+        double BestNormX,
+        double BestNormY,
+        double BestDist,
+        float BestConf);
+
+    internal bool QuickScanFishShadow(Mat frame) => QuickScanFishShadowDetailed(frame).HasCastable;
+
+    internal QuickScanResult QuickScanFishShadowDetailed(Mat frame, FishingSampleContext? sampleContext = null, double? maxNormYOverride = null)
+    {
+        if (frame is null || frame.Empty()) return default;
+        double maxNormY = maxNormYOverride ?? FishingReelAssistEngine.BankPatrolMaxNormY;
+        lock (_quickScanLock)
+        {
+            _quickScanPipeline ??= new FishingPerceptionPipeline(enableLineRegionLock: false, yoloModels: _yoloModels);
+            if (!_quickScanPipeline.HasFishingYolo) return new QuickScanResult(true, false, 0, 0, 0, 0, 0, 0);
+            _quickScanPipeline.ShadowDetector.PreferGolden = _targetShadowFilter != "五条小鱼群优先";
+            _quickScanPipeline.PreferFiveSchool = _targetShadowFilter == "五条小鱼群优先";
+            var obs = _quickScanPipeline.Analyze(frame, nowMs: 0, matchWheelSlots: false, detectShadow: true);
+            if (obs.ToolWheel.IsOpen || obs.Tension.IsReelIconPresent) return new QuickScanResult(true, false, 0, 0, 0, 0, 0, 0);
+            FishingSampleCollector.Shared.TryEnqueueHardLowConf(
+                frame,
+                _quickScanPipeline.LastRawYoloDetections,
+                obs.SafeShadow.DetectorBackend,
+                obs.AimRing.State,
+                sampleContext);
+            FishingSampleCollector.Shared.TryEnqueueEmptyWater(
+                frame,
+                _quickScanPipeline.LastRawYoloDetections,
+                obs.SafeShadow.DetectorBackend,
+                obs.AimRing.State,
+                sampleContext);
+            // Filter out distant ocean-wave false positives (top 14.5% of frame, low-confidence YOLO blobs, or outside 2..6 tile cast annulus)
+            // so we only stop to cast on real, castable fish shadows.
+            double w = Math.Max(1, frame.Width);
+            double h = Math.Max(1, frame.Height);
+            int castableCount = 0;
+            bool hasCenteredMoveTarget = false;
+            double bestNx = 0, bestNy = 0, bestDist = double.MaxValue;
+            float bestConf = 0;
+            System.Text.StringBuilder? candSummary = null;
+            foreach (var c in obs.SafeShadow.SafeCandidates)
+            {
+                double normX = c.Center.X / w;
+                double normY = c.Center.Y / h;
+                double dx = (normX - 0.50) * (16.0 / 9.0) * 0.56;
+                double dy = normY - 0.54;
+                double dist = Math.Sqrt(dx * dx + dy * dy);
+                float minCastConf = normY < 0.145
+                    ? 0.40f
+                    : FishingReelAssistEngine.BankPatrolMinConfidence;
+                bool ok = normX >= FishingReelAssistEngine.BankPatrolMinNormX &&
+                          normX <= FishingReelAssistEngine.BankPatrolMaxNormX &&
+                          normY >= FishingReelAssistEngine.BankPatrolMinNormY &&
+                          normY <= maxNormY &&
+                          dist >= FishingReelAssistEngine.BankPatrolMinDist &&
+                          dist <= FishingReelAssistEngine.BankPatrolMaxDist &&
+                          c.Confidence >= minCastConf;
+                if (ok) castableCount++;
+                // For continuous move-and-scan, cover the full forward sea band (including upper deep water
+                // where we can nudge 1 step closer to shore) while excluding bottom-edge beach crabs/shells.
+                float minMoveConf = normY < 0.15 ? 0.42f : 0.34f;
+                if (normX >= 0.16 && normX <= 0.84 && normY >= 0.105 && normY <= 0.64 &&
+                    dist >= FishingReelAssistEngine.BankPatrolMinDist && dist <= FishingReelAssistEngine.BankPatrolMaxDist &&
+                    c.Confidence >= minMoveConf)
+                    hasCenteredMoveTarget = true;
+                if (dist < bestDist)
+                {
+                    bestDist = dist;
+                    bestNx = normX;
+                    bestNy = normY;
+                    bestConf = c.Confidence;
+                }
+                candSummary ??= new System.Text.StringBuilder();
+                if (candSummary.Length > 0) candSummary.Append(';');
+                candSummary.Append($"{normX:F2},{normY:F2},d={dist:F2},c={c.Confidence:F2},{(ok ? "Y" : "N")}");
+            }
+            _logger.LogInformation("[FishingPatrol] QuickScan backend={Backend} raw={Raw} castable={Castable} tool={Tool} tab={Tab} cands=[{Cands}]",
+                obs.SafeShadow.DetectorBackend, obs.SafeShadow.SafeCandidates.Count, castableCount, obs.CurrentTool.Tool, obs.CurrentTool.TabVisible,
+                candSummary?.ToString() ?? "");
+            return new QuickScanResult(
+                castableCount > 0,
+                hasCenteredMoveTarget,
+                obs.SafeShadow.SafeCandidates.Count,
+                castableCount,
+                bestNx,
+                bestNy,
+                bestDist == double.MaxValue ? 0 : bestDist,
+                bestConf);
+        }
+    }
+
+    internal string LastStopRejectReason { get; private set; } = "None";
+
+    Task IFishingPatrolActions.FishAtStopAsync(CancellationToken ct) => FishAtStopAsync(ct, null, null);
+
+    internal async Task<StopResult> FishAtStopAsync(
+        CancellationToken ct,
+        Func<FishingActionCommand, CancellationToken, Task>? send,
+        FishingSampleContext? sampleContext = null)
+    {
+        LastStopRejectReason = "None";
+        _stateMachineStage = "到岸扫鱼 / 钓鱼";
+        NotifyStateChanged();
+        var result = await RunLoopAsync(ct, finishAtStop: true, send, sampleContext).ConfigureAwait(false);
+        ct.ThrowIfCancellationRequested();
+        return result;
+    }
+
+    private static bool IsBlockingScene(Mat frame) =>
+        FeasibilityEvidence.HasLoadingSpinner(frame) || FeasibilityEvidence.HasBlockingDialog(frame);
+
+    void IFishingPatrolActions.ReleaseInputs()
+    {
+        ReleaseExclusiveCapture();
+        ReleaseLeftMouseSafe();
+        HardwareInputSimulator.ReleaseOwnedKeys(_inputOwner);
+    }
+
+    private async Task<StopResult> RunLoopAsync(CancellationToken ct, bool finishAtStop = false,
+        Func<FishingActionCommand, CancellationToken, Task>? send = null,
+        FishingSampleContext? sampleContext = null)
+    {
+        Mat? pendingCastFrame = null;
+        IReadOnlyList<YoloDetection>? pendingCastDets = null;
+        string pendingCastBackend = string.Empty;
+        AimRingState pendingCastAimRing = AimRingState.None;
+        bool pendingCastHooked = false;
+        void ClearPendingCast()
+        {
+            pendingCastFrame?.Dispose();
+            pendingCastFrame = null;
+            pendingCastDets = null;
+            pendingCastBackend = string.Empty;
+            pendingCastAimRing = AimRingState.None;
+            pendingCastHooked = false;
+        }
         try
         {
             using var pipeline = new FishingPerceptionPipeline(
                 enableLineRegionLock: _enableLineRegionLock,
                 yoloModels: _yoloModels);
             using var inputMonitor = new PlayerInputActivityMonitor();
-            var engine = new FishingReelAssistEngine(BuildCurrentOptions());
+            var engine = new FishingReelAssistEngine(BuildCurrentOptions(finishAtStop, send is not null));
 
             var clock = Stopwatch.StartNew();
+            _roundBaseCount = _caughtCount;
+            int prevCompletedRounds = 0;
+            bool scanObserved = false;
+            int maxCandidatesObserved = 0;
+            long? emptySinceMs = null;
             int pollIntervalMs = 33;
-            long lastStaminaProbeMs = 0;
-            // 首次检测到力气归零的时刻（Stopwatch 毫秒）；long.MinValue 表示当前未处于归零观察期。
-            long staminaZeroFirstSeenMs = long.MinValue;
-            // 最近一次「看到归零」的时刻；用于容忍丢检，只有超过容忍窗口仍没看到才算恢复。
-            long staminaZeroLastSeenMs = long.MinValue;
             double emaLatency = 0.0;
             long lastUiNotifyMs = 0;
+            int dialogueDismissClicks = 0;
+            long lastDialogueDismissMs = long.MinValue;
+            long dialogueBackoffUntilMs = long.MinValue;
+            long? hudAbsentSinceMs = null;
             FishingAssistStage lastLoggedStage = engine.Stage;
 
             _logger.LogInformation(
-                "[AutoFishing] 启动自动钓鱼循环 | Mode={Mode} AutoCast={AutoCast} AutoHook={AutoHook} Shadow={Shadow} InputHook={InputHook}",
-                _fishingMode, _autoCastEnabled, _autoHookOnBiteEnabled, _enableShadowDetection, inputMonitor.IsHookActive);
+                "[AutoFishing] 启动自动钓鱼循环 | Mode={Mode} AutoCast={AutoCast} AutoEquip={AutoEquip} AutoHook={AutoHook} Shadow={Shadow} InputHook={InputHook}",
+                _fishingMode, _autoCastEnabled, engine.Options.AutoEquipRodEnabled, _autoHookOnBiteEnabled, _enableShadowDetection, inputMonitor.IsHookActive);
 
             while (!ct.IsCancellationRequested)
             {
+                if (finishAtStop && clock.Elapsed.TotalSeconds >= Math.Clamp(_configService.Config.AutoFishing.PatrolStopTimeoutSeconds, 15, 900))
+                    throw new TimeoutException("当前钓点停留超时，已停止巡视。");
                 // Global F12 emergency stop check
                 if ((GetAsyncKeyState(VkF12) & 0x8000) != 0)
                 {
                     _logger.LogInformation("自动钓鱼检测到 F12 急停热键");
                     _statusText = "已急停 (F12) · 已安全释放键鼠";
+                    if (finishAtStop) throw new OperationCanceledException("F12", ct);
                     break;
                 }
 
@@ -466,10 +734,9 @@ public sealed class AutoFishingService : IAutoFishingService, IDisposable
 
                 if (!isFg)
                 {
+                    if (finishAtStop) throw new OperationCanceledException("Game lost foreground during patrol.", ct);
                     ReleaseExclusiveCapture();
-                    _sceneCoordinator?.ReleaseTriggerLease(Descriptor.ModuleId);
-                    staminaZeroFirstSeenMs = long.MinValue;
-                    staminaZeroLastSeenMs = long.MinValue;
+                    if (!_patrolActive) _sceneCoordinator?.ReleaseTriggerLease(Descriptor.ModuleId);
                     if (_mouseLeftHeld)
                         ReleaseLeftMouseSafe();
                     var resetCmds = engine.Reset();
@@ -491,7 +758,7 @@ public sealed class AutoFishingService : IAutoFishingService, IDisposable
                     continue;
                 }
 
-                var currentOpts = BuildCurrentOptions();
+                var currentOpts = BuildCurrentOptions(finishAtStop, send is not null);
                 engine.Options = currentOpts;
                 pipeline.ShadowDetector.PreferGolden = _targetShadowFilter != "五条小鱼群优先";
                 pipeline.PreferFiveSchool = _targetShadowFilter == "五条小鱼群优先";
@@ -508,16 +775,189 @@ public sealed class AutoFishingService : IAutoFishingService, IDisposable
                 bool manualMoveHeld = inputMonitor.IsMovementKeyHeldNow();
                 bool blockedByOtherScene = _sceneCoordinator?.IsBlockedByOtherTrigger(Descriptor.ModuleId) == true;
 
+                // During rod startup Tab is still visible. Keep checking input and tool guards,
+                // but wait for the aiming HUD before running another expensive inference.
+                bool shouldDetectShadow = finishAtStop ? engine.Stage == FishingAssistStage.Aiming ||
+                    (engine.Stage == FishingAssistStage.Idle && !engine.AwaitingCastHud(frameStartMs))
+                    : _enableShadowDetection || _autoCastEnabled;
+                long analyzeStartMs = clock.ElapsedMilliseconds;
                 var obs = pipeline.Analyze(
                     frame,
                     frameStartMs,
-                    detectShadow: _enableShadowDetection || _autoCastEnabled,
+                    skipAimWhileTabVisible: finishAtStop && engine.Stage == FishingAssistStage.Aiming,
+                    detectShadow: shouldDetectShadow,
                     detectAimRing: engine.Stage is FishingAssistStage.Aiming or FishingAssistStage.Cancelling) with
                 {
                     IsManualInputBusy = manualBusy || blockedByOtherScene,
                     IsManualMoveHeld = manualMoveHeld
                 };
-                var cmds = engine.Step(obs);
+                if (shouldDetectShadow && obs.SafeShadow.DetectorBackend.StartsWith("YOLO", StringComparison.Ordinal))
+                {
+                    double analyzeMs = clock.ElapsedMilliseconds - analyzeStartMs;
+                    _slowInferenceMs = _slowInferenceMs <= 0 ? analyzeMs : (_slowInferenceMs * 0.6 + analyzeMs * 0.4);
+                }
+                if (finishAtStop && IsBlockingScene(frame))
+                {
+                    bool isLoading = FeasibilityEvidence.HasLoadingSpinner(frame);
+                    bool isDialog = FeasibilityEvidence.HasBlockingDialog(frame);
+                    hudAbsentSinceMs ??= frameStartMs;
+                    long blockedMs = frameStartMs - hudAbsentSinceMs.Value;
+                    if (isLoading && blockedMs < 15000)
+                    {
+                        _logger.LogInformation("[AutoFishing] 检测到游戏加载中 ({Elapsed}ms)，等待恢复", blockedMs);
+                        await Task.Delay(350, ct).ConfigureAwait(false);
+                        continue;
+                    }
+                    if (isDialog && dialogueDismissClicks < 6)
+                    {
+                        FishingActionCommand dismiss = (dialogueDismissClicks % 2 == 0)
+                            ? new FishingKeyTapCommand("Space", 65)
+                            : new FishingKeyTapCommand("Escape", 65);
+                        if (send is null) ExecuteActionCommand(dismiss, clientRect);
+                        else await send(dismiss, ct).ConfigureAwait(false);
+                        dialogueDismissClicks++;
+                        _logger.LogWarning("[AutoFishing] 检测到弹窗遮挡 ({Elapsed}ms)，自动尝试关闭 #{Attempt}", blockedMs, dialogueDismissClicks);
+                        await Task.Delay(350, ct).ConfigureAwait(false);
+                        continue;
+                    }
+                    throw new InvalidOperationException("游戏正在加载或有弹窗遮挡，自动恢复超时。");
+                }
+
+                // Automatically dismiss new-species / post-catch dialogue boxes when HUD is hidden
+                // (especially during Nav V2 fishing patrol where AutoDialogueTrigger does not own input).
+                bool allowDialogueSkip = finishAtStop || _configService.Config.AutoDialogue.SkipNewSpeciesPopup;
+                if (allowDialogueSkip &&
+                    engine.Stage is FishingAssistStage.Settling or FishingAssistStage.Idle &&
+                    !engine.AwaitingCastHud(frameStartMs) &&
+                    !obs.CurrentTool.TabVisible && !obs.CurrentTool.HasFishingActionUi &&
+                    !obs.ToolWheel.IsOpen && !obs.Tension.IsReelIconPresent && !obs.Bite.IsBiting &&
+                    !obs.IsManualInputBusy && !obs.IsManualMoveHeld && !_mouseLeftHeld)
+                {
+                    hudAbsentSinceMs ??= frameStartMs;
+                    var scene = SceneStateDetector.Detect(frame, obs.ToolWheel);
+                    bool hudAbsentLong = finishAtStop && (frameStartMs - hudAbsentSinceMs.Value) >= 1500;
+                    if (scene.State == GameSceneState.DialogueOrNewSpecies || hudAbsentLong)
+                    {
+                        if (finishAtStop && (frameStartMs - hudAbsentSinceMs.Value) >= 9000)
+                        {
+                            _logger.LogWarning("[AutoFishing] HUD 长时间未恢复 ({Elapsed}ms, state={State})，结束当前钓点以避免卡死",
+                                frameStartMs - hudAbsentSinceMs.Value, scene.State);
+                            _caughtCount = _roundBaseCount + engine.CompletedRounds;
+                            return engine.CompletedRounds > 0 ? StopResult.Caught : StopResult.Interrupted;
+                        }
+                        if (dialogueBackoffUntilMs != long.MinValue && frameStartMs >= dialogueBackoffUntilMs)
+                        {
+                            dialogueBackoffUntilMs = long.MinValue;
+                            dialogueDismissClicks = 0;
+                        }
+                        if (dialogueBackoffUntilMs == long.MinValue &&
+                            (lastDialogueDismissMs == long.MinValue || frameStartMs - lastDialogueDismissMs >= 500))
+                        {
+                            if (dialogueDismissClicks >= 12)
+                            {
+                                dialogueBackoffUntilMs = frameStartMs + 3000;
+                                _logger.LogWarning("[AutoFishing] 连续跳过新品种弹窗 {Clicks} 次仍未关闭 (state={State}, ratio={Ratio:P0})，退避 3000ms",
+                                    dialogueDismissClicks, scene.State, scene.DialogueBoxRatio);
+                            }
+                            else
+                            {
+                                // Prefer Space so closing a popup never fires a stray LMB cast into empty water;
+                                // only fall back to Click on every 3rd attempt if Space alone cannot dismiss it.
+                                FishingActionCommand dismissCmd = (dialogueDismissClicks % 3 != 2)
+                                    ? new FishingKeyTapCommand("Space", 65)
+                                    : new FishingMouseClickCommand(45);
+                                if (send is null) ExecuteActionCommand(dismissCmd, clientRect);
+                                else await send(dismissCmd, ct).ConfigureAwait(false);
+                                dialogueDismissClicks++;
+                                lastDialogueDismissMs = frameStartMs;
+                                _logger.LogInformation("[AutoFishing] 检测到新品种/捕获弹窗或HUD隐藏 (state={State}, ratio={Ratio:P0})，自动跳过 #{Attempt} ({Cmd})",
+                                    scene.State, scene.DialogueBoxRatio, dialogueDismissClicks, dismissCmd is FishingKeyTapCommand ? "Space" : "Click");
+                            }
+                        }
+                        Thread.Sleep(120);
+                        continue;
+                    }
+                    else if (dialogueDismissClicks > 0)
+                    {
+                        _logger.LogInformation("[AutoFishing] 新品种/捕获对话弹窗已关闭 (共跳过 {Attempts} 次)", dialogueDismissClicks);
+                        dialogueDismissClicks = 0;
+                        dialogueBackoffUntilMs = long.MinValue;
+                    }
+                }
+                else
+                {
+                    hudAbsentSinceMs = null;
+                    if (dialogueDismissClicks > 0 && obs.CurrentTool.TabVisible)
+                    {
+                        _logger.LogInformation("[AutoFishing] 新品种/捕获对话弹窗已关闭并恢复钓鱼 HUD (共跳过 {Attempts} 次)", dialogueDismissClicks);
+                        dialogueDismissClicks = 0;
+                        dialogueBackoffUntilMs = long.MinValue;
+                    }
+                }
+
+                var recovery = StaminaGuardResult.Ready;
+                if (engine.Stage == FishingAssistStage.Idle && !engine.AwaitingCastHud(frameStartMs) &&
+                    obs.CurrentTool.TabVisible && !obs.ToolWheel.IsOpen && !obs.Tension.IsReelIconPresent &&
+                    !blockedByOtherScene && !_mouseLeftHeld)
+                {
+                    recovery = _stamina.ProcessFrame(Descriptor.ModuleId, hwnd, frame,
+                        !manualMoveHeld && !manualBusy, ct);
+                    if (finishAtStop && recovery == StaminaGuardResult.OutOfFoodAbort)
+                        throw new InvalidOperationException("没有可用食物，无法恢复力气。");
+                    if (recovery != StaminaGuardResult.Ready)
+                        obs = obs with { IsManualInputBusy = true };
+                }
+                if (finishAtStop)
+                {
+                    if (obs.SafeShadow.SafeCandidates.Count > maxCandidatesObserved)
+                        maxCandidatesObserved = obs.SafeShadow.SafeCandidates.Count;
+                    if (!scanObserved && !obs.ToolWheel.IsOpen && !obs.Tension.IsReelIconPresent &&
+                        (obs.CurrentTool.TabVisible || clock.Elapsed.TotalSeconds >= 2.0))
+                    {
+                        scanObserved = true;
+                        _logger.LogInformation("[FishingPatrol] Arrival scan backend={Backend} candidates={Count} tool={Tool} tab={Tab}",
+                            obs.SafeShadow.DetectorBackend, obs.SafeShadow.SafeCandidates.Count,
+                            obs.CurrentTool.Tool, obs.CurrentTool.TabVisible);
+                    }
+                    var cfg = _configService.Config.AutoFishing;
+                    bool hasTarget = engine.Stage == FishingAssistStage.Idle &&
+                        engine.SelectTargetShadow(obs, frameStartMs) is not null;
+                    // Require multiple fresh, unobstructed scans. Never leave during a delayed cast or food recovery.
+                    bool emptyScan = send is not null && engine.Stage == FishingAssistStage.Idle &&
+                        !engine.AwaitingCastHud(frameStartMs) && !hasTarget && obs.CurrentTool.TabVisible &&
+                        !obs.ToolWheel.IsOpen && !obs.Tension.IsReelIconPresent && recovery == StaminaGuardResult.Ready &&
+                        !obs.IsManualInputBusy && !obs.IsManualMoveHeld;
+                    emptySinceMs = emptyScan ? emptySinceMs ?? frameStartMs : null;
+                    bool confirmedEmpty = emptySinceMs is long start && frameStartMs - start >= 420;
+                    var decision = FishingPatrolStopPolicy.Evaluate(engine.Stage, engine.CompletedRounds,
+                        clock.Elapsed.TotalSeconds, cfg.PatrolNoFishTimeoutSeconds, cfg.PatrolStopTimeoutSeconds,
+                        obs.CurrentTool.TabVisible, confirmingTarget: hasTarget && currentOpts.AutoCastEnabled &&
+                        obs.CurrentTool.Tool == FishingToolType.FishingRod && !obs.IsManualInputBusy && !obs.IsManualMoveHeld,
+                        bankCastRejected: engine.BankCastRejected, confirmedEmpty: confirmedEmpty);
+                    if (decision == FishingPatrolStopDecision.NextStop && scanObserved && !engine.AwaitingCastHud(frameStartMs))
+                    {
+                        LastStopRejectReason = engine.CompletedRounds > 0
+                            ? "None"
+                            : engine.LastRejectReason != "None"
+                                ? engine.LastRejectReason
+                                : (engine.BankCastRejected || maxCandidatesObserved > 0 ? "AimFailed" : "NoFish");
+                        _logger.LogInformation("[FishingPatrol] NextStop rounds={Rounds} maxCandidates={MaxCand} elapsed={Seconds:F2}s tool={Tool} tab={Tab} rejected={Rejected} rejectReason={RejectReason}",
+                            engine.CompletedRounds, maxCandidatesObserved, clock.Elapsed.TotalSeconds,
+                            obs.CurrentTool.Tool, obs.CurrentTool.TabVisible, engine.BankCastRejected, LastStopRejectReason);
+                        _caughtCount = _roundBaseCount + engine.CompletedRounds;
+                        return engine.CompletedRounds > 0 ? StopResult.Caught :
+                            engine.BankCastRejected || maxCandidatesObserved > 0 ? StopResult.Rejected : StopResult.NoFish;
+                    }
+                    if (decision == FishingPatrolStopDecision.Abort)
+                        throw new TimeoutException("当前钓点停留超时，已停止巡视。");
+                }
+                var cmds = finishAtStop ? engine.Step(obs, clock.ElapsedMilliseconds) : engine.Step(obs);
+                if (finishAtStop && engine.Stage == FishingAssistStage.Aiming)
+                {
+                    var drag = cmds.OfType<FishingMouseMoveRelativeCommand>().FirstOrDefault();
+                    _logger.LogDebug("[FishingPatrol] Aim ring={Ring} center={Center} shadow={Shadow} drag={Drag} latency={Latency}ms",
+                        obs.AimRing.State, obs.AimRing.NormalizedCenter, obs.SafeShadow.Center, drag, clock.ElapsedMilliseconds - frameStartMs);
+                }
 
                 // 提竿 / 收线属于毫秒级关键阶段：先置位独占采集闸门再执行键鼠指令，
                 // 让赶海 / 捉虫等后台循环在下一轮开头直接跳过 GDI 截图与视觉推理。
@@ -525,24 +965,34 @@ public sealed class AutoFishingService : IAutoFishingService, IDisposable
 
                 bool hasActionCmd = cmds.Any(c => c is not FishingSetIntervalCommand);
                 bool canExecuteAction = true;
-                bool fishingHoldsLease = false;
                 if (engine.Stage != FishingAssistStage.Idle || hasActionCmd)
                 {
                     canExecuteAction = _sceneCoordinator is null ||
                         _sceneCoordinator.TryAcquireTriggerLease(Descriptor.ModuleId, ttlMs: 1200);
-                    fishingHoldsLease = canExecuteAction && _sceneCoordinator is not null;
                 }
                 else
                 {
-                    _sceneCoordinator?.ReleaseTriggerLease(Descriptor.ModuleId);
+                    if (!_patrolActive) _sceneCoordinator?.ReleaseTriggerLease(Descriptor.ModuleId);
+                }
+
+                if (shouldDetectShadow && obs.SafeShadow.DetectorBackend.StartsWith("YOLO", StringComparison.Ordinal))
+                {
+                    FishingSampleCollector.Shared.TryEnqueueHardLowConf(
+                        frame,
+                        pipeline.LastRawYoloDetections,
+                        obs.SafeShadow.DetectorBackend,
+                        obs.AimRing.State,
+                        sampleContext);
                 }
 
                 if (engine.Stage != lastLoggedStage)
                 {
+                    var fromStage = lastLoggedStage;
+                    var toStage = engine.Stage;
                     _logger.LogInformation(
                         "[AutoFishing] 阶段切换: {From} -> {To} | Tool={Tool}(Tab={Tab},ActionUi={ActionUi}) Shadows={Shadows} AimRing={AimRing} ManualBusy={ManualBusy} Bite={Bite} Tension={Tension}",
-                        lastLoggedStage,
-                        engine.Stage,
+                        fromStage,
+                        toStage,
                         obs.CurrentTool.Tool,
                         obs.CurrentTool.TabVisible,
                         obs.CurrentTool.HasFishingActionUi,
@@ -551,7 +1001,107 @@ public sealed class AutoFishingService : IAutoFishingService, IDisposable
                         obs.IsManualInputBusy,
                         obs.Bite.IsBiting,
                         obs.Tension.Level);
-                    lastLoggedStage = engine.Stage;
+
+                    if (toStage == FishingAssistStage.Aiming)
+                    {
+                        ClearPendingCast();
+                        pendingCastFrame = frame.Clone();
+                        var rawDets = pipeline.LastRawYoloDetections;
+                        pendingCastDets = rawDets.Count > 0
+                            ? new List<YoloDetection>(rawDets)
+                            : new List<YoloDetection>(obs.SafeShadow.SafeYoloDetections);
+                        pendingCastBackend = obs.SafeShadow.DetectorBackend;
+                        pendingCastAimRing = obs.AimRing.State;
+                        pendingCastHooked = false;
+                    }
+                    else if (fromStage == FishingAssistStage.Aiming && toStage is FishingAssistStage.Casting or FishingAssistStage.WaitingBite)
+                    {
+                        pendingCastAimRing = obs.AimRing.State;
+                    }
+                    else if (toStage == FishingAssistStage.Hooking)
+                    {
+                        pendingCastHooked = true;
+                    }
+                    else if (fromStage == FishingAssistStage.WaitingBite && toStage == FishingAssistStage.Settling)
+                    {
+                        if (pendingCastFrame is not null)
+                        {
+                            FishingSampleCollector.Shared.TryEnqueue(
+                                FishingSampleBucket.NegWaitTimeout,
+                                "wait_bite_timeout",
+                                pendingCastFrame,
+                                pendingCastDets,
+                                pendingCastBackend,
+                                pendingCastAimRing,
+                                sampleContext);
+                            ClearPendingCast();
+                        }
+                    }
+                    else if (fromStage == FishingAssistStage.Aiming && toStage == FishingAssistStage.Cancelling)
+                    {
+                        if (pendingCastFrame is not null)
+                        {
+                            FishingSampleCollector.Shared.TryEnqueue(
+                                FishingSampleBucket.NegCancelOor,
+                                "aim_cancel_oor",
+                                pendingCastFrame,
+                                pendingCastDets,
+                                pendingCastBackend,
+                                obs.AimRing.State,
+                                sampleContext);
+                            ClearPendingCast();
+                        }
+                    }
+                    else if (fromStage == FishingAssistStage.Aiming && toStage == FishingAssistStage.Idle)
+                    {
+                        if (pendingCastFrame is not null &&
+                            (obs.AimRing.State == AimRingState.InvalidTerrain || engine.BankCastRejected))
+                        {
+                            FishingSampleCollector.Shared.TryEnqueue(
+                                FishingSampleBucket.NegCancelOor,
+                                obs.AimRing.State == AimRingState.InvalidTerrain ? "invalid_terrain_cancel" : "aim_rejected",
+                                pendingCastFrame,
+                                pendingCastDets,
+                                pendingCastBackend,
+                                obs.AimRing.State,
+                                sampleContext);
+                        }
+                        ClearPendingCast();
+                    }
+                    else if (fromStage is FishingAssistStage.Casting or FishingAssistStage.WaitingBite && toStage == FishingAssistStage.Idle)
+                    {
+                        if (pendingCastFrame is not null && engine.BankCastRejected)
+                        {
+                            FishingSampleCollector.Shared.TryEnqueue(
+                                FishingSampleBucket.NegCancelOor,
+                                "bank_cast_rejected",
+                                pendingCastFrame,
+                                pendingCastDets,
+                                pendingCastBackend,
+                                pendingCastAimRing,
+                                sampleContext);
+                        }
+                        ClearPendingCast();
+                    }
+
+                    lastLoggedStage = toStage;
+                }
+
+                if (engine.CompletedRounds > prevCompletedRounds)
+                {
+                    prevCompletedRounds = engine.CompletedRounds;
+                    if (pendingCastFrame is not null)
+                    {
+                        FishingSampleCollector.Shared.TryEnqueue(
+                            FishingSampleBucket.PosCaught,
+                            pendingCastHooked ? "hooked_caught" : "caught",
+                            pendingCastFrame,
+                            pendingCastDets,
+                            pendingCastBackend,
+                            pendingCastAimRing,
+                            sampleContext);
+                        ClearPendingCast();
+                    }
                 }
 
                 foreach (var cmd in cmds)
@@ -562,7 +1112,10 @@ public sealed class AutoFishingService : IAutoFishingService, IDisposable
                     }
                     else if (canExecuteAction)
                     {
-                        ExecuteActionCommand(cmd, clientRect);
+                        if (send is null) ExecuteActionCommand(cmd, clientRect);
+                        else await send(cmd, ct).ConfigureAwait(false);
+                        if (finishAtStop && engine.Stage == FishingAssistStage.Aiming && cmd is FishingMouseMoveRelativeCommand)
+                            await Task.Delay(send is null ? 140 : 20, ct).ConfigureAwait(false);
                     }
                 }
 
@@ -571,93 +1124,9 @@ public sealed class AutoFishingService : IAutoFishingService, IDisposable
 
                 if (clock.ElapsedMilliseconds - lastUiNotifyMs >= 100)
                 {
-                    UpdateLiveTelemetry(frame, obs, engine, emaLatency, pollIntervalMs);
+                    UpdateLiveTelemetry(frame, obs, engine, recovery, emaLatency, pollIntervalMs);
                     lastUiNotifyMs = clock.ElapsedMilliseconds;
                     NotifyStateChanged();
-                }
-
-                // 体力补食：与自动赶海 / 自动捉虫同一套语义 —— 检测到力气归零后持续观察 N 毫秒
-                //（默认 3s，容忍单帧丢检），满延迟就按一次 Z 进食，之后由守卫的 10 秒冷却防连吃。
-                // 关键点：只有「上次看到归零」已经超过容忍窗口，才判定为力气恢复并取消本轮；
-                // 单次漏检、或钓鱼循环本身卡顿造成的采样空档，都不会把计时清零（否则永远攒不满 3s）。
-                if (_staminaGuardEnabled &&
-                    !blockedByOtherScene &&
-                    clock.ElapsedMilliseconds - lastStaminaProbeMs >= StaminaProbeIntervalMs)
-                {
-                    lastStaminaProbeMs = clock.ElapsedMilliseconds;
-                    var stamina = StaminaWarningDetector.Detect(frame);
-                    bool zero = stamina.IsPouchEmptyIcon || stamina.IsNoFoodToast;
-                    long nowMs = clock.ElapsedMilliseconds;
-                    long delayMs = Math.Clamp(_configService.Config.General.AutoEatDelayMs, 0, 30_000);
-
-                    if (!zero)
-                    {
-                        // 短时丢检不算恢复：与 StaminaGuardController 的 800ms 容忍窗口保持一致
-                        if (staminaZeroFirstSeenMs != long.MinValue &&
-                            nowMs - staminaZeroLastSeenMs > StaminaObservationGapToleranceMs)
-                        {
-                            staminaZeroFirstSeenMs = long.MinValue;
-                            staminaZeroLastSeenMs = long.MinValue;
-                            _logger.LogInformation("[AutoFishing] 力气已恢复，取消补食");
-                        }
-                    }
-                    else
-                    {
-                        staminaZeroLastSeenMs = nowMs;
-                        if (staminaZeroFirstSeenMs == long.MinValue)
-                        {
-                            staminaZeroFirstSeenMs = nowMs;
-                            _logger.LogInformation("[AutoFishing] 检测到力气归零 (redZero={Px}px)，{Ms}ms 后按 Z 补食",
-                                stamina.RedZeroPixels1080p, delayMs);
-                        }
-
-                        long waitedMs = nowMs - staminaZeroFirstSeenMs;
-                        // 提竿/收线期间及玩家手动移动时不打断，等结束后立刻补食（计时不重置）
-                        bool criticalStage = engine.Stage is FishingAssistStage.Hooking or FishingAssistStage.Reeling;
-                        if ((stamina.IsNoFoodToast || waitedMs >= delayMs) && !criticalStage && !manualMoveHeld)
-                        {
-                            bool acquiredTemporaryLease = false;
-                            bool canPressEatKey = fishingHoldsLease || _sceneCoordinator is null;
-                            if (!canPressEatKey)
-                            {
-                                acquiredTemporaryLease = _sceneCoordinator!.TryAcquireTriggerLease(Descriptor.ModuleId, ttlMs: 1500);
-                                canPressEatKey = acquiredTemporaryLease;
-                            }
-
-                            if (canPressEatKey)
-                            {
-                                try
-                                {
-                                    // 交给守卫按一次 Z：内部 10 秒冷却防连吃、顶部无食物提示则中止
-                                    // 钓鱼循环对时效敏感（可能正在等咬钩），后置观察窗口收窄到 200ms，
-                                    // 无食物提示仍会在后续 150ms 周期的探测中被捕获。
-                                    var guard = _staminaGuard.EnsureStamina(hwnd, stamina, ct, settleCheckMs: 200);
-                                    staminaZeroFirstSeenMs = long.MinValue; // 重新观察，配合守卫冷却
-                                    staminaZeroLastSeenMs = long.MinValue;
-                                    switch (guard)
-                                    {
-                                        case StaminaGuardResult.OutOfFoodAbort:
-                                            _logger.LogWarning("[AutoFishing] 无食物，暂停补食");
-                                            break;
-                                        case StaminaGuardResult.Replenished:
-                                            _logger.LogInformation("[AutoFishing] 已按 Z 补食并恢复");
-                                            break;
-                                        case StaminaGuardResult.CooldownActive:
-                                            // 10 秒冷却内不重复按 Z，等冷却结束后的新一次归零再补
-                                            break;
-                                        default:
-                                            _logger.LogInformation("[AutoFishing] 已按 Z 补食，等待恢复 ({Result})", guard);
-                                            break;
-                                    }
-                                }
-                                finally
-                                {
-                                    if (acquiredTemporaryLease)
-                                        _sceneCoordinator?.ReleaseTriggerLease(Descriptor.ModuleId);
-                                }
-                            }
-                        }
-                    }
                 }
 
                 int sleepMs = Math.Max(1, pollIntervalMs - (int)(clock.ElapsedMilliseconds - frameStartMs));
@@ -666,20 +1135,32 @@ public sealed class AutoFishingService : IAutoFishingService, IDisposable
         }
         catch (Exception ex)
         {
+            if (finishAtStop) throw;
             _logger.LogError(ex, "自动钓鱼运行循环异常");
             _statusText = $"运行异常：{ex.Message}";
         }
         finally
         {
+            if (pendingCastFrame is not null && pendingCastHooked)
+            {
+                FishingSampleCollector.Shared.TryEnqueue(
+                    FishingSampleBucket.PosCaught,
+                    "hooked_exit",
+                    pendingCastFrame,
+                    pendingCastDets,
+                    pendingCastBackend,
+                    pendingCastAimRing,
+                    sampleContext);
+            }
+            ClearPendingCast();
             ReleaseExclusiveCapture();
-            _sceneCoordinator?.ReleaseTriggerLease(Descriptor.ModuleId);
+            if (!_patrolActive) _sceneCoordinator?.ReleaseTriggerLease(Descriptor.ModuleId);
             ReleaseLeftMouseSafe();
             HardwareInputSimulator.ReleaseOwnedKeys(_inputOwner);
-            HardwareInputSimulator.ReleaseOwnedKeys(_staminaOwner);
-            _staminaGuard.ResetCooldown();
-            _isRunning = false;
+            if (!finishAtStop) _isRunning = false;
             NotifyStateChanged();
         }
+        return StopResult.Interrupted;
     }
 
     private void UpdateExclusiveCapture(FishingAssistStage stage)
@@ -698,28 +1179,60 @@ public sealed class AutoFishingService : IAutoFishingService, IDisposable
         _sceneCoordinator?.SetExclusiveCapture(Descriptor.ModuleId, false);
     }
 
-    private FishingControlOptions BuildCurrentOptions() => new()
+    private double _slowInferenceMs;
+
+    private FishingControlOptions BuildCurrentOptions(bool finishAtStop, bool navigationStop)
     {
-        Algorithm = FishingReelAlgorithmRegistry.ParseDisplayName(_fishingMode),
-        AutoEquipRodEnabled = false,
-        AutoCastEnabled = _autoCastEnabled,
-        AutoHookOnBiteEnabled = _autoHookOnBiteEnabled,
-        EnableLineRegionLock = _enableLineRegionLock
-    };
+        double slowMs = _slowInferenceMs > 200 ? _slowInferenceMs : 0;
+        int aimingTimeoutMs = navigationStop
+            ? (slowMs > 0 ? Math.Clamp((int)Math.Round(slowMs * 7.5), 4200, 12000) : 4200)
+            : finishAtStop ? 6500 : 4500;
+        int outOfRangeTimeoutMs = navigationStop
+            ? (slowMs > 0 ? Math.Clamp((int)Math.Round(slowMs * 5.0), 2400, 7500) : 2400)
+            : 2400;
+        int cancelDragTimeoutMs = navigationStop
+            ? (slowMs > 0 ? Math.Clamp((int)Math.Round(slowMs * 3.0), 1800, 5000) : 1800)
+            : 900;
+        return new()
+        {
+            Algorithm = FishingReelAlgorithmRegistry.ParseDisplayName(_fishingMode),
+            AutoEquipRodEnabled = navigationStop && _autoCastEnabled,
+            AllowIdleYaw = !navigationStop,
+            AutoCastEnabled = _autoCastEnabled,
+            // On slow CPU inference where a single frame takes >200ms, default 45ms delay would force an extra
+            // full-second wait before releasing LMB; release immediately unless the user configured a larger delay.
+            SolidLockConfirmMs = (finishAtStop && slowMs > 0 && _autoCastDelayMs <= 45) ? 0 : _autoCastDelayMs,
+            ShadowConfirmFrames = (finishAtStop && slowMs > 200) ? 1 : 2,
+            AutoHookOnBiteEnabled = _autoHookOnBiteEnabled,
+            BankPatrol = finishAtStop,
+            AimingTimeoutMs = aimingTimeoutMs,
+            OutOfRangeTimeoutMs = outOfRangeTimeoutMs,
+            CancelDragTimeoutMs = cancelDragTimeoutMs,
+            WaitBiteTimeoutMs = navigationStop ? 12000 : 18000,
+            EnableLineRegionLock = _enableLineRegionLock,
+            // Sea-facing top-down patrol places castable ocean shadows in BankPatrolMinNormY..BankPatrolMaxNormY;
+            // shared constants keep QuickScan and FishingReelAssistEngine strictly aligned.
+            MinCastNormY = finishAtStop ? FishingReelAssistEngine.BankPatrolMinNormY : 0.06,
+            MaxCastNormY = finishAtStop ? FishingReelAssistEngine.BankPatrolMaxNormY : 0.76,
+            MaxCastDistFromPlayer = finishAtStop ? FishingReelAssistEngine.BankPatrolMaxDist : 0.56
+        };
+    }
 
     private void UpdateLiveTelemetry(
         Mat frame,
         FishingFrameObservation obs,
         FishingReelAssistEngine engine,
+        StaminaGuardResult recovery,
         double latencyMs,
         int intervalMs)
     {
         _avgFrameLatencyMs = latencyMs;
-        _caughtCount = engine.CompletedRounds;
+        _caughtCount = _roundBaseCount + engine.CompletedRounds;
         _detectedToolText = FormatToolName(obs.CurrentTool);
-        _stateMachineStage = (engine.Stage == FishingAssistStage.Idle && obs.IsManualInputBusy && _autoCastEnabled)
+        _stateMachineStage = StaminaGuardController.StatusText(recovery) ??
+            (engine.Stage == FishingAssistStage.Idle && obs.IsManualInputBusy && _autoCastEnabled
             ? "待机 · 玩家操作中已让权"
-            : FormatStage(engine.Stage);
+            : FormatStage(engine.Stage));
         _tensionStatusText = FormatTensionStatus(obs.Tension, engine);
 
         var shadow = obs.SafeShadow;

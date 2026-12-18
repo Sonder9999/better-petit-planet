@@ -1,4 +1,6 @@
 using System.Collections.Generic;
+using System.Runtime.Serialization;
+using Newtonsoft.Json;
 
 namespace BetterPetitPlanet.Core.Config;
 
@@ -13,22 +15,47 @@ public sealed class AppConfig
     public RhythmGameConfig RhythmGame { get; set; } = new();
     public MapScannerConfig MapScanner { get; set; } = new();
     public AutoFishingConfig AutoFishing { get; set; } = new();
+    public BeachcombingConfig Beachcombing { get; set; } = new();
     public MarketConfig Market { get; set; } = new();
+
+    [OnDeserialized]
+    internal void MigrateStaminaSetting(StreamingContext context)
+    {
+        General ??= new();
+        AutoFishing ??= new();
+        Beachcombing ??= new();
+        General.StaminaSetting ??= AutoFishing.LegacyStaminaSetting;
+    }
+}
+
+public sealed class BeachcombingConfig
+{
+    public string PatrolRoute { get; set; } = "手动跑图 + 高亮标瞬发";
+    public bool RequireBlueLocalNameplate { get; set; } = false;
+    public bool AutoSwitchClampEnabled { get; set; } = false;
 }
 
 public sealed class AutoFishingConfig
 {
+    public string PatrolMode { get; set; } = "Stationary";
+    public bool RequireBlueLocalNameplate { get; set; } = false;
+    public int PatrolNoFishTimeoutSeconds { get; set; } = 10;
+    public int PatrolStopTimeoutSeconds { get; set; } = 180;
     /// <summary>收杆算法标识（YellowPreempt / StrictMotionGate / OpticalFlowGate / RedGraceFast / AdaptiveRound / LongGraceYellowResume）。</summary>
     public string ReelMode { get; set; } = "YellowPreempt";
     public bool AutoEquipRodEnabled { get; set; } = false;
     public bool AutoCastEnabled { get; set; } = true;
+    /// <summary>锁定鱼影后延迟多少毫秒触发抛竿（0~10000ms，用户可自由配置）。</summary>
+    public int AutoCastDelayMs { get; set; } = 45;
     public bool AutoHookOnBiteEnabled { get; set; } = true;
     public bool EnableLineRegionLock { get; set; } = true;
     public bool EnableShadowDetection { get; set; } = true;
     public string ShadowFilter { get; set; } = "金色优先 + 全钓";
 
-    /// <summary>自动钓鱼待机时力气归零自动按 Z 补食（复用 General.AutoEatDelayMs 与 10 秒冷却）。</summary>
-    public bool StaminaGuardEnabled { get; set; } = true;
+    // Read old profiles without writing a second toggle on the next save.
+    internal bool? LegacyStaminaSetting { get; private set; }
+    [JsonProperty("StaminaGuardEnabled")]
+    private bool? LegacyStaminaGuardEnabled { set => LegacyStaminaSetting = value; }
 }
 
 public sealed class MapScannerConfig
@@ -107,6 +134,13 @@ public sealed class GeneralConfig
     public int DirectMlDeviceId { get; set; } = 0;
     /// <summary>Whether to render a transparent click-through detection-box overlay on top of the game window.</summary>
     public bool EnableScreenVisionOverlay { get; set; } = false;
+    internal bool? StaminaSetting { get; set; }
+    [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
+    public bool StaminaGuardEnabled
+    {
+        get => StaminaSetting ?? true;
+        set => StaminaSetting = value;
+    }
     /// <summary>Delay in milliseconds after detecting zero stamina before pressing Z to eat food.</summary>
     public int AutoEatDelayMs { get; set; } = 3000;
     /// <summary>Whether the user has acknowledged the read-only local cache notice before entering Blueprint Guide.</summary>

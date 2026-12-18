@@ -53,7 +53,7 @@ public sealed class YoloModelIntegrationTest(ITestOutputHelper output)
         using var manager = new YoloModelManager();
         if (!manager.IsModelFilePresent(YoloModelKind.Fishing))
         {
-            output.WriteLine("[Fishing YOLO] Skipped: fishing_v1.onnx not present under AppContext.BaseDirectory");
+            output.WriteLine("[Fishing YOLO] Skipped: fishing_v2.onnx not present under AppContext.BaseDirectory");
             return;
         }
 

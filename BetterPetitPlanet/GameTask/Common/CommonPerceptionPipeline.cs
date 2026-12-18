@@ -20,8 +20,7 @@ public enum CommonPerceptionMask
     Scene = 1 << 6,
     Multiplayer = 1 << 7,
     CollectiblePopup = 1 << 8,
-    FishingAimRing = 1 << 9,
-    All = CurrentTool | ToolWheel | HighlightPin | Stamina | Sprint | Jump | Scene | Multiplayer | CollectiblePopup | FishingAimRing
+    All = CurrentTool | ToolWheel | HighlightPin | Stamina | Sprint | Jump | Scene | Multiplayer | CollectiblePopup
 }
 
 public sealed record CommonPerceptionFrame(
@@ -35,8 +34,28 @@ public sealed record CommonPerceptionFrame(
     JumpPromptResult Jump,
     SceneStateResult Scene,
     MultiplayerResult Multiplayer,
-    CollectiblePopupResult CollectiblePopup = default,
-    AimRingResult AimRing = default);
+    CollectiblePopupResult CollectiblePopup = default);
+
+internal readonly record struct StaminaSample(IntPtr Window, long TickMs, StaminaWarningResult Observation);
+
+/// <summary>Shares only value observations across live pipelines. The caller retains its frame.</summary>
+internal sealed class StaminaSampler
+{
+    internal const int IntervalMs = 150;
+    private readonly object _sync = new();
+    private StaminaSample _last;
+
+    internal StaminaSample Read(IntPtr window, Mat frame, long now,
+        Func<Mat, StaminaWarningResult> detect)
+    {
+        lock (_sync)
+        {
+            if (window != _last.Window || now - _last.TickMs >= IntervalMs)
+                _last = new(window, now, detect(frame));
+            return _last;
+        }
+    }
+}
 
 /// <summary>
 /// Unified perception pipeline combining all base L1 detectors (Tool, ToolWheel, HighlightPin,
@@ -57,7 +76,8 @@ public sealed class CommonPerceptionPipeline : IDisposable
         PinDetector = new HighlightPinDetector(_templates);
     }
 
-    public CommonPerceptionFrame Detect(Mat bgr, CommonPerceptionMask mask = CommonPerceptionMask.All)
+    public CommonPerceptionFrame Detect(Mat bgr, CommonPerceptionMask mask = CommonPerceptionMask.All,
+        StaminaWarningResult? sharedStamina = null)
     {
         if (bgr is null || bgr.Empty())
             return new CommonPerceptionFrame(0, 0, new CurrentToolResult(), new ToolWheelResult(), new HighlightPinResult(), default, default, default, default, default);
@@ -81,7 +101,7 @@ public sealed class CommonPerceptionPipeline : IDisposable
             : new HighlightPinResult();
 
         var stamina = mask.HasFlag(CommonPerceptionMask.Stamina)
-            ? StaminaWarningDetector.Detect(bgr)
+            ? sharedStamina ?? StaminaWarningDetector.Detect(bgr)
             : default;
 
         var sprint = mask.HasFlag(CommonPerceptionMask.Sprint)
@@ -100,11 +120,7 @@ public sealed class CommonPerceptionPipeline : IDisposable
             ? CollectiblePopupDetector.Detect(bgr)
             : default;
 
-        var aimRing = mask.HasFlag(CommonPerceptionMask.FishingAimRing)
-            ? FishingAimRingDetector.Detect(bgr)
-            : default;
-
-        return new CommonPerceptionFrame(bgr.Width, bgr.Height, tool, wheel, pin, stamina, sprint, jump, scene, mp, collectible, aimRing);
+        return new CommonPerceptionFrame(bgr.Width, bgr.Height, tool, wheel, pin, stamina, sprint, jump, scene, mp, collectible);
     }
 
     public static List<VisionOverlayBox> BuildOverlayBoxes(
@@ -290,31 +306,6 @@ public sealed class CommonPerceptionPipeline : IDisposable
                     ? "Collectible OCR ROI (2行)"
                     : $"Last OCR: {lastCollectibleName}";
                 boxes.Add(ToBox("collectible_roi", idleLabel, CollectiblePopupDetector.PopupRoi, "#64748B", isDashed: true));
-            }
-        }
-
-        if (mask.HasFlag(CommonPerceptionMask.FishingAimRing))
-        {
-            if (f.AimRing.State != AimRingState.None && f.AimRing.RingBox.Width > 0)
-            {
-                var rb = f.AimRing.RingBox;
-                bool solid = f.AimRing.State == AimRingState.SolidLocked;
-                string label = solid
-                    ? $"AimRing: 实线锁定 ({f.AimRing.NormalizedCenter.X:F2},{f.AimRing.NormalizedCenter.Y:F2})"
-                    : $"AimRing: 虚线超距 ({f.AimRing.NormalizedCenter.X:F2},{f.AimRing.NormalizedCenter.Y:F2})";
-                boxes.Add(new VisionOverlayBox(
-                    "fishing_aim_ring",
-                    label,
-                    rb.X / (double)f.Width,
-                    rb.Y / (double)f.Height,
-                    rb.Width / (double)f.Width,
-                    rb.Height / (double)f.Height,
-                    solid ? "#10B981" : "#F59E0B",
-                    IsDashed: !solid));
-            }
-            else if (showIdleRois)
-            {
-                boxes.Add(ToBox("fishing_aim_roi", "Fishing AimRing ROI", FishingAimRingDetector.WaterAimRoi, "#64748B", isDashed: true));
             }
         }
 

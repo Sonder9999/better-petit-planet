@@ -1,9 +1,8 @@
 using System;
 using System.Collections.Generic;
-using BetterPetitPlanet.GameTask.AutoFishing;
 using OpenCvSharp;
 
-namespace BetterPetitPlanet.GameTask.Common;
+namespace BetterPetitPlanet.GameTask.AutoFishing;
 
 public enum AimRingState
 {
@@ -26,7 +25,7 @@ public readonly record struct AimRingResult(
 /// </summary>
 public static class FishingAimRingDetector
 {
-    public static readonly FishingNormalizedRect WaterAimRoi = new(0.260, 0.230, 0.730, 0.650);
+    public static readonly FishingNormalizedRect WaterAimRoi = new(0.080, 0.120, 0.900, 0.880);
 
     public static AimRingResult Detect(Mat bgr, bool requireFullPreview = false)
     {
@@ -72,6 +71,11 @@ public static class FishingAimRingDetector
             int top = stats.At<int>(i, (int)ConnectedComponentsTypes.Top);
             int w = stats.At<int>(i, (int)ConnectedComponentsTypes.Width);
             int h = stats.At<int>(i, (int)ConnectedComponentsTypes.Height);
+            double frameNormX = (roiRect.X + left + w * 0.5) / bgr.Width;
+            double frameNormY = (roiRect.Y + top + h * 0.5) / bgr.Height;
+            // Exclude bottom-right HUD cluster (Z food pouch, Tab rod icon, mouse prompts).
+            if (frameNormX > 0.78 && frameNormY > 0.74)
+                continue;
             int area1080 = (int)Math.Round(rawArea / scale);
             double w1080 = w / lenScale;
             double h1080 = h / lenScale;
@@ -195,7 +199,7 @@ public static class FishingAimRingDetector
         return new AimRingResult(AimRingState.None, maxRingArc1080, bestRingDashCount);
     }
 
-    private static readonly FishingNormalizedRect InvalidRingRoi = new(0.200, 0.220, 0.800, 0.780);
+    private static readonly FishingNormalizedRect InvalidRingRoi = new(0.080, 0.120, 0.900, 0.880);
 
     private static AimRingResult DetectInvalidTerrainRing(Mat bgr, double areaScale, double lenScale)
     {
@@ -208,8 +212,8 @@ public static class FishingAimRingDetector
         using var redLow = new Mat();
         using var redHigh = new Mat();
         using var redMask = new Mat();
-        Cv2.InRange(hsv, new Scalar(0, 110, 145), new Scalar(12, 255, 255), redLow);
-        Cv2.InRange(hsv, new Scalar(168, 110, 145), new Scalar(180, 255, 255), redHigh);
+        Cv2.InRange(hsv, new Scalar(0, 90, 115), new Scalar(14, 255, 255), redLow);
+        Cv2.InRange(hsv, new Scalar(166, 90, 115), new Scalar(180, 255, 255), redHigh);
         Cv2.BitwiseOr(redLow, redHigh, redMask);
 
         using var kernel = Cv2.GetStructuringElement(MorphShapes.Ellipse, new Size(3, 3));
@@ -224,6 +228,7 @@ public static class FishingAimRingDetector
         int bestArea1080 = 0;
         Rect bestBox = default;
         using var compMask = new Mat();
+        var redDashes = new List<(double X, double Y)>(64);
 
         for (int i = 1; i < n; i++)
         {
@@ -232,6 +237,11 @@ public static class FishingAimRingDetector
             int top = stats.At<int>(i, (int)ConnectedComponentsTypes.Top);
             int w = stats.At<int>(i, (int)ConnectedComponentsTypes.Width);
             int h = stats.At<int>(i, (int)ConnectedComponentsTypes.Height);
+            double frameNormX = (roiRect.X + left + w * 0.5) / bgr.Width;
+            double frameNormY = (roiRect.Y + top + h * 0.5) / bgr.Height;
+            if (frameNormX > 0.78 && frameNormY > 0.74)
+                continue;
+
             int area1080 = (int)Math.Round(rawArea / areaScale);
             double w1080 = w / lenScale;
             double h1080 = h / lenScale;
@@ -246,6 +256,12 @@ public static class FishingAimRingDetector
                 bestArea1080 = area1080;
                 bestBox = new Rect(roiRect.X + left, roiRect.Y + top, w, h);
             }
+            else if (area1080 is >= 6 and <= 130 && Math.Max(w1080, h1080) <= 38)
+            {
+                double cx = centroids.At<double>(i, 0) / lenScale;
+                double cy = centroids.At<double>(i, 1) / lenScale;
+                redDashes.Add((cx, cy));
+            }
         }
 
         if (bestArea1080 >= 180)
@@ -254,6 +270,89 @@ public static class FishingAimRingDetector
                 (float)((bestBox.X + bestBox.Width * 0.5) / bgr.Width),
                 (float)((bestBox.Y + bestBox.Height * 0.5) / bgr.Height));
             return new AimRingResult(AimRingState.InvalidTerrain, bestArea1080, 0, bestBox, center);
+        }
+
+        // In-game invalid-terrain indicator is a dashed red ring (plus a small central X).
+        int bestRedDashCount = 0;
+        Rect bestRedDashedBox = default;
+        if (redDashes.Count >= 8)
+        {
+            var cluster = new List<(double X, double Y)>(64);
+            for (int i = 0; i < redDashes.Count; i++)
+            {
+                var p = redDashes[i];
+                cluster.Clear();
+                double minX = double.MaxValue, maxX = double.MinValue;
+                double minY = double.MaxValue, maxY = double.MinValue;
+                double sumX = 0, sumY = 0;
+
+                for (int j = 0; j < redDashes.Count; j++)
+                {
+                    var q = redDashes[j];
+                    double dx = q.X - p.X;
+                    double dy = q.Y - p.Y;
+                    if (dx >= 0 && dx <= 280 && Math.Abs(dy) <= 130)
+                    {
+                        cluster.Add(q);
+                        sumX += q.X;
+                        sumY += q.Y;
+                        if (q.X < minX) minX = q.X;
+                        if (q.X > maxX) maxX = q.X;
+                        if (q.Y < minY) minY = q.Y;
+                        if (q.Y > maxY) maxY = q.Y;
+                    }
+                }
+
+                if (cluster.Count < 8) continue;
+
+                double spanX = maxX - minX;
+                double spanY = maxY - minY;
+                if (spanX < 75 || spanY < 40) continue;
+
+                double cx = sumX / cluster.Count;
+                double cy = sumY / cluster.Count;
+                double rx = spanX / 2.0;
+                double ry = spanY / 2.0;
+
+                int ringBand = 0;
+                int sectorMask = 0;
+                for (int k = 0; k < cluster.Count; k++)
+                {
+                    double nx = (cluster[k].X - cx) / rx;
+                    double ny = (cluster[k].Y - cy) / ry;
+                    double rNorm = Math.Sqrt(nx * nx + ny * ny);
+                    if (rNorm is >= 0.65 and <= 1.30)
+                    {
+                        ringBand++;
+                        double ang = Math.Atan2(ny, nx);
+                        int sec = (int)Math.Floor((ang + Math.PI) / (2.0 * Math.PI) * 8.0) & 7;
+                        sectorMask |= 1 << sec;
+                    }
+                }
+
+                int coveredSectors = System.Numerics.BitOperations.PopCount((uint)sectorMask);
+                if (ringBand >= 8 && coveredSectors >= 5 && ringBand > bestRedDashCount)
+                {
+                    bestRedDashCount = ringBand;
+                    int bx = roiRect.X + (int)Math.Round(minX * lenScale);
+                    int by = roiRect.Y + (int)Math.Round(minY * lenScale);
+                    int bw = Math.Max(1, (int)Math.Round(spanX * lenScale));
+                    int bh = Math.Max(1, (int)Math.Round(spanY * lenScale));
+                    bestRedDashedBox = new Rect(
+                        Math.Clamp(bx, 0, bgr.Width - 1),
+                        Math.Clamp(by, 0, bgr.Height - 1),
+                        Math.Clamp(bw, 1, bgr.Width - Math.Clamp(bx, 0, bgr.Width - 1)),
+                        Math.Clamp(bh, 1, bgr.Height - Math.Clamp(by, 0, bgr.Height - 1)));
+                }
+            }
+        }
+
+        if (bestRedDashCount >= 8)
+        {
+            var center = new FishingPoint2f(
+                (float)((bestRedDashedBox.X + bestRedDashedBox.Width * 0.5) / bgr.Width),
+                (float)((bestRedDashedBox.Y + bestRedDashedBox.Height * 0.5) / bgr.Height));
+            return new AimRingResult(AimRingState.InvalidTerrain, 0, bestRedDashCount, bestRedDashedBox, center);
         }
 
         return default;

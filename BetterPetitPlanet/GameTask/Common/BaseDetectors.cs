@@ -200,6 +200,8 @@ public readonly record struct SceneStateResult(
 public static class SceneStateDetector
 {
     public static readonly FishingNormalizedRect DialogueRoi = FishingNormalizedRect.From1080p(600, 820, 1320, 1015);
+    // Single-line / bottom-anchored new-species catch dialogue boxes sit lower on scaled viewports (normY 0.88..0.98).
+    private static readonly FishingNormalizedRect LowerDialogueBandRoi = new(0.3125, 0.885, 0.6875, 0.975);
     public static readonly FishingNormalizedRect TopLeftHudRoi = FishingNormalizedRect.From1080p(45, 12, 91, 92);
     private static readonly FishingNormalizedRect[] TopRightHud =
     [
@@ -225,19 +227,21 @@ public static class SceneStateDetector
         bool hasTopHud = Ratio(hsv, TopLeftHudRoi, GoldLower, GoldUpper, mask) >= 0.18 &&
             TopRightHud.Count(roi => Ratio(hsv, roi, GoldLower, GoldUpper, mask) >= 0.12) >= 3;
         double dialogueRatio = Ratio(hsv, DialogueRoi, new Scalar(14, 9, 200), new Scalar(37, 65, 255), mask);
+        double lowerDialogueRatio = Ratio(hsv, LowerDialogueBandRoi, new Scalar(14, 9, 200), new Scalar(37, 65, 255), mask);
+        double effectiveDialogueRatio = Math.Max(dialogueRatio, lowerDialogueRatio);
 
         if (wheel.IsOpen)
-            return new SceneStateResult(GameSceneState.ToolWheelOpen, Math.Round(dialogueRatio, 3), hasTopHud);
+            return new SceneStateResult(GameSceneState.ToolWheelOpen, Math.Round(effectiveDialogueRatio, 3), hasTopHud);
         // Check large menu/task panels BEFORE dialogue box: task/menu screens have a full-height cream panel
         // covering DialogueRoi (ratio=100%), whereas actual dialogue boxes have height < 65px at 480x270.
         if (!hasTopHud && HasMenuPanel(scaled))
-            return new SceneStateResult(GameSceneState.MenuOrConfig, Math.Round(dialogueRatio, 3), hasTopHud);
-        if (!hasTopHud && dialogueRatio >= 0.78 && dialogueRatio < 0.995)
-            return new SceneStateResult(GameSceneState.DialogueOrNewSpecies, Math.Round(dialogueRatio, 3), hasTopHud);
+            return new SceneStateResult(GameSceneState.MenuOrConfig, Math.Round(effectiveDialogueRatio, 3), hasTopHud);
+        if (!hasTopHud && effectiveDialogueRatio >= 0.78 && effectiveDialogueRatio < 0.995)
+            return new SceneStateResult(GameSceneState.DialogueOrNewSpecies, Math.Round(effectiveDialogueRatio, 3), hasTopHud);
 
         return new SceneStateResult(
             hasTopHud ? GameSceneState.WorldPlayable : GameSceneState.Unknown,
-            Math.Round(dialogueRatio, 3),
+            Math.Round(effectiveDialogueRatio, 3),
             hasTopHud);
     }
 

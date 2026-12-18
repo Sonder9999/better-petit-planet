@@ -33,13 +33,16 @@ public sealed class MusicKeyboardTransportTest
     }
 
     [Fact]
-    public void LostFocus_BlocksDownButSubmitsOwnedRelease()
+    public void LostFocus_BlocksBatchAtFirstDownButAllowsSeparateOwnedRelease()
     {
         var native = new Native { Foreground = false };
         var transport = new KeyInputTransports(keyboardNative: native);
         var release = Down("A") with { IsDown = false };
         var results = transport.Submit([Down("F"), release], (IntPtr)1, MusicInputMode.Keyboard);
-        Assert.Equal([false, true], results.Select(result => result.Submitted));
+        // Native submission must be a contiguous prefix. Retry the unsubmitted Up independently.
+        Assert.Equal([false, false], results.Select(result => result.Submitted));
+        Assert.Empty(native.Sent);
+        Assert.True(Assert.Single(transport.Submit([release], (IntPtr)1, MusicInputMode.Keyboard)).Submitted);
         Assert.Equal(release, Assert.Single(Assert.Single(native.Sent)));
     }
 }

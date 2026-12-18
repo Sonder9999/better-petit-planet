@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using BetterPetitPlanet.GameTask.AutoFishing;
-using BetterPetitPlanet.GameTask.Common;
+using BetterPetitPlanet.GameTask.Common.Yolo;
 using OpenCvSharp;
 using Xunit;
 using Xunit.Abstractions;
@@ -12,6 +12,85 @@ namespace BetterPetitPlanet.Test;
 
 public sealed class AutoFishingReelingVideoTest(ITestOutputHelper output)
 {
+    [Theory]
+    [InlineData(4583, 1)]
+    [InlineData(4570, 1)]
+    [InlineData(9000, 0)]
+    public void DirectHookRequiresTimelyTabRecoveryAndCountsOnlyOnce(int recoveryMs, int expected)
+    {
+        var engine = new FishingReelAssistEngine(new FishingControlOptions());
+        var wait = new FishingFrameObservation(0, 1920, 1080,
+            new CurrentToolResult(FishingToolType.FishingRod, HasFishingActionUi: true),
+            new ToolWheelResult(), new BiteResult(), new TensionResult());
+        engine.Step(wait);
+        engine.Step(wait with { TimestampMs = 100, Bite = new BiteResult(IsBiting: true) });
+        Assert.Equal(FishingAssistStage.Hooking, engine.Stage);
+        engine.Step(wait with { TimestampMs = 1710 });
+        Assert.Equal(FishingAssistStage.Settling, engine.Stage);
+        engine.Step(wait with { TimestampMs = 4220 });
+        Assert.Equal(0, engine.CompletedRounds);
+        var recovered = wait with { TimestampMs = 100 + recoveryMs, CurrentTool = wait.CurrentTool with { TabVisible = true } };
+        engine.Step(recovered);
+        engine.Step(recovered with { TimestampMs = 200 + recoveryMs });
+        Assert.Equal(FishingAssistStage.Idle, engine.Stage);
+        Assert.Equal(expected, engine.CompletedRounds);
+    }
+
+    [Theory]
+    [InlineData(true, 1)]
+    [InlineData(false, 0)]
+    public void SettlingCannotDuplicateReelingOrCountInterruptedHook(bool reel, int expected)
+    {
+        var engine = new FishingReelAssistEngine(new FishingControlOptions());
+        var wait = new FishingFrameObservation(0, 1920, 1080,
+            new CurrentToolResult(FishingToolType.FishingRod, HasFishingActionUi: true),
+            new ToolWheelResult(), new BiteResult(), new TensionResult());
+        engine.Step(wait);
+        engine.Step(wait with { TimestampMs = 100, Bite = new BiteResult(IsBiting: true) });
+        Assert.Equal(FishingAssistStage.Hooking, engine.Stage);
+        var idle = wait with { CurrentTool = new CurrentToolResult(FishingToolType.FishingRod, TabVisible: true) };
+        if (reel)
+        {
+            engine.Step(wait with { TimestampMs = 200, Tension = new TensionResult(IsReelIconPresent: true, HasLineEvidence: true) });
+            Assert.Equal(FishingAssistStage.Reeling, engine.Stage);
+            engine.Step(idle with { TimestampMs = 1700 });
+        }
+        else engine.Step(wait with { TimestampMs = 1700 });
+        Assert.Equal(FishingAssistStage.Settling, engine.Stage);
+        engine.Step(idle with { TimestampMs = 1800, ToolWheel = new ToolWheelResult(IsOpen: !reel) });
+        engine.Step(idle with { TimestampMs = 2000 });
+        Assert.Equal(expected, engine.CompletedRounds);
+    }
+
+    [Theory]
+    [InlineData(true, 0, true)]
+    [InlineData(true, 210, true)]
+    [InlineData(true, 900, false)]
+    [InlineData(false, 210, false)]
+    public void BankRejectionLeavesStopOnlyAfterAutomaticCastReturnsEarly(bool bank, int delay, bool rejected)
+    {
+        var engine = new FishingReelAssistEngine(new FishingControlOptions
+            { BankPatrol = bank, AutoCastEnabled = true, ShadowConfirmFrames = 1, CastFlightGraceMs = 300 });
+        var idle = new FishingFrameObservation(100, 1920, 1080,
+            new CurrentToolResult(FishingToolType.FishingRod, .92, TabVisible: true), new ToolWheelResult(),
+            new BiteResult(), new TensionResult(), new ShadowResult(ShadowType.SingleShadow, new FishingPoint2f(960, 500)));
+        engine.Step(idle);
+        var aim = idle with { TimestampMs = 200, CurrentTool = new CurrentToolResult(),
+            AimRing = new AimRingResult(AimRingState.SolidLocked, 420, 0, default, new FishingPoint2f(.5f, .47f)) };
+        engine.Step(aim);
+        engine.Step(aim with { TimestampMs = 260 });
+        Assert.Equal(FishingAssistStage.Casting, engine.Stage);
+        if (delay > 0) engine.Step(aim with { TimestampMs = 570, AimRing = default });
+        engine.Step(idle with { TimestampMs = 570 + delay });
+        Assert.Equal(FishingAssistStage.Idle, engine.Stage);
+        Assert.Equal(rejected, engine.BankCastRejected);
+        Assert.Equal(0, engine.CompletedRounds);
+        Assert.Equal(rejected ? FishingPatrolStopDecision.NextStop : FishingPatrolStopDecision.Continue,
+            FishingPatrolStopPolicy.Evaluate(engine.Stage, 0, 2, 8, 60, confirmingTarget: true, bankCastRejected: engine.BankCastRejected));
+        engine.Reset();
+        Assert.False(engine.BankCastRejected);
+    }
+
     private static string FishingAssetsRoot => TestAssetPaths.FishingAssetsRoot!;
     private static string LabVideosRoot => TestAssetPaths.FishingLabVideosRoot!;
 
@@ -198,6 +277,65 @@ public sealed class AutoFishingReelingVideoTest(ITestOutputHelper output)
     }
 
     [Fact]
+    public void ReelAssistEngine_HookedDaytimeGlare_NeverAbortsReelingAndCountsCatch()
+    {
+        var engine = new FishingReelAssistEngine(new FishingControlOptions
+        {
+            AutoHookOnBiteEnabled = true,
+            SettlingTimeoutMs = 3000
+        });
+
+        var waitObs = new FishingFrameObservation(
+            TimestampMs: 0,
+            FrameWidth: 1920,
+            FrameHeight: 1080,
+            CurrentTool: new CurrentToolResult(FishingToolType.FishingRod, 0.95, TabVisible: false, HasFishingActionUi: true),
+            ToolWheel: new ToolWheelResult(),
+            Bite: new BiteResult(),
+            Tension: new TensionResult());
+
+        engine.Step(waitObs);
+        Assert.Equal(FishingAssistStage.WaitingBite, engine.Stage);
+
+        // Bite -> Hooking
+        engine.Step(waitObs with { TimestampMs = 200, Bite = new BiteResult(IsBiting: true) });
+        Assert.Equal(FishingAssistStage.Hooking, engine.Stage);
+
+        // Hooking -> Reeling (2 frames with reel icon + line evidence)
+        var reelObs = waitObs with
+        {
+            CurrentTool = new CurrentToolResult(FishingToolType.Unknown, 0.0, TabVisible: false),
+            Tension = new TensionResult(TensionLevel.WhiteSafe, IsReelIconPresent: true, HasLineEvidence: true)
+        };
+        engine.Step(reelObs with { TimestampMs = 300 });
+        engine.Step(reelObs with { TimestampMs = 350 });
+        Assert.Equal(FishingAssistStage.Reeling, engine.Stage);
+
+        // Daytime glare hides line evidence for > 3000ms while reel icon stays visible: must NOT abort
+        var glareObs = reelObs with { Tension = new TensionResult(TensionLevel.WhiteSafe, IsReelIconPresent: true, HasLineEvidence: false) };
+        engine.Step(glareObs with { TimestampMs = 1000 });
+        engine.Step(glareObs with { TimestampMs = 4500 });
+        Assert.Equal(FishingAssistStage.Reeling, engine.Stage);
+
+        // Reel icon disappears for >= 500ms -> Reeling completes, counts catch, enters Settling (4.5s window)
+        var iconGoneObs = waitObs with { Tension = new TensionResult(TensionLevel.WhiteSafe, IsReelIconPresent: false, HasLineEvidence: false) };
+        engine.Step(iconGoneObs with { TimestampMs = 5000 });
+        engine.Step(iconGoneObs with { TimestampMs = 5600 });
+        Assert.Equal(FishingAssistStage.Settling, engine.Stage);
+        Assert.Equal(1, engine.CompletedRounds);
+
+        // Still settling at 3500ms (past 3000ms default, inside 4500ms hooked window), then returns to Idle when Tab returns
+        engine.Step(iconGoneObs with { TimestampMs = 9100 });
+        Assert.Equal(FishingAssistStage.Settling, engine.Stage);
+        engine.Step(iconGoneObs with
+        {
+            TimestampMs = 9400,
+            CurrentTool = new CurrentToolResult(FishingToolType.FishingRod, 0.95, TabVisible: true, HasFishingActionUi: true)
+        });
+        Assert.Equal(FishingAssistStage.Idle, engine.Stage);
+    }
+
+    [Fact]
     public void ReelAssistEngine_AutoCast_AimsSolidLockCastsAndRespectsGuards()
     {
         var engine = new FishingReelAssistEngine(new FishingControlOptions
@@ -238,6 +376,12 @@ public sealed class AutoFishingReelingVideoTest(ITestOutputHelper output)
         Assert.False(engine.IsHoldingAim);
         Assert.Empty(farCmds1.OfType<FishingMouseButtonCommand>());
         Assert.Empty(farCmds2.OfType<FishingMouseButtonCommand>());
+
+        var bank = new FishingReelAssistEngine(new FishingControlOptions
+            { BankPatrol = true, AutoCastEnabled = true, ShadowConfirmFrames = 1 });
+        var offAxis = rodIdleObs with { Shadow = new ShadowResult(ShadowType.SingleShadow, new FishingPoint2f(480, 450)) };
+        Assert.Contains(bank.Step(offAxis), c => c is FishingMouseMoveRelativeCommand { Dx: -300, Dy: 0 });
+        Assert.False(bank.IsHoldingAim);
 
         // 1. Holding FishingRod with fish shadow confirmed for 2 frames -> enters Aiming and presses LMB down
         var centeredShadow = new ShadowResult(
@@ -362,7 +506,7 @@ public sealed class AutoFishingReelingVideoTest(ITestOutputHelper output)
         Assert.Equal(FishingAssistStage.Retracting, engine4.Stage);
         Assert.False(engine4.IsHoldingAim);
         Assert.Contains(fallbackCmds.OfType<FishingMouseButtonCommand>(), c => !c.Pressed);
-        var retractCmds = engine4.Step(dashedObs with { TimestampMs = 1450, AimRing = default });
+        var retractCmds = engine4.Step(dashedObs with { TimestampMs = 2050, AimRing = default });
         Assert.Contains(retractCmds.OfType<FishingMouseClickCommand>(), c => c.HoldMs > 0);
 
         // 9. Manual movement guard: walking / settle window defers auto-cast in Idle, and pressing movement during Aiming hands back immediately
@@ -389,6 +533,57 @@ public sealed class AutoFishingReelingVideoTest(ITestOutputHelper output)
         Assert.Equal(FishingAssistStage.Aiming, engine5.Stage);
         engine5.Step(dashedObs with { TimestampMs = 2050, IsManualInputBusy = true, IsManualMoveHeld = true });
         Assert.Equal(FishingAssistStage.Cancelling, engine5.Stage);
+    }
+
+    [Fact]
+    public void ReelAssistEngine_NeverCastsOnStableDashedRing()
+    {
+        var rod = new FishingFrameObservation(0, 1920, 1080,
+            new CurrentToolResult(FishingToolType.FishingRod, TabVisible: true, HasFishingActionUi: true), new(), new(), new(),
+            new ShadowResult(ShadowType.SingleShadow, new(.5f, .4f), YoloDetections:
+                [new(YoloModelKind.Fishing, 5, "dashed", "ring", .9f, 0, 0, 0, 0, .55, .35, .1, .1, "") ]));
+        var aim = rod with { TimestampMs = 500, CurrentTool = rod.CurrentTool with { TabVisible = false },
+            AimRing = new(AimRingState.DashedNotLocked, 0, 16, NormalizedCenter: new(.6f, .4f)) };
+        FishingAssistStage After(FishingFrameObservation followUp, bool patrol = true)
+        {
+            var engine = new FishingReelAssistEngine(new FishingControlOptions
+                { AutoCastEnabled = true, BankPatrol = patrol, ShadowConfirmFrames = 1 });
+            engine.Step(rod);
+            Assert.Contains(engine.Step(aim), c => c is FishingMouseMoveRelativeCommand);
+            engine.Step(followUp with { TimestampMs = 850 });
+            return engine.Stage;
+        }
+        Assert.Equal(FishingAssistStage.Aiming, After(aim));
+        Assert.Equal(FishingAssistStage.Aiming, After(aim, false));
+        Assert.Equal(FishingAssistStage.Aiming, After(aim with { Shadow = new() }));
+        Assert.Equal(FishingAssistStage.Aiming, After(aim with { IsManualInputBusy = true }));
+        Assert.Equal(FishingAssistStage.Aiming, After(aim with { AimRing = aim.AimRing with { NormalizedCenter = new(.55f, .4f) } }));
+    }
+
+    [Theory]
+    [InlineData(300, false, true)]
+    [InlineData(300, true, false)]
+    [InlineData(1200, false, false)]
+    public void DelayedRodHudRespectsAutomaticReleaseWindow(int delay, bool manual, bool retract)
+    {
+        var engine = new FishingReelAssistEngine(new FishingControlOptions
+        {
+            AutoCastEnabled = true, RequireShadowBeforeCast = false
+        });
+        var rod = new FishingFrameObservation(0, 1920, 1080,
+            new CurrentToolResult(FishingToolType.FishingRod, TabVisible: true, HasFishingActionUi: true), new(), new(), new());
+        engine.Step(rod);
+        var early = engine.Step(rod with { TimestampMs = 35 }, 780);
+        Assert.True(engine.IsHoldingAim);
+        Assert.Empty(early.OfType<FishingMouseButtonCommand>());
+        var released = engine.Step(rod with { TimestampMs = 800 });
+        Assert.Contains(released, cmd => cmd is FishingMouseButtonCommand { Pressed: false });
+        Assert.True(engine.AwaitingCastHud(801));
+        var wet = rod with { CurrentTool = rod.CurrentTool with { TabVisible = false } };
+        engine.Step(wet with { TimestampMs = 800 + delay, IsManualInputBusy = manual });
+        Assert.False(engine.AwaitingCastHud(800 + delay));
+        Assert.Equal(FishingAssistStage.WaitingBite, engine.Stage);
+        Assert.Equal(retract, engine.Step(wet with { TimestampMs = 22000 }).OfType<FishingMouseClickCommand>().Any());
     }
 
     [Fact]

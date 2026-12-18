@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Threading.Tasks;
 using System.Windows;
 using BetterPetitPlanet.Core.Beta;
+using BetterPetitPlanet.GameTask.Common;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 
@@ -12,18 +13,25 @@ public partial class BeachcombingPageViewModel : ObservableObject
 {
     private readonly IBeachcombingService _service;
 
-    public IReadOnlyList<string> PatrolRoutes { get; } = ["手动跑图 + 高亮标瞬发 (一期)", "全海滩循环巡逻 (后续规划)"];
+    public IReadOnlyList<string> PatrolRoutes { get; } = BeachcombingPatrolRoutes.AllLabels;
     public IReadOnlyList<string> TargetFilters { get; } = ["全部赶海生物高亮标"];
 
     [ObservableProperty] private bool _autoSwitchClampEnabled;
     [ObservableProperty] private bool _forceWalkApproachEnabled;
     [ObservableProperty] private bool _alertExclamationStopEnabled;
+    [ObservableProperty] private bool _requireBlueLocalNameplate;
     [ObservableProperty] private string _patrolRoute;
     [ObservableProperty] private string _targetFilter;
     [ObservableProperty] private bool _showRoiOverlay;
     [ObservableProperty] private string _statusMessage;
     [ObservableProperty] private bool _isRunning;
     [ObservableProperty] private VisionPreviewSnapshot _preview;
+
+    public bool CanChangePatrol => !IsRunning;
+    public bool IsCoastalPatrolSelected => BeachcombingPatrolRoutes.ParseMode(PatrolRoute) == BeachcombingPatrolMode.CoastalLoop;
+    public string PatrolHintText => IsCoastalPatrolSelected
+        ? "沿全岛沙滩循环巡逻（自动避开码头），遇赶海高亮标自动停步下钳，F12 急停"
+        : "手动手持赶海夹跑图，出现赶海高亮标立即下钳，F12 急停";
 
     public int HarvestedCount => _service.HarvestedCount;
     public int AlertStopCount => _service.AlertStopCount;
@@ -35,7 +43,8 @@ public partial class BeachcombingPageViewModel : ObservableObject
         _autoSwitchClampEnabled = service.AutoSwitchClampEnabled;
         _forceWalkApproachEnabled = service.ForceWalkApproachEnabled;
         _alertExclamationStopEnabled = service.AlertExclamationStopEnabled;
-        _patrolRoute = service.PatrolRoute;
+        _requireBlueLocalNameplate = service.RequireBlueLocalNameplate;
+        _patrolRoute = BeachcombingPatrolRoutes.NormalizeLabel(service.PatrolRoute);
         _targetFilter = service.TargetFilter;
         _showRoiOverlay = service.ShowRoiOverlay;
         _statusMessage = service.StatusText;
@@ -61,15 +70,23 @@ public partial class BeachcombingPageViewModel : ObservableObject
         IsRunning = _service.IsRunning;
         StatusMessage = _service.StatusText;
         Preview = _service.GetPreviewSnapshot();
+        OnPropertyChanged(nameof(CanChangePatrol));
         OnPropertyChanged(nameof(HarvestedCount));
         OnPropertyChanged(nameof(AlertStopCount));
         OnPropertyChanged(nameof(SpookedCount));
     }
 
+    partial void OnIsRunningChanged(bool value) => OnPropertyChanged(nameof(CanChangePatrol));
     partial void OnAutoSwitchClampEnabledChanged(bool value) => _service.AutoSwitchClampEnabled = value;
     partial void OnForceWalkApproachEnabledChanged(bool value) => _service.ForceWalkApproachEnabled = value;
     partial void OnAlertExclamationStopEnabledChanged(bool value) => _service.AlertExclamationStopEnabled = value;
-    partial void OnPatrolRouteChanged(string value) => _service.PatrolRoute = value;
+    partial void OnRequireBlueLocalNameplateChanged(bool value) => _service.RequireBlueLocalNameplate = value;
+    partial void OnPatrolRouteChanged(string value)
+    {
+        _service.PatrolRoute = value;
+        OnPropertyChanged(nameof(IsCoastalPatrolSelected));
+        OnPropertyChanged(nameof(PatrolHintText));
+    }
     partial void OnTargetFilterChanged(string value) => _service.TargetFilter = value;
     partial void OnShowRoiOverlayChanged(bool value) => _service.ShowRoiOverlay = value;
 

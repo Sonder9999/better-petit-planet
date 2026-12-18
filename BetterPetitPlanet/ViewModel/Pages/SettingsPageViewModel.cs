@@ -51,6 +51,9 @@ public partial class SettingsPageViewModel : ObservableObject
     private bool _enableScreenVisionOverlay = false;
 
     [ObservableProperty]
+    private bool _staminaGuardEnabled;
+
+    [ObservableProperty]
     private int _autoEatDelayMs = 3000;
 
     [ObservableProperty]
@@ -100,6 +103,7 @@ public partial class SettingsPageViewModel : ObservableObject
         _showBetaFeatures = general.ShowBetaFeatures;
         _enableHomeDynamicBackground = general.EnableHomeDynamicBackground;
         _enableScreenVisionOverlay = general.EnableScreenVisionOverlay;
+        _staminaGuardEnabled = general.StaminaGuardEnabled;
         _autoEatDelayMs = Math.Clamp(general.AutoEatDelayMs, 0, 30_000);
         _autoCheckUpdates = general.AutoCheckUpdates;
         _useUpdateMirror = general.UseUpdateMirror;
@@ -226,6 +230,13 @@ public partial class SettingsPageViewModel : ObservableObject
         _configService.Config.General.EnableScreenVisionOverlay = value;
         _configService.Save();
         _visionOverlayCoordinator?.SetEnabled(value);
+    }
+
+    partial void OnStaminaGuardEnabledChanged(bool value)
+    {
+        if (_isInitializing) return;
+        _configService.Config.General.StaminaGuardEnabled = value;
+        _configService.Save();
     }
 
     partial void OnAutoEatDelayMsChanged(int value)

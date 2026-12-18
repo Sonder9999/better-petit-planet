@@ -185,7 +185,8 @@ public sealed class LiveMapInputAdapter : IMapInputAdapter
         };
 
         uint sentDown = User32.SendInput(1, [down], Marshal.SizeOf<User32.INPUT>());
-        await Task.Delay(30, cancellationToken).ConfigureAwait(false);
+        // Always pair a delivered mouse-down with mouse-up, even during cancellation.
+        await Task.Delay(30).ConfigureAwait(false);
         uint sentUp = User32.SendInput(1, [up], Marshal.SizeOf<User32.INPUT>());
         if (sentDown == 0 || sentUp == 0)
             _logger?.LogWarning("[MapScanner] 鼠标点击 ({X},{Y}) 未生效 (down={Down}, up={Up})", sx, sy, sentDown, sentUp);

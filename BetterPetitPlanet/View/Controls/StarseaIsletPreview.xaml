@@ -26,7 +26,7 @@
                           IsChecked="{Binding IsSelectedIsletUnlocked, Mode=TwoWay}" />
                 <Button Style="{StaticResource MapGhostBtnStyle}"
                         Command="{Binding OpenSelectedIsletDetailCommand}"
-                        Content="完整详情 ↗" />
+                        Content="查看详情" />
             </StackPanel>
             <TextBlock Margin="10,0,8,0"
                        VerticalAlignment="Center"

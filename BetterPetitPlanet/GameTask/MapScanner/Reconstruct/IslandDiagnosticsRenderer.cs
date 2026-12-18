@@ -201,8 +201,14 @@ public static class IslandDiagnosticsRenderer
                         slopeMask[r, c])
                         continue;
 
-                    // Only draw physical collider cutouts on cells actually flagged as physical colliders
-                    if (colliders is not null && !colliders[r, c])
+                    // Skip passable flower cells so edge bleed does not paint hard red over flowers
+                    if (fused.PassableFlowerMask is not null && fused.PassableFlowerMask[r, c])
+                        continue;
+
+                    bool isHardCell = colliders is not null && colliders[r, c];
+                    bool isS1MarginCell = fused.Perception?.Surface1Clearance is not null &&
+                                          fused.Perception.Surface1Clearance[r, c];
+                    if (colliders is not null && !isHardCell && !isS1MarginCell)
                         continue;
 
                     int y0 = headerH + r * scale;
@@ -218,19 +224,19 @@ public static class IslandDiagnosticsRenderer
                         {
                             int sx = sc0 + (px * subScale) / scale;
                             byte code = subMap[sy, sx];
-                            if (code == 2)
+                            if (code == 2 && isHardCell)
                             {
                                 int off = (x0 + px) * 3;
                                 rowPtr[off] = 42;
                                 rowPtr[off + 1] = 42;
                                 rowPtr[off + 2] = 242; // bright red = Surface_0 physical collider
                             }
-                            else if (code == 1)
+                            else if (code == 1 || (code == 0 && isS1MarginCell))
                             {
                                 int off = (x0 + px) * 3;
-                                rowPtr[off] = 36;
-                                rowPtr[off + 1] = 148;
-                                rowPtr[off + 2] = 246; // orange = Surface_1 7cm margin
+                                rowPtr[off] = 204;
+                                rowPtr[off + 1] = 120;
+                                rowPtr[off + 2] = 255; // pink = Surface_1 7cm soft clearance margin
                             }
                         }
                     }

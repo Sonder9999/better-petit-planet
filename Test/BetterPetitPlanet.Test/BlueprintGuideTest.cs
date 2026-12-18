@@ -109,9 +109,9 @@ public sealed class BlueprintGuideTest
     public void BtidBinaryParser_ParsesSyntheticBufferAndRejectsInvalidMagic()
     {
         var cells = new (short Gx, short Gz)[] { (416, 208), (417, 208), (418, 209) };
-        byte[] buffer = BuildSyntheticBtid(scene: 2, mapId: 10000031, cells);
+        byte[] buffer = BuildSyntheticBtid(scene: 2, mapId: 12346, cells);
 
-        var parsed = BtidNvdbParser.ParseBtid(buffer, new MapKey(2, 10000031));
+        var parsed = BtidNvdbParser.ParseBtid(buffer, new MapKey(2, 12346));
         Assert.Equal(3, parsed.Length);
         Assert.Equal((short)416, parsed[0].Gx);
         Assert.Equal((short)208, parsed[0].Gz);
@@ -128,14 +128,14 @@ public sealed class BlueprintGuideTest
     {
         // Build 3 flat quads at world Y = 0.0m (L1), 0.6m (L2), 1.8m (L4)
         var grid = new WorldGrid();
-        byte[] nvdb = BuildSyntheticNvdb(mapId: 10000031, quads:
+        byte[] nvdb = BuildSyntheticNvdb(mapId: 12346, quads:
         [
             (X0: 0.0f, Z0: 0.0f, X1: 1.8f, Z1: 1.8f, Y: 0.0f, Flags: 1),
             (X0: 3.0f, Z0: 0.0f, X1: 4.8f, Z1: 1.8f, Y: 0.6f, Flags: 1),
             (X0: 6.0f, Z0: 0.0f, X1: 7.8f, Z1: 1.8f, Y: 1.8f, Flags: 8),
         ]);
 
-        var polys = BtidNvdbParser.ParseNvdb(nvdb, surface: 0, key: new MapKey(2, 10000031));
+        var polys = BtidNvdbParser.ParseNvdb(nvdb, surface: 0, key: new MapKey(2, 12346));
         Assert.Equal(3, polys.Count);
 
         var nav = BtidNvdbParser.RasterizeNavmesh(polys, grid, samples: 4);
@@ -171,19 +171,19 @@ public sealed class BlueprintGuideTest
             Directory.CreateDirectory(navDir);
             Directory.CreateDirectory(btidDir);
 
-            string olderNav = Path.Combine(navDir, "navmesh_2_10000031_111111.nav");
-            string newerNav = Path.Combine(navDir, "navmesh_2_10000031_999999.nav");
+            string olderNav = Path.Combine(navDir, "navmesh_2_12346_111111.nav");
+            string newerNav = Path.Combine(navDir, "navmesh_2_12346_999999.nav");
             File.WriteAllBytes(olderNav, [1, 2, 3]);
             File.WriteAllBytes(newerNav, [4, 5, 6]);
             File.SetLastWriteTimeUtc(olderNav, DateTime.UtcNow.AddMinutes(-10));
             File.SetLastWriteTimeUtc(newerNav, DateTime.UtcNow.AddMinutes(-1));
 
-            File.WriteAllBytes(Path.Combine(btidDir, "2_10000031_OpenArea.bin"), BuildSyntheticBtid(2, 10000031, [(416, 208)]));
+            File.WriteAllBytes(Path.Combine(btidDir, "2_12346_OpenArea.bin"), BuildSyntheticBtid(2, 12346, [(416, 208)]));
 
             var sets = GameCacheSnapshotService.DiscoverCacheSets(customRootOverride: tempRoot);
             Assert.Single(sets);
             Assert.Equal("90001", sets[0].Uid);
-            Assert.Equal("2_10000031", sets[0].MapKey.Prefix);
+            Assert.Equal("2_12346", sets[0].MapKey.Prefix);
             Assert.Equal(newerNav, sets[0].LatestNavmeshPath);
         }
         finally
@@ -349,12 +349,12 @@ public sealed class BlueprintGuideTest
         float z0 = (89.0f - 91.5f) * 0.6f;
         float z1 = (89.0f - 64.5f) * 0.6f;
 
-        byte[] nvdb = BuildSyntheticNvdb(mapId: 10000030, quads:
+        byte[] nvdb = BuildSyntheticNvdb(mapId: 12345, quads:
         [
             (X0: x0, Z0: z0, X1: x1, Z1: z1, Y: 0.6f, Flags: 1),
         ]);
 
-        var polys = BtidNvdbParser.ParseNvdb(nvdb, surface: 0, key: new MapKey(2, 10000030));
+        var polys = BtidNvdbParser.ParseNvdb(nvdb, surface: 0, key: new MapKey(2, 12345));
         var aligned = BtidNvdbParser.RasterizeNavmesh(polys, grid, samples: 6, vertexAligned: true);
 
         int rMid = IslandTerrainDiagnostics.HexiaOffsetY + 75;
@@ -636,7 +636,7 @@ public sealed class BlueprintGuideTest
             "test-uid",
             "test.nav",
             new Dictionary<string, string>(),
-            new MapKey(2, 10000030));
+            new MapKey(2, 12345));
 
         var fused = GameCacheTerrainFuser.FuseToTerrainModel(
             snapshot, nav, layers, grid: new WorldGrid(Width: cols, Height: rows),
@@ -700,7 +700,7 @@ public sealed class BlueprintGuideTest
             "test-uid",
             "test.nav",
             new Dictionary<string, string>(),
-            new MapKey(2, 10000030));
+            new MapKey(2, 12345));
         var fused = GameCacheTerrainFuser.FuseToTerrainModel(
             snapshot,
             new NavGrid(height, flags, cov),
@@ -903,7 +903,7 @@ public sealed class BlueprintGuideTest
             "test-uid",
             "test.nav",
             new Dictionary<string, string>(),
-            new MapKey(2, 10000030));
+            new MapKey(2, 12345));
 
         return GameCacheTerrainFuser.FuseToTerrainModel(
             snapshot,

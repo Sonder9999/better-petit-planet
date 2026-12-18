@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using BetterPetitPlanet.GameTask.Common;
 
 namespace BetterPetitPlanet.GameTask.AutoFishing;
 
@@ -11,6 +10,15 @@ namespace BetterPetitPlanet.GameTask.AutoFishing;
 /// </summary>
 public sealed class FishingReelAssistEngine
 {
+    // Single source of truth for sea-facing BankPatrol castable window (shared with AutoFishingService.QuickScan).
+    internal const double BankPatrolMinNormX = 0.14;
+    internal const double BankPatrolMaxNormX = 0.86;
+    internal const double BankPatrolMinNormY = 0.105;
+    internal const double BankPatrolMaxNormY = 0.66;
+    internal const double BankPatrolMinDist = 0.06;
+    internal const double BankPatrolMaxDist = 0.49;
+    internal const float BankPatrolMinConfidence = 0.28f;
+
     private const int NormalIntervalMs = 33;
     private const int FastIntervalMs = 8;
     private const int UnhookedReelingConfirmFrames = 2;
@@ -21,16 +29,19 @@ public sealed class FishingReelAssistEngine
     private const double AimYawGainPx = 300.0;
     private const int AimYawMaxStepPx = 120;
     private const int MaxIdleYawAttempts = 3;
-    private const int AimDragCooldownMs = 130;
-    private const double DefaultSteerScaleX = 950.0;
-    private const double DefaultSteerScaleY = 750.0;
-    private const double MinSteerScale = 400.0;
-    private const double MaxSteerScale = 2600.0;
-    private const int AimDragMaxDx = 140;
-    private const int AimDragMaxDy = 95;
-    private const int CancelDragStepMs = 80;
+    private int AimDragCooldownMs => _options.BankPatrol ? 45 : 130;
+    private const double DefaultSteerScaleX = 3800.0;
+    private const double DefaultSteerScaleY = 3200.0;
+    private const double MinSteerScale = 800.0;
+    private const double MaxSteerScale = 12000.0;
+    private int AimDragMaxDx => _options.BankPatrol ? 1200 : 140;
+    private int AimDragMaxDy => _options.BankPatrol ? 960 : 95;
+    private const int CancelDragStepMs = 70;
     private const int EdgeStallAbortSteps = 3;
-    private const int RetractTimeoutMs = 3600;
+    private const int RetractInitialDelayMs = 1050;
+    private const int RetractRetryIntervalMs = 1800;
+    private const int MaxRetractClicks = 2;
+    private const int RetractTimeoutMs = 4800;
     private const int PostRetractGuardMs = 1200;
     private const int WaitBiteHudAbsentAbortMs = 2000;
 
@@ -42,7 +53,11 @@ public sealed class FishingReelAssistEngine
     private int _completedRounds;
     private int _emptyHandStreak;
     private long? _lastTabTapMs;
+    private long? _rodSelectedMs;
+    private long? _retractTabSinceMs;
     private long? _hookSentMs;
+    private bool _reelingFromHook;
+    private bool _roundCountedForCurrentCast;
     private long? _reelIconAbsentSinceMs;
     private long? _noLineSinceMs;
     private long? _waitHudAbsentSinceMs;
@@ -50,6 +65,8 @@ public sealed class FishingReelAssistEngine
     private FishingToolType _lastKnownTool = FishingToolType.Unknown;
     private bool _biteConsumed;
     private bool _waitingFromAutoCast;
+    private long? _pendingCastUntilMs;
+    internal bool AwaitingCastHud(long nowMs) => nowMs <= _pendingCastUntilMs;
     private int _currentIntervalMs = NormalIntervalMs;
 
     // Auto-cast, adaptive steering & clean-cancel state
@@ -78,6 +95,7 @@ public sealed class FishingReelAssistEngine
     private double _pendingTargetDist;
     private int _edgeStallStreak;
     private long? _lastRetractClickMs;
+    private int _retractClickCount;
     private readonly List<(double NormX, double NormY, long ExpireMs)> _unreachableTargets = new();
 
     public FishingReelAssistEngine(FishingControlOptions? options = null)
@@ -100,6 +118,8 @@ public sealed class FishingReelAssistEngine
     public TensionPhase TensionPhase => _tensionController.Phase;
     public bool IsHoldingReel => _tensionController.IsHolding;
     public bool IsHoldingAim => _leftHeldByAim;
+    internal bool BankCastRejected { get; private set; }
+    internal string LastRejectReason { get; private set; } = "None";
     public int CompletedRounds => _completedRounds;
 
     public IReadOnlyList<FishingActionCommand> Reset()
@@ -116,7 +136,12 @@ public sealed class FishingReelAssistEngine
         _stageEnteredMs = 0;
         _emptyHandStreak = 0;
         _lastTabTapMs = null;
+        _rodSelectedMs = _retractTabSinceMs = null;
         _hookSentMs = null;
+        _reelingFromHook = false;
+        _roundCountedForCurrentCast = false;
+        BankCastRejected = false;
+        LastRejectReason = "None";
         _reelIconAbsentSinceMs = null;
         _noLineSinceMs = null;
         _waitHudAbsentSinceMs = null;
@@ -124,22 +149,28 @@ public sealed class FishingReelAssistEngine
         _lastKnownTool = FishingToolType.Unknown;
         _biteConsumed = false;
         _waitingFromAutoCast = false;
+        _pendingCastUntilMs = null;
         _shadowConfirmStreak = 0;
         ResetAimTracking();
         _lastCastEndedMs = null;
         _lastYawAdjustMs = null;
         _idleYawAttempts = 0;
         _lastRetractClickMs = null;
+        _retractClickCount = 0;
         _lastCancelDragMs = null;
         _postRetractGuardUntilMs = null;
         _unreachableTargets.Clear();
         return cmds;
     }
 
-    public IReadOnlyList<FishingActionCommand> Step(FishingFrameObservation obs)
+    public IReadOnlyList<FishingActionCommand> Step(FishingFrameObservation obs) => Step(obs, obs.TimestampMs);
+
+    internal IReadOnlyList<FishingActionCommand> Step(FishingFrameObservation obs, long nowMs)
     {
         var cmds = new List<FishingActionCommand>();
-        long nowMs = obs.TimestampMs;
+        if (nowMs > _pendingCastUntilMs || obs.IsManualInputBusy || obs.IsManualMoveHeld ||
+            obs.ToolWheel.IsOpen || !_options.AutoCastEnabled || CurrentToolDetector.IsNonFishingTool(obs.CurrentTool.Tool))
+            _pendingCastUntilMs = null;
 
         // Track last explicitly recognized tool (FishingRod vs BeachClamp/BugNet/Axe/etc.)
         if (obs.CurrentTool.Tool != FishingToolType.Unknown)
@@ -160,16 +191,19 @@ public sealed class FishingReelAssistEngine
                 EnterStage(FishingAssistStage.Idle, nowMs, cmds);
                 SetInterval(NormalIntervalMs, cmds);
             }
-            if (_stage == FishingAssistStage.EquippingRod)
+            else if (!obs.IsManualInputBusy && !obs.IsManualMoveHeld)
             {
-                StepEquippingRod(obs, nowMs, cmds);
+                if (_stage == FishingAssistStage.EquippingRod)
+                    StepEquippingRod(obs, nowMs, cmds);
+                else if (_options.AutoEquipRodEnabled && obs.CurrentTool.TabVisible && !obs.ToolWheel.IsOpen)
+                    StepIdle(obs, nowMs, cmds);
             }
             return cmds;
         }
 
         // Hard guard #2: if the Tab tool wheel is open during active fishing stages,
         // immediately release mouse and return to Idle.
-        if (obs.ToolWheel.IsOpen && _stage is FishingAssistStage.Aiming or FishingAssistStage.Cancelling or FishingAssistStage.Casting or FishingAssistStage.WaitingBite or FishingAssistStage.Hooking or FishingAssistStage.Reeling)
+        if (obs.ToolWheel.IsOpen && _stage is FishingAssistStage.Aiming or FishingAssistStage.Cancelling or FishingAssistStage.Casting or FishingAssistStage.WaitingBite or FishingAssistStage.Hooking or FishingAssistStage.Reeling or FishingAssistStage.Settling)
         {
             _reelingConfirmStreak = 0;
             _reelIconAbsentSinceMs = null;
@@ -322,6 +356,10 @@ public sealed class FishingReelAssistEngine
             {
                 _biteConsumed = false;
                 EnterStage(FishingAssistStage.WaitingBite, nowMs, cmds);
+                // A slow client can hide Tab one frame after the automatic hold was released.
+                _waitingFromAutoCast = _pendingCastUntilMs.HasValue && obs.CurrentTool.HasFishingActionUi &&
+                    obs.CurrentTool.Tool == FishingToolType.FishingRod;
+                _pendingCastUntilMs = null;
                 SetInterval(FastIntervalMs, cmds);
             }
             return;
@@ -367,7 +405,7 @@ public sealed class FishingReelAssistEngine
 
             if (targetPt is { } pt &&
                 _options.AutoAimYawEnabled &&
-                _idleYawAttempts < MaxIdleYawAttempts)
+                _options.AllowIdleYaw && _idleYawAttempts < MaxIdleYawAttempts)
             {
                 double normX = ToNormX(pt.X, obs.FrameWidth);
                 double errX = normX - 0.5;
@@ -375,9 +413,11 @@ public sealed class FishingReelAssistEngine
                 {
                     if (_lastYawAdjustMs is null || (nowMs - _lastYawAdjustMs.Value) >= AimYawCooldownMs)
                     {
-                        int rawDx = (int)Math.Round(errX * AimYawGainPx);
+                        // At the top-down bank pitch, small turns leave off-axis shadows outside the ring.
+                        int rawDx = (int)Math.Round(errX * (_options.BankPatrol ? 1500 : AimYawGainPx));
                         if (rawDx == 0) rawDx = errX > 0 ? 12 : -12;
-                        int dx = Math.Clamp(rawDx, -AimYawMaxStepPx, AimYawMaxStepPx);
+                        int limit = _options.BankPatrol ? 300 : AimYawMaxStepPx;
+                        int dx = Math.Clamp(rawDx, -limit, limit);
                         cmds.Add(new FishingMouseMoveRelativeCommand(dx, 0));
                         _lastYawAdjustMs = nowMs;
                         _idleYawAttempts++;
@@ -396,6 +436,7 @@ public sealed class FishingReelAssistEngine
                     (float)ToNormY(lockedPt.Y, obs.FrameHeight));
             }
             EnterStage(FishingAssistStage.Aiming, nowMs, cmds);
+            _pendingCastUntilMs = null;
             PressAimHold(cmds);
             return;
         }
@@ -415,17 +456,21 @@ public sealed class FishingReelAssistEngine
 
     private void StepEquippingRod(FishingFrameObservation obs, long nowMs, List<FishingActionCommand> cmds)
     {
-        if (obs.CurrentTool.TabVisible && obs.CurrentTool.Tool == FishingToolType.FishingRod)
+        if (obs.IsManualInputBusy || obs.IsManualMoveHeld) return;
+        if (obs.CurrentTool.TabVisible && obs.CurrentTool.Tool == FishingToolType.FishingRod && !obs.ToolWheel.IsOpen)
         {
+            _rodSelectedMs = null;
             EnterStage(FishingAssistStage.Idle, nowMs, cmds);
             return;
         }
 
+        // A stale axe frame is common while the wheel closes. Wait for the actual rod HUD.
+        if (_rodSelectedMs is long selected && nowMs - selected < 850) return;
         if (obs.ToolWheel.IsOpen)
         {
             if (TryClickRodSlot(obs, cmds))
             {
-                EnterStage(FishingAssistStage.Idle, nowMs, cmds);
+                _rodSelectedMs = nowMs;
                 return;
             }
         }
@@ -471,6 +516,8 @@ public sealed class FishingReelAssistEngine
         }
 
         var ring = obs.AimRing.State;
+        if (ring != AimRingState.DashedNotLocked && _options.BankPatrol)
+            _prevRingNorm = null;
 
         // Priority 1: Solid lock immediately confirms & releases without waiting on shadow re-detection.
         if (ring == AimRingState.SolidLocked)
@@ -497,13 +544,17 @@ public sealed class FishingReelAssistEngine
             return;
         }
 
-        // Fast-fail if the game rejected the LMB hold (e.g. character still finishing a movement animation):
-        // Tab stays visible and no aim ring appears, so release right away without entering Retracting.
+        // A frame captured just after pressing LMB can take longer than the rejection window to analyze.
+        // Only reject when Tab was still visible at a sufficiently late capture.
         if (obs.CurrentTool.TabVisible &&
             ring == AimRingState.None &&
-            (nowMs - _stageEnteredMs) >= _options.AimEntryRejectMs)
+            (obs.TimestampMs - _stageEnteredMs) >= _options.AimEntryRejectMs)
         {
+            if (_leftHeldByAim && !obs.IsManualInputBusy)
+                _pendingCastUntilMs = nowMs + Math.Clamp(_options.CastCooldownMs, 0, 1000);
             _lastCastEndedMs = nowMs;
+            if (_options.BankPatrol)
+                BlacklistLockedOrCurrentTarget(obs, nowMs);
             EnterStage(FishingAssistStage.Idle, nowMs, cmds);
             SetInterval(NormalIntervalMs, cmds);
             return;
@@ -559,8 +610,17 @@ public sealed class FishingReelAssistEngine
 
                     if (Math.Abs(errNx) > 0.014 || Math.Abs(errNy) > 0.014)
                     {
-                        int dx = Math.Clamp((int)Math.Round(errNx * _steerScaleX), -AimDragMaxDx, AimDragMaxDx);
-                        int dy = Math.Clamp((int)Math.Round(errNy * _steerScaleY), -AimDragMaxDy, AimDragMaxDy);
+                        double scaleBoost = _options.BankPatrol
+                            ? (dist > 0.12 ? 0.95 : dist > 0.06 ? 0.85 : 0.70)
+                            : 1.0;
+                        int stepMaxDx = _options.BankPatrol
+                            ? (dist > 0.12 ? AimDragMaxDx : dist > 0.06 ? 480 : 240)
+                            : AimDragMaxDx;
+                        int stepMaxDy = _options.BankPatrol
+                            ? (dist > 0.12 ? AimDragMaxDy : dist > 0.06 ? 380 : 180)
+                            : AimDragMaxDy;
+                        int dx = Math.Clamp((int)Math.Round(errNx * _steerScaleX * scaleBoost), -stepMaxDx, stepMaxDx);
+                        int dy = Math.Clamp((int)Math.Round(errNy * _steerScaleY * scaleBoost), -stepMaxDy, stepMaxDy);
                         if (dx != 0 || dy != 0)
                         {
                             _prevRingNorm = ringCenter;
@@ -588,7 +648,9 @@ public sealed class FishingReelAssistEngine
             {
                 _lastCastEndedMs = nowMs;
                 BlacklistLockedOrCurrentTarget(obs, nowMs);
-                // Already over invalid terrain (red ring), so releasing LMB cancels cleanly with zero cast!
+                // Already over invalid terrain (red ring), so releasing LMB cancels cleanly with zero cast.
+                if (!obs.CurrentTool.TabVisible)
+                    _postRetractGuardUntilMs = nowMs + PostRetractGuardMs;
                 EnterStage(FishingAssistStage.Idle, nowMs, cmds);
                 SetInterval(NormalIntervalMs, cmds);
                 return;
@@ -629,7 +691,9 @@ public sealed class FishingReelAssistEngine
         }
 
         // Gentle sweep toward target shadow if ring hasn't been detected after 350ms
+        // Disabled in BankPatrol so an unrecognized/inactive aim never spins the 3D navigation camera.
         if (_options.AutoAimYawEnabled &&
+            !_options.BankPatrol &&
             !obs.CurrentTool.TabVisible &&
             _firstSolidMs is null &&
             (nowMs - _stageEnteredMs) >= 350 &&
@@ -654,19 +718,28 @@ public sealed class FishingReelAssistEngine
     private void StepCancelling(FishingFrameObservation obs, long nowMs, List<FishingActionCommand> cmds)
     {
         // Once the ring turns red on dry land (InvalidTerrain) or Tab reappears, releasing LMB cancels with zero cast.
-        if (obs.AimRing.State == AimRingState.InvalidTerrain || obs.CurrentTool.TabVisible)
+        if (obs.AimRing.State == AimRingState.InvalidTerrain ||
+            (obs.CurrentTool.TabVisible && obs.AimRing.State == AimRingState.None))
         {
             _lastCastEndedMs = nowMs;
+            // Guard against transient Tab-hidden frames while the rod lowers after a red-ring cancel.
+            if (!obs.CurrentTool.TabVisible)
+                _postRetractGuardUntilMs = nowMs + PostRetractGuardMs;
             EnterStage(FishingAssistStage.Idle, nowMs, cmds);
             SetInterval(NormalIntervalMs, cmds);
             return;
         }
 
         // Fallback if no dry land is reachable within CancelDragTimeoutMs (e.g. surrounded by water): release & retract.
-        if ((nowMs - _stageEnteredMs) >= _options.CancelDragTimeoutMs)
+        long cancelTimeoutMs = _options.BankPatrol
+            ? Math.Clamp(_options.CancelDragTimeoutMs, 2200, 3200)
+            : _options.CancelDragTimeoutMs;
+        long elapsedMs = nowMs - _stageEnteredMs;
+        if (elapsedMs >= cancelTimeoutMs)
         {
             _lastCastEndedMs = nowMs;
-            _lastRetractClickMs = null;
+            _lastRetractClickMs = _retractTabSinceMs = null;
+            _retractClickCount = 0;
             EnterStage(FishingAssistStage.Retracting, nowMs, cmds);
             SetInterval(NormalIntervalMs, cmds);
             return;
@@ -675,12 +748,27 @@ public sealed class FishingReelAssistEngine
         if (_lastCancelDragMs is null || (nowMs - _lastCancelDragMs.Value) >= CancelDragStepMs)
         {
             int dx = 0;
-            if (obs.AimRing.NormalizedCenter.X > 0f)
+            if (_options.BankPatrol)
+            {
+                // Sweep decisively down-left, then down-right, then wide down-left so the cast ring hits dry land
+                // regardless of whether the shoreline is directly behind, to the left, or to the right of the player.
+                if (elapsedMs < 550)
+                    dx = -450;
+                else if (elapsedMs < 1100)
+                    dx = 900;
+                else
+                {
+                    int phase = (int)((elapsedMs - 1100) / 350);
+                    dx = (phase % 2 == 0) ? -950 : 950;
+                }
+            }
+            else if (obs.AimRing.NormalizedCenter.X > 0f)
             {
                 double errCenter = 0.50 - obs.AimRing.NormalizedCenter.X;
-                dx = Math.Clamp((int)Math.Round(errCenter * 220.0), -65, 65);
+                dx = Math.Clamp((int)Math.Round(errCenter * 260.0), -80, 80);
             }
-            cmds.Add(new FishingMouseMoveRelativeCommand(dx, 95));
+            // Pull decisively downward toward the dry beach under the player's feet so the ring turns red before releasing LMB.
+            cmds.Add(new FishingMouseMoveRelativeCommand(dx, _options.BankPatrol ? 950 : 140));
             _lastCancelDragMs = nowMs;
         }
     }
@@ -689,6 +777,8 @@ public sealed class FishingReelAssistEngine
     {
         if (blacklistTarget)
         {
+            BankCastRejected = _options.BankPatrol;
+            LastRejectReason = "AimFailed";
             BlacklistLockedOrCurrentTarget(obs, nowMs);
         }
 
@@ -750,6 +840,8 @@ public sealed class FishingReelAssistEngine
     {
         if (obs.CurrentTool.TabVisible)
         {
+            if ((nowMs - _stageEnteredMs) < _options.CastFlightGraceMs) return;
+            BankCastRejected = _options.BankPatrol;
             _lastCastEndedMs = nowMs;
             EnterStage(FishingAssistStage.Idle, nowMs, cmds);
             SetInterval(NormalIntervalMs, cmds);
@@ -768,6 +860,10 @@ public sealed class FishingReelAssistEngine
     {
         if (obs.CurrentTool.TabVisible || CurrentToolDetector.IsNonFishingTool(_lastKnownTool))
         {
+            // A rejected bank cast can hide Tab through the entire flight grace period.
+            if (_options.BankPatrol && _waitingFromAutoCast && obs.CurrentTool.TabVisible &&
+                nowMs - _stageEnteredMs < 750)
+                BankCastRejected = true;
             EnterStage(FishingAssistStage.Idle, nowMs, cmds);
             SetInterval(NormalIntervalMs, cmds);
             return;
@@ -799,12 +895,13 @@ public sealed class FishingReelAssistEngine
             return;
         }
 
-        // Only auto-retract on timeout when THIS round was cast by AutoCast AND the fishing HUD is still visible.
+        // Auto-retract on timeout when cast by AutoCast OR during unattended BankPatrol (no human holds the rod).
         if (_options.AutoCastEnabled &&
-            _waitingFromAutoCast &&
+            (_waitingFromAutoCast || _options.BankPatrol) &&
             obs.CurrentTool.HasFishingActionUi &&
             (nowMs - _stageEnteredMs) >= _options.WaitBiteTimeoutMs)
         {
+            LastRejectReason = "NoBite";
             cmds.Add(new FishingMouseClickCommand(45));
             _lastCastEndedMs = nowMs;
             EnterStage(FishingAssistStage.Settling, nowMs, cmds);
@@ -816,7 +913,7 @@ public sealed class FishingReelAssistEngine
     {
         if (obs.CurrentTool.TabVisible)
         {
-            _completedRounds++;
+            TryCountCompletedRound();
             _lastCastEndedMs = nowMs;
             EnterStage(FishingAssistStage.Idle, nowMs, cmds);
             SetInterval(NormalIntervalMs, cmds);
@@ -846,7 +943,8 @@ public sealed class FishingReelAssistEngine
         else
             _noLineSinceMs = null;
 
-        bool noLineAbort = !_tensionController.InStartupHold(nowMs) &&
+        bool noLineAbort = !_reelingFromHook &&
+                           !_tensionController.InStartupHold(nowMs) &&
                            _noLineSinceMs is { } noLineStart &&
                            (nowMs - noLineStart) >= NoLineAbortMs;
 
@@ -861,8 +959,10 @@ public sealed class FishingReelAssistEngine
         if (finished)
         {
             cmds.AddRange(_tensionController.Reset());
-            if (!noLineAbort)
-                _completedRounds++;
+            if (!noLineAbort && !timedOut)
+                TryCountCompletedRound();
+            else
+                LastRejectReason = "ReelLost";
             _noLineSinceMs = null;
             EnterStage(FishingAssistStage.Settling, nowMs, cmds);
             SetInterval(NormalIntervalMs, cmds);
@@ -879,8 +979,14 @@ public sealed class FishingReelAssistEngine
 
     private void StepSettling(FishingFrameObservation obs, long nowMs, List<FishingActionCommand> cmds)
     {
-        if (obs.CurrentTool.TabVisible || (nowMs - _stageEnteredMs) >= _options.SettlingTimeoutMs)
+        // Small fish skip Reeling. The catch animation can keep Tab hidden for
+        // ~4.6 s after the hook. Wait for actual HUD recovery, never count a timeout.
+        long elapsed = nowMs - _stageEnteredMs;
+        int timeout = (_hookSentMs.HasValue || _reelingFromHook) ? Math.Max(4500, _options.SettlingTimeoutMs) : _options.SettlingTimeoutMs;
+        if (obs.CurrentTool.TabVisible || elapsed >= timeout)
         {
+            if (_hookSentMs.HasValue && elapsed < timeout && obs.CurrentTool.TabVisible)
+                TryCountCompletedRound();
             _biteConsumed = false;
             _lastCastEndedMs = nowMs;
             EnterStage(FishingAssistStage.Idle, nowMs, cmds);
@@ -888,33 +994,56 @@ public sealed class FishingReelAssistEngine
         }
     }
 
+    private void TryCountCompletedRound()
+    {
+        if (_roundCountedForCurrentCast)
+            return;
+        _roundCountedForCurrentCast = true;
+        _completedRounds++;
+    }
+
     private void StepRetracting(FishingFrameObservation obs, long nowMs, List<FishingActionCommand> cmds)
     {
         if (obs.CurrentTool.TabVisible)
         {
+            // A single Tab flash during flight is not a return to the bank HUD.
+            _retractTabSinceMs ??= nowMs;
+            if (_options.BankPatrol && nowMs - _retractTabSinceMs < 250) return;
             _biteConsumed = false;
             _lastCastEndedMs = nowMs;
             _lastRetractClickMs = null;
+            _retractClickCount = 0;
             EnterStage(FishingAssistStage.Idle, nowMs, cmds);
             SetInterval(NormalIntervalMs, cmds);
             return;
         }
 
+        _retractTabSinceMs = null;
         long elapsed = nowMs - _stageEnteredMs;
         if (elapsed >= RetractTimeoutMs)
         {
+            // Never fall into WaitingBite after a cancelled cast; always return cleanly to Idle.
             _lastCastEndedMs = nowMs;
             _lastRetractClickMs = null;
+            _retractClickCount = 0;
             _postRetractGuardUntilMs = nowMs + PostRetractGuardMs;
             EnterStage(FishingAssistStage.Idle, nowMs, cmds);
             SetInterval(NormalIntervalMs, cmds);
             return;
         }
 
-        // Wait 450ms after releasing LMB so any unintended cast finishes flying before clicking to retract.
-        if (elapsed >= 450 && (_lastRetractClickMs is null || (nowMs - _lastRetractClickMs.Value) >= 800))
+        // Releasing LMB over a white dashed ring casts the bobber into water.
+        // Wait for the full cast flight + splash (~1.05s) before sending a single retract click,
+        // and wait >=1.8s (longer than the retract animation) before any retry so a second click
+        // can never fire right after retracting and accidentally re-cast into empty water.
+        if (_retractClickCount >= MaxRetractClicks) return;
+        if (_options.BankPatrol && (!obs.CurrentTool.HasFishingActionUi || obs.IsManualInputBusy ||
+            obs.IsManualMoveHeld)) return;
+        if (elapsed >= RetractInitialDelayMs &&
+            (_lastRetractClickMs is null || (nowMs - _lastRetractClickMs.Value) >= RetractRetryIntervalMs))
         {
             _lastRetractClickMs = nowMs;
+            _retractClickCount++;
             cmds.Add(new FishingMouseClickCommand(45));
         }
     }
@@ -945,6 +1074,15 @@ public sealed class FishingReelAssistEngine
         _waitingFromAutoCast = next == FishingAssistStage.WaitingBite &&
                                _stage is FishingAssistStage.Aiming or FishingAssistStage.Casting;
         _waitHudAbsentSinceMs = null;
+        if (next == FishingAssistStage.Reeling)
+            _reelingFromHook = _stage == FishingAssistStage.Hooking || _hookSentMs.HasValue;
+        else if (!(next == FishingAssistStage.Settling && _stage == FishingAssistStage.Reeling))
+            _reelingFromHook = false;
+        if (next != FishingAssistStage.Hooking &&
+            !(next == FishingAssistStage.Settling && _stage == FishingAssistStage.Hooking))
+            _hookSentMs = null;
+        if (next is FishingAssistStage.Idle or FishingAssistStage.Aiming or FishingAssistStage.Casting or FishingAssistStage.WaitingBite or FishingAssistStage.Hooking)
+            _roundCountedForCurrentCast = false;
         _stage = next;
         _stageEnteredMs = nowMs;
     }
@@ -975,6 +1113,11 @@ public sealed class FishingReelAssistEngine
         _lastTargetUpdateMs = null;
         _targetVelNx = 0.0;
         _targetVelNy = 0.0;
+        if (_options.BankPatrol)
+        {
+            _steerScaleX = 3200;
+            _steerScaleY = 2800;
+        }
         _aimCameraAnchored = false;
         _prevRingNorm = null;
         _pendingMoveDx = 0;
@@ -983,7 +1126,7 @@ public sealed class FishingReelAssistEngine
         _edgeStallStreak = 0;
     }
 
-    private FishingPoint2f? SelectTargetShadow(FishingFrameObservation obs, long nowMs)
+    internal FishingPoint2f? SelectTargetShadow(FishingFrameObservation obs, long nowMs)
     {
         PruneUnreachableTargets(nowMs);
         var shadow = obs.SafeShadow;
@@ -991,6 +1134,8 @@ public sealed class FishingReelAssistEngine
         {
             foreach (var cand in shadow.SafeCandidates)
             {
+                if (_options.BankPatrol && cand.Confidence > 0f && cand.Confidence < BankPatrolMinConfidence)
+                    continue;
                 double nx = ToNormX(cand.Center.X, obs.FrameWidth);
                 double ny = ToNormY(cand.Center.Y, obs.FrameHeight);
                 if (IsWithinCastRange(nx, ny) && !IsUnreachable(nx, ny))
@@ -1013,11 +1158,18 @@ public sealed class FishingReelAssistEngine
     {
         if (normY < _options.MinCastNormY || normY > _options.MaxCastNormY)
             return false;
+        if (_options.BankPatrol && (normX < BankPatrolMinNormX || normX > BankPatrolMaxNormX))
+            return false;
 
-        // Character stands around (0.50, 0.75) in 16:9 view; aspect-adjusted distance rejects deep-sea / edge shadows.
+        // Character stands near (0.50, 0.54) in top-down locked BankPatrol vs (0.50, 0.75) in normal view.
+        // Rod effective annulus is ~2..6 tiles: filter targets too close to player feet (<0.06) or beyond max range.
+        double playerY = _options.BankPatrol ? 0.54 : 0.75;
         double dx = (normX - 0.50) * (16.0 / 9.0) * 0.56;
-        double dy = normY - 0.75;
-        return Math.Sqrt(dx * dx + dy * dy) <= _options.MaxCastDistFromPlayer;
+        double dy = normY - playerY;
+        double dist = Math.Sqrt(dx * dx + dy * dy);
+        if (_options.BankPatrol && dist < BankPatrolMinDist)
+            return false;
+        return dist <= _options.MaxCastDistFromPlayer;
     }
 
     private FishingPoint2f? TrackAimTargetNorm(FishingFrameObservation obs, long nowMs, FishingPoint2f? ringCenterNorm)

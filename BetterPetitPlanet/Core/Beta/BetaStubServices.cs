@@ -79,6 +79,15 @@ public sealed class StubMinimapNavigationService : BetaModuleStubBase, IMinimapN
 
 public sealed class StubAutoFishingService : BetaModuleStubBase, IAutoFishingService
 {
+    public string IslandCacheStatus { get; private set; } = "未读取本地缓存";
+    public Task ReadIslandCacheAsync(CancellationToken cancellationToken = default)
+    {
+        IslandCacheStatus = "预览岛屿";
+        return Task.CompletedTask;
+    }
+
+    public BetterPetitPlanet.GameTask.AutoFishing.FishingPatrolMode PatrolMode { get; set; }
+    public bool RequireBlueLocalNameplate { get; set; }
     public StubAutoFishingService() : base(new BetaModuleDescriptor(
         "auto-fishing", "自动钓鱼", "Beta · 日常自动化", "Beta · M1 14/14", "petit_fishing", false))
     { }
@@ -92,7 +101,6 @@ public sealed class StubAutoFishingService : BetaModuleStubBase, IAutoFishingSer
     public bool EnableLineRegionLock { get; set; } = true;
     public bool EnableShadowDetection { get; set; } = true;
     public bool LandMaskStuckGuardEnabled { get; set; } = true;
-    public bool StaminaGuardEnabled { get; set; } = true;
     public string StateMachineStage => "状态: 张力拉扯（预览）";
     public string TensionStatusText => "安全白线 · 长按左键";
     public string DetectedToolText => "鱼竿 (预览)";
@@ -148,6 +156,7 @@ public sealed class StubBeachcombingService : BetaModuleStubBase, IBeachcombingS
         Task.FromResult("已触发赶海画面快照留档接口（IBeachcombingService.CaptureSnapshotAsync 预留）");
 
     public bool AutoSwitchClampEnabled { get; set; }
+    public bool RequireBlueLocalNameplate { get; set; }
     public Task Completion => Task.CompletedTask;
     public void RequestStop(long deadlineMs) { }
 }
@@ -174,7 +183,7 @@ public sealed class StubBugCatchingService : BetaModuleStubBase, IBugCatchingSer
         [
             new("bug", "昆虫高亮标 · 树干 93%", 0.18, 0.22, 0.32, 0.24, "#FFB900"),
             new("ocr", "收集物 OCR 监控区", 0.56, 0.38, 0.34, 0.18, "#38BDF8"),
-            new("tool", "当前工具: 捕虫网 ✓", 0.60, 0.70, 0.30, 0.16, "#34D399")
+            new("tool", "当前工具: 捕虫网", 0.60, 0.70, 0.30, 0.16, "#34D399")
         ]);
 
     public Task<string> CaptureSnapshotAsync(CancellationToken cancellationToken = default) =>
@@ -339,6 +348,10 @@ public sealed class StubVisionLabService : BetaModuleStubBase, IVisionLabService
     public string MovementTestStatusText => "就绪 · 慢走 686 / 步行 201 / 疾跑 144 ms/格";
     public bool IsPlayerLocateRunning => false;
     public string PlayerLocateStatusText => "就绪 · 打开 M 大地图后点击「定位角色」自动移图锁定";
+    public bool IsNavLabRunning => false;
+    public string NavLabStatusText => "就绪 · NavLab Phase 1 (Stub)";
+    public string NavLabTelemetryText => "镜头: 未锚定 | 体向: 未锚定 | OWNED_KEYS=0";
+    public string NavLabDiagnosticDir => string.Empty;
     public Task Completion => Task.CompletedTask;
     public void RequestStop(long deadlineMs) { }
     public Task<string> RunMovementTestAsync(LabMoveDirection direction, double grids, LabMoveMode mode, int? netOffsetMsOverride = null, CancellationToken cancellationToken = default)
@@ -347,6 +360,28 @@ public sealed class StubVisionLabService : BetaModuleStubBase, IVisionLabService
     public Task<string> RunPlayerLocateAsync(string? targetName = null, CancellationToken cancellationToken = default)
         => Task.FromResult($"Stub 地图角色定位：{targetName ?? "自动"}");
     public void CancelPlayerLocate() { }
+    public Task<string> RunNavLockTopDownPitchAsync(CancellationToken cancellationToken = default)
+        => Task.FromResult("Stub 最俯视锁角");
+    public Task<string> RunNavCalibrateYawAsync(string? targetName = null, CancellationToken cancellationToken = default)
+        => Task.FromResult("Stub 水平转镜标定");
+    public Task<string> RunNavAlignCameraYawAsync(double targetWorldYawDeg, string? targetName = null, CancellationToken cancellationToken = default)
+        => Task.FromResult($"Stub 转镜对齐 {targetWorldYawDeg:F1}°");
+    public Task<string> RunNavWalkWorldYawAsync(double walkWorldYawDeg, double grids, LabMoveMode mode, string? targetName = null, CancellationToken cancellationToken = default)
+        => Task.FromResult($"Stub 连续行走 {walkWorldYawDeg:F1}° {grids:0.#} 格 ({mode})");
+    public Task<string> RunNavFaceWorldYawAsync(double targetWorldYawDeg, string? targetName = null, CancellationToken cancellationToken = default)
+        => Task.FromResult($"Stub 原地转身 {targetWorldYawDeg:F1}°");
+    public Task<string> RunNavStepJumpAsync(double edgeNormalYawDeg, string? targetName = null, CancellationToken cancellationToken = default)
+        => Task.FromResult($"Stub 单次 0.6m 台阶跳 {edgeNormalYawDeg:F1}°");
+    public Task<string> RunNavMultiStepClimbAsync(double climbWorldYawDeg, int stepCount, string? targetName = null, CancellationToken cancellationToken = default)
+        => Task.FromResult($"Stub 多级台阶攀爬 {climbWorldYawDeg:F1}° × {stepCount}");
+    public Task<string> RunNavDynamicDetourAsync(double targetWorldYawDeg, double grids, LabMoveMode mode, string? targetName = null, CancellationToken cancellationToken = default)
+        => Task.FromResult($"Stub 动态撞障绕行 {targetWorldYawDeg:F1}° {grids:0.#} 格");
+    public Task<string> RunNavPreviewCoastalPatrolAsync(int totalLoopStops = 28, bool clockwise = false, CancellationToken cancellationToken = default)
+        => Task.FromResult($"Stub 预览环岛海岸路线 ({totalLoopStops} 点)");
+    public Task<string> RunNavCoastalPatrolDryRunAsync(int totalLoopStops = 28, int maxStopsToVisit = 6, LabMoveMode mode = LabMoveMode.Walk, bool clockwise = false, string? targetName = null, CancellationToken cancellationToken = default)
+        => Task.FromResult($"Stub 海岸线空跑巡视 ({maxStopsToVisit}/{totalLoopStops} 点)");
+    public string ClearNavDynamicObstacles() => "Stub 已清空临时障碍";
+    public void CancelNavLab() { }
 
     public IReadOnlyList<LabModuleToggleItem> GetModules() => _modules;
 

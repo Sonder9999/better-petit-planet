@@ -1,0 +1,213 @@
+<UserControl x:Class="BetterPetitPlanet.View.Controls.NavRunPanel"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml">
+    <Border Style="{StaticResource PetitCardStyle}">
+        <StackPanel>
+            <DockPanel Margin="0,0,0,10">
+                <Border DockPanel.Dock="Right"
+                        Background="{DynamicResource PetitTintPlantBrush}"
+                        Style="{StaticResource PetitBadgeStyle}">
+                    <TextBlock FontSize="10.5"
+                               FontWeight="SemiBold"
+                               Foreground="{DynamicResource PetitAccentGreenBrush}"
+                               Text="Navigation V2" />
+                </Border>
+                <TextBlock Style="{StaticResource PetitSectionTitleStyle}" Text="Navigation V2 程序化直控" />
+            </DockPanel>
+
+            <Grid Margin="0,0,0,8">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="10" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+
+                <TextBlock Grid.Column="0" VerticalAlignment="Center" Margin="0,0,8,0" FontSize="12.5" Text="用例" />
+                <ComboBox Grid.Column="1"
+                          AutomationProperties.AutomationId="Nav.Case"
+                          IsEnabled="{Binding CanEditParameters}"
+                          ItemsSource="{Binding AvailableCases}"
+                          SelectedItem="{Binding SelectedCase, Mode=TwoWay}" />
+
+                <TextBlock Grid.Column="3" VerticalAlignment="Center" Margin="0,0,8,0" FontSize="12.5" Text="模式" />
+                <ComboBox Grid.Column="4"
+                          AutomationProperties.AutomationId="Nav.Mode"
+                          IsEnabled="{Binding CanEditParameters}"
+                          ItemsSource="{Binding AvailableModes}"
+                          SelectedItem="{Binding SelectedMode, Mode=TwoWay}" />
+            </Grid>
+
+            <Grid Margin="0,0,0,8">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="10" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+
+                <TextBlock Grid.Column="0" VerticalAlignment="Center" Margin="0,0,8,0" FontSize="12.5" Text="地图 ID" />
+                <ui:TextBox Grid.Column="1"
+                            AutomationProperties.AutomationId="Nav.MapId"
+                            IsEnabled="{Binding CanEditParameters}"
+                            PlaceholderText="地图标识或静态 JSON 路径"
+                            Text="{Binding MapId, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+
+                <TextBlock Grid.Column="3" VerticalAlignment="Center" Margin="0,0,8,0" FontSize="12.5" Text="配置档" />
+                <ui:TextBox Grid.Column="4"
+                            AutomationProperties.AutomationId="Nav.Profile"
+                            IsEnabled="{Binding CanEditParameters}"
+                            Text="{Binding ProfileId, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+            </Grid>
+
+            <Grid Margin="0,0,0,8">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <TextBlock Grid.Column="0" VerticalAlignment="Center" Margin="0,0,8,0" FontSize="12.5" Text="目标格" />
+                <ui:TextBox Grid.Column="1"
+                            AutomationProperties.AutomationId="Nav.Goals"
+                            IsEnabled="{Binding CanEditParameters}"
+                            PlaceholderText="Col,Row,Layer; 例: 10,5,0"
+                            Text="{Binding GoalsText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+            </Grid>
+
+            <Grid Margin="0,0,0,10">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="8" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="8" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="8" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+
+                <StackPanel Grid.Column="0">
+                    <TextBlock Margin="0,0,0,3" FontSize="11.5" Opacity="0.8" Text="转角(°)" />
+                    <ui:NumberBox AutomationProperties.AutomationId="Nav.TurnDeg"
+                                  IsEnabled="{Binding CanEditParameters}"
+                                  Minimum="-360" Maximum="360" SmallChange="45" MaxDecimalPlaces="1"
+                                  Value="{Binding TurnDeg, Mode=TwoWay}" />
+                </StackPanel>
+
+                <StackPanel Grid.Column="2">
+                    <TextBlock Margin="0,0,0,3" FontSize="11.5" Opacity="0.8" Text="连跳阶数" />
+                    <ui:NumberBox AutomationProperties.AutomationId="Nav.StepCount"
+                                  IsEnabled="{Binding CanEditParameters}"
+                                  Minimum="1" Maximum="2" SmallChange="1" MaxDecimalPlaces="0"
+                                  Value="{Binding StepCount, Mode=TwoWay}" />
+                </StackPanel>
+
+                <StackPanel Grid.Column="4">
+                    <TextBlock Margin="0,0,0,3" FontSize="11.5" Opacity="0.8" Text="轮次上限" />
+                    <ui:NumberBox AutomationProperties.AutomationId="Nav.MaxLoops"
+                                  IsEnabled="{Binding CanEditParameters}"
+                                  Minimum="1" Maximum="100" SmallChange="1" MaxDecimalPlaces="0"
+                                  Value="{Binding MaxLoops, Mode=TwoWay}" />
+                </StackPanel>
+
+                <StackPanel Grid.Column="6">
+                    <TextBlock Margin="0,0,0,3" FontSize="11.5" Opacity="0.8" Text="超时(s)" />
+                    <ui:NumberBox AutomationProperties.AutomationId="Nav.Timeout"
+                                  IsEnabled="{Binding CanEditParameters}"
+                                  Minimum="1" Maximum="1800" SmallChange="10" MaxDecimalPlaces="0"
+                                  Value="{Binding TimeoutSeconds, Mode=TwoWay}" />
+                </StackPanel>
+            </Grid>
+
+            <UniformGrid Columns="2" Margin="0,0,0,8">
+                <ui:Button Margin="0,0,6,0"
+                           HorizontalAlignment="Stretch"
+                           AutomationProperties.AutomationId="Nav.Run"
+                           Command="{Binding RunCommand}"
+                           Content="启动导航 V2"
+                           Style="{StaticResource PetitPrimaryPillButtonStyle}" />
+                <ui:Button Margin="6,0,0,0"
+                           HorizontalAlignment="Stretch"
+                           Height="34"
+                           CornerRadius="17"
+                           FontWeight="SemiBold"
+                           Background="{DynamicResource PetitAccentCoralBrush}"
+                           Foreground="#FFFDF6"
+                           AutomationProperties.AutomationId="Nav.Stop"
+                           Command="{Binding StopCommand}"
+                           Content="停止任务 (F12)" />
+            </UniformGrid>
+
+            <TextBlock Margin="0,0,0,6"
+                       FontSize="11.5"
+                       Foreground="{DynamicResource PetitAccentCoralBrush}"
+                       Text="{Binding GateReason}"
+                       TextWrapping="Wrap" />
+
+            <Border Padding="10,8" CornerRadius="8" Background="{DynamicResource PetitSubtleBrush}">
+                <StackPanel>
+                    <Grid Margin="0,0,0,4">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Grid.Column="0" Margin="0,0,6,0" FontSize="11.5" Opacity="0.75" Text="状态:" />
+                        <TextBlock Grid.Column="1" FontSize="12" FontWeight="SemiBold"
+                                   AutomationProperties.AutomationId="Nav.State"
+                                   Text="{Binding StateText}" TextTrimming="CharacterEllipsis" />
+                        <TextBlock Grid.Column="2" Margin="8,0,6,0" FontSize="11.5" Opacity="0.75" Text="进度:" />
+                        <TextBlock Grid.Column="3" FontSize="12"
+                                   AutomationProperties.AutomationId="Nav.Progress"
+                                   Text="{Binding ProgressText}" TextTrimming="CharacterEllipsis" />
+                    </Grid>
+
+                    <UniformGrid Columns="3" Margin="0,0,0,4">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Margin="0,0,4,0" FontSize="11.5" Opacity="0.75" Text="持键:" />
+                            <TextBlock FontSize="11.5" FontWeight="SemiBold"
+                                       AutomationProperties.AutomationId="Nav.OwnedKeys"
+                                       Text="{Binding OwnedKeys}" />
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Margin="0,0,4,0" FontSize="11.5" Opacity="0.75" Text="开图:" />
+                            <TextBlock FontSize="11.5" FontWeight="SemiBold"
+                                       AutomationProperties.AutomationId="Nav.MapOpens"
+                                       Text="{Binding MapOpens}" />
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Margin="0,0,4,0" FontSize="11.5" Opacity="0.75" Text="帧龄(ms):" />
+                            <TextBlock FontSize="11.5"
+                                       AutomationProperties.AutomationId="Nav.FrameAge"
+                                       Text="{Binding LastFrameAgeMs}" />
+                        </StackPanel>
+                    </UniformGrid>
+
+                    <TextBox Margin="0,2,0,4" IsReadOnly="True" BorderThickness="0" Background="Transparent"
+                             FontSize="11" Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                             AutomationProperties.AutomationId="Nav.RunId"
+                             Text="{Binding RunIdText, Mode=OneWay}" />
+
+                    <TextBox Margin="0,0,0,4" IsReadOnly="True" BorderThickness="0" Background="Transparent"
+                             FontSize="11" Foreground="{DynamicResource PetitAccentCoralBrush}"
+                             TextWrapping="Wrap"
+                             AutomationProperties.AutomationId="Nav.Failure"
+                             Text="{Binding FailureText, Mode=OneWay}" />
+
+                    <TextBox Margin="0,0,0,4" IsReadOnly="True" BorderThickness="0" Background="Transparent"
+                             FontSize="11" Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                             TextWrapping="Wrap"
+                             AutomationProperties.AutomationId="Nav.Diagnostics"
+                             Text="{Binding DiagnosticDir, Mode=OneWay}" />
+
+                    <TextBox IsReadOnly="True" MaxHeight="90" VerticalScrollBarVisibility="Auto"
+                             TextWrapping="Wrap" FontFamily="Consolas" FontSize="11"
+                             AutomationProperties.AutomationId="Nav.Result"
+                             Text="{Binding ResultJson, Mode=OneWay}" />
+                </StackPanel>
+            </Border>
+        </StackPanel>
+    </Border>
+</UserControl>

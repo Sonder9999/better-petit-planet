@@ -10,6 +10,7 @@ using BetterPetitPlanet.GameTask.AutoFishing;
 using BetterPetitPlanet.GameTask.AutoPick.Ocr;
 using BetterPetitPlanet.GameTask.Common.Yolo;
 using BetterPetitPlanet.GameTask.MapScanner;
+using BetterPetitPlanet.GameTask.Navigation;
 using Microsoft.Extensions.Logging;
 using OpenCvSharp;
 
@@ -23,6 +24,7 @@ namespace BetterPetitPlanet.GameTask.Common;
 public sealed class LiveVisionLabService : IVisionLabService, IDisposable
 {
     private readonly GameProcessDetector _processDetector;
+    private readonly StaminaGuardController? _stamina;
     private readonly YoloModelManager _yoloModels;
     private readonly IOcrEngine? _ocrEngine;
     private readonly ILogger<LiveVisionLabService> _logger;
@@ -58,6 +60,7 @@ public sealed class LiveVisionLabService : IVisionLabService, IDisposable
     private readonly InputOwner _mapLocateInputOwner = new("VisionLabMapLocate");
     private readonly GridMovementController _movementController;
     private readonly MapPlayerNavigationController _mapPlayerController;
+    private readonly NavLabController _navLabController;
     private readonly SemaphoreSlim _moveLock = new(1, 1);
     private readonly SemaphoreSlim _locateLock = new(1, 1);
 
@@ -93,9 +96,13 @@ public sealed class LiveVisionLabService : IVisionLabService, IDisposable
     public bool IsRunning => _isRunning;
     public bool IsMovementTestRunning => _isMovementTestRunning;
     public bool IsPlayerLocateRunning => _isPlayerLocateRunning;
+    public bool IsNavLabRunning => _navLabController.IsRunning;
     public string StatusText => Volatile.Read(ref _statusText);
     public string MovementTestStatusText => Volatile.Read(ref _movementTestStatusText);
     public string PlayerLocateStatusText => Volatile.Read(ref _playerLocateStatusText);
+    public string NavLabStatusText => _navLabController.StatusText;
+    public string NavLabTelemetryText => _navLabController.TelemetrySummaryText;
+    public string NavLabDiagnosticDir => _navLabController.LastDiagnosticDir;
     public Task Completion => Volatile.Read(ref _completion);
     public string RegressionSummaryText => "基础 10 模块 + 3 YOLO 模型";
     public string AvgFrameLatencyText => Volatile.Read(ref _avgFrameLatencyText);
@@ -118,14 +125,17 @@ public sealed class LiveVisionLabService : IVisionLabService, IDisposable
         GameProcessDetector processDetector,
         YoloModelManager yoloModels,
         IOcrEngine ocrEngine,
-        ILogger<LiveVisionLabService> logger)
+        ILogger<LiveVisionLabService> logger,
+        StaminaGuardController? stamina = null)
     {
+        _stamina = stamina;
         _processDetector = processDetector;
         _yoloModels = yoloModels;
         _ocrEngine = ocrEngine;
         _logger = logger;
         _movementController = new GridMovementController(processDetector, _moveInputOwner, logger);
         _mapPlayerController = new MapPlayerNavigationController(processDetector, ocrEngine, _mapLocateInputOwner, logger);
+        _navLabController = new NavLabController(processDetector, ocrEngine, logger);
         _previewSnapshot = BuildIdlePreview();
     }
 
@@ -252,6 +262,84 @@ public sealed class LiveVisionLabService : IVisionLabService, IDisposable
         _cts?.Cancel();
         CancelMovementTest();
         CancelPlayerLocate();
+        CancelNavLab();
+    }
+
+    public void CancelNavLab() => _navLabController.CancelActive();
+
+    public Task<string> RunNavLockTopDownPitchAsync(CancellationToken cancellationToken = default)
+        => Volatile.Read(ref _closing) != 0
+            ? Task.FromResult("程序正在退出，无法执行导航实验。")
+            : _navLabController.LockTopDownPitchAsync(OnNavLabPreview, NotifyStateChanged, cancellationToken);
+
+    public Task<string> RunNavCalibrateYawAsync(string? targetName = null, CancellationToken cancellationToken = default)
+        => Volatile.Read(ref _closing) != 0
+            ? Task.FromResult("程序正在退出，无法执行导航实验。")
+            : _navLabController.CalibrateCameraYawAsync(targetName, OnNavLabPreview, NotifyStateChanged, cancellationToken);
+
+    public Task<string> RunNavAlignCameraYawAsync(double targetWorldYawDeg, string? targetName = null, CancellationToken cancellationToken = default)
+        => Volatile.Read(ref _closing) != 0
+            ? Task.FromResult("程序正在退出，无法执行导航实验。")
+            : _navLabController.AlignCameraYawAsync(targetWorldYawDeg, targetName, OnNavLabPreview, NotifyStateChanged, cancellationToken);
+
+    public Task<string> RunNavWalkWorldYawAsync(double walkWorldYawDeg, double grids, LabMoveMode mode, string? targetName = null, CancellationToken cancellationToken = default)
+        => Volatile.Read(ref _closing) != 0
+            ? Task.FromResult("程序正在退出，无法执行导航实验。")
+            : _navLabController.WalkWorldYawAsync(walkWorldYawDeg, grids, mode, targetName, OnNavLabPreview, NotifyStateChanged, cancellationToken);
+
+    public Task<string> RunNavFaceWorldYawAsync(double targetWorldYawDeg, string? targetName = null, CancellationToken cancellationToken = default)
+        => Volatile.Read(ref _closing) != 0
+            ? Task.FromResult("程序正在退出，无法执行导航实验。")
+            : _navLabController.FaceWorldYawAsync(targetWorldYawDeg, targetName, OnNavLabPreview, NotifyStateChanged, cancellationToken);
+
+    public Task<string> RunNavStepJumpAsync(double edgeNormalYawDeg, string? targetName = null, CancellationToken cancellationToken = default)
+        => Volatile.Read(ref _closing) != 0
+            ? Task.FromResult("程序正在退出，无法执行导航实验。")
+            : _navLabController.StepJumpAsync(edgeNormalYawDeg, targetName, OnNavLabPreview, NotifyStateChanged, cancellationToken);
+
+    public Task<string> RunNavMultiStepClimbAsync(double climbWorldYawDeg, int stepCount, string? targetName = null, CancellationToken cancellationToken = default)
+        => Volatile.Read(ref _closing) != 0
+            ? Task.FromResult("程序正在退出，无法执行导航实验。")
+            : _navLabController.MultiStepClimbAsync(climbWorldYawDeg, stepCount, targetName, OnNavLabPreview, NotifyStateChanged, cancellationToken);
+
+    public Task<string> RunNavDynamicDetourAsync(double targetWorldYawDeg, double grids, LabMoveMode mode, string? targetName = null, CancellationToken cancellationToken = default)
+        => Volatile.Read(ref _closing) != 0
+            ? Task.FromResult("程序正在退出，无法执行导航实验。")
+            : _navLabController.WalkWithDynamicDetourAsync(targetWorldYawDeg, grids, mode, targetName, OnNavLabPreview, NotifyStateChanged, cancellationToken);
+
+    public Task<string> RunNavPreviewCoastalPatrolAsync(int totalLoopStops = 28, bool clockwise = false, CancellationToken cancellationToken = default)
+        => Volatile.Read(ref _closing) != 0
+            ? Task.FromResult("程序正在退出，无法执行导航实验。")
+            : _navLabController.PreviewCoastalPatrolAsync(totalLoopStops, clockwise, OnNavLabPreview, NotifyStateChanged, cancellationToken);
+
+    public Task<string> RunNavCoastalPatrolDryRunAsync(int totalLoopStops = 28, int maxStopsToVisit = 6, LabMoveMode mode = LabMoveMode.Walk, bool clockwise = false, string? targetName = null, CancellationToken cancellationToken = default)
+        => Volatile.Read(ref _closing) != 0
+            ? Task.FromResult("程序正在退出，无法执行导航实验。")
+            : _navLabController.RunCoastalPatrolDryRunAsync(totalLoopStops, maxStopsToVisit, mode, clockwise, targetName, OnNavLabPreview, NotifyStateChanged, cancellationToken);
+
+    public string ClearNavDynamicObstacles() => _navLabController.ClearDynamicObstacles(NotifyStateChanged);
+
+    private void OnNavLabPreview(NavLabPreviewEvent ev)
+    {
+        if (ev.FrameClone is null) return;
+        using (ev.FrameClone)
+        {
+            var boxes = ev.OverlayBoxes ?? Array.Empty<VisionOverlayBox>();
+            var bmp = AutomationFrameHelper.ToPreviewBitmapSource(ev.FrameClone, maxWidth: 960);
+            lock (_stateLock)
+            {
+                _lastFrameClone?.Dispose();
+                _lastFrameClone = ev.FrameClone.Clone();
+                _lastBoxes = boxes;
+                _lastStatusLine = ev.StatusText;
+                _previewSnapshot = new VisionPreviewSnapshot(
+                    $"导航实验预览 ({ev.FrameClone.Width}×{ev.FrameClone.Height})",
+                    ev.StatusText,
+                    _navLabController.TelemetrySummaryText,
+                    boxes,
+                    bmp);
+            }
+        }
     }
 
     public void CancelPlayerLocate()
@@ -474,7 +562,8 @@ public sealed class LiveVisionLabService : IVisionLabService, IDisposable
                 }
 
                 var mask = BuildActiveMask();
-                var result = pipeline.Detect(frame, mask);
+                var result = pipeline.Detect(frame, mask, mask.HasFlag(CommonPerceptionMask.Stamina)
+                    ? _stamina?.Observe(hwnd, frame).Observation : null);
                 if (mask.HasFlag(CommonPerceptionMask.CollectiblePopup))
                 {
                     _collectibleTracker.ObserveNonBlocking(frame, result.CollectiblePopup, sw.ElapsedMilliseconds, ct, entry =>
@@ -682,6 +771,7 @@ public sealed class LiveVisionLabService : IVisionLabService, IDisposable
             _lastFrameClone?.Dispose();
             _lastFrameClone = null;
         }
+        _navLabController.Dispose();
         _lifecycleLock.Dispose();
     }
 }

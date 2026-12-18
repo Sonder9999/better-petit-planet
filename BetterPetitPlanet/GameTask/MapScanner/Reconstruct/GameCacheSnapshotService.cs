@@ -9,7 +9,7 @@ using Microsoft.Extensions.Logging;
 
 namespace BetterPetitPlanet.GameTask.MapScanner.Reconstruct;
 
-public sealed record MapKey(int Scene = 2, int MapId = 10000030)
+public sealed record MapKey(int Scene = 2, int MapId = 0)
 {
     public string Prefix => $"{Scene}_{MapId}";
 }
@@ -23,7 +23,27 @@ public sealed record GameCacheSnapshot(
     string? UblkCachePath = null,
     DateTime? NavmeshLastWriteUtc = null,
     DateTime? LatestBtidLastWriteUtc = null,
-    DateTime? UblkLastWriteUtc = null);
+    DateTime? UblkLastWriteUtc = null)
+{
+    public GameCacheSnapshot(
+        string snapshotRoot,
+        string uid,
+        string navmeshPath,
+        IReadOnlyDictionary<string, string> layerPaths)
+        : this(snapshotRoot, uid, navmeshPath, layerPaths, new MapKey())
+    {
+    }
+
+    public MapKey Key
+    {
+        get => MapKey;
+        init => MapKey = value;
+    }
+
+    public IReadOnlyList<string> MissingLayers => GameCacheSnapshotService.RequiredLayers
+        .Where(layer => !LayerPaths.ContainsKey(layer))
+        .ToArray();
+}
 
 public sealed record DiscoveredCacheSet(
     string RootPath,
@@ -42,7 +62,7 @@ public sealed record DiscoveredCacheSet(
 /// <summary>
 /// Discovers the local Petit Planet BTID/NVDB terrain cache and copies an immutable
 /// read-only snapshot (FileShare.ReadWrite) into BetterPetitPlanet's private data folder.
-/// Supports auto-discovering any Scene-2 home island MapId (e.g. 2_10000030 / 2_10000031 / 2_10000041)
+/// Supports auto-discovering any Scene-2 home island MapId
 /// and gracefully handles absent optional BTID layers (such as Farmland or SeaCatchingArea).
 /// Never modifies or locks any game files.
 /// </summary>
@@ -115,8 +135,13 @@ public static partial class GameCacheSnapshotService
         MapKey? key = null,
         ILogger? logger = null,
         string? customRootOverride = null,
-        string? uidFilter = null)
+        string? uidFilter = null,
+        bool requireUniqueUid = false,
+        bool requireAllCoreLayers = false)
     {
+        if (!string.IsNullOrWhiteSpace(uidFilter) && uidFilter.Any(c => c < '0' || c > '9'))
+            throw new ArgumentException("UID must contain only digits.", nameof(uidFilter));
+
         var candidateRoots = CollectCandidateCacheRoots(gameExecutablePath, customRootOverride);
         if (candidateRoots.Count == 0)
         {
@@ -127,7 +152,7 @@ public static partial class GameCacheSnapshotService
         var discovered = new List<GameCacheSnapshot>();
         foreach (string root in candidateRoots)
         {
-            foreach (var match in EnumerateValidSets(root, key))
+            foreach (var match in EnumerateValidSets(root, key, requireAllCoreLayers))
             {
                 if (!string.IsNullOrWhiteSpace(uidFilter) &&
                     !string.Equals(match.Uid, uidFilter, StringComparison.OrdinalIgnoreCase))
@@ -141,6 +166,12 @@ public static partial class GameCacheSnapshotService
             string targetHint = key is not null ? key.Prefix : "自己星球 (Scene 2)";
             throw new FileNotFoundException(
                 $"在本地缓存中未找到有效的 {targetHint} 地形数据（Navmesh + BTID）。请先进入自己星球加载地图后再试。");
+        }
+
+        if (requireUniqueUid && string.IsNullOrWhiteSpace(uidFilter) &&
+            discovered.Select(item => item.Uid).Distinct(StringComparer.Ordinal).Count() > 1)
+        {
+            throw new InvalidOperationException("缓存中存在多个 UID，请明确指定当前账号 UID，不能仅凭修改时间选择账号。");
         }
 
         // Pick the newest matching navmesh across all discovered UIDs/folders/mapIds
@@ -315,7 +346,10 @@ public static partial class GameCacheSnapshotService
         catch { }
     }
 
-    private static IEnumerable<GameCacheSnapshot> EnumerateValidSets(string root, MapKey? filterKey)
+    private static IEnumerable<GameCacheSnapshot> EnumerateValidSets(
+        string root,
+        MapKey? filterKey,
+        bool requireAllCoreLayers = false)
     {
         string navRoot = Path.Combine(root, "Navmesh");
         string btidRoot = Path.Combine(root, "BlockTerrainInfo");
@@ -350,9 +384,17 @@ public static partial class GameCacheSnapshotService
                         layers[layer] = path;
                 }
 
-                // Require at least one core ground layer (Beach or OpenArea) alongside Navmesh.
-                if (!layers.ContainsKey("Beach") && !layers.ContainsKey("OpenArea"))
+                if (requireAllCoreLayers)
+                {
+                    // Some islands/edits omit Farmland or Fishing; the five core terrain layers must exist.
+                    if (RequiredLayers.Any(layer => layer != "Farmland" && layer != "Fishing" && !layers.ContainsKey(layer)))
+                        continue;
+                }
+                else if (!layers.ContainsKey("Beach") && !layers.ContainsKey("OpenArea"))
+                {
+                    // Require at least one core ground layer (Beach or OpenArea) alongside Navmesh.
                     continue;
+                }
 
                 string? ublkPath = FindMatchingUblkCache(root, uid, key);
                 yield return new GameCacheSnapshot(root, uid, nav, layers, key, ublkPath);

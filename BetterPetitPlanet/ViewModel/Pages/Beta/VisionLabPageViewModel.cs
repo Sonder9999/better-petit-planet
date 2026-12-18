@@ -61,6 +61,25 @@ public partial class VisionLabPageViewModel : ObservableObject
     [ObservableProperty] private bool _isPlayerLocateRunning;
     [ObservableProperty] private string _playerLocateStatusText;
 
+    // NavLab (Phase 1-3: L0 Pose + L1 Primitives + L2 Coastal Patrol)
+    [ObservableProperty] private double _navTargetYawDeg = 0.0;
+    [ObservableProperty] private double _navWalkGrids = 10.0;
+    [ObservableProperty] private double _navJumpStepCount = 2.0;
+    [ObservableProperty] private double _navCoastTotalStops = 28.0;
+    [ObservableProperty] private double _navCoastMaxRunStops = 6.0;
+    [ObservableProperty] private int _navMoveModeIndex = 1; // 0=慢走, 1=步行, 2=疾跑
+    [ObservableProperty] private bool _isNavLabRunning;
+    [ObservableProperty] private string _navLabStatusText;
+    [ObservableProperty] private string _navLabTelemetryText;
+    [ObservableProperty] private string _navLabDiagnosticDirText;
+
+    public LabMoveMode SelectedNavMoveMode => NavMoveModeIndex switch
+    {
+        0 => LabMoveMode.SlowWalk,
+        2 => LabMoveMode.Sprint,
+        _ => LabMoveMode.Walk
+    };
+
     public string RegressionSummaryText => _service.RegressionSummaryText;
     public string AvgFrameLatencyText => _service.AvgFrameLatencyText;
 
@@ -87,9 +106,12 @@ public partial class VisionLabPageViewModel : ObservableObject
         }
     }
 
-    public VisionLabPageViewModel(IVisionLabService service)
+    public NavRunViewModel? NavRun { get; }
+
+    public VisionLabPageViewModel(IVisionLabService service, NavRunViewModel? navRun = null)
     {
         _service = service;
+        NavRun = navRun;
         _showRoiOverlay = service.ShowRoiOverlay;
         _autoSaveAnomalySnapshots = service.AutoSaveAnomalySnapshots;
         _statusMessage = service.StatusText;
@@ -98,6 +120,10 @@ public partial class VisionLabPageViewModel : ObservableObject
         _movementTestStatusText = service.MovementTestStatusText;
         _isPlayerLocateRunning = service.IsPlayerLocateRunning;
         _playerLocateStatusText = service.PlayerLocateStatusText;
+        _isNavLabRunning = service.IsNavLabRunning;
+        _navLabStatusText = service.NavLabStatusText;
+        _navLabTelemetryText = service.NavLabTelemetryText;
+        _navLabDiagnosticDirText = FormatDiagDir(service.NavLabDiagnosticDir);
         _preview = service.GetPreviewSnapshot();
 
         foreach (var module in service.GetModules())
@@ -129,9 +155,13 @@ public partial class VisionLabPageViewModel : ObservableObject
         IsRunning = _service.IsRunning;
         IsMovementTestRunning = _service.IsMovementTestRunning;
         IsPlayerLocateRunning = _service.IsPlayerLocateRunning;
+        IsNavLabRunning = _service.IsNavLabRunning;
         StatusMessage = _service.StatusText;
         MovementTestStatusText = _service.MovementTestStatusText;
         PlayerLocateStatusText = _service.PlayerLocateStatusText;
+        NavLabStatusText = _service.NavLabStatusText;
+        NavLabTelemetryText = _service.NavLabTelemetryText;
+        NavLabDiagnosticDirText = FormatDiagDir(_service.NavLabDiagnosticDir);
         Preview = _service.GetPreviewSnapshot();
         OnPropertyChanged(nameof(AvgFrameLatencyText));
         OnPropertyChanged(nameof(RegressionSummaryText));
@@ -208,6 +238,112 @@ public partial class VisionLabPageViewModel : ObservableObject
         _service.CancelPlayerLocate();
         RefreshFromService();
     }
+
+    [RelayCommand]
+    private void SetNavTargetYaw(string? value)
+    {
+        if (double.TryParse(value, System.Globalization.CultureInfo.InvariantCulture, out double yaw))
+            NavTargetYawDeg = GameTask.Navigation.NavigationMath.NormalizeDeg360(yaw);
+    }
+
+    [RelayCommand]
+    private async Task NavLockTopDownPitchAsync()
+    {
+        NavLabStatusText = await _service.RunNavLockTopDownPitchAsync();
+        RefreshFromService();
+    }
+
+    [RelayCommand]
+    private async Task NavCalibrateYawAsync()
+    {
+        NavLabStatusText = await _service.RunNavCalibrateYawAsync(TargetPlayerName);
+        RefreshFromService();
+    }
+
+    [RelayCommand]
+    private async Task NavAlignCameraYawAsync()
+    {
+        double yaw = double.IsFinite(NavTargetYawDeg) ? NavTargetYawDeg : 0.0;
+        NavLabStatusText = await _service.RunNavAlignCameraYawAsync(yaw, TargetPlayerName);
+        RefreshFromService();
+    }
+
+    [RelayCommand]
+    private async Task NavWalkWorldYawAsync()
+    {
+        double yaw = double.IsFinite(NavTargetYawDeg) ? NavTargetYawDeg : 0.0;
+        double grids = double.IsFinite(NavWalkGrids) ? Math.Clamp(NavWalkGrids, 1.0, 40.0) : 10.0;
+        NavLabStatusText = await _service.RunNavWalkWorldYawAsync(yaw, grids, SelectedNavMoveMode, TargetPlayerName);
+        RefreshFromService();
+    }
+
+    [RelayCommand]
+    private async Task NavFaceWorldYawAsync()
+    {
+        double yaw = double.IsFinite(NavTargetYawDeg) ? NavTargetYawDeg : 0.0;
+        NavLabStatusText = await _service.RunNavFaceWorldYawAsync(yaw, TargetPlayerName);
+        RefreshFromService();
+    }
+
+    [RelayCommand]
+    private async Task NavStepJumpAsync()
+    {
+        double yaw = double.IsFinite(NavTargetYawDeg) ? NavTargetYawDeg : 0.0;
+        NavLabStatusText = await _service.RunNavStepJumpAsync(yaw, TargetPlayerName);
+        RefreshFromService();
+    }
+
+    [RelayCommand]
+    private async Task NavMultiStepClimbAsync()
+    {
+        double yaw = double.IsFinite(NavTargetYawDeg) ? NavTargetYawDeg : 0.0;
+        int steps = double.IsFinite(NavJumpStepCount) ? Math.Clamp((int)Math.Round(NavJumpStepCount), 1, 6) : 2;
+        NavLabStatusText = await _service.RunNavMultiStepClimbAsync(yaw, steps, TargetPlayerName);
+        RefreshFromService();
+    }
+
+    [RelayCommand]
+    private async Task NavDynamicDetourAsync()
+    {
+        double yaw = double.IsFinite(NavTargetYawDeg) ? NavTargetYawDeg : 0.0;
+        double grids = double.IsFinite(NavWalkGrids) ? Math.Clamp(NavWalkGrids, 3.0, 35.0) : 10.0;
+        NavLabStatusText = await _service.RunNavDynamicDetourAsync(yaw, grids, SelectedNavMoveMode, TargetPlayerName);
+        RefreshFromService();
+    }
+
+    [RelayCommand]
+    private async Task NavPreviewCoastalPatrolAsync()
+    {
+        int total = double.IsFinite(NavCoastTotalStops) ? Math.Clamp((int)Math.Round(NavCoastTotalStops), 4, 48) : 28;
+        NavLabStatusText = await _service.RunNavPreviewCoastalPatrolAsync(total, clockwise: false);
+        RefreshFromService();
+    }
+
+    [RelayCommand]
+    private async Task NavRunCoastalPatrolAsync()
+    {
+        int total = double.IsFinite(NavCoastTotalStops) ? Math.Clamp((int)Math.Round(NavCoastTotalStops), 4, 48) : 28;
+        int maxRun = double.IsFinite(NavCoastMaxRunStops) ? Math.Clamp((int)Math.Round(NavCoastMaxRunStops), 0, 48) : 6;
+        NavLabStatusText = await _service.RunNavCoastalPatrolDryRunAsync(total, maxRun, SelectedNavMoveMode, clockwise: false, TargetPlayerName);
+        RefreshFromService();
+    }
+
+    [RelayCommand]
+    private void NavClearObstacles()
+    {
+        NavLabStatusText = _service.ClearNavDynamicObstacles();
+        RefreshFromService();
+    }
+
+    [RelayCommand]
+    private void CancelNavLab()
+    {
+        _service.CancelNavLab();
+        RefreshFromService();
+    }
+
+    private static string FormatDiagDir(string? dir) =>
+        string.IsNullOrWhiteSpace(dir) ? "诊断日志目录：data/navigation/diagnostics/（执行测试后自动生成）" : $"诊断日志：{dir}";
 
     private async Task RunMoveAsync(LabMoveDirection direction)
     {

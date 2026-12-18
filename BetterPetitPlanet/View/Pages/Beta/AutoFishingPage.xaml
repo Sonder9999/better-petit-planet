@@ -3,21 +3,25 @@
       xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
       xmlns:controls="clr-namespace:BetterPetitPlanet.View.Controls"
       xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
-      Title="AutoFishingPage">
+      Title="自动钓鱼">
     <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
         <StackPanel Margin="{StaticResource PagePadding}">
             <controls:BetaBannerBar Message="{Binding StatusMessage}"
-                                    ContractHint="前台焦点守护 · F12 全局急停自动释放键鼠"
+                                    ContractHint="{Binding StatusMessage}"
                                     StatusBadge="{Binding StateMachineStage}" />
 
-            <Grid Margin="0,0,0,12">
+            <Grid x:Name="FishingLayout" Margin="0,0,0,12" SizeChanged="OnFishingLayoutSizeChanged">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="1*" MinWidth="290" MaxWidth="390" />
                     <ColumnDefinition Width="14" />
                     <ColumnDefinition Width="1.35*" MinWidth="320" />
                 </Grid.ColumnDefinitions>
 
-                <StackPanel Grid.Column="0">
+                <StackPanel x:Name="FishingSettings" Grid.Column="0">
                     <Border Style="{StaticResource PetitCardStyle}" Margin="0,0,0,12">
                         <StackPanel>
                             <DockPanel Margin="0,0,0,10">
@@ -48,6 +52,41 @@
                                           SelectedItem="{Binding FishingMode, Mode=TwoWay}" />
                             </Grid>
 
+                            <DockPanel Margin="0,0,0,6">
+                                <TextBlock VerticalAlignment="Center" Margin="0,0,10,0"
+                                           FontWeight="SemiBold" Text="钓鱼模式" />
+                                <ComboBox x:Name="PatrolModeBox" HorizontalAlignment="Stretch"
+                                          ItemsSource="{Binding PatrolModes}"
+                                          SelectedIndex="{Binding SelectedPatrolModeIndex, Mode=TwoWay}"
+                                          IsEnabled="{Binding CanChangePatrol}" />
+                            </DockPanel>
+                            <StackPanel x:Name="IslandCachePanel"
+                                        Visibility="{Binding RequiresIsland, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                <DockPanel Margin="0,2">
+                                    <ui:Button DockPanel.Dock="Right" Margin="6,0,0,0" Padding="8,4"
+                                               Content="读取本地缓存" Command="{Binding RequestCacheReadCommand}"
+                                               IsEnabled="{Binding CanChangePatrol}" />
+                                    <TextBlock VerticalAlignment="Center" Style="{StaticResource PetitSubtitleStyle}"
+                                               Text="{Binding IslandCacheStatus}" TextWrapping="Wrap" />
+                                </DockPanel>
+                                <Border Margin="0,4,0,0" Padding="10" CornerRadius="8"
+                                        Background="{DynamicResource PetitSubtleBrush}"
+                                        Visibility="{Binding ShowReadNotice, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                    <StackPanel>
+                                        <TextBlock TextWrapping="Wrap" FontSize="12"
+                                                   Text="只读访问最近的本地岛屿地形缓存，在应用目录保存快照，不修改游戏文件。是否继续？" />
+                                        <UniformGrid Columns="2" Margin="0,8,0,0">
+                                            <ui:Button Content="确认读取" HorizontalAlignment="Stretch" Margin="0,0,4,0"
+                                                       Command="{Binding ConfirmCacheReadCommand}" />
+                                            <ui:Button Content="取消" HorizontalAlignment="Stretch" Margin="4,0,0,0"
+                                                       Command="{Binding CancelCacheReadCommand}" />
+                                        </UniformGrid>
+                                    </StackPanel>
+                                </Border>
+                            </StackPanel>
+
+                            <TextBlock Text="自动补食可在「设置」中调整。"
+                                       TextWrapping="Wrap" Style="{StaticResource PetitSubtitleStyle}" Margin="0,6,0,8" />
                             <Rectangle Style="{StaticResource PetitDottedDividerStyle}" />
 
                             <Grid Margin="0,5">
@@ -91,29 +130,18 @@
                                     <ColumnDefinition Width="*" />
                                     <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
-                                <StackPanel VerticalAlignment="Center" ToolTip="优先使用视觉模型识别鱼影、鱼群、浮漂与落点圈，缺模型时自动回退">
+                                <StackPanel VerticalAlignment="Center" ToolTip="两种巡视模式均需 fishing_v2.onnx。原地钓鱼可使用传统图像识别。">
                                     <TextBlock FontWeight="SemiBold" Text="鱼影识别" />
                                     <TextBlock Margin="0,2,0,0" Style="{StaticResource PetitSubtitleStyle}" Text="识别鱼影、浮漂与落点圈" />
                                 </StackPanel>
                                 <ui:ToggleSwitch Grid.Column="1" IsChecked="{Binding EnableShadowDetection, Mode=TwoWay}" />
                             </Grid>
 
-                            <Grid Margin="0,5,0,12">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-                                <StackPanel VerticalAlignment="Center" ToolTip="待机时力气归零自动按 Z 补食；确认延迟取设置页数值，之后 10 秒冷却。提竿/收线阶段不会触发">
-                                    <TextBlock FontWeight="SemiBold" Text="自动补食" />
-                                    <TextBlock Margin="0,2,0,0" Style="{StaticResource PetitSubtitleStyle}" Text="待机力气归零按 Z 补食" />
-                                </StackPanel>
-                                <ui:ToggleSwitch Grid.Column="1" IsChecked="{Binding StaminaGuardEnabled, Mode=TwoWay}" />
-                            </Grid>
-
-                            <UniformGrid Columns="2">
+                            <UniformGrid Columns="2" Margin="0,7,0,0">
                                 <ui:Button Margin="0,0,6,0"
                                            HorizontalAlignment="Stretch"
                                            Command="{Binding StartFishingCommand}"
+                                           IsEnabled="{Binding CanStart}"
                                            Content="开始钓鱼"
                                            Style="{StaticResource PetitPrimaryPillButtonStyle}" />
                                 <ui:Button Margin="6,0,0,0"
@@ -124,7 +152,7 @@
                                            Background="{DynamicResource PetitAccentCoralBrush}"
                                            Foreground="#FFFDF6"
                                            Command="{Binding EmergencyStopCommand}"
-                                           Content="急停 (F12)" />
+                                           Content="停止 (F12)" />
                             </UniformGrid>
                         </StackPanel>
                     </Border>
@@ -153,7 +181,7 @@
                     </Border>
                 </StackPanel>
 
-                <controls:VisionPreviewPanel Grid.Column="2"
+                <controls:VisionPreviewPanel x:Name="FishingPreview" Grid.Column="2"
                                              PanelTitle="{Binding Preview.PanelTitle}"
                                              StatusStripText="{Binding Preview.StatusStripText}"
                                              FooterNote="{Binding Preview.FooterNote}"

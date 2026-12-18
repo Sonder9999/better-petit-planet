@@ -111,9 +111,23 @@
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
-                        <StackPanel VerticalAlignment="Center" ToolTip="检测到体力归零后等待指定毫秒再按 Z 补食，避免动作未结束喂不进嘴">
+                        <StackPanel VerticalAlignment="Center" ToolTip="力气归零后按 Z 补食。钓鱼、赶海和捉虫共用 10 秒冷却时间。">
+                            <TextBlock FontWeight="SemiBold" Text="自动补食" />
+                            <TextBlock Margin="0,2,0,0" Style="{StaticResource PetitSubtitleStyle}" Text="钓鱼、赶海和捉虫共用" TextWrapping="Wrap" />
+                        </StackPanel>
+                        <ui:ToggleSwitch Grid.Column="1" IsChecked="{Binding StaminaGuardEnabled, Mode=TwoWay}" />
+                    </Grid>
+
+                    <Rectangle Style="{StaticResource PetitDottedDividerStyle}" />
+
+                    <Grid Margin="0,6" IsEnabled="{Binding StaminaGuardEnabled}">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel VerticalAlignment="Center" ToolTip="检测到力气归零后等待的时间，可设置为 0 到 30000 毫秒。">
                             <TextBlock FontWeight="SemiBold" Text="补食延迟" />
-                            <TextBlock Margin="0,2,0,0" Style="{StaticResource PetitSubtitleStyle}" Text="力气归零后延迟按 Z (ms)" />
+                            <TextBlock Margin="0,2,0,0" Style="{StaticResource PetitSubtitleStyle}" Text="力气归零后延迟按 Z（毫秒）" TextWrapping="Wrap" />
                         </StackPanel>
                         <ui:TextBox Grid.Column="1"
                                     Width="120"
