@@ -31,7 +31,10 @@ public sealed record GameCacheFusionResult(
     bool[,]? FlowerBufferMask = null,
     int PhysicalColliderCells = 0,
     int PassableFlowerCells = 0,
-    int RoadCells = 0);
+    int RoadCells = 0)
+{
+    public RichCachePerception? Perception { get; init; }
+}
 
 /// <summary>
 /// Fuses read-only BTID (BlockTerrainInfo) and NVDB (Navmesh) game cache data
@@ -291,7 +294,11 @@ public static class GameCacheTerrainFuser
 
         if (ublk is not null && ublk.ChunkCount > 0)
         {
+            var (btidFallbackWater, _) = DetectInlandWaterDetailed(
+                ground, nav, layers, alignBtidWaterToVertexLattice);
             var (ublkPools, ublkSpouts) = UblkTerrainParser.SeparateWaterAndWaterfalls(ublk);
+            var waterCovered = ublk.WaterCovered ?? ublk.VertexCovered;
+            var elevCovered = ublk.ElevationCovered ?? ublk.VertexCovered;
             inlandWater = new bool[rows, cols];
             waterfallSpouts = new bool[rows, cols];
             landElev = new int[rows, cols];
@@ -303,24 +310,32 @@ public static class GameCacheTerrainFuser
                 for (int c = 0; c < cols; c++)
                 {
                     if (ground[r, c] != ZoneGrass) continue;
-                    if (ublk.VertexCovered[r, c])
+                    bool hasUblkWater = waterCovered[r, c];
+                    bool hasUblkElev = elevCovered[r, c];
+
+                    if (hasUblkWater && ublkPools[r, c])
                     {
-                        if (ublkPools[r, c])
+                        inlandWater[r, c] = true;
+                        waterElev[r, c] = hasUblkElev ? Math.Clamp((int)ublk.VertexElevation[r, c], 0, 9) : 0;
+                    }
+                    else if (!hasUblkWater && btidFallbackWater[r, c])
+                    {
+                        inlandWater[r, c] = true;
+                        waterElev[r, c] = hasUblkElev ? Math.Clamp((int)ublk.VertexElevation[r, c], 0, 9) : 0;
+                    }
+                    else if (hasUblkWater && ublkSpouts[r, c])
+                    {
+                        waterfallSpouts[r, c] = true;
+                        if (hasUblkElev)
                         {
-                            inlandWater[r, c] = true;
-                            waterElev[r, c] = Math.Clamp((int)ublk.VertexElevation[r, c], 0, 9);
-                        }
-                        else if (ublkSpouts[r, c])
-                        {
-                            waterfallSpouts[r, c] = true;
                             landElev[r, c] = Math.Clamp((int)ublk.VertexElevation[r, c], 0, 9);
                             known[r, c] = true;
                         }
-                        else
-                        {
-                            landElev[r, c] = Math.Clamp((int)ublk.VertexElevation[r, c], 0, 9);
-                            known[r, c] = true;
-                        }
+                    }
+                    else if (hasUblkElev)
+                    {
+                        landElev[r, c] = Math.Clamp((int)ublk.VertexElevation[r, c], 0, 9);
+                        known[r, c] = true;
                     }
                     else
                     {
@@ -362,9 +377,17 @@ public static class GameCacheTerrainFuser
             waterElev = ComputeWaterElevations(inlandWater, landElev, known, ground, detectedWaterfallDrops);
         }
 
-        // 2. Separate true physical colliders (5cm cutouts + S0/S1 differential erosion) from passable flowers
-        var (physicalCollider, passableFlower, flowerBuffer, colliderCount, flowerCount) =
-            ClassifyCollidersAndFlowers(ground, inlandWater, waterfallSpouts, cliffLayer, nav);
+        // 2. Build dual-surface 5cm RichCachePerception:
+        //    Surface_0 holes -> hard physical colliders, Surface_1-only expansion -> soft clearance (walkable),
+        //    flag=16 flowers & flag=8 buffers -> passable, flat ~OpenArea -> soft furniture priors (cost=6).
+        var perception = RichCachePerception.Build(
+            ground, inlandWater, nav, layers, ublk: null, roadUblk: ublk, waterfallSpouts: waterfallSpouts);
+        var physicalCollider = perception.HardColliders;
+        var passableFlower = perception.Flowers;
+        var flowerBuffer = perception.SoftBuffers;
+        int colliderCount = CountMask(physicalCollider);
+        int flowerCount = CountMask(passableFlower);
+        int furniturePriorCount = CountMask(perception.FurniturePriors);
 
         // 3. Build TerrainModel grids (keeping legacy TerrainModel layer_0..layer_3 compatibility)
         var terrain = new int[rows, cols];
@@ -451,6 +474,7 @@ public static class GameCacheTerrainFuser
             ["cliff_cells"] = cliffCount,
             ["physical_collider_cells"] = colliderCount,
             ["passable_flower_cells"] = flowerCount,
+            ["furniture_prior_cells"] = furniturePriorCount,
             ["road_cells"] = roadCount,
         };
 
@@ -485,66 +509,18 @@ public static class GameCacheTerrainFuser
             FlowerBufferMask: flowerBuffer,
             PhysicalColliderCells: colliderCount,
             PassableFlowerCells: flowerCount,
-            RoadCells: roadCount);
+            RoadCells: roadCount)
+        {
+            Perception = perception,
+        };
     }
 
-    /// <summary>
-    /// Distinguishes true physical collision obstacles (buildings, tree trunks, fence posts, props)
-    /// from passable flowers (flag=16, cov>=0.70) and clean soft-avoid buffers (flag=8, cov>=0.95)
-    /// using 0.05m dual-surface Navmesh coverage (Surface_0 r=0.13m vs Surface_1 r=0.20m).
-    /// </summary>
-    private static (bool[,] PhysicalCollider, bool[,] PassableFlower, bool[,] FlowerBuffer, int ColliderCount, int FlowerCount)
-        ClassifyCollidersAndFlowers(
-            byte[,] ground,
-            bool[,] inlandWater,
-            bool[,] waterfallSpouts,
-            bool[,] cliffLayer,
-            NavGrid nav)
+    private static int CountMask(bool[,] mask)
     {
-        int rows = ground.GetLength(0);
-        int cols = ground.GetLength(1);
-        var collider = new bool[rows, cols];
-        var flower = new bool[rows, cols];
-        var buffer = new bool[rows, cols];
-        var cov1 = nav.Surface1Coverage;
-        int colliderCount = 0;
-        int flowerCount = 0;
-
-        for (int r = 0; r < rows; r++)
-        {
-            for (int c = 0; c < cols; c++)
-            {
-                if (ground[r, c] != ZoneGrass || inlandWater[r, c] || waterfallSpouts[r, c] || cliffLayer[r, c])
-                    continue;
-
-                float c0 = nav.Coverage[r, c];
-                float c1 = cov1 is not null ? cov1[r, c] : c0;
-                ushort flag = nav.Flags[r, c];
-                bool isFullHole = float.IsNaN(nav.Height[r, c]) || c0 < 0.35f;
-
-                if (flag == 16 && !isFullHole)
-                {
-                    // Walkable flower / planted tile (any minor edge dip >=0.70 is bleed from an adjacent solid prop)
-                    flower[r, c] = true;
-                    flowerCount++;
-                    continue;
-                }
-
-                bool hasSubcellCutout = !isFullHole && (c0 < 0.95f || (cov1 is not null && (c0 - c1) >= 0.06f));
-                if (isFullHole || hasSubcellCutout)
-                {
-                    collider[r, c] = true;
-                    colliderCount++;
-                }
-                else if (flag == 8)
-                {
-                    // Clean 100%-covered flag=8 cell: NPC soft-avoid buffer (e.g. flower gap), 100% passable
-                    buffer[r, c] = true;
-                }
-            }
-        }
-
-        return (collider, flower, buffer, colliderCount, flowerCount);
+        int count = 0;
+        foreach (bool value in mask)
+            if (value) count++;
+        return count;
     }
 
     private static int[,] ComputeWaterElevations(

@@ -32,11 +32,11 @@ public sealed class MockMarketDataService : IMarketDataService
     public MockMarketDataService()
     {
         _player = new MarketPlayerInfo(
-            Uid: "100022524",
+            Uid: "000000001",
             Nickname: "星谷旅人",
             RegionName: "露卡之心",
             AvatarUrl: "https://act-webstatic.mihoyo.com/darkmatter/hyg/prod_gf_cn/item_icon_7e4daf/d0301f12394939d17cfbead0027ca1d8.png",
-            VisitCode: "XK8492A3");
+            VisitCode: "TEST0001");
         EnsureLoaded();
     }
 
@@ -393,7 +393,7 @@ public sealed class MockMarketDataService : IMarketDataService
         [
             new MarketListing("123320001", 268925776, MarketBoardType.Crop, 120027, "水稻", riceIcon, 21, "105482190", "荔枝狗头", avatarA, "D2B6GEUA", false),
             new MarketListing("123320002", 268925776, MarketBoardType.Crop, 120082, "辣椒", chiliIcon, 21, "108912330", "林间小鹿", avatarB, "XK9910M8", false),
-            new MarketListing("123307919", 268925776, MarketBoardType.Crop, 120082, "辣椒", chiliIcon, 18, "100582796", "榯叁", avatarA, "XK8492A3", false),
+            new MarketListing("123307919", 268925776, MarketBoardType.Crop, 120082, "辣椒", chiliIcon, 18, "100582796", "榯叁", avatarA, "TEST0001", false),
             new MarketListing("123320004", 268925776, MarketBoardType.Crop, 120082, "辣椒", chiliIcon, 17, "102450112", "星海拾贝", avatarB, "XK4120P5", false),
             new MarketListing("123315728", 268925776, MarketBoardType.Crop, 120027, "水稻", riceIcon, 16, "102704912", "孫芑", avatarA, "XK3107B9", false),
             new MarketListing("123315729", 268925776, MarketBoardType.Crop, 120027, "水稻", riceIcon, 16, "103190441", "魈", avatarB, "XK5209C4", false),

@@ -149,13 +149,29 @@ public static class BtidNvdbParser
         return full with { Height = initialHeight };
     }
 
-    public static Dictionary<string, bool[,]> LoadBtidMasks(GameCacheSnapshot snapshot, MapKey? key, WorldGrid grid) =>
-        BuildMasks(ReadLayers(snapshot, key), grid);
+    /// <summary>
+    /// Loads all known BTID layer masks onto the target WorldGrid.
+    /// Navigation callers should pass <paramref name="rejectClippedCells"/> = true so out-of-bounds
+    /// cells fail closed instead of silently cropping.
+    /// </summary>
+    public static Dictionary<string, bool[,]> LoadBtidMasks(
+        GameCacheSnapshot snapshot,
+        MapKey? key,
+        WorldGrid grid,
+        bool rejectClippedCells = false)
+    {
+        if (key is not null && snapshot.MapKey != key)
+            throw new ArgumentException("Snapshot and requested map differ.", nameof(key));
+        return BuildMasks(ReadLayers(snapshot, key), grid, rejectClippedCells);
+    }
 
     internal static Dictionary<string, (short Gx, short Gz)[]> ReadLayers(GameCacheSnapshot snapshot, MapKey? key) =>
         GameCacheSnapshotService.KnownLayers.ToDictionary(name => name, name => LoadBtidLayerCells(snapshot, name, key), StringComparer.Ordinal);
 
-    internal static Dictionary<string, bool[,]> BuildMasks(Dictionary<string, (short Gx, short Gz)[]> layers, WorldGrid grid)
+    internal static Dictionary<string, bool[,]> BuildMasks(
+        Dictionary<string, (short Gx, short Gz)[]> layers,
+        WorldGrid grid,
+        bool rejectClippedCells = false)
     {
         var masks = new Dictionary<string, bool[,]>(StringComparer.Ordinal);
         foreach (var (name, cells) in layers)
@@ -167,6 +183,8 @@ public static class BtidNvdbParser
                 int iy = grid.GzMaxExclusive - 1 - gz;
                 if ((uint)ix < (uint)grid.Width && (uint)iy < (uint)grid.Height)
                     mask[iy, ix] = true;
+                else if (rejectClippedCells)
+                    throw new InvalidDataException($"BTID {name} cell ({gx},{gz}) lies outside the supplied WorldGrid; navigation must not use clipped cache evidence.");
             }
             masks[name] = mask;
         }
@@ -224,21 +242,11 @@ public static class BtidNvdbParser
         float[,]? cov1 = null;
         if (ReadNvdbSurfaceCount(nvdbData) >= 2)
         {
-            try
-            {
-                var s1Polys = ParseNvdb(nvdbData, surface: 1, key: key);
-                if (s1Polys.Count > 0)
-                {
-                    v1 = RasterizeWalkableVoxels(s1Polys, grid, voxelSamples, vertexAligned);
-                    cov1 = ComputeCellCoverage(v1, grid.Height, grid.Width, voxelSamples);
-                }
-            }
-            catch
-            {
-                v1?.Dispose();
-                v1 = null;
-                cov1 = null;
-            }
+            var s1Polys = ParseNvdb(nvdbData, surface: 1, key: key);
+            if (s1Polys.Count == 0)
+                throw new InvalidDataException("Navmesh Surface_1 is empty.");
+            v1 = RasterizeWalkableVoxels(s1Polys, grid, voxelSamples, vertexAligned);
+            cov1 = ComputeCellCoverage(v1, grid.Height, grid.Width, voxelSamples);
         }
 
         try

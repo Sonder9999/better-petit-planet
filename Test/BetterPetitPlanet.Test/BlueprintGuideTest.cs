@@ -349,12 +349,12 @@ public sealed class BlueprintGuideTest
         float z0 = (89.0f - 91.5f) * 0.6f;
         float z1 = (89.0f - 64.5f) * 0.6f;
 
-        byte[] nvdb = BuildSyntheticNvdb(mapId: 10000030, quads:
+        byte[] nvdb = BuildSyntheticNvdb(mapId: 12345, quads:
         [
             (X0: x0, Z0: z0, X1: x1, Z1: z1, Y: 0.6f, Flags: 1),
         ]);
 
-        var polys = BtidNvdbParser.ParseNvdb(nvdb, surface: 0, key: new MapKey(2, 10000030));
+        var polys = BtidNvdbParser.ParseNvdb(nvdb, surface: 0, key: new MapKey(2, 12345));
         var aligned = BtidNvdbParser.RasterizeNavmesh(polys, grid, samples: 6, vertexAligned: true);
 
         int rMid = IslandTerrainDiagnostics.HexiaOffsetY + 75;
@@ -636,7 +636,7 @@ public sealed class BlueprintGuideTest
             "test-uid",
             "test.nav",
             new Dictionary<string, string>(),
-            new MapKey(2, 10000030));
+            new MapKey(2, 12345));
 
         var fused = GameCacheTerrainFuser.FuseToTerrainModel(
             snapshot, nav, layers, grid: new WorldGrid(Width: cols, Height: rows),
@@ -700,7 +700,7 @@ public sealed class BlueprintGuideTest
             "test-uid",
             "test.nav",
             new Dictionary<string, string>(),
-            new MapKey(2, 10000030));
+            new MapKey(2, 12345));
         var fused = GameCacheTerrainFuser.FuseToTerrainModel(
             snapshot,
             new NavGrid(height, flags, cov),
@@ -903,7 +903,7 @@ public sealed class BlueprintGuideTest
             "test-uid",
             "test.nav",
             new Dictionary<string, string>(),
-            new MapKey(2, 10000030));
+            new MapKey(2, 12345));
 
         return GameCacheTerrainFuser.FuseToTerrainModel(
             snapshot,

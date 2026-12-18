@@ -30,7 +30,9 @@ public sealed record UblkTerrainData(
     bool[,] CellCovered,
     int WaterVertexCount,
     int RoadCellCount,
-    IReadOnlyDictionary<byte, int> RoadMaterialCounts);
+    IReadOnlyDictionary<byte, int> RoadMaterialCounts,
+    bool[,]? ElevationCovered = null,
+    bool[,]? WaterCovered = null);
 
 /// <summary>
 /// Pure binary + Protobuf wire decoder for Petit Planet SceneCache\SceneUgcCache\*.cache (UBLK) files.
@@ -39,6 +41,19 @@ public sealed record UblkTerrainData(
 /// </summary>
 public static class UblkTerrainParser
 {
+    public static string? FindMatchingFile(string root, MapKey key, string uid)
+    {
+        if (string.IsNullOrWhiteSpace(root) || string.IsNullOrWhiteSpace(uid))
+            return null;
+        string directory = Path.Combine(root, "SceneCache", "SceneUgcCache");
+        if (!Directory.Exists(directory)) return null;
+        return Directory.EnumerateFiles(directory, "*.cache", SearchOption.AllDirectories)
+            .Where(path => TryReadHeaderFromFile(path, out var header) &&
+                header.MapId == key.MapId && header.Scene == key.Scene &&
+                header.Uid.ToString() == uid)
+            .OrderByDescending(File.GetLastWriteTimeUtc)
+            .FirstOrDefault();
+    }
     public const int HeaderBytes = 40;
     public const byte WaterNone = 0;
     public const byte WaterInland = 1;
@@ -56,6 +71,7 @@ public static class UblkTerrainParser
         uint uid = BinaryPrimitives.ReadUInt32LittleEndian(data[12..16]);
         uint payloadLen = BinaryPrimitives.ReadUInt32LittleEndian(data[36..40]);
 
+        if (payloadLen > data.Length - HeaderBytes) return false;
         int actualPayloadLen = payloadLen > 0 && HeaderBytes + payloadLen <= (uint)data.Length
             ? (int)payloadLen
             : data.Length - HeaderBytes;
@@ -82,6 +98,7 @@ public static class UblkTerrainParser
             uint scene = BinaryPrimitives.ReadUInt32LittleEndian(buf[8..12]);
             uint uid = BinaryPrimitives.ReadUInt32LittleEndian(buf[12..16]);
             uint payloadLen = BinaryPrimitives.ReadUInt32LittleEndian(buf[36..40]);
+            if (payloadLen > fs.Length - HeaderBytes) return false;
             int actualPayloadLen = payloadLen > 0 && HeaderBytes + payloadLen <= fs.Length
                 ? (int)payloadLen
                 : (int)(fs.Length - HeaderBytes);
@@ -90,7 +107,7 @@ public static class UblkTerrainParser
             header = new UblkHeader(mapId, scene, uid, HeaderBytes, actualPayloadLen);
             return true;
         }
-        catch
+        catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException or OverflowException or ArgumentException)
         {
             return false;
         }
@@ -102,9 +119,9 @@ public static class UblkTerrainParser
             return null;
         try
         {
-            return Parse(File.ReadAllBytes(path), grid);
+            return Parse(GameCacheSnapshotService.ReadAllBytesShared(path), grid);
         }
-        catch
+        catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException or OverflowException or ArgumentException)
         {
             return null;
         }
@@ -119,6 +136,8 @@ public static class UblkTerrainParser
         var vertexElev = new byte[grid.Height, grid.Width];
         var vertexWater = new byte[grid.Height, grid.Width];
         var vertexCovered = new bool[grid.Height, grid.Width];
+        var elevationCovered = new bool[grid.Height, grid.Width];
+        var waterCovered = new bool[grid.Height, grid.Width];
         var cellRoad = new byte[grid.Height, grid.Width];
         var cellCovered = new bool[grid.Height, grid.Width];
 
@@ -135,7 +154,7 @@ public static class UblkTerrainParser
                 int len = checked((int)ReadVarint(payload, ref pos));
                 if (pos + len > payload.Length)
                     throw new InvalidDataException("Truncated UBLK chunk entry.");
-                ParseChunk(payload.Slice(pos, len), grid, vertexElev, vertexWater, vertexCovered, cellRoad, cellCovered);
+                ParseChunk(payload.Slice(pos, len), grid, vertexElev, vertexWater, vertexCovered, cellRoad, cellCovered, elevationCovered, waterCovered);
                 pos += len;
                 chunkCount++;
             }
@@ -174,7 +193,9 @@ public static class UblkTerrainParser
             CellCovered: cellCovered,
             WaterVertexCount: waterVertexCount,
             RoadCellCount: roadCellCount,
-            RoadMaterialCounts: roadCounts);
+            RoadMaterialCounts: roadCounts,
+            ElevationCovered: elevationCovered,
+            WaterCovered: waterCovered);
     }
 
     /// <summary>
@@ -188,6 +209,8 @@ public static class UblkTerrainParser
         int cols = ublk.VertexWater.GetLength(1);
         var poolWater = new bool[rows, cols];
         var spouts = new bool[rows, cols];
+        var waterCovered = ublk.WaterCovered ?? ublk.VertexCovered;
+        var elevCovered = ublk.ElevationCovered ?? ublk.VertexCovered;
 
         ReadOnlySpan<(int Dy, int Dx)> dirs4 = [(-1, 0), (1, 0), (0, -1), (0, 1)];
 
@@ -195,15 +218,21 @@ public static class UblkTerrainParser
         {
             for (int c = 0; c < cols; c++)
             {
-                if (!ublk.VertexCovered[r, c] || ublk.VertexWater[r, c] != WaterInland)
+                if (!waterCovered[r, c] || ublk.VertexWater[r, c] != WaterInland)
                     continue;
+
+                if (!elevCovered[r, c])
+                {
+                    poolWater[r, c] = true;
+                    continue;
+                }
 
                 int e = ublk.VertexElevation[r, c];
                 int minE = e, maxE = e;
                 foreach (var (dy, dx) in dirs4)
                 {
                     int ny = r + dy, nx = c + dx;
-                    if ((uint)ny >= (uint)rows || (uint)nx >= (uint)cols || !ublk.VertexCovered[ny, nx])
+                    if ((uint)ny >= (uint)rows || (uint)nx >= (uint)cols || !elevCovered[ny, nx])
                         continue;
                     int ne = ublk.VertexElevation[ny, nx];
                     if (ne < minE) minE = ne;
@@ -229,7 +258,9 @@ public static class UblkTerrainParser
         byte[,] vertexWater,
         bool[,] vertexCovered,
         byte[,] cellRoad,
-        bool[,] cellCovered)
+        bool[,] cellCovered,
+        bool[,] elevationCovered,
+        bool[,] waterCovered)
     {
         bool hasCoord = false;
         int cx = 0, cz = 0;
@@ -294,8 +325,16 @@ public static class UblkTerrainParser
 
                     int idx = dz * 5 + dx;
                     vertexCovered[r, c] = true;
-                    if (f6Elev.Length == 25) vertexElev[r, c] = f6Elev[idx];
-                    if (f7Water.Length == 25) vertexWater[r, c] = f7Water[idx];
+                    if (f6Elev.Length == 25)
+                    {
+                        vertexElev[r, c] = f6Elev[idx];
+                        elevationCovered[r, c] = true;
+                    }
+                    if (f7Water.Length == 25)
+                    {
+                        vertexWater[r, c] = f7Water[idx];
+                        waterCovered[r, c] = true;
+                    }
                 }
             }
         }
