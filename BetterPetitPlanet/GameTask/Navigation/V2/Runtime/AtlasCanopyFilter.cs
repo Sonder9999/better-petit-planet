@@ -211,7 +211,7 @@ public sealed class AtlasCanopyFilter(
         if (tree.Layer != state.Layer || tree.Layer != stand.Goal.Cell.Layer) return Reject("LayerMismatch");
         if (!(horizontalFovDeg is > 0 and < 180) || !double.IsFinite(state.CameraYawDeg)) return Reject("InvalidCamera");
         double dx = tree.Trunk.Col - state.Col, dy = tree.Trunk.Row - state.Row;
-        if (!double.IsFinite(dx) || !double.IsFinite(dy) || NavMath.Distance(dx, dy) < .5) return Reject("InvalidGeometry");
+        if (!double.IsFinite(dx) || !double.IsFinite(dy) || NavMath.Distance(dx, dy) < .15) return Reject("InvalidGeometry");
         bool melee = detect == null && Math.Abs(NavMath.Wrap180(state.CameraYawDeg)) < 1 &&
             NavMath.Distance(dx, dy) <= 3.3;
         double maxErr = melee ? Math.Max(stand.Goal.ToleranceCells, 2.0) : stand.Goal.ToleranceCells;
