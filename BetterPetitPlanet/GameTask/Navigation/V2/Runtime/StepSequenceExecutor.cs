@@ -427,7 +427,13 @@ public sealed class StepSequenceExecutor
         if (triggers.Count > 0 && !edges.IsDefaultOrEmpty && _twin?.Current.Phase == MotionPhase.Jumping)
         {
             int idx = Math.Clamp(triggers.Count - 1, 0, edges.Length - 1);
-            TryApplyTwinLandedIfJumping(NowMs(), edges[idx].To);
+            if (!TryApplyTwinLandedIfJumping(NowMs(), edges[idx].To))
+                TryApplyTwinLandedIfJumping(NowMs(), edges[idx].From);
+        }
+        if (_twin?.Current.Phase == MotionPhase.Jumping)
+        {
+            var st = _twin.Current.State;
+            TryApplyTwinLandedIfJumping(NowMs(), new CellId((int)Math.Round(st.Col), (int)Math.Round(st.Row), st.Layer));
         }
         ApplyTwin(MotionEventKind.Up, _twin?.Current.State.ActiveKeys & MotionModel.Directions ?? KeyMask.None, NowMs());
         return new StepSequenceResult(false, code, expected, triggers.Count, triggers.ToImmutableArray(), MapOpens: 0, evidence);
