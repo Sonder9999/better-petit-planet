@@ -7,6 +7,8 @@ using BetterPetitPlanet.Core.Beta;
 using BetterPetitPlanet.Core.Config;
 using BetterPetitPlanet.Core.Process;
 using BetterPetitPlanet.GameTask.AutoFishing;
+using BetterPetitPlanet.GameTask.AutoPick.Ocr;
+using BetterPetitPlanet.GameTask.Navigation;
 using Microsoft.Extensions.Logging;
 using OpenCvSharp;
 
@@ -55,9 +57,9 @@ public abstract class HighlightQuickCatchServiceBase : IBetaModuleService, IVisi
     private volatile bool _isRunning;
     private volatile bool _showRoiOverlay = true;
     private volatile bool _autoSwitchTool;
-    private volatile bool _autoEatFood = true;
     private int _triggerCount;
     private string _statusText;
+    private string? _overrideExitStatus;
     private VisionPreviewSnapshot _previewSnapshot;
     private Mat? _lastFrameClone;
     private IReadOnlyList<VisionOverlayBox> _lastBoxes = Array.Empty<VisionOverlayBox>();
@@ -68,6 +70,26 @@ public abstract class HighlightQuickCatchServiceBase : IBetaModuleService, IVisi
     public string StatusText => Volatile.Read(ref _statusText);
     public Task Completion => Volatile.Read(ref _completion);
     protected int TriggerCount => Volatile.Read(ref _triggerCount);
+    protected GameProcessDetector ProcessDetector => _processDetector;
+    protected ILogger Logger => _logger;
+    protected AutomationSceneCoordinator? SceneCoordinator => _sceneCoordinator;
+    protected virtual bool IsNavigationBlockingTriggers => false;
+    protected virtual string? PatrolStatusSuffix => null;
+    protected virtual int StopWaitTimeoutSeconds => 2;
+    protected virtual bool TryBeginTriggerAction() => true;
+    protected virtual bool TryBeginRecovery() => TryBeginTriggerAction();
+    protected virtual void EndTriggerAction(int holdAfterMs = 0) { }
+    protected virtual void OnLoopStarted(CancellationToken ct) { }
+    protected virtual void OnLoopFinishing() { }
+    protected virtual void OnRequestStopImmediate() { }
+
+    protected void AbortRunFromExtension(string statusMessage)
+    {
+        Volatile.Write(ref _overrideExitStatus, statusMessage);
+        _statusText = statusMessage;
+        try { _cts?.Cancel(); } catch { /* best effort */ }
+        NotifyStateChanged();
+    }
 
     public bool ShowRoiOverlay
     {
@@ -93,7 +115,8 @@ public abstract class HighlightQuickCatchServiceBase : IBetaModuleService, IVisi
         FishingToolType expectedTool,
         string initialStatus,
         IConfigService? configService = null,
-        AutomationSceneCoordinator? sceneCoordinator = null)
+        AutomationSceneCoordinator? sceneCoordinator = null,
+        StaminaGuardController? stamina = null)
     {
         _processDetector = processDetector;
         _logger = logger;
@@ -105,11 +128,7 @@ public abstract class HighlightQuickCatchServiceBase : IBetaModuleService, IVisi
         _statusText = initialStatus;
 
         _inputOwner = new InputOwner(ownerName);
-        _staminaGuard = new StaminaGuardController(
-            processDetector,
-            _inputOwner,
-            logger,
-            triggerDelayMsProvider: () => configService?.Config.General.AutoEatDelayMs ?? StaminaGuardController.DefaultTriggerDelayMs);
+        _staminaGuard = stamina ?? StaminaGuardController.Shared(processDetector, configService, logger, sceneCoordinator);
         _wheelSwitcher = new ToolWheelSwitcher(processDetector, _inputOwner, logger);
         _previewSnapshot = BuildIdlePreview();
         _sceneCoordinator?.RegisterScene(Descriptor.ModuleId, this);
@@ -152,7 +171,7 @@ public abstract class HighlightQuickCatchServiceBase : IBetaModuleService, IVisi
             _cts = new CancellationTokenSource();
             _isRunning = true;
             _triggerCount = 0;
-            _staminaGuard.ResetCooldown();
+            Volatile.Write(ref _overrideExitStatus, null);
             _statusText = $"运行中 · 等待{CommonPerceptionPipeline.FormatPinShort(_expectedPin)}高亮标（F12 急停）";
             _logger.LogInformation("[{Tag}] 启动半自动高亮标捕获 | TargetPin={Pin} TargetTool={Tool} AutoSwitch={AutoSwitch}",
                 _logTag, _expectedPin, _expectedTool, _autoSwitchTool);
@@ -184,7 +203,7 @@ public abstract class HighlightQuickCatchServiceBase : IBetaModuleService, IVisi
             _cts?.Cancel();
             if (_loopTask is { } task)
             {
-                try { await task.WaitAsync(TimeSpan.FromSeconds(2), cancellationToken).ConfigureAwait(false); }
+                try { await task.WaitAsync(TimeSpan.FromSeconds(Math.Max(2, StopWaitTimeoutSeconds)), cancellationToken).ConfigureAwait(false); }
                 catch { /* best effort */ }
             }
 
@@ -193,7 +212,7 @@ public abstract class HighlightQuickCatchServiceBase : IBetaModuleService, IVisi
             _cts = null;
             _loopTask = null;
             _isRunning = false;
-            _statusText = "已停止 · 已安全释放键鼠";
+            _statusText = Volatile.Read(ref _overrideExitStatus) ?? "已停止 · 已安全释放键鼠";
             _logger.LogInformation("[{Tag}] 已停止半自动高亮标捕获 (本次触发 {Count} 次)", _logTag, _triggerCount);
             NotifyStateChanged();
             return _statusText;
@@ -209,6 +228,7 @@ public abstract class HighlightQuickCatchServiceBase : IBetaModuleService, IVisi
     {
         Interlocked.Exchange(ref _closing, 1);
         _cts?.Cancel();
+        OnRequestStopImmediate();
         HardwareInputSimulator.ReleaseOwnedKeys(_inputOwner);
     }
 
@@ -259,8 +279,8 @@ public abstract class HighlightQuickCatchServiceBase : IBetaModuleService, IVisi
         try
         {
             using var pipeline = new CommonPerceptionPipeline();
-            _staminaGuard.ResetCooldown();
             _collectibleTracker.Reset();
+            OnLoopStarted(ct);
             var engine = new HighlightQuickTriggerEngine(
                 _expectedPin,
                 _expectedTool,
@@ -270,7 +290,6 @@ public abstract class HighlightQuickCatchServiceBase : IBetaModuleService, IVisi
             double emaMs = 0.0;
             long lastPreviewUpdateMs = -1000;
             long lastMismatchLogMs = -5000;
-            long lastOutOfFoodLogMs = -10000;
             long lastYieldNotifyMs = -1000;
             string lastDecisionNote = "等待目标高亮标";
 
@@ -280,6 +299,7 @@ public abstract class HighlightQuickCatchServiceBase : IBetaModuleService, IVisi
                 {
                     _logger.LogInformation("[{Tag}] 检测到 F12 急停热键", _logTag);
                     _statusText = "已急停 (F12) · 已安全释放键鼠";
+                    try { _cts?.Cancel(); } catch { /* best effort */ }
                     break;
                 }
 
@@ -299,8 +319,10 @@ public abstract class HighlightQuickCatchServiceBase : IBetaModuleService, IVisi
                     continue;
                 }
 
-                IntPtr hwnd = _processDetector.FindMainWindowHandle();
-                bool isFg = hwnd != IntPtr.Zero && _processDetector.IsGameForeground();
+                // Use non-blocking cached window discovery on this 25ms polling thread so we never race
+                // concurrent synchronous refreshes in navigation/camera primitives (GameWindowDiscoveryCache).
+                IntPtr hwnd = _processDetector.FindMainWindowHandleCached();
+                bool isFg = hwnd != IntPtr.Zero && _processDetector.IsGameForegroundCached();
                 if (!isFg)
                 {
                     if (sw.ElapsedMilliseconds - lastPreviewUpdateMs >= 300)
@@ -323,7 +345,8 @@ public abstract class HighlightQuickCatchServiceBase : IBetaModuleService, IVisi
                     continue;
                 }
 
-                var perception = pipeline.Detect(frame, ActiveMask);
+                var sample = _staminaGuard.Observe(hwnd, frame);
+                var perception = pipeline.Detect(frame, ActiveMask, sample.Observation);
                 _collectibleTracker.ObserveNonBlocking(frame, perception.CollectiblePopup, sw.ElapsedMilliseconds, ct, entry =>
                 {
                     _logger.LogInformation("[{Tag}] 收集物入账 OCR: {Name} (累计 {Total} 件, 去重 {Unique} 种)",
@@ -332,56 +355,32 @@ public abstract class HighlightQuickCatchServiceBase : IBetaModuleService, IVisi
                 double elapsedMs = Math.Max(0.1, sw.ElapsedMilliseconds - t0);
                 emaMs = emaMs <= 0 ? elapsedMs : emaMs * 0.8 + elapsedMs * 0.2;
 
-                // 1. Check global trigger mutual exclusion (multiple scenes can stay enabled, but cannot trigger simultaneously)
+                // 1. Check global trigger mutual exclusion & navigation non-walk phase suppression
                 bool skipTriggerThisFrame = false;
                 if (_sceneCoordinator?.IsBlockedByOtherTrigger(Descriptor.ModuleId) == true)
                 {
                     skipTriggerThisFrame = true;
                     lastDecisionNote = $"互斥让行中 ({_sceneCoordinator.ActiveTriggerSceneId})";
                 }
-
-                // 2. Handle stamina zero (only when holding this scene's tool & holding trigger lease to avoid double-Z)
-                if (!skipTriggerThisFrame &&
-                    _autoEatFood &&
-                    perception.Tool.Tool == _expectedTool &&
-                    (perception.Stamina.IsPouchEmptyIcon || perception.Stamina.IsNoFoodToast))
+                else if (IsNavigationBlockingTriggers)
                 {
-                    if (_sceneCoordinator is null || _sceneCoordinator.TryAcquireTriggerLease(Descriptor.ModuleId, ttlMs: 1500))
-                    {
-                        var guard = _staminaGuard.EnsureStamina(hwnd, perception.Stamina, ct);
-                        if (guard == StaminaGuardResult.OutOfFoodAbort)
-                        {
-                            lastDecisionNote = "无食物，已暂停捕获";
-                            skipTriggerThisFrame = true;
-                            if (sw.ElapsedMilliseconds - lastOutOfFoodLogMs >= 10000)
-                            {
-                                lastOutOfFoodLogMs = sw.ElapsedMilliseconds;
-                                _logger.LogWarning("[{Tag}] 力气归零且无食物，暂停自动触发", _logTag);
-                            }
-                        }
-                        else if (guard == StaminaGuardResult.WaitingTriggerDelay)
-                        {
-                            lastDecisionNote = $"力气归零，{_staminaGuard.PendingEatRemainingMs / 1000.0:0.0}s 后按 Z 补食";
-                        }
-                        else if (guard == StaminaGuardResult.Replenished)
-                        {
-                            lastDecisionNote = "已按 Z 补食并恢复";
-                        }
-                        else if (guard == StaminaGuardResult.StillDepleted)
-                        {
-                            lastDecisionNote = "已按 Z 补食 (10秒冷却等待恢复)";
-                        }
-                        // CooldownActive: do NOT press Z again and do NOT block normal detection
-                    }
-                    else
-                    {
-                        skipTriggerThisFrame = true;
-                        lastDecisionNote = $"互斥让行中 ({_sceneCoordinator.ActiveTriggerSceneId})";
-                    }
+                    skipTriggerThisFrame = true;
+                    lastDecisionNote = PatrolStatusSuffix ?? "海滩巡逻定位中，暂不触发下钳";
                 }
 
-                // 3. Evaluate highlight pin quick trigger (re-check exclusive capture gate to close race window)
-                if (!skipTriggerThisFrame && _sceneCoordinator?.IsYieldRequiredForExclusiveCapture(Descriptor.ModuleId) != true)
+                // Let the shared guard pause walking only when a tap is due.
+                if (!skipTriggerThisFrame && perception.Tool.Tool == _expectedTool)
+                {
+                    var guard = _staminaGuard.Evaluate(Descriptor.ModuleId, sample,
+                        perception.Scene.State == GameSceneState.WorldPlayable, ct, TryBeginRecovery, EndTriggerAction);
+                    skipTriggerThisFrame = guard != StaminaGuardResult.Ready;
+                    lastDecisionNote = StaminaGuardController.StatusText(guard) ?? lastDecisionNote;
+                }
+
+                // 3. Evaluate highlight pin quick trigger (re-check exclusive capture & navigation gate to close race window)
+                if (!skipTriggerThisFrame &&
+                    !IsNavigationBlockingTriggers &&
+                    _sceneCoordinator?.IsYieldRequiredForExclusiveCapture(Descriptor.ModuleId) != true)
                 {
                     var decision = engine.Evaluate(
                         perception.Scene.State,
@@ -393,17 +392,29 @@ public abstract class HighlightQuickCatchServiceBase : IBetaModuleService, IVisi
                     {
                         if (_sceneCoordinator is null || _sceneCoordinator.TryAcquireTriggerLease(Descriptor.ModuleId, ttlMs: 600))
                         {
-                            if (AutomationInputHelper.TryLeftClick(_processDetector, holdMs: 35))
+                            if (TryBeginTriggerAction())
                             {
-                                int count = Interlocked.Increment(ref _triggerCount);
-                                lastDecisionNote = $"命中捕获 #{count} ({perception.HighlightPin.Confidence:P0})";
-                                _logger.LogInformation(
-                                    "[{Tag}] 触发瞬发捕获 #{Count} | Pin={Pin}({Conf:P0}, Box={X},{Y},{W}x{H}) Tool={Tool} Sprint={Sprint} Jump={Jump} Latency={Ms:F1}ms",
-                                    _logTag, count,
-                                    perception.HighlightPin.PinType, perception.HighlightPin.Confidence,
-                                    perception.HighlightPin.Bbox.X, perception.HighlightPin.Bbox.Y,
-                                    perception.HighlightPin.Bbox.Width, perception.HighlightPin.Bbox.Height,
-                                    perception.Tool.Tool, perception.Sprint.IsSprintHighlighted, perception.Jump.CanJump, elapsedMs);
+                                bool clicked = false;
+                                try
+                                {
+                                    if (AutomationInputHelper.TryLeftClick(_processDetector, holdMs: 35))
+                                    {
+                                        clicked = true;
+                                        int count = Interlocked.Increment(ref _triggerCount);
+                                        lastDecisionNote = $"命中捕获 #{count} ({perception.HighlightPin.Confidence:P0})";
+                                        _logger.LogInformation(
+                                            "[{Tag}] 触发瞬发捕获 #{Count} | Pin={Pin}({Conf:P0}, Box={X},{Y},{W}x{H}) Tool={Tool} Sprint={Sprint} Jump={Jump} Latency={Ms:F1}ms",
+                                            _logTag, count,
+                                            perception.HighlightPin.PinType, perception.HighlightPin.Confidence,
+                                            perception.HighlightPin.Bbox.X, perception.HighlightPin.Bbox.Y,
+                                            perception.HighlightPin.Bbox.Width, perception.HighlightPin.Bbox.Height,
+                                            perception.Tool.Tool, perception.Sprint.IsSprintHighlighted, perception.Jump.CanJump, elapsedMs);
+                                    }
+                                }
+                                finally
+                                {
+                                    EndTriggerAction(clicked ? 900 : 0);
+                                }
                             }
                         }
                         else
@@ -415,11 +426,21 @@ public abstract class HighlightQuickCatchServiceBase : IBetaModuleService, IVisi
                     {
                         if (_sceneCoordinator is null || _sceneCoordinator.TryAcquireTriggerLease(Descriptor.ModuleId, ttlMs: 1500))
                         {
-                            lastDecisionNote = $"自动切换{CommonPerceptionPipeline.FormatToolShort(decision.TargetTool)}...";
-                            bool switched = _wheelSwitcher.SwitchTo(hwnd, pipeline, decision.TargetTool, ct);
-                            lastDecisionNote = switched
-                                ? $"已切至{CommonPerceptionPipeline.FormatToolShort(decision.TargetTool)}"
-                                : $"切换{CommonPerceptionPipeline.FormatToolShort(decision.TargetTool)}失败";
+                            if (TryBeginTriggerAction())
+                            {
+                                try
+                                {
+                                    lastDecisionNote = $"自动切换{CommonPerceptionPipeline.FormatToolShort(decision.TargetTool)}...";
+                                    bool switched = _wheelSwitcher.SwitchTo(hwnd, pipeline, decision.TargetTool, ct);
+                                    lastDecisionNote = switched
+                                        ? $"已切至{CommonPerceptionPipeline.FormatToolShort(decision.TargetTool)}"
+                                        : $"切换{CommonPerceptionPipeline.FormatToolShort(decision.TargetTool)}失败";
+                                }
+                                finally
+                                {
+                                    EndTriggerAction(250);
+                                }
+                            }
                         }
                         else
                         {
@@ -473,7 +494,10 @@ public abstract class HighlightQuickCatchServiceBase : IBetaModuleService, IVisi
                             previewBmp);
                     }
 
-                    _statusText = $"{lastDecisionNote} · 累计 {_triggerCount} 次 · F12 急停";
+                    string? patrolInfo = PatrolStatusSuffix;
+                    _statusText = string.IsNullOrWhiteSpace(patrolInfo)
+                        ? $"{lastDecisionNote} · 累计 {_triggerCount} 次 · F12 急停"
+                        : $"{patrolInfo} · {lastDecisionNote} · 累计 {_triggerCount} 次";
                     NotifyStateChanged();
                 }
 
@@ -487,9 +511,14 @@ public abstract class HighlightQuickCatchServiceBase : IBetaModuleService, IVisi
         }
         finally
         {
+            try { _cts?.Cancel(); } catch { /* ensure extension patrol stops */ }
+            OnLoopFinishing();
             _sceneCoordinator?.ReleaseTriggerLease(Descriptor.ModuleId);
             HardwareInputSimulator.ReleaseOwnedKeys(_inputOwner);
+            if (Volatile.Read(ref _overrideExitStatus) is { } extStatus)
+                _statusText = extStatus;
             _isRunning = false;
+            _sceneCoordinator?.NotifySceneStopped(Descriptor.ModuleId);
             NotifyStateChanged();
         }
     }
@@ -536,7 +565,8 @@ public sealed class BugCatchingService : HighlightQuickCatchServiceBase, IBugCat
         GameProcessDetector processDetector,
         ILogger<BugCatchingService> logger,
         IConfigService? configService = null,
-        AutomationSceneCoordinator? sceneCoordinator = null)
+        AutomationSceneCoordinator? sceneCoordinator = null,
+        StaminaGuardController? stamina = null)
         : base(
             processDetector,
             logger,
@@ -547,7 +577,8 @@ public sealed class BugCatchingService : HighlightQuickCatchServiceBase, IBugCat
             expectedTool: FishingToolType.BugNet,
             initialStatus: "就绪 · 手持捕虫网跑图，出现昆虫高亮标立即挥网（F12 急停）",
             configService: configService,
-            sceneCoordinator: sceneCoordinator)
+            sceneCoordinator: sceneCoordinator,
+            stamina: stamina)
     { }
 
     public bool AutoSwitchNetEnabled
@@ -573,29 +604,46 @@ public sealed class BugCatchingService : HighlightQuickCatchServiceBase, IBugCat
 }
 
 /// <summary>
-/// Semi-auto Beachcombing service: checks BeachClamp tool + yellow BeachCreature highlight pin -> instant left click.
+/// Beachcombing service: supports manual quick-catch (default) and universal full-beach coastal
+/// patrol powered by UniversalPatrolSession + PatrolActionCooperationGate + AutomationPriorityGate.
 /// </summary>
 public sealed class BeachcombingService : HighlightQuickCatchServiceBase, IBeachcombingService
 {
-    private string _patrolRoute = "手动跑图 + 高亮标瞬发";
+    private readonly IConfigService? _configService;
+    private readonly IOcrEngine? _ocrEngine;
+    private readonly AutomationPriorityGate _patrolGate;
+    private readonly PatrolActionCooperationGate _cooperationGate = new();
+    private string _patrolRoute;
     private string _targetFilter = "全部赶海生物高亮标";
+    private bool _requireBlueLocalNameplate;
+    private volatile bool _coastalPatrolActive;
+    private string? _patrolStatusText;
+    private IUniversalPatrolSession? _activeSession;
+    private Task? _patrolTask;
 
     public override BetaModuleDescriptor Descriptor { get; } = new(
         "beachcombing",
         "赶海辅助",
         "日常辅助",
-        "半自动辅助",
+        "支持全海滩巡逻",
         "BetterPetitPlanet.GameTask.Common",
         true);
 
     protected override string PanelTitlePrefix => "赶海实时画面预览";
-    protected override string IdleFooterNote => "手持赶海夹或开启自动切夹，出现赶海高亮标即自动下钳";
+    protected override string IdleFooterNote => "手持赶海夹或开启自动切夹；可选手动跑图或全海滩循环巡逻";
+    protected override bool IsNavigationBlockingTriggers => _coastalPatrolActive && _cooperationGate.IsNavNonWalkActive;
+    protected override string? PatrolStatusSuffix => _coastalPatrolActive ? Volatile.Read(ref _patrolStatusText) : null;
+    protected override int StopWaitTimeoutSeconds => _coastalPatrolActive ? 8 : 2;
+
+    public BeachcombingPatrolMode PatrolMode => BeachcombingPatrolRoutes.ParseMode(_patrolRoute);
 
     public BeachcombingService(
         GameProcessDetector processDetector,
         ILogger<BeachcombingService> logger,
         IConfigService? configService = null,
-        AutomationSceneCoordinator? sceneCoordinator = null)
+        AutomationSceneCoordinator? sceneCoordinator = null,
+        IOcrEngine? ocrEngine = null,
+        StaminaGuardController? stamina = null)
         : base(
             processDetector,
             logger,
@@ -604,15 +652,48 @@ public sealed class BeachcombingService : HighlightQuickCatchServiceBase, IBeach
             snapshotPrefix: "beach",
             expectedPin: HighlightPinType.BeachCreature,
             expectedTool: FishingToolType.BeachClamp,
-            initialStatus: "就绪 · 手持赶海夹跑图，出现赶海高亮标立即下钳（F12 急停）",
+            initialStatus: "就绪 · 手持赶海夹跑图或开启全海滩循环巡逻（F12 急停）",
             configService: configService,
-            sceneCoordinator: sceneCoordinator)
-    { }
+            sceneCoordinator: sceneCoordinator,
+            stamina: stamina)
+    {
+        _configService = configService;
+        _ocrEngine = ocrEngine;
+        _patrolGate = new AutomationPriorityGate(sceneCoordinator, Descriptor.ModuleId);
+        var cfg = configService?.Config.Beachcombing;
+        _patrolRoute = BeachcombingPatrolRoutes.NormalizeLabel(cfg?.PatrolRoute);
+        _requireBlueLocalNameplate = cfg?.RequireBlueLocalNameplate ?? false;
+        AutoSwitchToolInternal = cfg?.AutoSwitchClampEnabled ?? false;
+    }
 
     public bool AutoSwitchClampEnabled
     {
         get => AutoSwitchToolInternal;
-        set => AutoSwitchToolInternal = value;
+        set
+        {
+            AutoSwitchToolInternal = value;
+            if (_configService is not null)
+            {
+                _configService.Config.Beachcombing.AutoSwitchClampEnabled = value;
+                _configService.Save();
+            }
+        }
+    }
+
+    public bool RequireBlueLocalNameplate
+    {
+        get => _requireBlueLocalNameplate;
+        set
+        {
+            if (IsRunning || _requireBlueLocalNameplate == value) return;
+            _requireBlueLocalNameplate = value;
+            if (_configService is not null)
+            {
+                _configService.Config.Beachcombing.RequireBlueLocalNameplate = value;
+                _configService.Save();
+            }
+            NotifyStateChanged();
+        }
     }
 
     // Detection-only for now; user explicitly requested no auto-walk toggle yet.
@@ -622,7 +703,19 @@ public sealed class BeachcombingService : HighlightQuickCatchServiceBase, IBeach
     public string PatrolRoute
     {
         get => _patrolRoute;
-        set { _patrolRoute = value; NotifyStateChanged(); }
+        set
+        {
+            if (IsRunning) return;
+            string normalized = BeachcombingPatrolRoutes.NormalizeLabel(value);
+            if (string.Equals(_patrolRoute, normalized, StringComparison.Ordinal)) return;
+            _patrolRoute = normalized;
+            if (_configService is not null)
+            {
+                _configService.Config.Beachcombing.PatrolRoute = normalized;
+                _configService.Save();
+            }
+            NotifyStateChanged();
+        }
     }
 
     public string TargetFilter
@@ -634,4 +727,103 @@ public sealed class BeachcombingService : HighlightQuickCatchServiceBase, IBeach
     public int HarvestedCount => TriggerCount;
     public int AlertStopCount => 0;
     public int SpookedCount => 0;
+
+    protected override void OnLoopStarted(CancellationToken ct)
+    {
+        _cooperationGate.Reset();
+        if (PatrolMode != BeachcombingPatrolMode.CoastalLoop)
+        {
+            _coastalPatrolActive = false;
+            Volatile.Write(ref _patrolStatusText, null);
+            return;
+        }
+
+        _coastalPatrolActive = true;
+        Volatile.Write(ref _patrolStatusText, "全海滩循环巡逻准备中...");
+        Logger.LogInformation("[BeachcombingPatrol] 启动全海滩循环巡逻 | RequireBlueLocalNameplate={Blue} AutoSwitchClamp={AutoSwitch}",
+            _requireBlueLocalNameplate, AutoSwitchClampEnabled);
+        ProcessDetector.ActivateGameWindow();
+        _patrolTask = Task.Run(() => RunCoastalPatrolAsync(ct), CancellationToken.None);
+    }
+
+    protected override bool TryBeginRecovery() => TryBeginTriggerAction(requireWalkStop: true);
+
+    protected override bool TryBeginTriggerAction() => TryBeginTriggerAction(requireWalkStop: false);
+
+    private bool TryBeginTriggerAction(bool requireWalkStop)
+    {
+        if (!_coastalPatrolActive)
+            return true;
+        if (!_cooperationGate.TryEnterCatchAction())
+            return false;
+        bool stopped = BeachcombingPatrolCoordinator.WaitForWalkStop(Volatile.Read(ref _activeSession), timeoutMs: 120);
+        if (stopped || !requireWalkStop) return true;
+        _cooperationGate.ExitCatchAction();
+        return false;
+    }
+
+    protected override void EndTriggerAction(int holdAfterMs = 0)
+    {
+        if (_coastalPatrolActive)
+            _cooperationGate.ExitCatchAction(holdAfterMs);
+    }
+
+    protected override void OnRequestStopImmediate()
+    {
+        Volatile.Read(ref _activeSession)?.ReleaseInputs();
+        _cooperationGate.Reset();
+    }
+
+    protected override void OnLoopFinishing()
+    {
+        var task = Interlocked.Exchange(ref _patrolTask, null);
+        if (task is not null)
+        {
+            try { task.Wait(TimeSpan.FromSeconds(7)); }
+            catch { /* best effort cleanup */ }
+        }
+        _coastalPatrolActive = false;
+        Volatile.Write(ref _patrolStatusText, null);
+        _cooperationGate.Reset();
+    }
+
+    private async Task RunCoastalPatrolAsync(CancellationToken ct)
+    {
+        using var session = new UniversalPatrolSession(
+            ProcessDetector,
+            Logger,
+            ownerName: "BeachcombingPatrol",
+            requireBlueLocalNameplate: _requireBlueLocalNameplate,
+            ocrEngine: _ocrEngine);
+        Volatile.Write(ref _activeSession, session);
+        try
+        {
+            await Task.Delay(250, ct).ConfigureAwait(false);
+            var coordinator = new BeachcombingPatrolCoordinator(session, _cooperationGate, Logger);
+            await _patrolGate.RunAsync(
+                token => coordinator.RunAsync(token, repeat: true, onStatus: msg =>
+                {
+                    Volatile.Write(ref _patrolStatusText, msg);
+                    NotifyStateChanged();
+                }),
+                ct).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            Logger.LogInformation("[BeachcombingPatrol] 全海滩循环巡逻已停止 OWNED_KEYS={Count}",
+                HardwareInputSimulator.GetOwnedKeys().Count);
+            if (!ct.IsCancellationRequested)
+                AbortRunFromExtension("全海滩巡逻已停止 · 已安全释放键鼠");
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "[BeachcombingPatrol] 全海滩循环巡逻中止");
+            AbortRunFromExtension($"全海滩巡逻中止：{ex.Message}");
+        }
+        finally
+        {
+            Interlocked.CompareExchange(ref _activeSession, null, session);
+            session.ReleaseInputs();
+        }
+    }
 }

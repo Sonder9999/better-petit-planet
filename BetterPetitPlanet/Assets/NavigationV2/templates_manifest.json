@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "referenceWidth": 2560,
+  "referenceHeight": 1440,
+  "templates": {
+    "hud_shortcuts": {
+      "file": "hud_shortcuts.png",
+      "roi": [0.030, 0.900, 0.136, 0.979],
+      "colorSpace": "gray"
+    },
+    "phone_footer": {
+      "file": "phone_footer.png",
+      "roi": [0.120, 0.826, 0.357, 0.886],
+      "colorSpace": "gray"
+    },
+    "unstuck_icon": {
+      "file": "unstuck_icon.png",
+      "roi": [0.183, 0.645, 0.233, 0.739],
+      "colorSpace": "gray"
+    },
+    "space_prompt": {
+      "file": "space_prompt.png",
+      "roi": [0.93594, 0.61111, 0.97344, 0.70694],
+      "colorSpace": "bgr"
+    }
+  }
+}

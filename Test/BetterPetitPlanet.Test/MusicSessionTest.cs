@@ -17,6 +17,7 @@ public sealed class MusicSessionTest
     {
         public readonly List<MusicKeyCommand> Commands = [];
         public int FailUpCount { get; set; }
+        public TaskCompletionSource FirstUp { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public TaskCompletionSource Released { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public IReadOnlyList<MusicInputResult> Submit(IReadOnlyList<MusicKeyCommand> commands, IntPtr target, MusicInputMode mode)
         {
@@ -26,6 +27,7 @@ public sealed class MusicSessionTest
                 return commands.Select(c =>
                 {
                     bool success = c.IsDown || FailUpCount-- <= 0;
+                    if (!c.IsDown) FirstUp.TrySetResult();
                     if (!c.IsDown && success) Released.TrySetResult();
                     return new MusicInputResult(c, success, "release failed");
                 }).ToArray();
@@ -70,7 +72,7 @@ public sealed class MusicSessionTest
     [InlineData("stop")]
     [InlineData("focus")]
     [InlineData("dispose")]
-    public void Interruptions_ReleaseOwnedHold(string action)
+    public async Task Interruptions_ReleaseOwnedHold(string action)
     {
         var input = new Input();
         using var service = Create(() => 0, input);
@@ -80,7 +82,10 @@ public sealed class MusicSessionTest
             case "pause": service.Pause(); break;
             case "stop": service.Stop(); break;
             case "focus": service.SetReadiness(false, "失焦"); break;
-            case "dispose": service.Dispose(); break;
+            case "dispose":
+                service.Dispose();
+                await service.Completion.WaitAsync(TimeSpan.FromSeconds(3));
+                break;
         }
         Assert.Equal([true, false], input.Commands.Select(c => c.IsDown));
         Assert.Empty(service.CaptureSnapshot().ActiveKeys);
@@ -135,8 +140,10 @@ public sealed class MusicSessionTest
         var service = Create(() => Volatile.Read(ref now), input, new() { ReleaseRetryIntervalMs = 1 });
         service.Play();
         service.Dispose();
+        await input.FirstUp.Task.WaitAsync(TimeSpan.FromSeconds(2));
         Volatile.Write(ref now, 1);
         await input.Released.Task.WaitAsync(TimeSpan.FromSeconds(2));
+        await service.Completion.WaitAsync(TimeSpan.FromSeconds(3));
         Assert.Empty(service.CaptureSnapshot().ActiveKeys);
         lock (input.Commands) Assert.Single(input.Commands.Where(command => command.IsDown));
     }

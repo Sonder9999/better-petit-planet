@@ -24,8 +24,36 @@
             </StackPanel>
 
             <controls:BetaBannerBar Message="{Binding StatusMessage}"
-                                    ContractHint="预留接口：IMinimapNavigationService（T06 规划：M 地图锚定 + 3D 航位推算融合定位 + 3 层高程分层 A*）"
-                                    StatusBadge="UI 预留" />
+                                    ContractHint="Navigation V2：IMinimapNavigationService 已接入 MinimapRenderer 与 NavRunCoordinator 实时状态"
+                                    StatusBadge="Navigation V2" />
+
+            <Border Style="{StaticResource BppCardStyle}" Margin="0,0,0,14">
+                <StackPanel>
+                    <TextBlock FontSize="15" FontWeight="SemiBold" Text="Navigation V2 实时小地图状态" />
+                    <UniformGrid Columns="5" Margin="0,10,0,0">
+                        <StackPanel Margin="0,0,8,0">
+                            <TextBlock FontSize="11" Foreground="{DynamicResource TextFillColorTertiaryBrush}" Text="当前地图" />
+                            <TextBlock FontSize="12.5" FontWeight="SemiBold" AutomationProperties.AutomationId="Nav.Map" Text="{Binding MapIdText}" TextTrimming="CharacterEllipsis" />
+                        </StackPanel>
+                        <StackPanel Margin="0,0,8,0">
+                            <TextBlock FontSize="11" Foreground="{DynamicResource TextFillColorTertiaryBrush}" Text="高程层" />
+                            <TextBlock FontSize="12.5" FontWeight="SemiBold" AutomationProperties.AutomationId="Nav.Layer" Text="{Binding LayerText}" />
+                        </StackPanel>
+                        <StackPanel Margin="0,0,8,0">
+                            <TextBlock FontSize="11" Foreground="{DynamicResource TextFillColorTertiaryBrush}" Text="漂移半径" />
+                            <TextBlock FontSize="12.5" FontWeight="SemiBold" AutomationProperties.AutomationId="Nav.Drift" Text="{Binding DriftText}" />
+                        </StackPanel>
+                        <StackPanel Margin="0,0,8,0">
+                            <TextBlock FontSize="11" Foreground="{DynamicResource TextFillColorTertiaryBrush}" Text="最近实测" />
+                            <TextBlock FontSize="12.5" FontWeight="SemiBold" AutomationProperties.AutomationId="Nav.LastFix" Text="{Binding LastFixText}" TextTrimming="CharacterEllipsis" />
+                        </StackPanel>
+                        <StackPanel>
+                            <TextBlock FontSize="11" Foreground="{DynamicResource TextFillColorTertiaryBrush}" Text="轨迹与序号" />
+                            <TextBlock FontSize="12.5" FontWeight="SemiBold" AutomationProperties.AutomationId="Nav.Trace" Text="{Binding TraceText}" TextTrimming="CharacterEllipsis" />
+                        </StackPanel>
+                    </UniformGrid>
+                </StackPanel>
+            </Border>
 
             <Border Style="{StaticResource BppCardStyle}" Margin="0,0,0,14">
                 <StackPanel>

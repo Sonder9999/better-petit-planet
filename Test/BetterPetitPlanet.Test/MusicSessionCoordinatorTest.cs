@@ -14,6 +14,14 @@ namespace BetterPetitPlanet.Test;
 
 public sealed class MusicSessionCoordinatorTest : IDisposable
 {
+    private sealed class TestHook : IMusicInputHookNative
+    {
+        public IntPtr Install(MusicKeyboardHookCallback callback) => (IntPtr)1;
+        public bool Uninstall(IntPtr hook) => true;
+        public MusicKeyboardHookData ReadKeyboardData(IntPtr data) => throw new NotSupportedException();
+        public IntPtr CallNext(IntPtr hook, int code, IntPtr message, IntPtr data) => IntPtr.Zero;
+    }
+
     private sealed class TestConfig : IConfigService
     {
         public AppConfig Config { get; } = new();
@@ -38,6 +46,9 @@ public sealed class MusicSessionCoordinatorTest : IDisposable
 
     private readonly TestConfig _config = new();
     private readonly InputTransport _input = new();
+    private readonly MusicInputObserver _observer = new(new TestHook());
+    private readonly Func<ushort, ushort, bool, bool>? _previousGuard = HardwareInputSimulator.PhysicalKeyGuard;
+    private readonly Func<ushort, ushort, bool, long, InputPhysicalObservation>? _previousProvider = HardwareInputSimulator.ObservationProvider;
     private readonly MusicPlaybackService _playback;
     private readonly InstrumentDetector _detector;
     private readonly GameProcessDetector _process;
@@ -68,12 +79,16 @@ public sealed class MusicSessionCoordinatorTest : IDisposable
     public void Dispose()
     {
         _playback.Dispose();
+        _observer.Dispose();
+        HardwareInputSimulator.PhysicalKeyGuard = _previousGuard;
+        HardwareInputSimulator.ObservationProvider = _previousProvider;
         _capture.Dispose();
         _detector.Dispose();
     }
 
     private MusicSessionCoordinator CreateCoordinator(MusicReadinessOptions? options = null)
     {
+        _observer.Start();
         return new MusicSessionCoordinator(
             _config,
             _playback,
@@ -84,11 +99,25 @@ public sealed class MusicSessionCoordinatorTest : IDisposable
             _frames,
             logger: null,
             options: options ?? new MusicReadinessOptions(),
-            inputObserver: null,
+            inputObserver: _observer,
             isGameRunning: () => _gameRunning,
             isGameForeground: () => _gameForeground,
             isCaptureRunning: () => _captureRunning,
             clockNow: () => _now);
+    }
+
+    [Fact]
+    public void StoppedObserverBlocksPlaybackEvenWithFreshDetection()
+    {
+        using var coordinator = CreateCoordinator();
+        _observer.RequestStop(Environment.TickCount64 + 2000);
+        coordinator.ReadinessGate.ObserveCapture(_now);
+        coordinator.ReadinessGate.ObserveDetection(true, _now);
+        coordinator.ReadinessGate.ObserveDetection(true, _now);
+        coordinator.Tick();
+        Assert.False(coordinator.Ready);
+        Assert.Equal("键盘观察不可用，等待恢复", coordinator.Status);
+        Assert.Empty(_input.Commands);
     }
 
     [Fact]

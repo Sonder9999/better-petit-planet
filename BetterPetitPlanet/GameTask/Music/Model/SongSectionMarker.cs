@@ -29,11 +29,11 @@ public sealed partial class SongSectionMarker : ObservableObject
     
     public string BadgeIcon => SectionType switch
     {
-        SongSectionType.Intro => "🎵",
-        SongSectionType.Chorus => "🔥",
-        SongSectionType.Bridge => "✨",
-        SongSectionType.Outro => "🏁",
-        _ => "🎼"
+        SongSectionType.Intro => "前奏",
+        SongSectionType.Chorus => "副歌",
+        SongSectionType.Bridge => "间奏",
+        SongSectionType.Outro => "尾奏",
+        _ => "主歌"
     };
 
     public string ToolTipText => Name;

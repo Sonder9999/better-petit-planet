@@ -27,7 +27,7 @@ public class MusicGpuIdleSleepTest
     {
         var content = new ToggleableContent();
         using var host = new GpuOverlayHost(content);
-        host.SetBounds(0, 0, 320, 180);
+        host.SetBounds(-32000, -32000, 320, 180);
         host.Show();
 
         // Wait for initial static frame

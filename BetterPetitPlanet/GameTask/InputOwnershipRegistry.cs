@@ -38,6 +38,7 @@ public sealed class InputOwnershipRegistry
         public OwnedKeyCommand Command = command;
         public Func<IReadOnlyList<OwnedKeyCommand>, OwnedKeySubmission> Sender = sender;
         public bool Physical = physical;
+        public Func<ushort, ushort, bool, long, InputPhysicalObservation>? LeaseObserver;
         public InputRoute Route = route;
         public long Epoch = epoch, AdmissionGeneration = generation, ReleaseGeneration, Deadline = long.MaxValue, NextMs, DownSequence, DownSubmittedMs;
         public int Attempts, Error;
@@ -48,6 +49,41 @@ public sealed class InputOwnershipRegistry
         public bool Deferred => Status is InputLeaseStatus.DeferredHeld or InputLeaseStatus.DeferredUnknown;
     }
     private readonly object _gate = new();
+    private InputOwner? _exclusive;
+    internal void AcquireExclusive(InputOwner owner)
+    {
+        lock (_gate)
+        {
+            if (IsClosing || _exclusive != null || _held.Count != 0 || _inFlight.Length != 0)
+                throw new InvalidOperationException("InputBusy");
+            _exclusive = owner;
+        }
+    }
+
+    internal void EndExclusive(InputOwner owner)
+    {
+        lock (_gate)
+        {
+            if (!ReferenceEquals(owner, _exclusive) || _held.Count != 0 || _inFlight.Length != 0 ||
+                _completed.Values.Any(r => ReferenceEquals(r.Owner, owner)))
+                throw new InvalidOperationException("ReleaseFault");
+            RetireOwner(owner);
+            _exclusive = null;
+        }
+    }
+
+    internal T SubmitTransient<T>(InputOwner owner, InputRoute route, Func<T> send)
+    {
+        lock (_gate)
+        {
+            if (IsClosing || owner.IsClosing || !ReferenceEquals(owner, _exclusive))
+                throw new OperationCanceledException();
+            _inFlight = [new(0, owner, new(0, 0, false, Device: "mouse"), route, 0, 0, _now(), ++_sequence)];
+            Publish();
+            try { return send(); }
+            finally { _inFlight = []; Publish(); }
+        }
+    }
     private readonly List<HeldKey> _held = [];
     private readonly Dictionary<long, InputLeaseReceipt> _completed = [];
     // Only this closing episode, bounded by admission's outstanding-lease reservation.
@@ -150,13 +186,16 @@ public sealed class InputOwnershipRegistry
                     // Repeated Down while held is rejected, even for the same owner. Every accepted Down is a new lease.
                     if (key != null) { blocked = InputLeaseStatus.StaleLease; break; }
                     long admissionGeneration = Volatile.Read(ref _admissionGeneration);
-                    if (admissionGeneration != 0 || owner.IsClosing || _completed.Count + _held.Count + reservedDowns >= MaxReceipts)
+                    if (admissionGeneration != 0 || owner.IsClosing || _exclusive != null && _exclusive != owner ||
+                        _completed.Count + _held.Count + reservedDowns >= MaxReceipts)
                     { blocked = InputLeaseStatus.AdmissionClosed; break; }
                     var observation = affectsPhysicalKeyState ? observationProvider?.Invoke(command.Scancode, command.Vk, command.Extended, 0) : null;
                     if (observation is { Available: false }) { blocked = InputLeaseStatus.HookUnavailable; break; }
+                    if (owner == _exclusive && observation?.State is not (InputPhysicalState.Released or InputPhysicalState.NoDownSeen))
+                    { blocked = InputLeaseStatus.DeferredHeld; break; }
                     var leased = command with { LeaseId = Interlocked.Increment(ref _nextLease) };
                     key = new(owner, leased, sender, affectsPhysicalKeyState, route ?? new("unspecified"), observation?.Epoch ?? 0,
-                        admissionGeneration);
+                        admissionGeneration) { LeaseObserver = owner == _exclusive ? observationProvider : null };
                     if (_policies.TryGetValue(owner.Id, out var policy)) { key.MaxAttempts = policy.Attempts; key.IntervalMs = policy.Interval; }
                     preview.Add(key);
                     operations.Add((leased, key, sender));
@@ -182,7 +221,7 @@ public sealed class InputOwnershipRegistry
                     if (now < key.NextMs) { blocked = InputLeaseStatus.RetryWaiting; break; }
                     if (key.Physical)
                     {
-                        var observation = observationProvider?.Invoke(key.Command.Scancode, key.Command.Vk, key.Command.Extended, key.Epoch);
+                        var observation = (key.LeaseObserver ?? observationProvider)?.Invoke(key.Command.Scancode, key.Command.Vk, key.Command.Extended, key.Epoch);
                         bool unknown = observation is { Available: false } || observation?.State == InputPhysicalState.Unknown;
                         bool held = observation?.State == InputPhysicalState.Held;
                         if (observation == null) held = guard(key.Command.Scancode, key.Command.Vk, key.Command.Extended);
@@ -274,7 +313,7 @@ public sealed class InputOwnershipRegistry
                     if (k != null && k.InvalidRoute == null) k.Status = blocked;
                 }
             Publish();
-            if (deferred && blockedKey != null)
+            if (deferred && blockedKey != null && owner != _exclusive)
             {
                 try
                 {
@@ -338,7 +377,7 @@ public sealed class InputOwnershipRegistry
         lock (_gate)
         {
             int released = 0;
-            foreach (var key in _held.Where(k => (owner == null || ReferenceEquals(owner, k.Owner)) && (predicate == null || predicate(k))).ToArray())
+            foreach (var key in _held.Where(k => (owner == null || ReferenceEquals(owner, k.Owner)) && (predicate == null || predicate(k))).Reverse().ToArray())
                 if (Submit(key.Owner, [key.Command with { IsDown = false }], key.Sender, guard, key.Physical, key.Route, observation, deadlineMs).SubmittedCount == 1) released++;
             return released;
         }

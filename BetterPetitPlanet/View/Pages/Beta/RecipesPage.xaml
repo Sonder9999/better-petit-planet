@@ -1072,8 +1072,8 @@
                                     </Grid.ColumnDefinitions>
                                     <TextBlock FontSize="12" FontWeight="Bold" Foreground="#3B332D" Text="等级" />
                                     <TextBlock Grid.Column="1" FontSize="12" FontWeight="Bold" Foreground="#3B332D" Text="熟练度" />
-                                    <TextBlock Grid.Column="2" FontSize="12" FontWeight="Bold" Foreground="#3B332D" Text="★ 概率" />
-                                    <TextBlock Grid.Column="3" FontSize="12" FontWeight="Bold" Foreground="#3B332D" Text="★★ 概率" />
+                                    <TextBlock Grid.Column="2" FontSize="12" FontWeight="Bold" Foreground="#3B332D" Text="一星概率" />
+                                    <TextBlock Grid.Column="3" FontSize="12" FontWeight="Bold" Foreground="#3B332D" Text="二星概率" />
                                     <TextBlock Grid.Column="4" FontSize="12" FontWeight="Bold" Foreground="#3B332D" Text="售价" />
                                     <TextBlock Grid.Column="5" FontSize="12" FontWeight="Bold" Foreground="#3B332D" Text="解锁" />
                                 </Grid>

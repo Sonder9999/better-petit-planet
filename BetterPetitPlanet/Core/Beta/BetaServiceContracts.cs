@@ -71,6 +71,10 @@ public interface IMinimapNavigationService : IBetaModuleService
 // 5. 自动钓鱼 (petit_fishing)
 public interface IAutoFishingService : IBetaModuleService, IVisionPreviewProvider
 {
+    string IslandCacheStatus { get; }
+    Task ReadIslandCacheAsync(CancellationToken cancellationToken = default);
+    BetterPetitPlanet.GameTask.AutoFishing.FishingPatrolMode PatrolMode { get; set; }
+    bool RequireBlueLocalNameplate { get; set; }
     string FishingMode { get; set; }
     string TargetShadowFilter { get; set; }
     bool RedLineTapControlEnabled { get; set; }
@@ -80,7 +84,6 @@ public interface IAutoFishingService : IBetaModuleService, IVisionPreviewProvide
     bool EnableLineRegionLock { get; set; }
     bool EnableShadowDetection { get; set; }
     bool LandMaskStuckGuardEnabled { get; set; }
-    bool StaminaGuardEnabled { get; set; }
     string StateMachineStage { get; }
     string TensionStatusText { get; }
     string DetectedToolText { get; }
@@ -98,6 +101,7 @@ public interface IBeachcombingService : IBetaModuleService, IVisionPreviewProvid
     bool AutoSwitchClampEnabled { get; set; }
     bool ForceWalkApproachEnabled { get; set; }
     bool AlertExclamationStopEnabled { get; set; }
+    bool RequireBlueLocalNameplate { get; set; }
     string PatrolRoute { get; set; }
     string TargetFilter { get; set; }
     int HarvestedCount { get; }
@@ -232,6 +236,10 @@ public interface IVisionLabService : IBetaModuleService, IVisionPreviewProvider
     string MovementTestStatusText { get; }
     bool IsPlayerLocateRunning { get; }
     string PlayerLocateStatusText { get; }
+    bool IsNavLabRunning { get; }
+    string NavLabStatusText { get; }
+    string NavLabTelemetryText { get; }
+    string NavLabDiagnosticDir { get; }
     Task Completion { get; }
     void RequestStop(long deadlineMs);
     Task<string> LoadTestVideoAsync(CancellationToken cancellationToken = default);
@@ -239,4 +247,16 @@ public interface IVisionLabService : IBetaModuleService, IVisionPreviewProvider
     void CancelMovementTest();
     Task<string> RunPlayerLocateAsync(string? targetName = null, CancellationToken cancellationToken = default);
     void CancelPlayerLocate();
+    Task<string> RunNavLockTopDownPitchAsync(CancellationToken cancellationToken = default);
+    Task<string> RunNavCalibrateYawAsync(string? targetName = null, CancellationToken cancellationToken = default);
+    Task<string> RunNavAlignCameraYawAsync(double targetWorldYawDeg, string? targetName = null, CancellationToken cancellationToken = default);
+    Task<string> RunNavWalkWorldYawAsync(double walkWorldYawDeg, double grids, LabMoveMode mode, string? targetName = null, CancellationToken cancellationToken = default);
+    Task<string> RunNavFaceWorldYawAsync(double targetWorldYawDeg, string? targetName = null, CancellationToken cancellationToken = default);
+    Task<string> RunNavStepJumpAsync(double edgeNormalYawDeg, string? targetName = null, CancellationToken cancellationToken = default);
+    Task<string> RunNavMultiStepClimbAsync(double climbWorldYawDeg, int stepCount, string? targetName = null, CancellationToken cancellationToken = default);
+    Task<string> RunNavDynamicDetourAsync(double targetWorldYawDeg, double grids, LabMoveMode mode, string? targetName = null, CancellationToken cancellationToken = default);
+    Task<string> RunNavPreviewCoastalPatrolAsync(int totalLoopStops = 28, bool clockwise = false, CancellationToken cancellationToken = default);
+    Task<string> RunNavCoastalPatrolDryRunAsync(int totalLoopStops = 28, int maxStopsToVisit = 6, LabMoveMode mode = LabMoveMode.Walk, bool clockwise = false, string? targetName = null, CancellationToken cancellationToken = default);
+    string ClearNavDynamicObstacles();
+    void CancelNavLab();
 }

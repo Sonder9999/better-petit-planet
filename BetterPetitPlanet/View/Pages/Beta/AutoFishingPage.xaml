@@ -3,21 +3,25 @@
       xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
       xmlns:controls="clr-namespace:BetterPetitPlanet.View.Controls"
       xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
-      Title="AutoFishingPage">
+      Title="自动钓鱼">
     <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
         <StackPanel Margin="{StaticResource PagePadding}">
             <controls:BetaBannerBar Message="{Binding StatusMessage}"
                                     ContractHint="前台焦点守护 · F12 全局急停自动释放键鼠"
                                     StatusBadge="{Binding StateMachineStage}" />
 
-            <Grid Margin="0,0,0,12">
+            <Grid x:Name="FishingLayout" Margin="0,0,0,12" SizeChanged="OnFishingLayoutSizeChanged">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="1*" MinWidth="290" MaxWidth="390" />
                     <ColumnDefinition Width="14" />
                     <ColumnDefinition Width="1.35*" MinWidth="320" />
                 </Grid.ColumnDefinitions>
 
-                <StackPanel Grid.Column="0">
+                <StackPanel x:Name="FishingSettings" Grid.Column="0">
                     <Border Style="{StaticResource PetitCardStyle}" Margin="0,0,0,12">
                         <StackPanel>
                             <DockPanel Margin="0,0,0,10">
@@ -48,6 +52,8 @@
                                           SelectedItem="{Binding FishingMode, Mode=TwoWay}" />
                             </Grid>
 
+                            <TextBlock Text="自动补食可在「设置」中调整。"
+                                       TextWrapping="Wrap" Style="{StaticResource PetitSubtitleStyle}" Margin="0,6,0,8" />
                             <Rectangle Style="{StaticResource PetitDottedDividerStyle}" />
 
                             <Grid Margin="0,5">
@@ -91,26 +97,14 @@
                                     <ColumnDefinition Width="*" />
                                     <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
-                                <StackPanel VerticalAlignment="Center" ToolTip="优先使用视觉模型识别鱼影、鱼群、浮漂与落点圈，缺模型时自动回退">
+                                <StackPanel VerticalAlignment="Center" ToolTip="沿岸扫鱼需要 fishing_v1.onnx 模型。其他模式缺少模型时使用传统图像识别。">
                                     <TextBlock FontWeight="SemiBold" Text="鱼影识别" />
                                     <TextBlock Margin="0,2,0,0" Style="{StaticResource PetitSubtitleStyle}" Text="识别鱼影、浮漂与落点圈" />
                                 </StackPanel>
                                 <ui:ToggleSwitch Grid.Column="1" IsChecked="{Binding EnableShadowDetection, Mode=TwoWay}" />
                             </Grid>
 
-                            <Grid Margin="0,5,0,12">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-                                <StackPanel VerticalAlignment="Center" ToolTip="待机时力气归零自动按 Z 补食；确认延迟取设置页数值，之后 10 秒冷却。提竿/收线阶段不会触发">
-                                    <TextBlock FontWeight="SemiBold" Text="自动补食" />
-                                    <TextBlock Margin="0,2,0,0" Style="{StaticResource PetitSubtitleStyle}" Text="待机力气归零按 Z 补食" />
-                                </StackPanel>
-                                <ui:ToggleSwitch Grid.Column="1" IsChecked="{Binding StaminaGuardEnabled, Mode=TwoWay}" />
-                            </Grid>
-
-                            <UniformGrid Columns="2">
+                            <UniformGrid Columns="2" Margin="0,7,0,0">
                                 <ui:Button Margin="0,0,6,0"
                                            HorizontalAlignment="Stretch"
                                            Command="{Binding StartFishingCommand}"
@@ -153,7 +147,7 @@
                     </Border>
                 </StackPanel>
 
-                <controls:VisionPreviewPanel Grid.Column="2"
+                <controls:VisionPreviewPanel x:Name="FishingPreview" Grid.Column="2"
                                              PanelTitle="{Binding Preview.PanelTitle}"
                                              StatusStripText="{Binding Preview.StatusStripText}"
                                              FooterNote="{Binding Preview.FooterNote}"

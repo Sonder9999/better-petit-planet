@@ -184,15 +184,17 @@ public sealed class MusicReleaseRetryTest
         Assert.Equal(["A"], service.CaptureSnapshot().ActiveKeys);
 
         if (dispose)
+        {
             for (int i = 0; i < 10; i++) service.Dispose();
+            await service.Completion.WaitAsync(TimeSpan.FromSeconds(3));
+        }
         Assert.Equal(2, input.Ups);
-        service.Stop(); // Only explicit Stop can start a new budget, preserving the next allowed time.
-        Assert.Equal(2, input.Ups);
-        Volatile.Write(ref now, 20);
-        await input.ThirdUp.Task.WaitAsync(TimeSpan.FromSeconds(2));
+        service.Stop(); // An explicit Stop starts a fresh release generation immediately.
         Assert.Equal(3, input.Ups);
         input.FailReleases = false;
-        Volatile.Write(ref now, 30);
+        Volatile.Write(ref now, 20);
+        // Shutdown closes worker admission. After disposal only explicit recovery may retry.
+        if (dispose) service.Stop();
         await input.Released.Task.WaitAsync(TimeSpan.FromSeconds(2));
         Assert.Equal(4, input.Ups);
         Assert.Empty(service.CaptureSnapshot().ActiveKeys);

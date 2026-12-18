@@ -1,7 +1,10 @@
 using System;
 using System.Diagnostics;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using System.Threading;
+using System.Threading.Tasks;
+using BetterPetitPlanet.Core.Config;
 using BetterPetitPlanet.Core.Process;
 using BetterPetitPlanet.GameTask.AutoFishing;
 using Microsoft.Extensions.Logging;
@@ -13,180 +16,176 @@ public enum StaminaGuardResult
 {
     Ready,
     WaitingTriggerDelay,
-    Replenished,
     OutOfFoodAbort,
-    StillDepleted,
-    CooldownActive,
-    CaptureUnavailable
+    Deferred,
+    EatSubmitted,
+    CooldownActive
 }
 
-/// <summary>
-/// Stamina &amp; food guard controller (ported from lab SDD #04, jitter-tolerant delay absorbed from PR #18).
-/// When Z-key stamina hits red "0", observes for the configured delay (default 3s, tolerating 800ms single-frame drops)
-/// before pressing Z once and enforcing a 10-second cooldown so eating animations / movement never trigger repeated Z presses.
-/// </summary>
+/// <summary>One guard per game session. Active tasks supply frames and safe input boundaries.</summary>
 public sealed class StaminaGuardController
 {
-    public const long DefaultEatCooldownMs = 10_000;
-    public const long DefaultTriggerDelayMs = 3_000;
-
-    /// <summary>归零状态连续可见的中断容忍时长；超过该间隔视为新的一次触发，重新计时。</summary>
+    private const long EatCooldownMs = 10_000;
     private const long ZeroDetectionGapResetMs = 800;
-
-    private readonly GameProcessDetector _processDetector;
-    private readonly InputOwner _inputOwner;
+    private const string TemporaryScene = "common-stamina";
+    private static readonly ConditionalWeakTable<GameProcessDetector, StaminaGuardController> Instances = new();
+    private readonly StaminaSampler _sampler = new();
+    private readonly object _sync = new();
+    private readonly AutomationSceneCoordinator? _scenes;
+    private readonly GameProcessDetector _process;
+    private readonly IConfigService? _config;
     private readonly ILogger _logger;
-    private readonly long _eatCooldownMs;
-    private readonly long _defaultTriggerDelayMs;
-    private readonly Func<long>? _triggerDelayMsProvider;
-    private long _lastEatAttemptTickMs = long.MinValue;
-    private long _zeroFirstSeenTickMs = long.MinValue;
-    private long _lastZeroSeenTickMs = long.MinValue;
+    private readonly InputOwner _owner = new("StaminaGuard");
+    private readonly Func<IntPtr, bool> _tap;
+    private readonly Func<long> _clock;
+    private long? _lastAttempt;
+    private long _lastSampleTick;
+    private long? _firstZero;
+    private long? _lastZero;
+    private IntPtr _window;
 
-    public StaminaGuardController(
-        GameProcessDetector processDetector,
-        InputOwner inputOwner,
-        ILogger logger,
-        long eatCooldownMs = DefaultEatCooldownMs,
-        long triggerDelayMs = DefaultTriggerDelayMs,
-        Func<long>? triggerDelayMsProvider = null)
+    // Directly constructed services (including the standalone runner) share the same scope as DI.
+    internal static StaminaGuardController Shared(GameProcessDetector process, IConfigService? config,
+        ILogger logger, AutomationSceneCoordinator? scenes) =>
+        Instances.GetValue(process, key => new StaminaGuardController(key, config, logger, scenes));
+
+    internal StaminaGuardController(GameProcessDetector process, IConfigService? config, ILogger logger,
+        AutomationSceneCoordinator? scenes, Func<IntPtr, bool>? tap = null, Func<long>? clock = null)
     {
-        _processDetector = processDetector;
-        _inputOwner = inputOwner;
+        _process = process;
+        _config = config;
         _logger = logger;
-        _eatCooldownMs = Math.Max(1000, eatCooldownMs);
-        _defaultTriggerDelayMs = Math.Clamp(triggerDelayMs, 0, 30_000);
-        _triggerDelayMsProvider = triggerDelayMsProvider;
+        _scenes = scenes;
+        _tap = tap ?? Tap;
+        _clock = clock ?? (() => Environment.TickCount64);
     }
 
-    public void ResetCooldown()
+    private bool Enabled => _config?.Config.General.StaminaGuardEnabled ?? true;
+    private int DelayMs => Math.Clamp(_config?.Config.General.AutoEatDelayMs ?? 3000, 0, 30_000);
+
+    internal static string? StatusText(StaminaGuardResult result) => result switch
     {
-        _lastEatAttemptTickMs = long.MinValue;
-        ClearZeroTracking();
-    }
+        StaminaGuardResult.OutOfFoodAbort => "无食物，已暂停自动操作",
+        StaminaGuardResult.WaitingTriggerDelay => "力气归零，等待确认",
+        StaminaGuardResult.EatSubmitted => "已按 Z 补食，等待恢复",
+        StaminaGuardResult.CooldownActive => "补食冷却中，等待恢复",
+        StaminaGuardResult.Deferred => "等待安全补食时机",
+        _ => null
+    };
 
-    /// <summary>距离按下 Z 还剩多少毫秒；未处于等待状态或已恢复超时时返回 0。</summary>
-    public long PendingEatRemainingMs
+    internal StaminaSample Observe(IntPtr hwnd, Mat frame) =>
+        _sampler.Read(hwnd, frame, _clock(), StaminaWarningDetector.Detect);
+
+    internal StaminaGuardResult ProcessFrame(string sceneId, IntPtr hwnd, Mat frame, bool canAct, CancellationToken ct)
     {
-        get
+        if (!Enabled)
         {
-            long firstSeen = Volatile.Read(ref _zeroFirstSeenTickMs);
-            long lastSeen = Volatile.Read(ref _lastZeroSeenTickMs);
-            if (firstSeen == long.MinValue || lastSeen == long.MinValue)
-                return 0;
-
-            long now = Environment.TickCount64;
-            if (now - lastSeen > ZeroDetectionGapResetMs)
-                return 0;
-
-            long triggerDelayMs = Math.Clamp(_triggerDelayMsProvider?.Invoke() ?? _defaultTriggerDelayMs, 0, 30_000);
-            long waited = now - firstSeen;
-            return waited >= triggerDelayMs ? 0 : triggerDelayMs - waited;
-        }
-    }
-
-    public StaminaGuardResult EnsureStamina(IntPtr hwnd, StaminaWarningResult currentObservation, CancellationToken ct, int settleCheckMs = 450)
-    {
-        long now = Environment.TickCount64;
-
-        if (currentObservation.IsNoFoodToast)
-        {
-            ClearZeroTracking();
-            if (_lastEatAttemptTickMs == long.MinValue || now - _lastEatAttemptTickMs >= _eatCooldownMs)
-            {
-                _lastEatAttemptTickMs = now;
-                _logger.LogWarning("[StaminaGuard] 检测到顶部无食物提示 (score={Score:P0})，中止补食", currentObservation.NoFoodMatchScore);
-            }
-            return StaminaGuardResult.OutOfFoodAbort;
-        }
-
-        if (!currentObservation.IsPouchEmptyIcon)
-        {
-            long lastSeen = Volatile.Read(ref _lastZeroSeenTickMs);
-            if (lastSeen != long.MinValue && now - lastSeen > ZeroDetectionGapResetMs)
-            {
-                ClearZeroTracking();
-            }
+            lock (_sync) ClearZero();
             return StaminaGuardResult.Ready;
         }
-
-        if (_lastEatAttemptTickMs != long.MinValue && now - _lastEatAttemptTickMs < _eatCooldownMs)
-        {
-            ClearZeroTracking();
-            return StaminaGuardResult.CooldownActive;
-        }
-
-        long triggerDelayMs = Math.Clamp(_triggerDelayMsProvider?.Invoke() ?? _defaultTriggerDelayMs, 0, 30_000);
-        if (triggerDelayMs > 0)
-        {
-            // 单帧抖动丢检不算中断：只有归零状态连续消失超过容忍时长，才重新计时
-            long prevLastSeen = Volatile.Read(ref _lastZeroSeenTickMs);
-            bool started = prevLastSeen == long.MinValue || now - prevLastSeen > ZeroDetectionGapResetMs;
-            if (started)
-                Volatile.Write(ref _zeroFirstSeenTickMs, now);
-            Volatile.Write(ref _lastZeroSeenTickMs, now);
-
-            long firstSeen = Volatile.Read(ref _zeroFirstSeenTickMs);
-            if (firstSeen == long.MinValue)
-            {
-                firstSeen = now;
-                Volatile.Write(ref _zeroFirstSeenTickMs, now);
-            }
-
-            long waitedMs = now - firstSeen;
-            if (waitedMs < triggerDelayMs)
-            {
-                if (started)
-                {
-                    _logger.LogInformation("[StaminaGuard] 检测到力气归零 (redZero={Px}px)，等待 {DelaySec:0.0}s 后按 Z 补食（期间恢复则取消）",
-                        currentObservation.RedZeroPixels1080p, triggerDelayMs / 1000.0);
-                }
-                return StaminaGuardResult.WaitingTriggerDelay;
-            }
-        }
-
-        ClearZeroTracking();
-        _lastEatAttemptTickMs = now;
-        _logger.LogInformation("[StaminaGuard] 检测到力气归零 (redZero={Px}px, delay={DelayMs}ms)，按一次 Z 键进食并进入 {CooldownSec}s 冷却",
-            currentObservation.RedZeroPixels1080p, triggerDelayMs, _eatCooldownMs / 1000);
-
-        if (!AutomationInputHelper.TryTapKey(_processDetector, _inputOwner, "Z", holdMs: 50))
-        {
-            _logger.LogWarning("[StaminaGuard] 游戏不在前台，取消按 Z 补食");
-            return StaminaGuardResult.StillDepleted;
-        }
-
-        // Brief settle check for immediate "no food" toast; do NOT re-press Z during the 10s cooldown.
-        var sw = Stopwatch.StartNew();
-        long settleBudgetMs = Math.Clamp(settleCheckMs, 0, 1000);
-        while (settleBudgetMs > 0 && !ct.IsCancellationRequested && sw.ElapsedMilliseconds < settleBudgetMs)
-        {
-            Thread.Sleep(150);
-            using Mat? frame = AutomationFrameHelper.CaptureClientFrame(hwnd, out _);
-            if (frame is null || frame.Empty())
-                return StaminaGuardResult.CaptureUnavailable;
-
-            var obs = StaminaWarningDetector.Detect(frame);
-            if (obs.IsNoFoodToast)
-            {
-                _logger.LogWarning("[StaminaGuard] 按 Z 后出现无食物提示 (score={Score:P0})，判定无粮中止", obs.NoFoodMatchScore);
-                return StaminaGuardResult.OutOfFoodAbort;
-            }
-            if (!obs.IsPouchEmptyIcon)
-            {
-                _logger.LogInformation("[StaminaGuard] 补食成功，力气已恢复 (耗时 {Ms}ms)", sw.ElapsedMilliseconds);
-                return StaminaGuardResult.Replenished;
-            }
-        }
-
-        _logger.LogInformation("[StaminaGuard] 已发送一次 Z 键，等待进食动画与体力恢复（{CooldownSec}s 内不再重复按 Z）", _eatCooldownMs / 1000);
-        return StaminaGuardResult.StillDepleted;
+        return Evaluate(sceneId, Observe(hwnd, frame), canAct, ct);
     }
 
-    private void ClearZeroTracking()
+    internal StaminaGuardResult Evaluate(string sceneId, StaminaSample sample, bool canAct, CancellationToken ct,
+        Func<bool>? tryBegin = null, Action<int>? end = null, Func<IntPtr, bool>? tapOverride = null)
     {
-        Volatile.Write(ref _zeroFirstSeenTickMs, long.MinValue);
-        Volatile.Write(ref _lastZeroSeenTickMs, long.MinValue);
+        lock (_sync)
+        {
+            var now = sample.TickMs;
+            if (ct.IsCancellationRequested || now < _lastSampleTick || _clock() - now > ZeroDetectionGapResetMs)
+                return StaminaGuardResult.Deferred;
+            _lastSampleTick = now;
+            if (_window != sample.Window || !Enabled)
+            {
+                ClearZero();
+                _window = sample.Window;
+                if (!Enabled) return StaminaGuardResult.Ready;
+            }
+            var observation = sample.Observation;
+            if (observation.IsNoFoodToast)
+            {
+                ClearZero();
+                if (_lastAttempt is null || now - _lastAttempt.Value >= EatCooldownMs)
+                {
+                    _lastAttempt = now;
+                    _logger.LogWarning("[StaminaGuard] No food available (score={Score:P0})", observation.NoFoodMatchScore);
+                }
+                return StaminaGuardResult.OutOfFoodAbort;
+            }
+
+            if (_lastZero is long last && now - last > ZeroDetectionGapResetMs) ClearZero();
+            if (!observation.IsPouchEmptyIcon)
+                return _lastZero is null ? StaminaGuardResult.Ready : StaminaGuardResult.WaitingTriggerDelay;
+
+            _lastZero = now;
+            if (_lastAttempt is long attempt && now - attempt < EatCooldownMs)
+                return StaminaGuardResult.CooldownActive;
+            _firstZero ??= now;
+            if (now - _firstZero.Value < DelayMs) return StaminaGuardResult.WaitingTriggerDelay;
+            if (!canAct || _scenes?.IsExclusiveCaptureActive == true)
+                return StaminaGuardResult.Deferred;
+
+            // A patrol owns its lease across stops. Renew that lease, never release it here.
+            // Otherwise acquire a short, distinct lease that only this guard may release.
+            bool borrowed = string.Equals(_scenes?.ActiveTriggerSceneId, sceneId, StringComparison.OrdinalIgnoreCase);
+            string lease = borrowed ? sceneId : TemporaryScene;
+            if (_scenes is not null && !_scenes.TryAcquireTriggerLease(lease, 1500))
+                return StaminaGuardResult.Deferred;
+            bool entered = false;
+            bool sent = false;
+            try
+            {
+                entered = tryBegin?.Invoke() ?? true;
+                var tap = tapOverride ?? _tap;
+                if (!entered || ct.IsCancellationRequested || !Enabled || _scenes?.IsExclusiveCaptureActive == true ||
+                    _clock() - now > ZeroDetectionGapResetMs ||
+                    (_scenes is not null && !string.Equals(_scenes.ActiveTriggerSceneId, lease, StringComparison.OrdinalIgnoreCase)) ||
+                    !tap(sample.Window)) return StaminaGuardResult.Deferred;
+                sent = true;
+                _lastAttempt = _clock();
+                _firstZero = null;
+                _logger.LogInformation("[StaminaGuard] Submitted Z for {Scene}, cooldown {Ms}ms", sceneId, EatCooldownMs);
+                return StaminaGuardResult.EatSubmitted;
+            }
+            finally
+            {
+                try { if (entered) end?.Invoke(sent ? 400 : 0); }
+                finally { if (!borrowed) _scenes?.ReleaseTriggerLease(TemporaryScene); }
+            }
+        }
+    }
+
+    private bool Tap(IntPtr hwnd)
+    {
+        if (hwnd == IntPtr.Zero || _process.FindMainWindowHandle() != hwnd || AutomationFrameHelper.IsF12Pressed())
+            return false;
+        try { return AutomationInputHelper.TryTapKey(_process, _owner, "Z", holdMs: 50); }
+        finally { HardwareInputSimulator.ReleaseOwnedKeys(_owner); }
+    }
+
+    private void ClearZero() => _firstZero = _lastZero = null;
+
+    // Travel handoffs have no running perception loop. Never start a second worker.
+    internal async Task WaitUntilReadyAsync(string sceneId, Func<Mat, bool> blocked, CancellationToken ct)
+    {
+        long deadline = _clock() + DelayMs + 15_000;
+        while (Enabled)
+        {
+            ct.ThrowIfCancellationRequested();
+            if (AutomationFrameHelper.IsF12Pressed() || !_process.IsGameForeground())
+                throw new OperationCanceledException("Stamina recovery interrupted.", ct);
+            if (_clock() >= deadline) throw new TimeoutException("等待力气恢复超时。");
+            var hwnd = _process.FindMainWindowHandle();
+            using (var frame = AutomationFrameHelper.CaptureClientFrame(hwnd, out _))
+            {
+                if (frame is null || frame.Empty()) throw new InvalidOperationException("无法获取游戏画面，无法确认力气状态。");
+                if (blocked(frame)) throw new InvalidOperationException("游戏正在加载或有弹窗遮挡，已中止补食。");
+                var result = ProcessFrame(sceneId, hwnd, frame, true, ct);
+                if (result == StaminaGuardResult.Ready) return;
+                if (result == StaminaGuardResult.OutOfFoodAbort) throw new InvalidOperationException("没有可用食物，无法恢复力气。");
+            }
+            await Task.Delay(StaminaSampler.IntervalMs, ct).ConfigureAwait(false);
+        }
     }
 }
 
