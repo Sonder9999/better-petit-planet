@@ -82,7 +82,7 @@ public sealed class LiveBackpackAndGpuProbeTest(ITestOutputHelper output)
             richDirectory: Path.Combine(dataDir, "cache", "gameta-rich"),
             legacyDirectory: Path.Combine(dataDir, "cache", "gameta"),
             itemTablePath: Path.Combine(dataDir, "backpack_assets", "items_full.json"));
-        var ocr = new WindowsOcrTextRecognizer();
+        var ocr = new CompositeBackpackTextRecognizer();
         var session = new BackpackSession(detector);
         var scanner = new BackpackScanner(session, catalog, ocr, dataDir);
 
@@ -95,9 +95,11 @@ public sealed class LiveBackpackAndGpuProbeTest(ITestOutputHelper output)
 
         var prevGuard = HardwareInputSimulator.PhysicalKeyGuard;
         HardwareInputSimulator.PhysicalKeyGuard = (_, _, _) => false;
+        bool shouldClose = false;
         try
         {
             var result = await scanner.ScanAsync(options, progress, cts.Token);
+            shouldClose = closeAfter;
             sw.Stop();
             output.WriteLine($"SCAN_DONE: Mode={mode} Elapsed={sw.Elapsed.TotalSeconds:F2}s Slots={result.Slots.Count} Identified={result.IdentifiedCount} Unknown={result.UnknownCount} FastPath={result.FastPathRate:P1} Coins={result.Coins} Totals={result.Totals.Length} DiagDir={result.DiagnosticsDirectory}");
 
@@ -118,7 +120,7 @@ public sealed class LiveBackpackAndGpuProbeTest(ITestOutputHelper output)
         }
         finally
         {
-            if (closeAfter)
+            if (shouldClose)
             {
                 var owner = new InputOwner("BackpackTestClose");
                 try

@@ -27,7 +27,7 @@ public partial class BackpackScannerPageViewModel : ObservableObject
     private BackpackResult? _lastResult;
 
     public IReadOnlyList<string> ScanModeOptions { get; } = [ModeOfflineLabel, ModeHybridLabel];
-    public IReadOnlyList<string> OpenKeyOptions { get; } = ["E", "Tab"];
+    public IReadOnlyList<string> OpenKeyOptions { get; } = ["E", "Tab", "B"];
 
     [ObservableProperty] private string _selectedScanMode = ModeOfflineLabel;
     [ObservableProperty] private string _selectedOpenKey = "E";
