@@ -181,7 +181,9 @@ public sealed class GroundMotion
                     now = NextMonoMs();
                     ApplyTwin(MotionEventKind.Tick, KeyMask.None, now);
 
-                    if (_frames is not null)
+                    // Never start a potentially slow capture+optical-flow pass when close to the hold deadline,
+                    // otherwise capture latency (e.g. Win10 PrintWindow fallback) causes 2-3x movement overshoot.
+                    if (_frames is not null && (deadlineMs - now) >= 150)
                     {
                         using var currentFrame = await _frames.CaptureAsync(ct).ConfigureAwait(false);
                         if (currentFrame is not null && !currentFrame.Image.Empty())

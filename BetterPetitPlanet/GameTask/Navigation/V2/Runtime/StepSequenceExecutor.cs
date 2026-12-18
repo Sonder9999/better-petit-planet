@@ -332,8 +332,8 @@ public sealed class StepSequenceExecutor
                 {
                     int stepIdx = firedCount + 1;
                     long downMs = Math.Max(sampleMs, NowMs());
-                    if (stepIdx == 2 && !edges.IsDefaultOrEmpty)
-                        ApplyTwinLandedIfJumping(downMs, edges[0].To);
+                    if (stepIdx == 2 && !edges.IsDefaultOrEmpty && !TryApplyTwinLandedIfJumping(downMs, edges[0].To))
+                        return Fail(expectedSteps, triggers, edges, "UnconfirmedLanding", $"step=1,target={edges[0].To}");
 
                     await _input.HoldAsync(KeyMask.Space, TimeSpan.FromMilliseconds(_options.SpaceHoldMs), ct).ConfigureAwait(false);
                     long upMs = Math.Max(downMs + (long)Math.Round(_options.SpaceHoldMs), NowMs());
@@ -356,7 +356,8 @@ public sealed class StepSequenceExecutor
                 else if (firedCount == 1 && darkSinceLastPress && !edges.IsDefaultOrEmpty && edges.Length >= 1 &&
                          firstPressMs.HasValue && (sampleMs - firstPressMs.Value) / 1000.0 >= _options.JumpAnimationSeconds)
                 {
-                    ApplyTwinLandedIfJumping(sampleMs, edges[0].To);
+                    if (!TryApplyTwinLandedIfJumping(sampleMs, edges[0].To))
+                        return Fail(expectedSteps, triggers, edges, "UnconfirmedLanding", $"step=1,target={edges[0].To}");
                 }
 
                 // Exit condition after final step: dark confirmed AND post-jump directional hold satisfied.
@@ -398,8 +399,17 @@ public sealed class StepSequenceExecutor
             if (remainingAnim > 0)
                 await _delayAsync(TimeSpan.FromSeconds(remainingAnim), ct).ConfigureAwait(false);
 
-            if (!edges.IsDefaultOrEmpty)
-                ApplyTwinLandedIfJumping(NowMs(), edges[^1].To);
+            if (!edges.IsDefaultOrEmpty && !TryApplyTwinLandedIfJumping(NowMs(), edges[^1].To))
+            {
+                return new StepSequenceResult(
+                    Succeeded: false,
+                    FailureCode: "UnconfirmedLanding",
+                    ExpectedSteps: expectedSteps,
+                    ExecutedSteps: firedCount,
+                    Triggers: triggers.ToImmutableArray(),
+                    MapOpens: 0,
+                    Evidence: $"steps={firedCount}/{expectedSteps},target={edges[^1].To},unconfirmedLanding");
+            }
         }
 
         return new StepSequenceResult(
@@ -417,8 +427,7 @@ public sealed class StepSequenceExecutor
         if (triggers.Count > 0 && !edges.IsDefaultOrEmpty && _twin?.Current.Phase == MotionPhase.Jumping)
         {
             int idx = Math.Clamp(triggers.Count - 1, 0, edges.Length - 1);
-            try { ApplyTwinLandedIfJumping(NowMs(), edges[idx].To); }
-            catch (InvalidOperationException) { }
+            TryApplyTwinLandedIfJumping(NowMs(), edges[idx].To);
         }
         ApplyTwin(MotionEventKind.Up, _twin?.Current.State.ActiveKeys & MotionModel.Directions ?? KeyMask.None, NowMs());
         return new StepSequenceResult(false, code, expected, triggers.Count, triggers.ToImmutableArray(), MapOpens: 0, evidence);
@@ -436,9 +445,18 @@ public sealed class StepSequenceExecutor
         });
     }
 
-    private void ApplyTwinLandedIfJumping(long monoMs, CellId landing)
+    private bool TryApplyTwinLandedIfJumping(long monoMs, CellId landing)
     {
-        if (_twin?.Current.Phase == MotionPhase.Jumping)
+        if (_twin?.Current.Phase != MotionPhase.Jumping) return true;
+        try
+        {
             ApplyTwin(MotionEventKind.Landed, KeyMask.None, monoMs, landing: landing);
+            return true;
+        }
+        catch (InvalidOperationException ex)
+        {
+            Serilog.Log.Warning("StepSequenceExecutor landing unconfirmed at {Landing}: {Message}", landing, ex.Message);
+            return false;
+        }
     }
 }
