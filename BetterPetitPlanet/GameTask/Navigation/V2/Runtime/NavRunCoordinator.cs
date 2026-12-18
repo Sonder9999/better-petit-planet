@@ -346,10 +346,10 @@ public sealed class NavRunCoordinator : INavRunCoordinator
             return ("Completed", null, 1, locateFix.ErrorCells, anchorPolicy.MapOpens);
         }
 
-        // Ensure live fishing patrol always starts with a True-North (0 deg) camera, even if a prior run
+        // Ensure live patrol tasks always start with a True-North (0 deg) camera, even if a prior run
         // was interrupted mid-turn or left the camera rotated away from north.
         if (request.Mode == RunMode.Live &&
-            request.Case is NavCase.FishCoast or NavCase.FishInland &&
+            request.Case is NavCase.FishCoast or NavCase.FishInland or NavCase.HarvestTrees or NavCase.DiscoverTrees &&
             grid.Metadata.SupportsRescue &&
             ctx.Unstuck is not null)
         {

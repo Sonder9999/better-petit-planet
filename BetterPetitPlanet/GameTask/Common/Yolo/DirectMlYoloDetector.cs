@@ -72,7 +72,7 @@ public sealed class DirectMlYoloDetector : IDisposable
             var candidate = new InferenceSession(ModelPath, options);
             string inputName = candidate.InputMetadata.Keys.FirstOrDefault() ?? "images";
 
-            if (dmlAttached && !TryWarmup(candidate, inputName, s, TimeSpan.FromSeconds(6)))
+            if (dmlAttached && !TryWarmup(candidate, inputName, s, TimeSpan.FromSeconds(12)))
             {
                 _logger?.LogWarning("[YOLO] DirectML warmup timed out/failed for {ModelId}; falling back to CPU.", Spec.Id);
                 var cpuOptions = new SessionOptions
