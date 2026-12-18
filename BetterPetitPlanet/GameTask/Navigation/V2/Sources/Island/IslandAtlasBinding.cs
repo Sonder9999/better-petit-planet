@@ -1,0 +1,216 @@
+using System;
+using System.Collections.Immutable;
+using System.IO;
+using System.Linq;
+using System.Security.Cryptography;
+using System.Text.Json;
+using BetterPetitPlanet.GameTask.Navigation.V2.Contracts;
+using Terrain = BetterPetitPlanet.GameTask.MapScanner.Reconstruct.IslandTerrainDiagnostics;
+
+namespace BetterPetitPlanet.GameTask.Navigation.V2.Sources.Island;
+
+public sealed record AtlasPoint(Anchor Landmark, double PixelX, double PixelY);
+
+/// <summary>Independently surveyed pixel correspondences bind older, unsigned scans.</summary>
+public sealed record IslandAtlasBinding(string Directory, string SnapshotDigest,
+    ImmutableArray<AtlasPoint> Points, double MaxErrorCells = .5)
+{
+    public const string RegistrationFileName = "live_registration.json";
+    public const string StitchedSquareFileName = "live_stitched_square.png";
+
+    public static string? ResolveAtlasDirectory(string? preferredOutputDir = null)
+    {
+        if (HasAtlasPair(preferredOutputDir))
+            return Path.GetFullPath(preferredOutputDir!);
+
+        string baseDir = AppContext.BaseDirectory;
+        string localDefault = Path.Combine(baseDir, "data", "map_scanner", "output");
+        if (HasAtlasPair(localDefault))
+            return Path.GetFullPath(localDefault);
+
+        string? cursor = baseDir;
+        for (int depth = 0; depth < 9 && !string.IsNullOrEmpty(cursor); depth++)
+        {
+            string direct = Path.Combine(cursor, "data", "map_scanner", "output");
+            if (HasAtlasPair(direct))
+                return Path.GetFullPath(direct);
+
+            string rel = Path.Combine(cursor, "release", "data", "map_scanner", "output");
+            if (HasAtlasPair(rel))
+                return Path.GetFullPath(rel);
+
+            cursor = System.IO.Directory.GetParent(cursor)?.FullName;
+        }
+
+        return null;
+    }
+
+    public static string? ResolveAtlasImagePath(string? preferredOutputDir = null)
+    {
+        string? dir = ResolveAtlasDirectory(preferredOutputDir);
+        if (!string.IsNullOrEmpty(dir))
+            return Path.Combine(dir, StitchedSquareFileName);
+
+        if (!string.IsNullOrWhiteSpace(preferredOutputDir))
+        {
+            string directImg = Path.Combine(preferredOutputDir, StitchedSquareFileName);
+            if (File.Exists(directImg)) return Path.GetFullPath(directImg);
+        }
+
+        string? cursor = AppContext.BaseDirectory;
+        for (int depth = 0; depth < 9 && !string.IsNullOrEmpty(cursor); depth++)
+        {
+            string p1 = Path.Combine(cursor, "data", "map_scanner", "output", StitchedSquareFileName);
+            if (File.Exists(p1)) return Path.GetFullPath(p1);
+            string p2 = Path.Combine(cursor, "release", "data", "map_scanner", "output", StitchedSquareFileName);
+            if (File.Exists(p2)) return Path.GetFullPath(p2);
+            cursor = System.IO.Directory.GetParent(cursor)?.FullName;
+        }
+        return null;
+    }
+
+    public static IslandAtlasBinding? TryCreateWorldAligned(
+        string? directory,
+        string snapshotDigest,
+        GridSpec spec,
+        double maxErrorCells = 0.5)
+    {
+        if (!HasAtlasPair(directory) || string.IsNullOrWhiteSpace(snapshotDigest))
+            return null;
+
+        try
+        {
+            string fullDir = Path.GetFullPath(directory!);
+            string regPath = Path.Combine(fullDir, RegistrationFileName);
+            string imgPath = Path.Combine(fullDir, StitchedSquareFileName);
+            using var doc = JsonDocument.Parse(File.ReadAllBytes(regPath));
+            if (!doc.RootElement.TryGetProperty("WorldAlignment", out var alignment) ||
+                !alignment.TryGetProperty("Grid", out var grid))
+                return null;
+
+            int chunk = grid.GetProperty("ChunkSize").GetInt32();
+            if (chunk <= 0 || spec.Width < chunk * 2 || spec.Height < chunk * 2)
+                return null;
+
+            using var image = OpenCvSharp.Cv2.ImRead(imgPath, OpenCvSharp.ImreadModes.Grayscale);
+            if (image.Empty() || (long)image.Width * spec.Height != (long)image.Height * spec.Width)
+                return null;
+
+            double scale = (double)image.Width / spec.Width;
+            double origin = .5 / scale - .5;
+            AtlasPoint Survey(string id, int col, int row) => new(
+                new Anchor(id, new GridPoint(col, row), 0, null, null, 0.25),
+                (col - origin) * scale,
+                (row - origin) * scale);
+
+            var points = ImmutableArray.Create(
+                Survey("grid-nw", chunk, chunk),
+                Survey("grid-ne", spec.Width - chunk, chunk),
+                Survey("grid-sw", chunk, spec.Height - chunk));
+
+            return new IslandAtlasBinding(fullDir, snapshotDigest, points, maxErrorCells);
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    public static Anchor ResolveEntrance(string? atlasDirectory, GridSpec spec, bool hasTemplatePlaza)
+    {
+        if (!string.IsNullOrWhiteSpace(atlasDirectory))
+        {
+            string regPath = Path.Combine(atlasDirectory, RegistrationFileName);
+            if (File.Exists(regPath))
+            {
+                try
+                {
+                    using var doc = JsonDocument.Parse(File.ReadAllBytes(regPath));
+                    if (doc.RootElement.TryGetProperty("Entrance", out var ent) &&
+                        ent.TryGetProperty("Col", out var colEl) &&
+                        ent.TryGetProperty("Row", out var rowEl))
+                    {
+                        double col = colEl.GetDouble();
+                        double row = rowEl.GetDouble();
+                        int layer = ent.TryGetProperty("Layer", out var lEl) ? lEl.GetInt32() : 0;
+                        double camYaw = ent.TryGetProperty("CameraYawDeg", out var cEl) ? cEl.GetDouble() : 0;
+                        double bodyYaw = ent.TryGetProperty("BodyYawDeg", out var bEl) ? bEl.GetDouble() : 0;
+                        double err = ent.TryGetProperty("ErrorCells", out var eEl) ? eEl.GetDouble() : 0.45;
+                        if (col >= 0 && col < spec.Width && row >= 0 && row < spec.Height)
+                            return new Anchor("entrance", new GridPoint(col, row), layer, camYaw, bodyYaw, err);
+                    }
+                }
+                catch { }
+            }
+        }
+
+        // Use the shared template only when the reconstructed pedestal matches it.
+        if (hasTemplatePlaza)
+        {
+            var plaza = new GridPoint(Terrain.HexiaOffsetX + Terrain.PlazaHexiaX + Terrain.PlazaWidth / 2,
+                Terrain.HexiaOffsetY + Terrain.PlazaHexiaY + Terrain.PlazaHeight / 2 - 1);
+            return new Anchor("entrance", plaza, 0, 0, 0, 0.45);
+        }
+
+        return new Anchor("entrance", new GridPoint(spec.Width * 0.5, spec.Height * 0.5), 0, 0, 0, 0.5);
+    }
+
+    internal Atlas Read(string snapshotDigest, GridSpec spec)
+    {
+        if (snapshotDigest != SnapshotDigest || Points.IsDefault || Points.Length < 3 ||
+            !double.IsFinite(MaxErrorCells) || MaxErrorCells <= 0)
+            throw new InvalidDataException("Missing independent registration evidence.");
+        string registration = Path.Combine(Directory, RegistrationFileName);
+        string square = Path.Combine(Directory, StitchedSquareFileName);
+        var json = File.ReadAllBytes(registration);
+        using var doc = JsonDocument.Parse(json);
+        var alignment = doc.RootElement.GetProperty("WorldAlignment");
+        var grid = alignment.GetProperty("Grid");
+        int chunk = grid.GetProperty("ChunkSize").GetInt32();
+        if (chunk <= 0 || !CheckAxis("X", spec.Width) || !CheckAxis("Y", spec.Height) ||
+            alignment.GetProperty("MetersPerCell").GetDouble() != spec.MetersPerCell ||
+            alignment.GetProperty("Score").GetDouble() is <= 0 or > 1)
+            throw new InvalidDataException("Inconsistent world alignment.");
+        var bytes = File.ReadAllBytes(square);
+        using var image = OpenCvSharp.Cv2.ImDecode(bytes, OpenCvSharp.ImreadModes.Grayscale);
+        if (image.Empty() || (long)image.Width * spec.Height != (long)image.Height * spec.Width ||
+            !File.ReadAllBytes(registration).SequenceEqual(json))
+            throw new InvalidDataException("Invalid or changing atlas.");
+        double scale = (double)image.Width / spec.Width;
+        // Pixel centers start half a pixel inside the outer cell boundary.
+        double origin = .5 / scale - .5;
+        if (Points.Select(p => p.Landmark.Id).Distinct().Count() != Points.Length ||
+            !Points.Skip(1).Any(a => Points.Skip(1).Any(b => NonCollinear(Points[0], a, b))))
+            throw new InvalidDataException("Landmarks do not constrain orientation.");
+        foreach (var p in Points)
+        {
+            double error = NavMath.Distance(p.PixelX / scale + origin - p.Landmark.Point.Col,
+                p.PixelY / scale + origin - p.Landmark.Point.Row);
+            if (!(error <= MaxErrorCells) || p.PixelX < 0 || p.PixelX >= image.Width ||
+                p.PixelY < 0 || p.PixelY >= image.Height)
+                throw new InvalidDataException("Atlas reprojection mismatch.");
+        }
+        string digest = Convert.ToHexString(SHA256.HashData(bytes));
+        return new("square-" + digest, digest, scale, new(origin, origin), 0);
+
+        bool CheckAxis(string axis, int count)
+        {
+            int chunks = grid.GetProperty("Chunks" + axis).GetInt32();
+            var lines = grid.GetProperty(axis + "Lines").EnumerateArray().Select(e => e.GetDouble()).ToArray();
+            return (long)chunks * chunk == count && grid.GetProperty("Cells" + axis).GetInt32() == count &&
+                Math.Abs(alignment.GetProperty("Residual" + axis).GetDouble()) <= MaxErrorCells &&
+                lines.Length == chunks + 1 && lines.All(double.IsFinite) &&
+                lines.Zip(lines.Skip(1)).All(pair => pair.First < pair.Second);
+        }
+
+        static bool NonCollinear(AtlasPoint o, AtlasPoint a, AtlasPoint b) =>
+            Math.Abs((a.PixelX - o.PixelX) * (b.PixelY - o.PixelY) -
+                     (b.PixelX - o.PixelX) * (a.PixelY - o.PixelY)) > 1;
+    }
+
+    private static bool HasAtlasPair(string? dir) =>
+        !string.IsNullOrWhiteSpace(dir) &&
+        System.IO.Directory.Exists(dir) &&
+        File.Exists(Path.Combine(dir, RegistrationFileName)) &&
+        File.Exists(Path.Combine(dir, StitchedSquareFileName));
+}
