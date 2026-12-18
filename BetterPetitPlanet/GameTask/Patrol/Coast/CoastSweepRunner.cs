@@ -42,8 +42,10 @@ public sealed class CoastSweepRunner(ICoastPatrolPlanner planner, INavigationSes
     {
         ct.ThrowIfCancellationRequested();
         ArgumentOutOfRangeException.ThrowIfLessThan(maxLoops, 1);
-        var start = StartCell(session.Grid, session.Current.State);
-        var tour = planner.Plan(session.Grid, overlay.Snapshot(Environment.TickCount64), start,
+        var obstacles = overlay.Snapshot(Environment.TickCount64);
+        var snapped = PositionFixSupport.SnapStartFrameToSupported(session.Grid, obstacles, session.Current);
+        var start = StartCell(session.Grid, snapped.State);
+        var tour = planner.Plan(session.Grid, obstacles, start,
             mode, clockwise, ct);
         if (tour.Stops.IsDefaultOrEmpty) return new(0, 0, 0, 0, 0);
 

@@ -40,8 +40,10 @@ public sealed class FishingPatrolRunner(ILakeCoveragePlanner lakePlanner, ICoast
         ArgumentOutOfRangeException.ThrowIfLessThan(maxLoops, 1);
         var stats = new Counts();
         long patrolStartTs = System.Diagnostics.Stopwatch.GetTimestamp();
-        var start = CoastSweepRunner.StartCell(session.Grid, session.Current.State);
-        var plan = lakePlanner.Solve(session.Grid, overlay.Snapshot(Environment.TickCount64), start, sector, ct);
+        var obstacles = overlay.Snapshot(Environment.TickCount64);
+        var snapped = PositionFixSupport.SnapStartFrameToSupported(session.Grid, obstacles, session.Current);
+        var start = CoastSweepRunner.StartCell(session.Grid, snapped.State);
+        var plan = lakePlanner.Solve(session.Grid, obstacles, start, sector, ct);
         stats.Coverage = plan.ModelCoverageRatio;
         Serilog.Log.Information("Fishing inland planned stops={Stops} lakes={Lakes} coverage={Coverage:P1} gaps={Gaps}",
             plan.Stops.Length, plan.WaterBodyIds.Length, plan.ModelCoverageRatio, plan.Uncovered.Count);
