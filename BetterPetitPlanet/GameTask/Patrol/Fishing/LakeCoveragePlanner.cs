@@ -15,7 +15,7 @@ namespace BetterPetitPlanet.GameTask.Patrol.Fishing;
 public sealed class LakeCoveragePlanner : ILakeCoveragePlanner
 {
     internal int NodeLimit { get; init; } = 250_000;
-    internal TimeSpan TimeLimit { get; init; } = TimeSpan.FromSeconds(2);
+    internal TimeSpan TimeLimit { get; init; } = TimeSpan.FromSeconds(5);
 
     public CoveragePlan Solve(INavGridProvider grid, ObstacleView obstacles, CellId start,
         CastSector sector, CancellationToken ct)

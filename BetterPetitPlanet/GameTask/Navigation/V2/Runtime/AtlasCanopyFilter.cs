@@ -49,6 +49,10 @@ public sealed class AtlasCanopyFilter(
                 if (score == null) output.Add(tree);
                 else if (score >= .45)
                     output.Add(tree with { Confidence = Math.Clamp(.4 * tree.Confidence + .6 * score.Value, 0, 1) });
+                else if (atlasLoader == null)
+                    // On live islands, non-atlas species (bamboo/cactus) or trees planted after the atlas scan
+                    // lack an M-map canopy. Retain them with downweighted confidence for live YOLO verification.
+                    output.Add(tree with { Confidence = Math.Min(tree.Confidence, 0.35) });
             }
             return output.ToImmutable();
         }
