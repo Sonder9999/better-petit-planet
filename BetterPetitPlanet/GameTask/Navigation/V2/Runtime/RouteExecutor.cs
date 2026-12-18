@@ -275,11 +275,13 @@ public sealed class RouteExecutor
                             if (!stepRes.Succeeded)
                             {
                                 var code = stepRes.FailureCode ?? "StepUnconfirmed";
-                                if (code != "PromptNotAppeared" || stepRes.ExecutedSteps != 0 ||
+                                bool recoverableNoPrompt = code == "PromptNotAppeared" && stepRes.ExecutedSteps == 0;
+                                bool recoverableLanding = code == "UnconfirmedLanding" && _localizer is not null;
+                                if ((!recoverableNoPrompt && !recoverableLanding) ||
                                     seg.Edges.IsDefaultOrEmpty || _stepReplans >= 5)
                                     return Fail(code);
 
-                                // A missing prompt gives no evidence for a landing. Close the view before measuring.
+                                // A missing prompt or unconfirmed landing requires settling and re-anchoring.
                                 if (!await _groundMotion.SettleAsync(ct).ConfigureAwait(false)) return Fail(code);
                                 foreach (var pair in activeTurns.OrderByDescending(p => p.Value.Id).ToArray())
                                 {
@@ -289,7 +291,8 @@ public sealed class RouteExecutor
                                 }
                                 if (_camera.PendingDepth != 0) return Fail(code);
                                 var edge = seg.Edges[0];
-                                _overlay.BlockStep(edge);
+                                if (recoverableNoPrompt)
+                                    _overlay.BlockStep(edge);
                                 _stepReplans++;
                                 _events?.WriteStateChange(_twin.Current.Seq, _clockMs(), code, "Replan",
                                     $"{edge.From}->{edge.To},attempt={_stepReplans},{stepRes.Evidence}");

@@ -558,14 +558,19 @@ public sealed class AutoFishingService : IAutoFishingService, IFishingPatrolActi
         double BestDist,
         float BestConf);
 
+    internal long LastQuickScanElapsedMs { get; private set; }
+
     internal bool QuickScanFishShadow(Mat frame) => QuickScanFishShadowDetailed(frame).HasCastable;
 
     internal QuickScanResult QuickScanFishShadowDetailed(Mat frame, FishingSampleContext? sampleContext = null, double? maxNormYOverride = null)
     {
         if (frame is null || frame.Empty()) return default;
+        long startedAtMs = Environment.TickCount64;
         double maxNormY = maxNormYOverride ?? FishingReelAssistEngine.BankPatrolMaxNormY;
         lock (_quickScanLock)
         {
+            try
+            {
             _quickScanPipeline ??= new FishingPerceptionPipeline(enableLineRegionLock: false, yoloModels: _yoloModels);
             if (!_quickScanPipeline.HasFishingYolo) return new QuickScanResult(true, false, 0, 0, 0, 0, 0, 0);
             _quickScanPipeline.ShadowDetector.PreferGolden = _targetShadowFilter != "五条小鱼群优先";
@@ -641,6 +646,11 @@ public sealed class AutoFishingService : IAutoFishingService, IFishingPatrolActi
                 bestNy,
                 bestDist == double.MaxValue ? 0 : bestDist,
                 bestConf);
+            }
+            finally
+            {
+                LastQuickScanElapsedMs = Math.Max(0, Environment.TickCount64 - startedAtMs);
+            }
         }
     }
 

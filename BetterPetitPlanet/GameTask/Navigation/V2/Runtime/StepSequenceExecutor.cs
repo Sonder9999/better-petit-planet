@@ -401,6 +401,8 @@ public sealed class StepSequenceExecutor
 
             if (!edges.IsDefaultOrEmpty && !TryApplyTwinLandedIfJumping(NowMs(), edges[^1].To))
             {
+                if (_twin?.Current.Phase == MotionPhase.Jumping)
+                    ApplyTwin(MotionEventKind.Contact, KeyMask.None, NowMs());
                 return new StepSequenceResult(
                     Succeeded: false,
                     FailureCode: "UnconfirmedLanding",
@@ -436,6 +438,8 @@ public sealed class StepSequenceExecutor
             TryApplyTwinLandedIfJumping(NowMs(), new CellId((int)Math.Round(st.Col), (int)Math.Round(st.Row), st.Layer));
         }
         ApplyTwin(MotionEventKind.Up, _twin?.Current.State.ActiveKeys & MotionModel.Directions ?? KeyMask.None, NowMs());
+        if (_twin?.Current.Phase == MotionPhase.Jumping)
+            ApplyTwin(MotionEventKind.Contact, KeyMask.None, NowMs());
         return new StepSequenceResult(false, code, expected, triggers.Count, triggers.ToImmutableArray(), MapOpens: 0, evidence);
     }
 

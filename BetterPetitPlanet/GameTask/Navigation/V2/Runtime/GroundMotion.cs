@@ -129,6 +129,7 @@ public sealed class GroundMotion
         bool collided = false;
         bool interruptedForTarget = false;
         bool pausedForFocus = false;
+        bool moveScanTooSlow = false;
         long downMs = NextMonoMs();
         long upMs = downMs;
         long lastMoveScanMs = downMs;
@@ -215,17 +216,25 @@ public sealed class GroundMotion
                                 }
                             }
 
-                            if (MoveScanPredicate is { } moveScan &&
+                            if (!moveScanTooSlow &&
+                                MoveScanPredicate is { } moveScan &&
                                 elapsedSec >= 0.10 &&
                                 (deadlineMs - NextMonoMs()) >= 120 &&
                                 now - lastMoveScanMs >= 80)
                             {
                                 lastMoveScanMs = now;
-                                if (moveScan(currentFrame.Image))
+                                long scanBeforeMs = NextMonoMs();
+                                bool hit = moveScan(currentFrame.Image);
+                                long scanAfterMs = NextMonoMs();
+                                if (scanAfterMs - scanBeforeMs > 200)
+                                    moveScanTooSlow = true;
+                                if (hit)
                                 {
                                     interruptedForTarget = true;
                                     break;
                                 }
+                                if (scanAfterMs >= deadlineMs)
+                                    break;
                             }
 
                             prevImage?.Dispose();

@@ -48,14 +48,21 @@ public sealed class LiveFishingStopRunner(
     private int _moveScanConsecutiveHits;
     private bool _inOpportunisticFish;
     private bool _lastPreflightRejected;
+    private bool _moveScanDisabledForSlowInference;
 
     // The coordinator creates the final twin only after the initial position fix.
     internal void Bind(INavigationDigitalTwin twin, GroundMotion ground) => (_twin, _ground) = (twin, ground);
 
     internal bool TryMoveScan(Mat frame)
     {
-        if (_inOpportunisticFish || fishRound is not null || actions is not AutoFishingService quickFishing)
+        if (_moveScanDisabledForSlowInference || _inOpportunisticFish || fishRound is not null || actions is not AutoFishingService quickFishing)
             return false;
+        if (quickFishing.LastQuickScanElapsedMs > 250)
+        {
+            _moveScanDisabledForSlowInference = true;
+            Log.Information("[MoveScan] Disabled mid-walk scan because QuickScan latency {LatencyMs}ms exceeds real-time budget", quickFishing.LastQuickScanElapsedMs);
+            return false;
+        }
         long now = Environment.TickCount64;
         if (now < _moveScanCooldownUntilMs) return false;
         if (_twin?.Current is not { } pose || !pose.PositionValid || !pose.NorthTrusted || !pose.PitchLocked) return false;
@@ -66,7 +73,14 @@ public sealed class LiveFishingStopRunner(
             pose.State.Col, pose.State.Row, pose.State.Layer,
             pose.State.CameraYawDeg, pose.State.CameraYawDeg,
             "move_scan");
+        long scanStartMs = Environment.TickCount64;
         var scan = quickFishing.QuickScanFishShadowDetailed(frame, sampleCtx);
+        long scanElapsedMs = Environment.TickCount64 - scanStartMs;
+        if (scanElapsedMs > 250)
+        {
+            _moveScanDisabledForSlowInference = true;
+            Log.Information("[MoveScan] Disabled mid-walk scan after slow QuickScan ({LatencyMs}ms)", scanElapsedMs);
+        }
         if (scan.RawCount > 0)
         {
             FishingHotspotRecorder.RecordShadow(

@@ -210,7 +210,8 @@ public sealed class NavigationDigitalTwin : INavigationDigitalTwin
             case MotionEventKind.Landed when world:
                 if (cursor.JumpLength <= 0 || e.Landing is not CellId target || !_grid.TryGet(target, out _))
                     throw new InvalidOperationException("Unconfirmed landing.");
-                if (NavMath.Distance(s.Col - target.Col, s.Row - target.Row) > 2.0)
+                double maxLandingError = 2.0 + Math.Clamp(s.EstimatedDriftCells, 0.0, 2.0);
+                if (NavMath.Distance(s.Col - target.Col, s.Row - target.Row) > maxLandingError)
                     throw new InvalidOperationException("Unconfirmed landing.");
                 NavCell landedCell;
                 try
@@ -220,7 +221,7 @@ public sealed class NavigationDigitalTwin : INavigationDigitalTwin
                 catch (InvalidOperationException)
                 {
                     // On narrow 1-cell intermediate terrace steps, minor pre-jump drift can place the
-                    // integrated point just past the ledge cell on target.Layer even when within 2.0 cells.
+                    // integrated point just past the ledge cell on target.Layer even when within tolerance.
                     // The confirmed Space prompt anchors the landing onto target.
                     landedCell = ValidateSite(new(target.Col, target.Row), target.Layer, null);
                     s = s with { Col = target.Col, Row = target.Row };
@@ -233,6 +234,7 @@ public sealed class NavigationDigitalTwin : INavigationDigitalTwin
                 break;
             case MotionEventKind.Contact when world:
                 s = s with { SpeedMps = 0, EstimatedDriftCells = s.EstimatedDriftCells + Math.Abs(e.LateralM) / _model.Scale };
+                cursor = cursor with { JumpLength = 0, Since = e.MonoMs };
                 f = f with { Phase = e.LateralM == 0 ? MotionPhase.Blocked : MotionPhase.Sliding };
                 break;
             case MotionEventKind.Settled:
