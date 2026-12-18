@@ -54,7 +54,7 @@ public sealed class AutoFishingPageTest
         await page.StartFishingCommand.ExecuteAsync(null);
         Assert.Contains("读取本地缓存", page.StatusMessage);
         Assert.False(service.IsRunning);
-        Assert.Contains("fishing_v1.onnx", AutoFishingService.PatrolBlockReason(mode, true, false));
+        Assert.Contains("fishing_v2.onnx", AutoFishingService.PatrolBlockReason(mode, true, false));
         Assert.Null(AutoFishingService.PatrolBlockReason(mode, true, true));
 
         var (grid, _) = Fixture.Terrace();

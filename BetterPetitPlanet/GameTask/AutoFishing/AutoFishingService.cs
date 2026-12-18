@@ -344,7 +344,7 @@ public sealed class AutoFishingService : IAutoFishingService, IFishingPatrolActi
     {
         if (mode == FishingPatrolMode.Stationary) return null;
         if (!hasCache) return "请先读取本地缓存，再开始巡视。";
-        if (!hasModel) return "缺少鱼影模型 fishing_v1.onnx，请安装模型后重试。";
+        if (!hasModel) return "缺少鱼影模型 fishing_v2.onnx，请安装模型后重试。";
         return null;
     }
 
@@ -506,7 +506,7 @@ public sealed class AutoFishingService : IAutoFishingService, IFishingPatrolActi
         {
             ct.ThrowIfCancellationRequested();
             if (!_yoloModels.GetOrLoad(YoloModelKind.Fishing).IsAvailable)
-                throw new InvalidOperationException("无法加载鱼影模型 fishing_v1.onnx，请检查模型和运行日志。");
+                throw new InvalidOperationException("无法加载鱼影模型 fishing_v2.onnx，请检查模型和运行日志。");
             _stateMachineStage = PatrolMode.DisplayName();
             _statusText = $"{_stateMachineStage} · 请切回游戏，F12 停止";
             NotifyStateChanged();

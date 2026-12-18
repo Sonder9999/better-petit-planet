@@ -130,7 +130,7 @@
                                     <ColumnDefinition Width="*" />
                                     <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
-                                <StackPanel VerticalAlignment="Center" ToolTip="两种巡视模式均需 fishing_v1.onnx。原地钓鱼可使用传统图像识别。">
+                                <StackPanel VerticalAlignment="Center" ToolTip="两种巡视模式均需 fishing_v2.onnx。原地钓鱼可使用传统图像识别。">
                                     <TextBlock FontWeight="SemiBold" Text="鱼影识别" />
                                     <TextBlock Margin="0,2,0,0" Style="{StaticResource PetitSubtitleStyle}" Text="识别鱼影、浮漂与落点圈" />
                                 </StackPanel>
