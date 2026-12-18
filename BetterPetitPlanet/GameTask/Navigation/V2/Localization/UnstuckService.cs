@@ -190,7 +190,9 @@ public sealed class UnstuckService : IUnstuckService
 
     private async Task<bool> CompleteNearbyRescueAsync(CancellationToken ct)
     {
-        long deadline = _clockMs() + (long)_timing.StageTimeout.TotalMilliseconds;
+        // On slower hardware or higher-latency servers, rescue fade + teleport + phone re-open can exceed 12s.
+        long timeoutMs = Math.Max(25_000, (long)_timing.StageTimeout.TotalMilliseconds);
+        long deadline = _clockMs() + timeoutMs;
         while (_clockMs() <= deadline)
         {
             ct.ThrowIfCancellationRequested();
