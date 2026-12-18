@@ -205,6 +205,7 @@ public sealed class MapLocalizationReplayTest
 
         var detection = detector.Detect(frame, isMaxZoom);
         Assert.Equal(NameplateState.InView, detection.State);
+        Assert.NotEqual(NameplateState.InView, new CnNameplateDetector(requireBlue: true).Detect(frame, isMaxZoom).State);
         Assert.InRange(detection.LabelCenter.X * frame.Width, 743, 746);
         Assert.InRange(detection.LabelCenter.Y * frame.Height, 409, 412);
         Assert.InRange(detection.Anchor.Y * frame.Height, 456, 459);

@@ -217,7 +217,8 @@ internal sealed class LiveNavigationRuntimeFactory(
         var unstuck = new UnstuckService(inputSession, captureSource, dialogReader, grid.Metadata, $"hwnd-{hwnd}");
 
         var mapZoomReader = new MapZoomReader();
-        var nameplateDetector = new CnNameplateDetector(ocrFunc, allowBlue: true);
+        var nameplateDetector = new CnNameplateDetector(ocrFunc, allowBlue: true,
+            requireBlue: actions is IAutoFishingService { RequireBlueLocalNameplate: true });
         var registration = new AtlasRegistration();
 
         var localizer = new TwoStageMapLocalizer(

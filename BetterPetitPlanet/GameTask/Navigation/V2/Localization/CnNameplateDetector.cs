@@ -49,11 +49,13 @@ public sealed class CnNameplateDetector
 
     private readonly Func<Mat, string?>? _ocr;
     private readonly bool _allowBlue;
+    private readonly bool _requireBlue;
 
-    public CnNameplateDetector(Func<Mat, string?>? ocr = null, bool allowBlue = false)
+    public CnNameplateDetector(Func<Mat, string?>? ocr = null, bool allowBlue = false, bool requireBlue = false)
     {
         _ocr = ocr;
-        _allowBlue = allowBlue;
+        _allowBlue = allowBlue || requireBlue;
+        _requireBlue = requireBlue;
     }
 
     public static Uv AnchorFromLabelCenter(Uv labelCenter) =>
@@ -99,7 +101,7 @@ public sealed class CnNameplateDetector
 
         // 2. Independent CN cream-white nameplate search.
         using var validMask = BuildValidMask(w, h);
-        var candidates = FindCreamNameplateCandidates(frameBgr, validMask, primaryRoi);
+        var candidates = _requireBlue ? [] : FindCreamNameplateCandidates(frameBgr, validMask, primaryRoi);
 
         if (candidates.Count > 0)
         {

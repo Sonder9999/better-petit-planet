@@ -7,7 +7,7 @@
     <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
         <StackPanel Margin="{StaticResource PagePadding}">
             <controls:BetaBannerBar Message="{Binding StatusMessage}"
-                                    ContractHint="前台焦点守护 · F12 全局急停自动释放键鼠"
+                                    ContractHint="{Binding StatusMessage}"
                                     StatusBadge="{Binding StateMachineStage}" />
 
             <Grid x:Name="FishingLayout" Margin="0,0,0,12" SizeChanged="OnFishingLayoutSizeChanged">
@@ -51,6 +51,39 @@
                                           ItemsSource="{Binding FishingModes}"
                                           SelectedItem="{Binding FishingMode, Mode=TwoWay}" />
                             </Grid>
+
+                            <DockPanel Margin="0,0,0,6">
+                                <TextBlock VerticalAlignment="Center" Margin="0,0,10,0"
+                                           FontWeight="SemiBold" Text="钓鱼模式" />
+                                <ComboBox x:Name="PatrolModeBox" HorizontalAlignment="Stretch"
+                                          ItemsSource="{Binding PatrolModes}"
+                                          SelectedIndex="{Binding SelectedPatrolModeIndex, Mode=TwoWay}"
+                                          IsEnabled="{Binding CanChangePatrol}" />
+                            </DockPanel>
+                            <StackPanel x:Name="IslandCachePanel"
+                                        Visibility="{Binding RequiresIsland, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                <DockPanel Margin="0,2">
+                                    <ui:Button DockPanel.Dock="Right" Margin="6,0,0,0" Padding="8,4"
+                                               Content="读取本地缓存" Command="{Binding RequestCacheReadCommand}"
+                                               IsEnabled="{Binding CanChangePatrol}" />
+                                    <TextBlock VerticalAlignment="Center" Style="{StaticResource PetitSubtitleStyle}"
+                                               Text="{Binding IslandCacheStatus}" TextWrapping="Wrap" />
+                                </DockPanel>
+                                <Border Margin="0,4,0,0" Padding="10" CornerRadius="8"
+                                        Background="{DynamicResource PetitSubtleBrush}"
+                                        Visibility="{Binding ShowReadNotice, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                    <StackPanel>
+                                        <TextBlock TextWrapping="Wrap" FontSize="12"
+                                                   Text="只读访问最近的本地岛屿地形缓存，在应用目录保存快照，不修改游戏文件。是否继续？" />
+                                        <UniformGrid Columns="2" Margin="0,8,0,0">
+                                            <ui:Button Content="确认读取" HorizontalAlignment="Stretch" Margin="0,0,4,0"
+                                                       Command="{Binding ConfirmCacheReadCommand}" />
+                                            <ui:Button Content="取消" HorizontalAlignment="Stretch" Margin="4,0,0,0"
+                                                       Command="{Binding CancelCacheReadCommand}" />
+                                        </UniformGrid>
+                                    </StackPanel>
+                                </Border>
+                            </StackPanel>
 
                             <TextBlock Text="自动补食可在「设置」中调整。"
                                        TextWrapping="Wrap" Style="{StaticResource PetitSubtitleStyle}" Margin="0,6,0,8" />
@@ -97,7 +130,7 @@
                                     <ColumnDefinition Width="*" />
                                     <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
-                                <StackPanel VerticalAlignment="Center" ToolTip="沿岸扫鱼需要 fishing_v1.onnx 模型。其他模式缺少模型时使用传统图像识别。">
+                                <StackPanel VerticalAlignment="Center" ToolTip="两种巡视模式均需 fishing_v1.onnx。原地钓鱼可使用传统图像识别。">
                                     <TextBlock FontWeight="SemiBold" Text="鱼影识别" />
                                     <TextBlock Margin="0,2,0,0" Style="{StaticResource PetitSubtitleStyle}" Text="识别鱼影、浮漂与落点圈" />
                                 </StackPanel>
@@ -108,6 +141,7 @@
                                 <ui:Button Margin="0,0,6,0"
                                            HorizontalAlignment="Stretch"
                                            Command="{Binding StartFishingCommand}"
+                                           IsEnabled="{Binding CanStart}"
                                            Content="开始钓鱼"
                                            Style="{StaticResource PetitPrimaryPillButtonStyle}" />
                                 <ui:Button Margin="6,0,0,0"
@@ -118,7 +152,7 @@
                                            Background="{DynamicResource PetitAccentCoralBrush}"
                                            Foreground="#FFFDF6"
                                            Command="{Binding EmergencyStopCommand}"
-                                           Content="急停 (F12)" />
+                                           Content="停止 (F12)" />
                             </UniformGrid>
                         </StackPanel>
                     </Border>

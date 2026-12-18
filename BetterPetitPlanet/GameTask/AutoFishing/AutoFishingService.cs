@@ -309,6 +309,7 @@ public sealed class AutoFishingService : IAutoFishingService, IFishingPatrolActi
             return _previewSnapshot;
     }
 
+    private const string MissingAtlasMessage = "已读取地形，请完成地图扫描后重新读取缓存。";
     public string IslandCacheStatus => _island?.Label ?? "未读取本地缓存";
 
     internal bool OwnsPatrol(Guid runId) => _patrolRequest?.RunId == runId;
@@ -324,7 +325,7 @@ public sealed class AutoFishingService : IAutoFishingService, IFishingPatrolActi
             NotifyStateChanged();
             _island = await FishingPatrolMap.ReadAsync(_configService.Config.General.GameExecutablePath,
                 cancellationToken).ConfigureAwait(false);
-            _statusText = "已读取本地缓存";
+            _statusText = _island.HasAtlas ? "已读取本地缓存" : MissingAtlasMessage;
         }
         catch (OperationCanceledException) { _statusText = "已取消读取"; }
         catch (Exception ex)
@@ -367,6 +368,7 @@ public sealed class AutoFishingService : IAutoFishingService, IFishingPatrolActi
                 var island = _island;
                 var reason = PatrolBlockReason(patrolMode, island is not null,
                     _yoloModels.IsModelFilePresent(YoloModelKind.Fishing));
+                if (island is { HasAtlas: false }) reason ??= MissingAtlasMessage;
                 if (reason is not null || _navigation is null)
                 {
                     _statusText = reason ?? "导航服务未就绪。";

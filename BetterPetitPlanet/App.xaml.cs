@@ -414,11 +414,11 @@ public partial class App : Application
             // Pre-resolve ViewModels that listen to background trigger/hotkey events
             _host.Services.GetRequiredService<TriggerSettingsPageViewModel>();
 
-            // Initialize Global Hotkeys (F12 emergency stop only)
+            // Keep desktop hotkeys active alongside the independent F12 stop hook.
             _emergencyStop = _host.Services.GetRequiredService<EmergencyStop>();
             var hotkeyService = _host.Services.GetRequiredService<HotkeyService>();
             _hotkeys = hotkeyService;
-            hotkeyService.Initialize();
+            hotkeyService.Initialize(includeConfiguredHotkeys: true);
 
             // 仅在用户显式开启「打开程序自动开启」时，启动软件时尝试开启一次截图器（手动停止后不再自动重启）
             if (_configuration?.Config.General.AutoStartCapture == true)

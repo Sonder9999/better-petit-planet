@@ -267,6 +267,26 @@ public sealed class OwnedInputSessionTest
     }
 
     [Fact]
+    public async Task DesktopHotkeysKeepMusicAndAutoPickAlongsideNavigationStop()
+    {
+        var config = new StubConfigService();
+        var hook = new FakeHotkeyHook();
+        var stop = new EmergencyStop();
+        using var hotkeys = new HotkeyService(config, hookFactory: () => hook, emergencyStop: stop);
+        hotkeys.Initialize(includeConfiguredHotkeys: true);
+        Assert.True(stop.IsReady);
+        Assert.Contains((User32.HotKeyModifiers.MOD_NONE, Keys.F8), hook.Registered);
+        Assert.Contains((User32.HotKeyModifiers.MOD_NONE, Keys.F9), hook.Registered);
+        Assert.DoesNotContain((User32.HotKeyModifiers.MOD_NONE, Keys.F12), hook.Registered);
+        Assert.True(hotkeys.ApplyHotkeys(new HotkeyConfig { ToggleMusicHotkey = "F7" }).Success);
+        Assert.Contains((User32.HotKeyModifiers.MOD_NONE, Keys.F7), hook.Registered);
+        Assert.True(stop.IsReady);
+        hotkeys.RequestStop(Environment.TickCount64 + 2000);
+        await hotkeys.Completion.WaitAsync(TimeSpan.FromSeconds(3));
+        Assert.False(stop.IsReady);
+    }
+
+    [Fact]
     public async Task HotkeyService_WithEmergencyStop_RegistersOnlyF12_AndNeverFreezesGlobalAdmission()
     {
         var config = new StubConfigService();

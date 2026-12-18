@@ -26,6 +26,7 @@ public sealed class HotkeyService : IDisposable
     private readonly MusicOverlayPresenter? _presenter;
     private readonly Func<IHotkeyHook> _hookFactory;
     private readonly bool _useGlobalF12Hook;
+    private bool _emergencyOnly;
     private readonly EmergencyStop? _emergencyStop;
     private GlobalF12Hook? _f12Hook;
     private readonly SemaphoreSlim _applyGate = new(1, 1);
@@ -76,11 +77,12 @@ public sealed class HotkeyService : IDisposable
         _hookFactory = hookFactory ?? (() => new HotkeyHook());
         _useGlobalF12Hook = emergencyStop != null && hookFactory == null;
         _emergencyStop = emergencyStop;
+        _emergencyOnly = emergencyStop is not null;
     }
 
     public static void Validate(HotkeyConfig config) => MusicHotkey.Validate(config);
 
-    public void Initialize()
+    public void Initialize(bool includeConfiguredHotkeys = false)
     {
         if (Volatile.Read(ref _closing) != 0) return;
         _context = SynchronizationContext.Current;
@@ -88,6 +90,16 @@ public sealed class HotkeyService : IDisposable
         try
         {
             if (_disposed || Volatile.Read(ref _closing) != 0) return;
+
+            // Desktop sessions keep normal music and auto-pick bindings independent of F12.
+            // Headless navigation never registers the user's desktop shortcuts.
+            if (includeConfiguredHotkeys && _emergencyStop is not null)
+            {
+                _emergencyOnly = false;
+                _f12Hook ??= new GlobalF12Hook(_emergencyStop);
+                if (!_f12Hook.Start())
+                    _logger?.LogWarning("Navigation F12 hook unavailable: {Error}", _f12Hook.LastWin32Error);
+            }
 
             // Config has already been loaded. Register it without making startup depend on
             // a second persistence operation.
@@ -216,7 +228,7 @@ public sealed class HotkeyService : IDisposable
     private HotkeyApplyResult ApplyHotkeysCore(HotkeyConfig proposedConfig)
     {
         // 1. Pre-validation of proposed configuration
-        if (_emergencyStop == null)
+        if (!_emergencyOnly)
         {
             try
             {
@@ -241,7 +253,7 @@ public sealed class HotkeyService : IDisposable
 
         // 2. When EmergencyStop is active with default hook factory, use non-exclusive WH_KEYBOARD_LL
         // GlobalF12Hook instead of RegisterHotKey(0, VK_F12) which fails with Win32 error 1409 on Windows.
-        if (_useGlobalF12Hook && _emergencyStop != null)
+        if (_emergencyOnly && _useGlobalF12Hook && _emergencyStop != null)
         {
             _f12Hook ??= new GlobalF12Hook(_emergencyStop);
             if (_f12Hook.Start())
@@ -259,8 +271,8 @@ public sealed class HotkeyService : IDisposable
         }
 
         // 2. Avoid disturbing a complete, identical active set.
-        if (_hook != null && ((_emergencyStop != null && BindingsEqual(proposedBindings, _activeBindings)) ||
-            (_emergencyStop == null && IsEqual(proposedConfig, _activeConfig) && proposedBindings.Count == _activeBindings.Count)))
+        if (_hook != null && ((_emergencyOnly && BindingsEqual(proposedBindings, _activeBindings)) ||
+            (!_emergencyOnly && IsEqual(proposedConfig, _activeConfig) && proposedBindings.Count == _activeBindings.Count)))
         {
             return CreateApplyResult(true, "快捷键设置无变更，保持当前生效配置", null);
         }
@@ -325,7 +337,7 @@ public sealed class HotkeyService : IDisposable
             catch (Exception ex)
             {
                 _logger?.LogWarning(ex, "Registration failed for {Name} -> {Key}. Restoring previous effective bindings.", binding.Name, binding.Text);
-                _emergencyStop?.SetRegistered(false);
+                if (_emergencyOnly) _emergencyStop?.SetRegistered(false);
                 return RollBackAfterFailure(
                     $"快捷键注册失败：{binding.Name} ({binding.Text}) 注册失败 (可能已被其他程序独占)",
                     binding.Name,
@@ -338,7 +350,7 @@ public sealed class HotkeyService : IDisposable
         // 5. Success: update active config
         _activeBindings = proposedBindings;
         _unconfirmedBindings.Clear();
-        if (_emergencyStop != null)
+        if (_emergencyOnly && _emergencyStop != null)
         {
             _emergencyStop.SetRegistered(_activeBindings.Values.Any(b => b.ActionId == EmergencyStopActionId));
             _activeConfig = CreateEmptyConfig();
@@ -563,7 +575,7 @@ public sealed class HotkeyService : IDisposable
 
     private Dictionary<MusicHotkey, ActiveHotkeyBinding> CreateBindings(HotkeyConfig config)
     {
-        if (_emergencyStop != null)
+        if (_emergencyOnly && _emergencyStop != null)
         {
             return new Dictionary<MusicHotkey, ActiveHotkeyBinding>
             {

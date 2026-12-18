@@ -12,6 +12,7 @@ namespace BetterPetitPlanet.GameTask.AutoFishing;
 internal sealed class FishingPatrolMap(INavGridProvider grid, DateTime? lastWriteUtc) : INavMapSource
 {
     private string MapId => grid.Metadata.Key.Id;
+    public bool HasAtlas => grid.Metadata.Atlas is not null;
     public string Label => $"{MapId} · {lastWriteUtc?.ToLocalTime():MM-dd HH:mm}";
 
     public static async Task<FishingPatrolMap> ReadAsync(string? gamePath, CancellationToken ct)
@@ -21,8 +22,6 @@ internal sealed class FishingPatrolMap(INavGridProvider grid, DateTime? lastWrit
             .ConfigureAwait(false);
         var source = new IslandCacheNavMapSource(snapshot.SnapshotRoot, snapshot.Uid);
         var loaded = await source.LoadAsync(snapshot.MapKey.Prefix, ct).ConfigureAwait(false);
-        if (loaded.Metadata.Atlas is null)
-            throw new InvalidDataException("缺少匹配的地图，请先完成地图扫描。");
         return new FishingPatrolMap(loaded, snapshot.NavmeshLastWriteUtc);
     }
 
