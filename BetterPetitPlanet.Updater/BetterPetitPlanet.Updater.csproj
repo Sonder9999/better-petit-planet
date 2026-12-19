@@ -11,8 +11,15 @@
     <UseWPF>true</UseWPF>
     <LangVersion>12.0</LangVersion>
     <Platforms>x64</Platforms>
+    <ApplicationIcon>..\BetterPetitPlanet\Assets\Brand\app.ico</ApplicationIcon>
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
   </PropertyGroup>
+
+  <ItemGroup>
+    <Resource Include="..\BetterPetitPlanet\Assets\Brand\app.ico" Link="Assets\Brand\app.ico" />
+    <Resource Include="..\BetterPetitPlanet\Assets\Brand\logo-badge.png" Link="Assets\Brand\logo-badge.png" />
+    <Resource Include="..\BetterPetitPlanet\Assets\Brand\logo-emblem.png" Link="Assets\Brand\logo-emblem.png" />
+  </ItemGroup>
 
   <ItemGroup>
     <PackageReference Include="WPF-UI" Version="4.3.0" />

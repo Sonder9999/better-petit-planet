@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="BetterPetitPlanet/Assets/Brand/logo-emblem.png" width="112" alt="BetterPetitPlanet Logo" />
+</p>
+
 # BetterPetitPlanet
 
 针对游戏《星布谷地》（Petit Planet）开发的免费开源桌面辅助工具箱，基于纯原生 **.NET 8 + WPF (Fluent UI) + DirectComposition + OpenCV + DirectML ONNX** 构建。
