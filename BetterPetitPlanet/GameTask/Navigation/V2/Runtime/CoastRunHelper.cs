@@ -121,7 +121,8 @@ internal static class CoastRunHelper
     {
         CoastMode mode = request.Case == NavCase.CoastV2 ? CoastMode.Fine : CoastMode.Orthogonal;
         await using var session = new NavigationSession(grid, input, twin, executor, camera, request.ProfileId);
-        var runner = new CoastSweepRunner(coastPlanner, session, overlay);
+        var runner = new CoastSweepRunner(coastPlanner, session, overlay,
+            request.CoastStop is { } stop ? (_, _, token) => stop(token) : null);
         var summary = await runner.RunAsync(mode, clockwise: true, request.MaxLoops, ct).ConfigureAwait(false);
         return (summary.VisitedStops > 0 ? "Completed" : "Failed",
             summary.VisitedStops > 0 ? null : "NoCoastStopsVisited",

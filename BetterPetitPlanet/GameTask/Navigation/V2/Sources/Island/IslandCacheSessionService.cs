@@ -1,0 +1,169 @@
+using System;
+using System.Collections.Generic;
+using System.Collections.Immutable;
+using System.IO;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using BetterPetitPlanet.GameTask.MapScanner.Reconstruct;
+using BetterPetitPlanet.GameTask.Navigation.V2.Contracts;
+using BetterPetitPlanet.GameTask.Navigation.V2.Diagnostics;
+using BetterPetitPlanet.GameTask.Navigation.V2.Planning;
+using BetterPetitPlanet.GameTask.Navigation.V2.Runtime;
+using BetterPetitPlanet.GameTask.Navigation.V2.Twin;
+using BetterPetitPlanet.GameTask.Patrol.Coast;
+using BetterPetitPlanet.GameTask.Patrol.Fishing;
+using BetterPetitPlanet.GameTask.Patrol.Trees;
+using OpenCvSharp;
+using MapKey = BetterPetitPlanet.GameTask.Navigation.V2.Contracts.MapKey;
+
+namespace BetterPetitPlanet.GameTask.Navigation.V2.Sources.Island;
+
+public sealed record IslandSummary(MapKey Key, DateTime UpdatedUtc, ImmutableArray<int> Layers,
+    int CoastalSpots, int InlandSpots, int TreeAnchors);
+
+public sealed record IslandCacheState(bool Consented = false, bool Loading = false,
+    IslandMap? Map = null, string? Error = null)
+{
+    public IslandSummary? Summary => Map?.Summary;
+    public bool Ready => Consented && !Loading && Map?.Grid.Metadata.Atlas is not null;
+    public string Status => Loading ? "读取中" : Ready ? "已就绪" : Map is null ? "未读取" : "仅预览";
+    public string? Hint => Error ?? (Map is not null && !Ready ? "请先扫描地图，再刷新缓存" : null);
+}
+
+public interface IIslandCacheSessionService
+{
+    IslandCacheState State { get; }
+    event Action? Changed;
+    event Action? TrailChanged;
+    Task ReadAsync(bool confirm = false, CancellationToken ct = default);
+    Mat? Render(IslandPreview options);
+}
+
+// The grid, fishing positions and tree evidence always refer to one immutable revision.
+public sealed class IslandMap : INavMapSource, IObjectAnchorSource
+{
+    internal INavGridProvider Grid { get; }
+    internal ImmutableArray<CellId> Coast { get; }
+    internal ImmutableArray<CellId> Inland { get; }
+    internal ImmutableArray<TreeCandidate> Trees { get; }
+    public IslandSummary Summary { get; }
+
+    internal IslandMap(INavGridProvider grid, DateTime updated, ImmutableArray<TreeCandidate> trees,
+        CancellationToken ct = default)
+    {
+        Grid = grid;
+        Trees = trees;
+        var obstacles = new SessionObstacleOverlay(grid).Snapshot(0);
+        Coast = new CoastContour(grid, ct).Trace(grid, obstacles, true, ct, hugWaterline: true)
+            .Select(p => p.Cell).Distinct().ToImmutableArray();
+        Inland = new LakeStandGenerator(grid, obstacles, ct).Lakes()
+            .SelectMany(lake => lake.Banks).Distinct().ToImmutableArray();
+        Summary = new(grid.Metadata.Key, updated, grid.Cells.Where(GridEdgeBuilder.Walkable)
+            .Select(c => c.Id.Layer).Distinct().Order().ToImmutableArray(), Coast.Length, Inland.Length, trees.Length);
+    }
+
+    internal static IslandMap Read(string? gamePath, string? atlasDir, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        var snapshot = GameCacheSnapshotService.SyncReadOnlySnapshot(
+            Path.Combine(AppContext.BaseDirectory, "data", "navigation", "cache_snapshot"), gamePath);
+        var source = new IslandCacheNavMapSource(snapshot.SnapshotRoot, snapshot.Uid, atlasOutputDir: atlasDir);
+        var (grid, evidence) = source.LoadWithEvidence(snapshot.MapKey.Prefix, ct);
+        var trees = evidence.Nav is { } nav && evidence.Perception is { } perception
+            ? IslandObjectAnchorSource.Extract(grid, nav, perception, ct) : [];
+        var updated = new[] { snapshot.NavmeshLastWriteUtc, snapshot.LatestBtidLastWriteUtc,
+            snapshot.UblkLastWriteUtc }.Max() ?? DateTime.UtcNow;
+        return new(grid, updated, trees, ct);
+    }
+
+    public ValueTask<INavGridProvider> LoadAsync(string mapId, CancellationToken ct = default)
+    {
+        ct.ThrowIfCancellationRequested();
+        if (mapId != Summary.Key.Id) throw new InvalidDataException("岛屿已更换，请刷新缓存");
+        return ValueTask.FromResult(Grid);
+    }
+
+    public ImmutableArray<TreeCandidate> FindCandidates(MapKey map, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        if (map != Summary.Key) throw new InvalidDataException("岛屿版本已变化");
+        return Trees;
+    }
+
+    internal NavRunRequest CreateRun(NavCase task) =>
+        new(Guid.NewGuid(), task, RunMode.Live, Summary.Key.Id, new MotionProfile().Id, [],
+            task == NavCase.CoastV2 ? 100 : 1, TimeSpan.FromMinutes(70), null, null)
+        { PreparedSource = this };
+}
+
+internal sealed class IslandCacheSessionService(Func<CancellationToken, IslandMap> load,
+    MinimapRenderer renderer) : IIslandCacheSessionService
+{
+    private readonly object _gate = new();
+    private volatile IslandCacheState _state = new();
+    private readonly Queue<TrailPoint> _trail = new();
+    private Guid _run;
+    public IslandCacheState State => _state;
+    public event Action? Changed;
+    public event Action? TrailChanged;
+
+    public async Task ReadAsync(bool confirm = false, CancellationToken ct = default)
+    {
+        ct.ThrowIfCancellationRequested();
+        lock (_gate)
+        {
+            if (_state.Loading || !confirm && !_state.Consented) return;
+            _state = new(Consented: true, Loading: true);
+            _trail.Clear();
+        }
+        Changed?.Invoke();
+        IslandCacheState next;
+        try
+        {
+            var map = await Task.Run(() => load(ct), ct).ConfigureAwait(false);
+            ct.ThrowIfCancellationRequested();
+            next = new(true, Map: map);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            _state = new(true);
+            Changed?.Invoke();
+            throw;
+        }
+        catch (Exception ex)
+        {
+            Serilog.Log.Warning(ex, "Island cache read failed");
+            next = new(true, Error: "读取失败，请进入岛屿后重试");
+        }
+        _state = next;
+        Changed?.Invoke();
+    }
+
+    internal void Observe(NavRunRequest request, TwinFrame pose)
+    {
+        lock (_gate)
+        {
+            if (_state.Map is null || request.PreparedSource != _state.Map) return;
+            if (_run != request.RunId) _trail.Clear();
+            _run = request.RunId;
+            var s = pose.State;
+            if (!double.IsFinite(s.Col) || !double.IsFinite(s.Row)) return;
+            if (_trail.Count >= 1024) _trail.Dequeue();
+            _trail.Enqueue(new(new(s.Col, s.Row), s.Layer));
+        }
+        TrailChanged?.Invoke();
+    }
+
+    public Mat? Render(IslandPreview options)
+    {
+        IslandMap? map;
+        TrailPoint[] trail;
+        lock (_gate)
+        {
+            map = _state.Map;
+            trail = options.Trail ? _trail.ToArray() : [];
+        }
+        return map is null ? null : renderer.RenderIsland(map, options, trail);
+    }
+}

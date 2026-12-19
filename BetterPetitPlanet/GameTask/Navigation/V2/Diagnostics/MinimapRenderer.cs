@@ -4,8 +4,13 @@ using System.Linq;
 using BetterPetitPlanet.GameTask.Navigation.V2.Contracts;
 using BetterPetitPlanet.GameTask.Navigation.V2.Planning;
 using OpenCvSharp;
+using BetterPetitPlanet.GameTask.Navigation.V2.Sources.Island;
 
 namespace BetterPetitPlanet.GameTask.Navigation.V2.Diagnostics;
+
+public sealed record IslandPreview(int? Layer = null, bool Fishing = true, bool Trees = true,
+    bool Trail = true, int Size = 900);
+internal readonly record struct TrailPoint(GridPoint Point, int Layer);
 
 public sealed record ObservedFixMarker(
     long Seq,
@@ -56,6 +61,36 @@ public sealed class MinimapRenderer
     private static readonly Scalar PlayerColor = new(255, 255, 255);
     private static readonly Scalar FovColor = new(185, 220, 255);
     private static readonly Scalar TextColor = new(235, 235, 235);
+
+    internal Mat RenderIsland(IslandMap map, IslandPreview options, TrailPoint[] trail)
+    {
+        var spec = map.Grid.Metadata.Spec;
+        double scale = Math.Clamp(options.Size, 128, 1600) / (double)Math.Max(spec.Width, spec.Height);
+        var image = new Mat((int)Math.Ceiling(spec.Height * scale), (int)Math.Ceiling(spec.Width * scale),
+            MatType.CV_8UC3, BgDark);
+        bool Visible(int layer) => options.Layer is null || layer == options.Layer;
+        Point Pixel(double x, double y) => new((int)((x + .5) * scale), (int)((y + .5) * scale));
+        DrawGridCells(image, map.Grid, options.Layer ?? -1, 0, 0, scale, options.Fishing);
+        int radius = Math.Max(2, (int)Math.Round(scale * .7));
+        if (options.Fishing)
+        {
+            foreach (var cell in map.Coast.Concat(map.Inland))
+                if (Visible(cell.Layer)) Cv2.Circle(image, Pixel(cell.Col, cell.Row), radius, PlannedColor, -1);
+        }
+        if (options.Trees)
+            foreach (var t in map.Trees)
+                if (Visible(t.Layer)) Cv2.Circle(image, Pixel(t.Trunk.Col, t.Trunk.Row), radius, PredictedColor, -1);
+        Point? previous = null;
+        foreach (var sample in trail)
+        {
+            if (!Visible(sample.Layer)) { previous = null; continue; }
+            var point = Pixel(sample.Point.Col, sample.Point.Row);
+            if (previous is { } start) Cv2.Line(image, start, point, StepColor, 3, LineTypes.AntiAlias);
+            previous = point;
+        }
+        if (previous is { } end) Cv2.Circle(image, end, radius + 2, PlayerColor, -1);
+        return image;
+    }
 
     public Mat Render(
         MinimapSnapshot snapshot,
@@ -247,12 +282,13 @@ public sealed class MinimapRenderer
         resized.CopyTo(targetRoi);
     }
 
-    private static void DrawGridCells(Mat canvas, INavGridProvider grid, int displayLayer, double offsetX, double offsetY, double scale)
+    private static void DrawGridCells(Mat canvas, INavGridProvider grid, int displayLayer, double offsetX, double offsetY, double scale, bool water = true)
     {
         int cellPx = Math.Max(1, (int)Math.Ceiling(scale));
         foreach (var cell in grid.Cells)
         {
-            if (cell.Id.Layer != displayLayer) continue;
+            if (displayLayer >= 0 && cell.Id.Layer != displayLayer) continue;
+            if (!water && (cell.Tags & (Region.Water | Region.Ocean)) != 0) continue;
             Scalar color = (cell.Tags & (Region.Water | Region.Ocean)) != 0
                 ? CellWater
                 : (cell.Tags & Region.Dock) != 0

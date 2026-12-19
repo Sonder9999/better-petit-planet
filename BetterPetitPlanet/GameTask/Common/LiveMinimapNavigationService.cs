@@ -1,3 +1,4 @@
+using BetterPetitPlanet.GameTask.Navigation.V2.Sources.Island;
 using System;
 using BetterPetitPlanet.Core.Beta;
 using BetterPetitPlanet.GameTask.Navigation.V2.Diagnostics;
@@ -10,12 +11,11 @@ namespace BetterPetitPlanet.GameTask.Common;
 /// Live IMinimapNavigationService backed by Navigation V2's NavRunCoordinator and MinimapRenderer.
 /// Replaces StubMinimapNavigationService and exposes real snapshot telemetry &amp; bitmap rendering.
 /// </summary>
-public sealed class LiveMinimapNavigationService : IMinimapNavigationService
+public sealed class LiveMinimapNavigationService : IMinimapNavigationService, IDisposable
 {
     private readonly NavRunCoordinator _coordinator;
     private readonly MinimapRenderer _renderer;
-    private readonly object _sync = new();
-    private MinimapSnapshot? _latestSnapshot;
+    private readonly IIslandCacheSessionService? _cache;
 
     public event EventHandler? StateChanged;
     public event Action<MinimapSnapshot>? SnapshotUpdated;
@@ -49,25 +49,32 @@ public sealed class LiveMinimapNavigationService : IMinimapNavigationService
     public int MinimapSizePx { get; set; } = 260;
     public int MinimapOpacityPercent { get; set; } = 88;
 
-    public int FishingSpotsCount => LatestSnapshot?.ObservedFixes.Length ?? 0;
-    public int BeachZonesCount => LatestSnapshot?.PlannedPath.Length ?? 0;
-    public int TreesAndOresCount => LatestSnapshot?.HardObstacles.Count ?? 0;
-    public int FarmAndFlowerTilesCount => LatestSnapshot?.StepCells.Length ?? 0;
+    public int FishingSpotsCount => _cache?.State.Summary is { } s ? s.CoastalSpots + s.InlandSpots : 0;
+    public int BeachZonesCount => _cache?.State.Summary?.CoastalSpots ?? 0;
+    public int TreesAndOresCount => _cache?.State.Summary?.TreeAnchors ?? 0;
+    public int FarmAndFlowerTilesCount => 0;
+    public MinimapSnapshot? LatestSnapshot => _coordinator.LatestMinimap;
 
-    public MinimapSnapshot? LatestSnapshot
+    private void OnCacheChanged() => StateChanged?.Invoke(this, EventArgs.Empty);
+
+    public void Dispose()
     {
-        get { lock (_sync) return _latestSnapshot ?? _coordinator.LatestMinimap; }
+        if (_cache is not null) _cache.Changed -= OnCacheChanged;
+        _coordinator.MinimapUpdated -= OnMinimapUpdated;
     }
 
-    public LiveMinimapNavigationService(NavRunCoordinator coordinator, MinimapRenderer renderer)
+    public LiveMinimapNavigationService(NavRunCoordinator coordinator, MinimapRenderer renderer, IIslandCacheSessionService? cache = null)
     {
         _coordinator = coordinator ?? throw new ArgumentNullException(nameof(coordinator));
         _renderer = renderer ?? throw new ArgumentNullException(nameof(renderer));
+        _cache = cache;
+        if (cache is not null) cache.Changed += OnCacheChanged;
         _coordinator.MinimapUpdated += OnMinimapUpdated;
     }
 
     public Mat? RenderLatestBitmap(int? sizePx = null)
     {
+        if (_cache is not null) return _cache.Render(new(Size: sizePx ?? MinimapSizePx));
         var snap = LatestSnapshot;
         if (snap is null) return null;
         int dim = Math.Clamp(sizePx ?? MinimapSizePx, 128, 1024);
@@ -92,7 +99,6 @@ public sealed class LiveMinimapNavigationService : IMinimapNavigationService
 
     private void OnMinimapUpdated(MinimapSnapshot snapshot)
     {
-        lock (_sync) _latestSnapshot = snapshot;
         SnapshotUpdated?.Invoke(snapshot);
         StateChanged?.Invoke(this, EventArgs.Empty);
     }

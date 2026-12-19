@@ -94,6 +94,14 @@ public sealed class NavRunCoordinator : INavRunCoordinator
             if (_activeRunId.HasValue)
                 return Task.FromResult(new NavRunResult(request.RunId, "Busy", "Busy", string.Empty, 0, 0, 0, 0, null, 0));
 
+            if (request.Mode == RunMode.Live && _options.ReadyMap is { } ready &&
+                request.Case is NavCase.FishCoast or NavCase.FishInland or NavCase.HarvestTrees
+                    or NavCase.DiscoverTrees or NavCase.CoastV1 or NavCase.CoastV2 or NavCase.LakeCover)
+            {
+                var map = ready();
+                if (map is null || request.PreparedSource != map)
+                    return Task.FromResult(FailImmediate(request, "IslandCacheRequired"));
+            }
             var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
             cts.CancelAfter(request.Timeout);
             _activeRunId = request.RunId;
@@ -410,13 +418,14 @@ public sealed class NavRunCoordinator : INavRunCoordinator
             (pose, plan, fix, opens, status) =>
             {
                 PublishState(request, NavCoordinatorState.Travelling, status, null, writer.EvidenceDir, opens);
+                _options.ObservePose?.Invoke(request, pose);
                 UpdateMinimap(grid, plan, pose, overlay.Snapshot(_clockMs()), [], [], opens, "Policy", status);
             },
             relockPitchAsync: async token => (await pitchLock.LockAsync(token).ConfigureAwait(false)).Verified);
 
         if (request.Case is NavCase.DiscoverTrees or NavCase.HarvestTrees)
             return await TreeRunHelper.ExecuteLiveAsync(request, grid, ctx, twin, ground, executor, camera,
-                overlay, _treeAnchors, _treeDiscovery, _treePlanner, ct).ConfigureAwait(false);
+                overlay, request.PreparedSource as IObjectAnchorSource ?? _treeAnchors, _treeDiscovery, _treePlanner, ct).ConfigureAwait(false);
         if (request.Case is NavCase.LakeCover or NavCase.FishInland or NavCase.FishCoast)
             return await FishingRunHelper.ExecuteLiveAsync(request, grid, ctx, twin, ground, executor, camera,
                 overlay, _lakePlanner, _coastPlanner, ct).ConfigureAwait(false);

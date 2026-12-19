@@ -28,6 +28,7 @@ public sealed record NavRunRequest(Guid RunId, NavCase Case, RunMode Mode,
 {
     // A UI-confirmed snapshot belongs to this run only. Never replace the global map registration.
     internal INavMapSource? PreparedSource { get; init; }
+    internal Func<CancellationToken, Task>? CoastStop { get; init; }
 }
 public sealed record NavRunResult(Guid RunId, string Outcome, string? FailureCode,
     string EvidenceDir, int MapOpens, int OwnedKeys, int OwnedButtons,
@@ -61,6 +62,8 @@ public sealed record NavRunCoordinatorOptions
     public string CrossProcessMutexName { get; init; } = @"Local\BetterPetitPlanet.NavV2.RunLock";
     public bool UseCrossProcessMutex { get; init; } = true;
     public MotionProfile? MotionProfile { get; init; }
+    internal Func<INavMapSource?>? ReadyMap { get; init; }
+    internal Action<NavRunRequest, TwinFrame>? ObservePose { get; init; }
 }
 
 public interface INavRunCoordinator

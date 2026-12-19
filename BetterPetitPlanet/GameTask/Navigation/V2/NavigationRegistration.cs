@@ -379,6 +379,11 @@ public static class NavigationRegistration
         services.AddSingleton<ITreeDiscovery>(sp => new AtlasCanopyFilter(
             sp.GetService<CompositeNavMapSource>(), sp.GetService<ICaptureFrameSource>(), sp.GetService<YoloModelManager>()));
         services.AddSingleton<MinimapRenderer>();
+        services.AddSingleton(sp => new IslandCacheSessionService(
+            ct => IslandMap.Read(sp.GetService<IConfigService>()?.Config.General.GameExecutablePath,
+                sp.GetService<IMapScannerService>()?.OutputDirectoryPath, ct),
+            sp.GetRequiredService<MinimapRenderer>()));
+        services.AddSingleton<IIslandCacheSessionService>(sp => sp.GetRequiredService<IslandCacheSessionService>());
         services.AddSingleton<CompositeNavMapSource>(sp => new CompositeNavMapSource(
             atlasOutputDir: sp.GetService<IMapScannerService>()?.OutputDirectoryPath));
         services.AddSingleton<INavMapSource>(sp => sp.GetRequiredService<CompositeNavMapSource>());
@@ -404,6 +409,9 @@ public static class NavigationRegistration
             sp.GetRequiredService<INavLiveRuntimeFactory>(),
             new NavRunCoordinatorOptions
             {
+                ReadyMap = () => sp.GetRequiredService<IIslandCacheSessionService>().State is { Ready: true } state
+                    ? state.Map : null,
+                ObservePose = sp.GetRequiredService<IslandCacheSessionService>().Observe,
                 MotionProfile = sp.GetRequiredService<MotionProfile>(),
                 DiagnosticsRoot = Path.Combine(AppContext.BaseDirectory, "data", "navigation", "diagnostics")
             }, coastPlanner: sp.GetRequiredService<ICoastPatrolPlanner>(),
