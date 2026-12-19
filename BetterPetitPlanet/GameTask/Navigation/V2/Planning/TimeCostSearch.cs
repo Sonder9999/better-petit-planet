@@ -30,7 +30,15 @@ internal sealed class TimeCostSearch(INavGridProvider grid, ObstacleView overlay
     {
         long searchStartTs = System.Diagnostics.Stopwatch.GetTimestamp();
         int expanded = 0;
-        var start = NavMath.Round(new(pose.Col, pose.Row), pose.Layer, grid.Metadata.Spec);
+        CellId start;
+        try
+        {
+            start = NavMath.Round(new(pose.Col, pose.Row), pose.Layer, grid.Metadata.Spec);
+        }
+        catch (ArgumentOutOfRangeException)
+        {
+            throw new NavPlanException("UnsafeEndpoint", goal.Cell, $"start=({pose.Col:F2},{pose.Row:F2},{pose.Layer})");
+        }
         if (!Stop(start) || !Stop(goal.Cell))
             throw new NavPlanException("UnsafeEndpoint", goal.Cell, $"start={start}");
         var queue = new PriorityQueue<Label, (double Cost, double Width, int Turns, int Jumps, long Order)>();

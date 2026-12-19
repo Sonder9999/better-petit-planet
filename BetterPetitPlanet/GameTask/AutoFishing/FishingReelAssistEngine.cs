@@ -959,7 +959,7 @@ public sealed class FishingReelAssistEngine
                     minDist = Math.Sqrt((nx - castPt.X) * (nx - castPt.X) + (ny - castPt.Y) * (ny - castPt.Y));
                 }
 
-                if (minDist > 0.12)
+                if (minDist > 0.095)
                     _waitAwayStreak++;
                 else
                     _waitAwayStreak = 0;
