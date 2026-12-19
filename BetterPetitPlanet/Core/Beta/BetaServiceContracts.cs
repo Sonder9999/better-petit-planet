@@ -74,7 +74,6 @@ public interface IAutoFishingService : IBetaModuleService, IVisionPreviewProvide
     string IslandCacheStatus { get; }
     Task ReadIslandCacheAsync(CancellationToken cancellationToken = default);
     BetterPetitPlanet.GameTask.AutoFishing.FishingPatrolMode PatrolMode { get; set; }
-    bool RequireBlueLocalNameplate { get; set; }
     string FishingMode { get; set; }
     string TargetShadowFilter { get; set; }
     bool RedLineTapControlEnabled { get; set; }
@@ -101,7 +100,6 @@ public interface IBeachcombingService : IBetaModuleService, IVisionPreviewProvid
     bool AutoSwitchClampEnabled { get; set; }
     bool ForceWalkApproachEnabled { get; set; }
     bool AlertExclamationStopEnabled { get; set; }
-    bool RequireBlueLocalNameplate { get; set; }
     string PatrolRoute { get; set; }
     string TargetFilter { get; set; }
     int HarvestedCount { get; }

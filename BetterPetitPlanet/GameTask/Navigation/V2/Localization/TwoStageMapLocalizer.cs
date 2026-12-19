@@ -178,14 +178,14 @@ public sealed class TwoStageMapLocalizer : IPositionFixProvider, IDisposable
                 await SeekZoomEndpointAsync(toMax: false, ct).ConfigureAwait(false);
                 _lastStages.Add(MapLocalizeStage.MinConfirmed);
 
-                // Stage 2: Find CN nameplate at MIN zoom and center inside MinSafeBox before zooming in.
+                // Stage 2: Find player nameplate at MIN zoom and center inside MinSafeBox before zooming in.
                 Uv? minAnchor = await CenterNameplateAtMinAsync(grid.Metadata, prior, ct).ConfigureAwait(false);
 
                 // Stage 3: Confirm MAX zoom (>= 0.95 on two consecutive frames).
                 await SeekZoomEndpointAsync(toMax: true, ct).ConfigureAwait(false);
                 _lastStages.Add(MapLocalizeStage.MaxConfirmed);
 
-                // Stage 4: Re-acquire CN nameplate at MAX zoom and fine-center (no blind sweep!).
+                // Stage 4: Re-acquire player nameplate at MAX zoom and fine-center (no blind sweep!).
                 var maxHit = await AcquireAndFineCenterAtMaxAsync(grid.Metadata.Key, minAnchor, fallbacksUsed < _options.MaxFallbackToMin, ct).ConfigureAwait(false);
                 if (maxHit is null)
                 {
@@ -270,7 +270,7 @@ public sealed class TwoStageMapLocalizer : IPositionFixProvider, IDisposable
                     maxFrame = retry;
                     detection = _nameplateDetector.Detect(retry.Image, true, GetScopedTemplate(grid.Metadata.Key, retry.Viewport, true), _options.ExpectedPlayerName);
                     if (detection.State != NameplateState.InView)
-                        throw NameplateFailure(retry, true, detection, "CN nameplate lost after registration pan.");
+                        throw NameplateFailure(retry, true, detection, "player nameplate lost after registration pan.");
                     try
                     {
                         return Finish(await CalibrateViaLoadGridAsync().ConfigureAwait(false));
@@ -477,10 +477,10 @@ public sealed class TwoStageMapLocalizer : IPositionFixProvider, IDisposable
                 return hint;
             }
 
-            throw NameplateFailure(frame, false, det, "CN nameplate not found at minimum zoom.");
+            throw NameplateFailure(frame, false, det, "player nameplate not found at minimum zoom.");
         }
 
-        throw Failure(LocalizationFailure.CenteringBudgetExceeded, "Could not center CN nameplate within minimum-zoom pan budget.");
+        throw Failure(LocalizationFailure.CenteringBudgetExceeded, "Could not center player nameplate within minimum-zoom pan budget.");
     }
 
     private static bool PointerStalled(Uv? previous, Uv current) =>
@@ -558,7 +558,7 @@ public sealed class TwoStageMapLocalizer : IPositionFixProvider, IDisposable
                     }
 
                     if (!canFallback)
-                        throw NameplateFailure(frame, true, det, "CN nameplate lost at max zoom after fallback.");
+                        throw NameplateFailure(frame, true, det, "player nameplate lost at max zoom after fallback.");
                     return null;
                 }
             }

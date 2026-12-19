@@ -1,3 +1,4 @@
+using BetterPetitPlanet.Core.Config;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -96,10 +97,11 @@ public static class MapPlayerLocator
         IOcrEngine? ocrEngine = null,
         bool applyHudMask = true,
         double? scaleOverride = null,
-        bool requireBlueLocalNameplate = false,
+        bool? requireBlueLocalNameplate = null,
         bool allowNameplateOnlyFallback = false,
         bool allowGlobalOrangeFallback = true,
-        byte[]? knownPlate = null)
+        byte[]? knownPlate = null,
+        NameplateColor? nameplateColor = null)
     {
         if (frameBgr is null || frameBgr.Empty())
             return new MapPlayerLocateFrameResult(MapPlayerLocateState.NotFound, null, Array.Empty<MapPlayerDetection>(), 0, 0, 0, 0, 0);
@@ -110,7 +112,12 @@ public static class MapPlayerLocator
         double scale = scaleOverride ?? (h / RefHeight);
 
         using var validMask = BuildValidMask(h, w, applyHudMask);
-        var (plates, creamMask, strokeBlobs) = DetectNameplateCandidates(frameBgr, validMask, scale);
+        // Explicit legacy flags retain the older OCR fallback for scanner replays.
+        var profile = requireBlueLocalNameplate.HasValue && !nameplateColor.HasValue
+            ? null : NameplateProfile.For(nameplateColor ?? NameplateColor.White);
+        bool requireAccent = profile?.Distinctive ?? requireBlueLocalNameplate == true;
+        var accent = profile is { Distinctive: true } ? profile : NameplateProfile.For(NameplateColor.Blue);
+        var (plates, creamMask, strokeBlobs) = DetectNameplateCandidates(frameBgr, validMask, scale, accent);
         int candidatePlateCount = plates.Count; // Template recovery is not independent evidence for learning.
 
         var detections = new List<MapPlayerDetection>();
@@ -137,7 +144,8 @@ public static class MapPlayerLocator
             }
             foreach (var plate in plates)
             {
-                int bluePixels = CountBlueNameplatePixels(frameBgr, plate);
+                if (profile is not null && profile.Count(frameBgr, plate) < 35 * scale * scale) continue;
+                int bluePixels = accent.Count(frameBgr, plate);
                 var center = new Point2d(plate.X + plate.Width * .5, plate.Y + plate.Height * .5 + 47 * scale);
                 var orange = FindLocalOrangeArrow(frameBgr, plate, scale, applyHudMask, excludeAvatarCore: allowNameplateOnlyFallback);
                 // At the lower HUD boundary, hair or a clipped body can pass the relaxed orange mask.
@@ -220,7 +228,7 @@ public static class MapPlayerLocator
 
             // A white off-screen indicator takes precedence over unpaired orange roofs.
             if (allowGlobalOrangeFallback && applyHudMask && detections.Count == 0 &&
-                !requireBlueLocalNameplate && string.IsNullOrWhiteSpace(targetName))
+                !requireAccent && string.IsNullOrWhiteSpace(targetName))
             {
                 var globalArrows = FindGlobalOrangeArrows(frameBgr, validMask, scale);
                 double minSep = 28.0 * scale;
@@ -275,7 +283,7 @@ public static class MapPlayerLocator
 
         swOcr.Stop();
 
-        var primary = SelectPrimary(detections, targetName, scale, requireBlueLocalNameplate);
+        var primary = SelectPrimary(detections, targetName, scale, requireAccent);
         var state = primary?.State ?? MapPlayerLocateState.NotFound;
 
         return new MapPlayerLocateFrameResult(
@@ -388,7 +396,7 @@ public static class MapPlayerLocator
     private static (List<Rect> Plates, Mat CreamMask, List<StrokeBlob> StrokeBlobs) DetectNameplateCandidates(
         Mat frameBgr,
         Mat validMask,
-        double scale)
+        double scale, NameplateProfile accent)
     {
         int h = frameBgr.Rows;
         int w = frameBgr.Cols;
@@ -435,20 +443,8 @@ public static class MapPlayerLocator
         using var strokedCream = new Mat();
         Cv2.BitwiseAnd(creamMask, nearDark, strokedCream);
 
-        // Local-player labels on early/alternate accounts use saturated sky-blue fill,
-        // not the warm cream fill used by other players. Keep the cream-only mask for
-        // white off-screen arrows, but admit blue glyphs to the same stroke/shape checks.
-        using var blueMask = new Mat();
-        Cv2.InRange(frameBgr, new Scalar(170, 90, 20), new Scalar(255, 225, 175), blueMask);
-        using var brSub = new Mat();
-        using var bgSub = new Mat();
-        using var blueDominant = new Mat();
-        Cv2.Subtract(bCh, rCh, brSub);
-        Cv2.Subtract(bCh, gCh, bgSub);
-        Cv2.Compare(brSub, new Scalar(65), blueDominant, CmpType.GE);
-        Cv2.BitwiseAnd(blueMask, blueDominant, blueMask);
-        Cv2.Compare(bgSub, new Scalar(25), blueDominant, CmpType.GE);
-        Cv2.BitwiseAnd(blueMask, blueDominant, blueMask);
+        // Direction markers retain their own neutral mask.
+        using var blueMask = accent.Mask(frameBgr);
         Cv2.BitwiseAnd(blueMask, validMask, blueMask);
         Cv2.BitwiseAnd(blueMask, nearDark, blueMask);
         Cv2.BitwiseOr(strokedCream, blueMask, strokedCream);
@@ -566,27 +562,6 @@ public static class MapPlayerLocator
 
         plates.Sort((a, b) => a.Y != b.Y ? a.Y.CompareTo(b.Y) : a.X.CompareTo(b.X));
         return (plates, creamMask, strokeBlobs);
-    }
-
-    private static int CountBlueNameplatePixels(Mat frame, Rect plate)
-    {
-        using var crop = new Mat(frame, plate);
-        using var mask = new Mat();
-        Cv2.InRange(crop, new Scalar(170, 90, 20), new Scalar(255, 225, 175), mask);
-        var channels = Cv2.Split(crop);
-        try
-        {
-            using var difference = new Mat();
-            using var dominant = new Mat();
-            Cv2.Subtract(channels[0], channels[2], difference);
-            Cv2.Compare(difference, new Scalar(65), dominant, CmpType.GE);
-            Cv2.BitwiseAnd(mask, dominant, mask);
-            Cv2.Subtract(channels[0], channels[1], difference);
-            Cv2.Compare(difference, new Scalar(25), dominant, CmpType.GE);
-            Cv2.BitwiseAnd(mask, dominant, mask);
-        }
-        finally { foreach (var channel in channels) channel.Dispose(); }
-        return Cv2.CountNonZero(mask);
     }
 
     private static unsafe double ComputeRingDarkRatio(Mat subLum, Mat ringMask, double fillLum, double strokeLumMax, double minContrast)
@@ -1351,9 +1326,6 @@ public static class MapPlayerLocator
                 return null;
         }
 
-        // On global clients where the local player uses a blue nameplate alongside cream NPC labels,
-        // prefer the unique blue label if present; on CN clients all nameplates are cream-white,
-        // so preserve standard nameplate-anchor selection unless strict blue-only mode is requested.
         var blueLocal = detections
             .Where(d => d.BlueNameplatePixels >= 35 * scale * scale && d.NameplateBBox is not null)
             .ToArray();

@@ -1,3 +1,4 @@
+using BetterPetitPlanet.Core.Config;
 using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
@@ -205,7 +206,7 @@ public sealed class MapLocalizationReplayTest
 
         var detection = detector.Detect(frame, isMaxZoom);
         Assert.Equal(NameplateState.InView, detection.State);
-        Assert.NotEqual(NameplateState.InView, new CnNameplateDetector(requireBlue: true).Detect(frame, isMaxZoom).State);
+        Assert.NotEqual(NameplateState.InView, new CnNameplateDetector(color: NameplateColor.Blue).Detect(frame, isMaxZoom).State);
         Assert.InRange(detection.LabelCenter.X * frame.Width, 743, 746);
         Assert.InRange(detection.LabelCenter.Y * frame.Height, 409, 412);
         Assert.InRange(detection.Anchor.Y * frame.Height, 456, 459);
@@ -241,7 +242,7 @@ public sealed class MapLocalizationReplayTest
         using var repeatMax = LoadImage(Phase01Dir, "repeat_max.png");
         using var a00Max = LoadImage(Phase02Dir, "a00_max.png");
 
-        // Extract known CN nameplate template from origin_max.png (Phase 0.1 ROI 0.486,0.384,0.549,0.404).
+        // Extract known nameplate template from origin_max.png (Phase 0.1 ROI 0.486,0.384,0.549,0.404).
         using var plateTpl = RescueDialogReader.CropGrayTemplate(originMax, new UvRect(0.486, 0.384, 0.549, 0.404));
         var detector = new CnNameplateDetector();
 
@@ -367,9 +368,9 @@ public sealed class MapLocalizationReplayTest
             pInitial, pInitial,   // map fade
             pMin,                 // Map open check
             pMin, pInitial, pMin, pMin, // lost slider resets consecutive confirmations
-            pCenter,              // Centered CN at Min zoom
+            pCenter,              // Centered at Min zoom
             pInitial, pMax, pMax, // delayed slider at MAX
-            pMax,                 // Fine-centered CN at Max zoom
+            pMax,                 // Fine-centered at Max zoom
             pInitial, pInitial);  // 2x HUD after closing M
 
         var grid = new StubIslandGrid();

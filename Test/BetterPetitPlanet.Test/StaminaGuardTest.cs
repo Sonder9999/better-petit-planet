@@ -41,8 +41,7 @@ public sealed class StaminaGuardTest
         Assert.Equal(1, saved.General.DirectMlDeviceId);
         Assert.Equal(4200, saved.General.AutoEatDelayMs);
         Assert.Equal("Coastal", saved.AutoFishing.PatrolMode);
-        Assert.False(saved.AutoFishing.RequireBlueLocalNameplate);
-        Assert.True(saved.Beachcombing.RequireBlueLocalNameplate);
+        Assert.Equal(NameplateColor.Blue, saved.General.NameplateColor);
     }
 
     [Fact]

@@ -19,7 +19,6 @@ public partial class BeachcombingPageViewModel : ObservableObject
     [ObservableProperty] private bool _autoSwitchClampEnabled;
     [ObservableProperty] private bool _forceWalkApproachEnabled;
     [ObservableProperty] private bool _alertExclamationStopEnabled;
-    [ObservableProperty] private bool _requireBlueLocalNameplate;
     [ObservableProperty] private string _patrolRoute;
     [ObservableProperty] private string _targetFilter;
     [ObservableProperty] private bool _showRoiOverlay;
@@ -43,7 +42,6 @@ public partial class BeachcombingPageViewModel : ObservableObject
         _autoSwitchClampEnabled = service.AutoSwitchClampEnabled;
         _forceWalkApproachEnabled = service.ForceWalkApproachEnabled;
         _alertExclamationStopEnabled = service.AlertExclamationStopEnabled;
-        _requireBlueLocalNameplate = service.RequireBlueLocalNameplate;
         _patrolRoute = BeachcombingPatrolRoutes.NormalizeLabel(service.PatrolRoute);
         _targetFilter = service.TargetFilter;
         _showRoiOverlay = service.ShowRoiOverlay;
@@ -80,7 +78,6 @@ public partial class BeachcombingPageViewModel : ObservableObject
     partial void OnAutoSwitchClampEnabledChanged(bool value) => _service.AutoSwitchClampEnabled = value;
     partial void OnForceWalkApproachEnabledChanged(bool value) => _service.ForceWalkApproachEnabled = value;
     partial void OnAlertExclamationStopEnabledChanged(bool value) => _service.AlertExclamationStopEnabled = value;
-    partial void OnRequireBlueLocalNameplateChanged(bool value) => _service.RequireBlueLocalNameplate = value;
     partial void OnPatrolRouteChanged(string value)
     {
         _service.PatrolRoute = value;

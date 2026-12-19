@@ -141,7 +141,7 @@ public sealed class DeadReckoningKinematicsTest
 
         using var ocr = new BetterPetitPlanet.GameTask.AutoPick.Ocr.DirectMlOcrEngine();
         using var tracker = new PoseTracker(detector, ocr, owner, NullLogger.Instance, island,
-            new PoseTrackingOptions { AllowMapZoomClicks = false, RequireBlueLocalNameplate = false });
+            new PoseTrackingOptions { AllowMapZoomClicks = false });
         var diag = NavDiagnosticSession.Create("live_coldstart_480ms_probe");
 
         var prevGuard = HardwareInputSimulator.ForegroundGuard;

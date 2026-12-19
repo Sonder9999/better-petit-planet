@@ -1,3 +1,4 @@
+using BetterPetitPlanet.Core.Config;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -132,7 +133,7 @@ public sealed class MapPlayerNavigationController
         bool fastAcceptSafeInterior = false,
         Action<MapPlayerLocateProgress>? onProgress = null,
         CancellationToken ct = default,
-        bool requireBlueLocalNameplate = false,
+        NameplateColor nameplateColor = NameplateColor.White,
         bool allowOccludedFastAccept = false,
         string? preferredSweepKey = null,
         string? secondarySweepKey = null,
@@ -220,7 +221,7 @@ public sealed class MapPlayerNavigationController
                     normalizedTarget,
                     _ocrEngine,
                     applyHudMask: true,
-                    requireBlueLocalNameplate: requireBlueLocalNameplate,
+                    nameplateColor: nameplateColor,
                     allowNameplateOnlyFallback: allowNameplateOnlyFallback,
                     allowGlobalOrangeFallback: !atMax, knownPlate: atMax ? _knownPlate : null);
                 // The map chrome can precede the player label during fade-in. Poll only
@@ -239,7 +240,7 @@ public sealed class MapPlayerNavigationController
                     lastFrame.Dispose();
                     lastFrame = frame = readyFrame;
                     locResult = MapPlayerLocator.Locate(frame, normalizedTarget, _ocrEngine,
-                        requireBlueLocalNameplate: requireBlueLocalNameplate,
+                        nameplateColor: nameplateColor,
                         allowNameplateOnlyFallback: allowNameplateOnlyFallback,
                         allowGlobalOrangeFallback: !atMax, knownPlate: atMax ? _knownPlate : null);
                 }
@@ -289,12 +290,12 @@ public sealed class MapPlayerNavigationController
 
                     // Fast-path for mid-patrol PoseTracker reprobes: accept sharp unoccluded arrow anywhere
                     // inside the safe central viewport without burning extra pan latency.
-                    // On CN clients (requireBlueLocalNameplate=false), an OCR match to the learned player name
+                    // An OCR match to the learned player name
                     // provides the same reliable local identity as a blue nameplate.
                     bool ocrConfirmedTarget = !string.IsNullOrWhiteSpace(normalizedTarget) &&
                         !string.IsNullOrWhiteSpace(primary.NameText) &&
                         MapPlayerLocator.NameSimilarity(normalizedTarget, primary.NameText.Trim()) >= 0.60;
-                    bool reliableIdentity = (requireBlueLocalNameplate && primary.BlueNameplatePixels >= 35 * Math.Pow(frame.Height / 1080.0, 2)) ||
+                    bool reliableIdentity = (NameplateProfile.For(nameplateColor).Distinctive && primary.BlueNameplatePixels >= 35 * Math.Pow(frame.Height / 1080.0, 2)) ||
                         ocrConfirmedTarget;
                     // At maximum zoom the marker remains legible further from the viewport center.
                     // Limit this shortcut to a unique plate/arrow pair, away from map chrome.

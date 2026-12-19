@@ -93,17 +93,6 @@ public sealed class AutoFishingService : IAutoFishingService, IFishingPatrolActi
         }
     }
 
-    public bool RequireBlueLocalNameplate
-    {
-        get => _configService.Config.AutoFishing.RequireBlueLocalNameplate;
-        set
-        {
-            if (_isRunning) return;
-            _configService.Config.AutoFishing.RequireBlueLocalNameplate = value;
-            _configService.Save();
-        }
-    }
-
     public BetaModuleDescriptor Descriptor { get; } = new(
         "auto-fishing",
         "自动钓鱼",

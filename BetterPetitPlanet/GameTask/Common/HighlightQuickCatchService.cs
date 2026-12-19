@@ -615,7 +615,6 @@ public sealed class BeachcombingService : HighlightQuickCatchServiceBase, IBeach
     private readonly PatrolActionCooperationGate _cooperationGate = new();
     private string _patrolRoute;
     private string _targetFilter = "全部赶海生物高亮标";
-    private bool _requireBlueLocalNameplate;
     private volatile bool _coastalPatrolActive;
     private string? _patrolStatusText;
     private IUniversalPatrolSession? _activeSession;
@@ -662,7 +661,6 @@ public sealed class BeachcombingService : HighlightQuickCatchServiceBase, IBeach
         _patrolGate = new AutomationPriorityGate(sceneCoordinator, Descriptor.ModuleId);
         var cfg = configService?.Config.Beachcombing;
         _patrolRoute = BeachcombingPatrolRoutes.NormalizeLabel(cfg?.PatrolRoute);
-        _requireBlueLocalNameplate = cfg?.RequireBlueLocalNameplate ?? false;
         AutoSwitchToolInternal = cfg?.AutoSwitchClampEnabled ?? false;
     }
 
@@ -677,22 +675,6 @@ public sealed class BeachcombingService : HighlightQuickCatchServiceBase, IBeach
                 _configService.Config.Beachcombing.AutoSwitchClampEnabled = value;
                 _configService.Save();
             }
-        }
-    }
-
-    public bool RequireBlueLocalNameplate
-    {
-        get => _requireBlueLocalNameplate;
-        set
-        {
-            if (IsRunning || _requireBlueLocalNameplate == value) return;
-            _requireBlueLocalNameplate = value;
-            if (_configService is not null)
-            {
-                _configService.Config.Beachcombing.RequireBlueLocalNameplate = value;
-                _configService.Save();
-            }
-            NotifyStateChanged();
         }
     }
 
@@ -740,8 +722,8 @@ public sealed class BeachcombingService : HighlightQuickCatchServiceBase, IBeach
 
         _coastalPatrolActive = true;
         Volatile.Write(ref _patrolStatusText, "全海滩循环巡逻准备中...");
-        Logger.LogInformation("[BeachcombingPatrol] 启动全海滩循环巡逻 | RequireBlueLocalNameplate={Blue} AutoSwitchClamp={AutoSwitch}",
-            _requireBlueLocalNameplate, AutoSwitchClampEnabled);
+        Logger.LogInformation("[BeachcombingPatrol] 启动全海滩循环巡逻 | AutoSwitchClamp={AutoSwitch}",
+            AutoSwitchClampEnabled);
         ProcessDetector.ActivateGameWindow();
         _patrolTask = Task.Run(() => RunCoastalPatrolAsync(ct), CancellationToken.None);
     }
@@ -793,7 +775,7 @@ public sealed class BeachcombingService : HighlightQuickCatchServiceBase, IBeach
             ProcessDetector,
             Logger,
             ownerName: "BeachcombingPatrol",
-            requireBlueLocalNameplate: _requireBlueLocalNameplate,
+            nameplateColor: _configService?.Config.General.NameplateColor ?? NameplateColor.White,
             ocrEngine: _ocrEngine);
         Volatile.Write(ref _activeSession, session);
         try

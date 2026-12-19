@@ -1,3 +1,4 @@
+using BetterPetitPlanet.Core.Config;
 using System;
 using System.Collections.Generic;
 using BetterPetitPlanet.GameTask.MapScanner;
@@ -32,7 +33,7 @@ public sealed class CnNameplateDetector
     private const double MaxLabelWidth = 0.140;
     private const double MaxLabelHeight = 0.036;
 
-    // Phase 0.1 / 0.2 CN normalized search areas and anchor offset (47/1080 H = 62.667 px at 1440p).
+    // Phase 0.1 / 0.2 normalized search areas and anchor offset (47/1080 H = 62.667 px at 1440p).
     // Span X=0.005..0.995 so coastal nameplates near the far-left/far-right edges (e.g. X=0.00..0.06 above the
     // zoom slider) are not clipped off; HudExclusions already masks the top-left title and left zoom slider.
     public static readonly UvRect MinZoomSearchRoi = new(0.005, 0.08, 0.995, 0.78);
@@ -50,14 +51,14 @@ public sealed class CnNameplateDetector
     ];
 
     private readonly Func<Mat, string?>? _ocr;
-    private readonly bool _allowBlue;
-    private readonly bool _requireBlue;
+    private readonly NameplateColor _color;
+    private readonly NameplateProfile _profile;
 
-    public CnNameplateDetector(Func<Mat, string?>? ocr = null, bool allowBlue = false, bool requireBlue = false)
+    public CnNameplateDetector(Func<Mat, string?>? ocr = null, NameplateColor color = NameplateColor.White)
     {
         _ocr = ocr;
-        _allowBlue = allowBlue || requireBlue;
-        _requireBlue = requireBlue;
+        _color = color;
+        _profile = NameplateProfile.For(color);
     }
 
     public static Uv AnchorFromLabelCenter(Uv labelCenter) =>
@@ -80,20 +81,21 @@ public sealed class CnNameplateDetector
         // 1. Known template recovery (>= 0.85) — flagged IsTemplateRecovery=true to prevent self-training.
         if (knownPlateTemplate is { } tpl && !tpl.Empty())
         {
-            if (TryMatchKnownTemplate(frameBgr, primaryRoi, tpl, out var recoveredBox, out double score))
+            if (TryMatchKnownTemplate(frameBgr, primaryRoi, tpl, out var recoveredBox, out double score) &&
+                _profile.Count(frameBgr, recoveredBox) >= 35 * Math.Pow(h / 1080.0, 2))
                 return ClassifyMatchedBox(frameBgr, recoveredBox, score, isTemplateRecovery: true, expectedName, candidateCount: 0);
         }
 
-        // A unique outlined local blue label takes precedence over cream NPC names when enabled.
-        if (_allowBlue && FrameRoiMath.TryPixelRect(w, h, primaryRoi, out var roi))
+        // Distinctive fills require a unique outlined label.
+        if (_profile.Distinctive && FrameRoiMath.TryPixelRect(w, h, primaryRoi, out var roi))
         {
-            var blue = MapPlayerLocator.Locate(frameBgr, requireBlueLocalNameplate: true,
+            var match = MapPlayerLocator.Locate(frameBgr, nameplateColor: _color,
                 allowNameplateOnlyFallback: true, allowGlobalOrangeFallback: false);
-            if (blue.Primary is { NameplateBBox: { } plate } player && (plate & roi) == plate && !IntersectsHud(plate, w, h))
+            if (match.Primary is { NameplateBBox: { } plate } player && (plate & roi) == plate && !IntersectsHud(plate, w, h))
             {
                 if (SelectBestCandidate(frameBgr, [plate], expectedName, out var text) == null) return NotFound();
                 var det = BuildInViewDetection(frameBgr, plate, player.Confidence, false, text)
-                    with { CandidateCount = blue.CandidatePlateCount };
+                    with { CandidateCount = match.CandidatePlateCount };
                 if (player.WhiteArrow is { } arrow)
                     return det with { State = NameplateState.OffScreen, Anchor = det.LabelCenter,
                         OrangeQuadrantDeg = null, OffScreenDirection = new Uv(arrow.DirectionVec.X, arrow.DirectionVec.Y) };
@@ -101,9 +103,9 @@ public sealed class CnNameplateDetector
             }
         }
 
-        // 2. Independent CN cream-white nameplate search.
+        // 2. Independent cream-white nameplate search.
         using var validMask = BuildValidMask(w, h);
-        var candidates = _requireBlue ? [] : FindCreamNameplateCandidates(frameBgr, validMask, primaryRoi);
+        var candidates = _profile.Distinctive ? [] : FindCreamNameplateCandidates(frameBgr, validMask, primaryRoi);
 
         if (candidates.Count > 0)
         {
@@ -160,7 +162,7 @@ public sealed class CnNameplateDetector
         return !IntersectsHud(matchedBox, frameBgr.Width, frameBgr.Height);
     }
 
-    private static List<Rect> FindCreamNameplateCandidates(Mat frameBgr, Mat validMask, UvRect searchRoi)
+    private List<Rect> FindCreamNameplateCandidates(Mat frameBgr, Mat validMask, UvRect searchRoi)
     {
         var results = new List<Rect>();
         if (!FrameRoiMath.TryPixelRect(frameBgr.Width, frameBgr.Height, searchRoi, out var roi))
@@ -169,7 +171,7 @@ public sealed class CnNameplateDetector
         int w = frameBgr.Width;
         int h = frameBgr.Height;
         using var crop = new Mat(frameBgr, roi);
-        using var mask = CreateLowChromaCreamMask(crop, new Scalar(185, 210, 220));
+        using var mask = _profile.Mask(crop);
         using var roiValid = new Mat(validMask, roi);
         Cv2.BitwiseAnd(mask, roiValid, mask);
 
@@ -278,7 +280,7 @@ public sealed class CnNameplateDetector
     {
         var det = BuildInViewDetection(frameBgr, box, confidence, isTemplateRecovery, recognizedText)
             with { CandidateCount = candidateCount };
-        // Off-screen edge indicators pair full CN text with a compact cream triangle (no local orange player cone).
+        // Off-screen edge indicators pair full text with a compact cream triangle (no local orange player cone).
         if (!det.OrangeQuadrantDeg.HasValue && TryFindAdjacentOffScreenDirection(frameBgr, box, out var offDir))
         {
             return new CnNameplateDetection(
@@ -398,7 +400,7 @@ public sealed class CnNameplateDetector
 
         double deg = Math.Atan2(dx, -dy) * (180.0 / Math.PI);
         if (deg < 0) deg += 360.0;
-        // Snap to coarse 45-degree sector since north-facing arrows are partially occluded by CN text.
+        // Snap to coarse 45-degree sector since north-facing arrows are partially occluded by text.
         quadrantDeg = Math.Round(deg / 45.0) * 45.0 % 360.0;
         return true;
     }

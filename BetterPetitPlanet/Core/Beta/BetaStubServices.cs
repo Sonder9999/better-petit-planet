@@ -87,7 +87,6 @@ public sealed class StubAutoFishingService : BetaModuleStubBase, IAutoFishingSer
     }
 
     public BetterPetitPlanet.GameTask.AutoFishing.FishingPatrolMode PatrolMode { get; set; }
-    public bool RequireBlueLocalNameplate { get; set; }
     public StubAutoFishingService() : base(new BetaModuleDescriptor(
         "auto-fishing", "自动钓鱼", "Beta · 日常自动化", "Beta · M1 14/14", "petit_fishing", false))
     { }
@@ -156,7 +155,6 @@ public sealed class StubBeachcombingService : BetaModuleStubBase, IBeachcombingS
         Task.FromResult("已触发赶海画面快照留档接口（IBeachcombingService.CaptureSnapshotAsync 预留）");
 
     public bool AutoSwitchClampEnabled { get; set; }
-    public bool RequireBlueLocalNameplate { get; set; }
     public Task Completion => Task.CompletedTask;
     public void RequestStop(long deadlineMs) { }
 }

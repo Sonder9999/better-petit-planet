@@ -117,18 +117,18 @@ public sealed class PoseTrackingSafetyTest
 
     [Theory]
     [InlineData(false, false, true)]
-    [InlineData(false, true, true)]
+    [InlineData(false, true, false)]
     [InlineData(true, false, false)]
     [InlineData(true, true, true)]
     public void TrackerOptionsControlOccludedNameplateIdentity(bool requireBlue, bool blue, bool found)
     {
         using var tracker = new PoseTracker(new GameProcessDetector(new ConfigService()), null,
-            new("test"), NullLogger.Instance, options: new() { RequireBlueLocalNameplate = requireBlue });
+            new("test"), NullLogger.Instance, options: new() { NameplateColor = requireBlue ? NameplateColor.Blue : NameplateColor.White });
         using var frame = Nameplate(420, blue);
         var result = tracker.LocateMapPlayer(frame);
         Assert.Equal(found, result.Primary is not null);
         if (found) Assert.Null(result.Primary!.OrangeArrow);
-        Assert.False(new PoseTrackingOptions().RequireBlueLocalNameplate);
+        Assert.Equal(NameplateColor.White, new PoseTrackingOptions().NameplateColor);
     }
 
     [Fact]

@@ -1,3 +1,4 @@
+using BetterPetitPlanet.Core.Config;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -16,14 +17,14 @@ namespace BetterPetitPlanet.GameTask.Navigation;
 
 public sealed record PoseTrackingOptions
 {
-    public bool RequireBlueLocalNameplate { get; init; } = false;
+    public NameplateColor NameplateColor { get; init; } = NameplateColor.White;
     public bool AllowMapZoomClicks { get; init; } = true;
 }
 
 /// <summary>
 /// L0 continuous pose tracker with low-frequency M-map reprobing and physical body-offset compensation:
 /// true_cam_yaw = (arrow_yaw - last_body_offset_deg) mod 360.
-/// Uses CN-server cream-white player nameplate localization by default (no blue-nameplate assumption)
+/// Uses the configured nameplate color option
 /// and measures displacement without manual 3-point calibration via chunk-grid scale + masked phase correlation.
 /// </summary>
 public sealed class PoseTracker : IDisposable
@@ -48,7 +49,7 @@ public sealed class PoseTracker : IDisposable
 
     public MapPlayerLocateFrameResult LocateMapPlayer(Mat frame, string? targetName = null) =>
         MapPlayerLocator.Locate(frame, targetName, _ocrEngine, applyHudMask: true,
-            requireBlueLocalNameplate: _options.RequireBlueLocalNameplate, allowNameplateOnlyFallback: true);
+            nameplateColor: _options.NameplateColor, allowNameplateOnlyFallback: true);
 
     public static bool NeedsPrecisionZoom(double? correlation) =>
         !correlation.HasValue || !double.IsFinite(correlation.Value) || correlation.Value < 0.45;
@@ -383,7 +384,7 @@ public sealed class PoseTracker : IDisposable
 
     /// <summary>
     /// Low-frequency M-map reprobe:
-    /// opens M-map, locates player arrow (CN white nameplate default), measures map-pixel displacement via
+    /// opens M-map, locates player arrow (white nameplate default), measures map-pixel displacement via
     /// chunk grid + masked phase correlation, updates true_cam_yaw = arrow_yaw - last_body_offset_deg,
     /// and closes M-map back to the 3D world HUD.
     /// </summary>
@@ -482,7 +483,7 @@ public sealed class PoseTracker : IDisposable
                     fastAcceptSafeInterior: !centerPlayerForElevation,
                     onProgress: null,
                     ct: ct,
-                    requireBlueLocalNameplate: _options.RequireBlueLocalNameplate,
+                    nameplateColor: _options.NameplateColor,
                     allowOccludedFastAccept: Current.IsAnchored,
                     preferredSweepKey: sweepPrimary,
                     secondarySweepKey: sweepSecondary,
@@ -507,7 +508,7 @@ public sealed class PoseTracker : IDisposable
                 }
 
                 // Auto-learn the confirmed local player nameplate ONLY on an unambiguous single-detection frame
-                // with a crisp high-confidence orange arrow so an adjacent NPC villager on CN white-nameplate
+                // with a crisp high-confidence orange arrow so an adjacent NPC villager on white-nameplate
                 // clients is never mis-learned as the local player.
                 if (string.IsNullOrWhiteSpace(targetPlayerName) && ShouldAutoLearnPlayerName(bestLocate, primary))
                 {

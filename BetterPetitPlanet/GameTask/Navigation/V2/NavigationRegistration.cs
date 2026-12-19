@@ -1,3 +1,4 @@
+using BetterPetitPlanet.Core.Config;
 using System;
 using System.Collections.Concurrent;
 using System.IO;
@@ -132,7 +133,8 @@ internal sealed class LiveNavigationRuntimeFactory(
     Func<IFishingPatrolActions?>? fishingActions = null,
     StaminaGuardController? stamina = null,
     MotionProfile? profile = null,
-    YoloModelManager? yoloModels = null) : INavLiveRuntimeFactory
+    YoloModelManager? yoloModels = null,
+    IConfigService? config = null) : INavLiveRuntimeFactory
 {
     public async ValueTask<NavLiveRuntimeContext> CreateAsync(NavRunRequest request, INavGridProvider grid, CancellationToken ct)
     {
@@ -217,8 +219,8 @@ internal sealed class LiveNavigationRuntimeFactory(
         var unstuck = new UnstuckService(inputSession, captureSource, dialogReader, grid.Metadata, $"hwnd-{hwnd}");
 
         var mapZoomReader = new MapZoomReader();
-        var nameplateDetector = new CnNameplateDetector(ocrFunc, allowBlue: true,
-            requireBlue: actions is IAutoFishingService { RequireBlueLocalNameplate: true });
+        var nameplateDetector = new CnNameplateDetector(ocrFunc,
+            config?.Config.General.NameplateColor ?? NameplateColor.White);
         var registration = new AtlasRegistration();
 
         var localizer = new TwoStageMapLocalizer(
@@ -393,7 +395,7 @@ public static class NavigationRegistration
             () => sp.GetService<IFishingPatrolActions>() ?? sp.GetService<IAutoFishingService>() as IFishingPatrolActions,
             sp.GetService<StaminaGuardController>(),
             sp.GetRequiredService<MotionProfile>(),
-            sp.GetService<YoloModelManager>()));
+            sp.GetService<YoloModelManager>(), sp.GetService<IConfigService>()));
 
         services.AddSingleton<NavRunCoordinator>(sp => new NavRunCoordinator(
             sp.GetRequiredService<INavMapSource>(),

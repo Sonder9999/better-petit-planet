@@ -135,18 +135,16 @@ public sealed class CacheSelectionAndPlayerLocatorTest
         Cv2.PutText(frame, "ALICE", new Point(840, 420), HersheyFonts.HersheySimplex, .9, new Scalar(205, 224, 230), 3);
         Cv2.FillConvexPoly(frame, new[] { new Point(874, 469), new Point(908, 469), new Point(891, 492) }, new Scalar(20, 125, 245));
 
-        // CN server default: cream-white player nameplates are valid local detections.
         Assert.NotNull(MapPlayerLocator.Locate(frame).Primary);
         Assert.NotNull(MapPlayerLocator.Locate(frame, "ALICE", new FixedOcr()).Primary);
 
-        // Global strict blue mode: rejects cream NPC when no matching OCR target is provided.
         Assert.Null(MapPlayerLocator.Locate(frame, requireBlueLocalNameplate: true).Primary);
         Assert.Null(MapPlayerLocator.Locate(frame, "ALICE", requireBlueLocalNameplate: true).Primary);
         Assert.NotNull(MapPlayerLocator.Locate(frame, "ALICE", new FixedOcr(), requireBlueLocalNameplate: true).Primary);
     }
 
     [Fact]
-    public void DefaultIdentity_BlueLabelWinsOverCreamNpc()
+    public void ConfiguredIdentity_SelectsMatchingLabel()
     {
         using var frame = new Mat(1080, 1920, MatType.CV_8UC3, new Scalar(25, 115, 45));
         foreach (var (x, fill) in new[] { (640, new Scalar(205, 224, 230)), (1040, new Scalar(255, 170, 68)) })
@@ -155,7 +153,8 @@ public sealed class CacheSelectionAndPlayerLocatorTest
             Cv2.PutText(frame, "ALICE", new Point(x, 420), HersheyFonts.HersheySimplex, .9, fill, 3);
             Cv2.FillConvexPoly(frame, new[] { new Point(x + 34, 469), new Point(x + 68, 469), new Point(x + 51, 492) }, new Scalar(20, 125, 245));
         }
-        var local = MapPlayerLocator.Locate(frame).Primary;
+        Assert.True(MapPlayerLocator.Locate(frame).Primary!.PlayerPos.X < 1000);
+        var local = MapPlayerLocator.Locate(frame, nameplateColor: BetterPetitPlanet.Core.Config.NameplateColor.Blue).Primary;
         Assert.NotNull(local);
         Assert.True(local.BlueNameplatePixels >= 35);
         Assert.True(local.PlayerPos.X > 1000);

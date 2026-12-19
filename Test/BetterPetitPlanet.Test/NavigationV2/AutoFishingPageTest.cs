@@ -50,7 +50,7 @@ public sealed class AutoFishingPageTest
         var page = new AutoFishingPageViewModel(service) { SelectedPatrolModeIndex = index };
         Assert.Equal(mode, service.PatrolMode);
         Assert.Equal(mode, FishingPatrolModeExtensions.FromConfig(legacy));
-        Assert.False(service.RequireBlueLocalNameplate);
+        Assert.Equal(NameplateColor.White, config.Config.General.NameplateColor);
         await page.StartFishingCommand.ExecuteAsync(null);
         Assert.Contains("读取本地缓存", page.StatusMessage);
         Assert.False(service.IsRunning);
