@@ -77,6 +77,20 @@ public class RouteRecoveryTest
         Assert.True(snapped.State.EstimatedDriftCells >= 1.0);
     }
 
+    [Fact]
+    public void SnapToSupportedCellPrefersConnectedPreferredLayerOverIsolatedLedge()
+    {
+        var ledge = Fixture.Cell(new(4, 4, 1)) with { ElevationM = 1.2, Narrow = true };
+        var groundA = Fixture.Cell(new(4, 5, 0));
+        var groundB = Fixture.Cell(new(4, 6, 0));
+        var grid = GridEdgeBuilder.Build(Fixture.Metadata(10, 10), [ledge, groundA, groundB], []);
+        var fix = new PositionFix(grid.Metadata.Key, new(4.1, 4.1), null, null, null, 0.6, 0.85, 0, "f");
+        var snapped = PositionFixSupport.SnapToSupportedCell(grid, fix, preferredLayer: 0);
+        Assert.Equal(0, snapped.Layer);
+        Assert.Equal(4, snapped.Point.Col);
+        Assert.Equal(5, snapped.Point.Row);
+    }
+
     [Theory]
     [InlineData(true, LocalizationFailure.NameplateNotFound)]
     [InlineData(false, LocalizationFailure.HudNotRestored)]
