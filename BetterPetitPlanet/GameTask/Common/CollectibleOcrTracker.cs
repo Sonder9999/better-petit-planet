@@ -196,7 +196,9 @@ public sealed class WindowsOcrTextRecognizer : ICollectibleTextRecognizer
     }
 
     private static bool LooksLikeName(string text) =>
-        text.Any(char.IsLetter) && text.All(c => char.IsLetterOrDigit(c) || char.IsWhiteSpace(c));
+        text.Any(char.IsLetter) && text.All(c =>
+            char.IsLetterOrDigit(c) || char.IsWhiteSpace(c) ||
+            c is '·' or '•' or '.' or '。' or '-' or '—' or '（' or '）' or '(' or ')');
 
     private static async Task<string> ReadAsync(OcrEngine engine, Mat gray, double magnification, int border,
         CancellationToken cancellationToken)

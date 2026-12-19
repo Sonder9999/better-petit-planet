@@ -441,13 +441,9 @@ public sealed partial class Phase1LiveReadinessTest(ITestOutputHelper output)
     }
 
     [Theory]
-    [InlineData("Nearby,Entrance", "NorthOnly,Wait,ReturnToEntrance,PitchLock", null)]
-    [InlineData("Entrance", "NorthOnly,PitchLock", null)]
-    [InlineData("Entrance?,Entrance", "NorthOnly,ReturnToEntrance,PitchLock", null)]
-    [InlineData("Nearby,Nearby?,Entrance", "NorthOnly,Wait,ReturnToEntrance,Wait,ReturnToEntrance,PitchLock", null)]
-    [InlineData("Nearby,Nearby?,Nearby?", "NorthOnly,Wait,ReturnToEntrance,Wait,ReturnToEntrance", "RescueFailed:Nearby:test")]
-    [InlineData("Nearby,Cooling", "NorthOnly,Wait,ReturnToEntrance", "RescueCooling:test")]
-    [InlineData("Cooling", "NorthOnly", "RescueCooling:test")]
+    [InlineData("Entrance", "ChainToEntrance,PitchLock", null)]
+    [InlineData("Nearby", "ChainToEntrance", "RescueFailed:Nearby:test")]
+    [InlineData("Cooling", "ChainToEntrance", "RescueCooling:test")]
     public async Task EntranceReset_RequiresConfirmedEntranceBeforePitchLock(string script, string expected, string? failure)
     {
         var key = new MapKey("test_island_01", "v1");

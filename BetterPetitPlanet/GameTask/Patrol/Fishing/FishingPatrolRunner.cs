@@ -40,8 +40,10 @@ public sealed class FishingPatrolRunner(ILakeCoveragePlanner lakePlanner, ICoast
         ArgumentOutOfRangeException.ThrowIfLessThan(maxLoops, 1);
         var stats = new Counts();
         long patrolStartTs = System.Diagnostics.Stopwatch.GetTimestamp();
-        var start = CoastSweepRunner.StartCell(session.Grid, session.Current.State);
-        var plan = lakePlanner.Solve(session.Grid, overlay.Snapshot(Environment.TickCount64), start, sector, ct);
+        var obstacles = overlay.Snapshot(Environment.TickCount64);
+        var snapped = PositionFixSupport.SnapStartFrameToSupported(session.Grid, obstacles, session.Current);
+        var start = CoastSweepRunner.StartCell(session.Grid, snapped.State);
+        var plan = lakePlanner.Solve(session.Grid, obstacles, start, sector, ct);
         stats.Coverage = plan.ModelCoverageRatio;
         Serilog.Log.Information("Fishing inland planned stops={Stops} lakes={Lakes} coverage={Coverage:P1} gaps={Gaps}",
             plan.Stops.Length, plan.WaterBodyIds.Length, plan.ModelCoverageRatio, plan.Uncovered.Count);
@@ -62,6 +64,8 @@ public sealed class FishingPatrolRunner(ILakeCoveragePlanner lakePlanner, ICoast
         }
 
         int consecutive = 0;
+        int reanchorIdx = -1;
+        bool forceKeyTargetNext = false;
         Arrival? arrival = null;
         bool useContinuousCardinal = sector.IsCalibrated && session.SupportsViewTravel;
         if (useContinuousCardinal)
@@ -79,9 +83,11 @@ public sealed class FishingPatrolRunner(ILakeCoveragePlanner lakePlanner, ICoast
                             {
                                 token.ThrowIfCancellationRequested();
                                 var raw = plan.Stops[idx];
+                                bool needAnchor = forceKeyTargetNext;
+                                forceKeyTargetNext = false;
                                 var firstStop = (fish ? FaceCoastCardinal(raw) : raw) with
                                 {
-                                    Goal = raw.Goal with { KeyTarget = false }
+                                    Goal = raw.Goal with { KeyTarget = needAnchor }
                                 };
 
                                 if (arrival?.Goal.Cell != firstStop.Goal.Cell)
@@ -97,6 +103,18 @@ public sealed class FishingPatrolRunner(ILakeCoveragePlanner lakePlanner, ICoast
                                         // Exit continuous view to recover with North localization, then retry this stand.
                                         return;
                                     }
+                                    catch (InvalidOperationException ex) when (
+                                        (ex.Message is "RouteExecutionFailed:UnsafeEndpoint" or "Unsupported position.") &&
+                                        reanchorIdx != idx)
+                                    {
+                                        // After a partial step-jump or edge drift, exit continuous view and force a map fix before retrying.
+                                        reanchorIdx = idx;
+                                        forceKeyTargetNext = true;
+                                        arrival = null;
+                                        Serilog.Log.Warning("FishInland re-anchoring after {Reason} at stop index={Idx} goal={Goal}",
+                                            ex.Message, idx, firstStop.Goal.Cell);
+                                        return;
+                                    }
                                     catch (InvalidOperationException ex) when (CoastSweepRunner.CanSkip(ex))
                                     {
                                         token.ThrowIfCancellationRequested();
@@ -109,6 +127,7 @@ public sealed class FishingPatrolRunner(ILakeCoveragePlanner lakePlanner, ICoast
                                 }
 
                                 consecutive = 0;
+                                reanchorIdx = -1;
                                 var standCell = firstStop.Goal.Cell;
                                 var group = new System.Collections.Generic.List<PatrolStop>();
                                 var seenYaws = new System.Collections.Generic.HashSet<double>();

@@ -312,19 +312,8 @@ public sealed class NavRunCoordinator : INavRunCoordinator
         if (request.Case is NavCase.NorthReset or NavCase.EntranceReset)
         {
             if (ctx.Unstuck is null) return ("Failed", "UnstuckUnavailable", 0, null, 0);
-            var res = await ctx.Unstuck.UnstuckAsync(RescueIntent.NorthOnly, ct).ConfigureAwait(false);
-            if (request.Case == NavCase.EntranceReset && res.HudReady &&
-                res is { Text: RescueText.Nearby, Confirmed: true } or { Text: RescueText.Entrance, Confirmed: false })
-            {
-                // NorthOnly cancels an entrance prompt. Reopen it with the matching intent.
-                for (int attempt = 0; attempt < 2; attempt++)
-                {
-                    if (res.Text == RescueText.Nearby)
-                        await _delayAsync(TimeSpan.FromSeconds(2), ct).ConfigureAwait(false);
-                    res = await ctx.Unstuck.UnstuckAsync(RescueIntent.ReturnToEntrance, ct).ConfigureAwait(false);
-                    if (res.Text != RescueText.Nearby || !res.HudReady) break;
-                }
-            }
+            var intent = request.Case == NavCase.EntranceReset ? RescueIntent.ChainToEntrance : RescueIntent.NorthOnly;
+            var res = await ctx.Unstuck.UnstuckAsync(intent, ct).ConfigureAwait(false);
             if (!res.Confirmed || !res.HudReady || res.Text == RescueText.Cooling ||
                 (request.Case == NavCase.EntranceReset && res.Text != RescueText.Entrance))
             {
@@ -350,7 +339,7 @@ public sealed class NavRunCoordinator : INavRunCoordinator
         // was interrupted mid-turn or left the camera rotated away from north.
         if (request.Mode == RunMode.Live &&
             request.Case is NavCase.FishCoast or NavCase.FishInland or NavCase.HarvestTrees or NavCase.DiscoverTrees
-                or NavCase.PointToPoint or NavCase.CoastV1 or NavCase.CoastV2 or NavCase.LakeCover &&
+                or NavCase.PointToPoint or NavCase.JumpChain or NavCase.CoastV1 or NavCase.CoastV2 or NavCase.LakeCover &&
             grid.Metadata.SupportsRescue &&
             ctx.Unstuck is not null)
         {
@@ -422,7 +411,8 @@ public sealed class NavRunCoordinator : INavRunCoordinator
             {
                 PublishState(request, NavCoordinatorState.Travelling, status, null, writer.EvidenceDir, opens);
                 UpdateMinimap(grid, plan, pose, overlay.Snapshot(_clockMs()), [], [], opens, "Policy", status);
-            });
+            },
+            relockPitchAsync: async token => (await pitchLock.LockAsync(token).ConfigureAwait(false)).Verified);
 
         if (request.Case is NavCase.DiscoverTrees or NavCase.HarvestTrees)
             return await TreeRunHelper.ExecuteLiveAsync(request, grid, ctx, twin, ground, executor, camera,

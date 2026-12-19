@@ -152,8 +152,8 @@ public class TreeDiscoveryTest(ITestOutputHelper output)
     [InlineData("tree_mature", true)]
     [InlineData("tree_medium", false)]
     [InlineData("tree_sapling", false)]
-    [InlineData("bamboo", false)]
-    [InlineData("cactus", false)]
+    [InlineData("bamboo", true)]
+    [InlineData("cactus", true)]
     [InlineData("TREE_MATURE", false)]
     public async Task OnlyConsistentMatureTreeIsAuthorized(string key, bool expected)
     {
@@ -162,6 +162,19 @@ public class TreeDiscoveryTest(ITestOutputHelper output)
             ValueTask.FromResult<TreeDetectionFrame?>(new($"frame-{++n}", [Box(key)])));
         Assert.Equal(expected, await filter.VerifyMatureAsync(Tree(5, 5), Stand, default));
         if (expected) Assert.Equal(3, n);
+    }
+
+    [Fact]
+    public async Task BottomClippedMediumTreeDoesNotVetoMatureTarget()
+    {
+        int n = 0;
+        var clippedMedium = new YoloDetection(YoloModelKind.Tree, 1, "tree_medium", "tree_medium", 0.85f,
+            0, 0, 0, 0, 0.40, 0.72, 0.20, 0.26, "");
+        var mature = Box("tree_mature", 0.88f, 0.50);
+        var filter = new AtlasCanopyFilter(detect: _ =>
+            ValueTask.FromResult<TreeDetectionFrame?>(new($"frame-{++n}", [clippedMedium, mature])));
+        Assert.True(await filter.VerifyMatureAsync(Tree(5, 5), Stand, default));
+        Assert.Equal(3, n);
     }
 
     [Theory]

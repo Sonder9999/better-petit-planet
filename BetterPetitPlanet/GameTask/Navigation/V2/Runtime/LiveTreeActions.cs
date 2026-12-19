@@ -338,8 +338,9 @@ public sealed class LiveTreeActions(
     public async Task<bool> RecoverStaminaAsync(CancellationToken ct)
     {
         if (stamina is null || frames is null) return false;
-        long deadline = Environment.TickCount64 + 15_000;
+        long deadline = Environment.TickCount64 + 30_000;
         bool submitted = false;
+        Func<IntPtr, bool> tapOverride = _ => TryTapStaminaKey(input, ct);
         while (Environment.TickCount64 < deadline)
         {
             using (var frame = await frames.CaptureAsync(ct).ConfigureAwait(false))
@@ -347,19 +348,40 @@ public sealed class LiveTreeActions(
                 if (frame is null || frame.Image.Empty()) return false;
                 bool ready = hudReady?.Invoke(frame.Image) != false;
                 var sample = ObserveStamina(stamina, frame.Image);
-                var state = stamina.Evaluate("navigation-tree", sample, ready && !submitted, ct);
+                var state = stamina.Evaluate("navigation-tree", sample, ready && !submitted, ct,
+                    tapOverride: tapOverride);
                 if (state == StaminaGuardResult.OutOfFoodAbort || sample.Observation.IsNoFoodToast) return false;
                 if (!ready && !submitted) return false;
                 if (ready && state == StaminaGuardResult.Ready) return !sample.Observation.IsPouchEmptyIcon;
                 if (state == StaminaGuardResult.EatSubmitted)
                 {
-                    Log.Information("NavV2 TreeStamina: Z submitted");
+                    Log.Information("NavV2 TreeStamina: Z submitted via owned input session");
                     submitted = true;
+                    deadline = Environment.TickCount64 + 12_000;
                 }
             }
             await Task.Delay(StaminaSampler.IntervalMs, ct).ConfigureAwait(false);
         }
         return false;
+    }
+
+    private static bool TryTapStaminaKey(INavInput navInput, CancellationToken ct)
+    {
+        try
+        {
+            navInput.HoldAsync(KeyMask.Z, TimeSpan.FromMilliseconds(100), ct).GetAwaiter().GetResult();
+            Log.Information("NavV2 Tree stamina Z submitted via owned input session");
+            return true;
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            return false;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            Log.Warning(ex, "NavV2 Tree stamina Z submission failed");
+            return false;
+        }
     }
 
     public async Task<PickupResult> CollectAtAsync(Arrival stand, TreeStand treeStand, CancellationToken ct)

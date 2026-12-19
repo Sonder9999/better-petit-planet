@@ -69,7 +69,9 @@ public enum RescueIntent
 {
     NorthOnly,
     ReturnToEntrance,
-    Inspect
+    Inspect,
+    Any,
+    ChainToEntrance
 }
 
 public enum RescueText

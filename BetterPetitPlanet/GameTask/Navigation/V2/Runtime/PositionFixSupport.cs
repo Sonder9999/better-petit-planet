@@ -14,7 +14,8 @@ internal static class PositionFixSupport
         if (!frame.PositionValid || !double.IsFinite(s.Col) || !double.IsFinite(s.Row) ||
             !GridEdgeBuilder.NonNegative(s.EstimatedDriftCells)) return frame;
 
-        bool Available(NavCell cell) => GridEdgeBuilder.Walkable(cell) && !overlay.Blocked.Contains(cell.Id);
+        bool Available(NavCell cell) =>
+            GridEdgeBuilder.Walkable(cell) && !cell.StairOnly && !cell.Narrow && !overlay.Blocked.Contains(cell.Id);
         var point = new GridPoint(s.Col, s.Row);
         if (RoundedCell(grid, point, s.Layer) is { } current && Available(current)) return frame;
 
@@ -37,12 +38,21 @@ internal static class PositionFixSupport
         var (col, row) = fix.Point;
         if (!double.IsFinite(col) || !double.IsFinite(row)) return fix;
 
+        bool ConnectedStoppable(NavCell cell) =>
+            Supported(cell) && !cell.Narrow && !cell.StairOnly && grid.EdgesFrom(cell.Id).Length > 0;
+
         if (RoundedCell(grid, fix.Point, fix.Layer ?? preferredLayer ?? 0) is { } original &&
-            Supported(original, fix.ElevationM)) return fix;
+            Supported(original, fix.ElevationM) &&
+            (!original.Narrow && !original.StairOnly && grid.EdgesFrom(original.Id).Length > 0 ||
+             Nearest(grid, fix.Point, preferredLayer ?? fix.Layer, maxRadiusCells, ConnectedStoppable) is null))
+            return fix;
 
         double radius = Math.Max(maxRadiusCells, (double.IsFinite(fix.ErrorCells) ? fix.ErrorCells : 0) + 1.5);
-        var match = Nearest(grid, fix.Point, preferredLayer ?? fix.Layer, radius, cell => Supported(cell))
-            ?? Nearest(grid, fix.Point, preferredLayer ?? fix.Layer, Math.Max(radius, 18.0), cell => Supported(cell));
+        int? layerHint = preferredLayer ?? fix.Layer;
+        var match = Nearest(grid, fix.Point, layerHint, radius, ConnectedStoppable, layerPenalty: 2.5)
+            ?? Nearest(grid, fix.Point, layerHint, Math.Max(radius, 18.0), ConnectedStoppable, layerPenalty: 2.5)
+            ?? Nearest(grid, fix.Point, layerHint, radius, cell => Supported(cell))
+            ?? Nearest(grid, fix.Point, layerHint, Math.Max(radius, 18.0), cell => Supported(cell));
         if (match is not { } found)
             return fix;
         var (target, distance) = found;
@@ -62,7 +72,7 @@ internal static class PositionFixSupport
     }
 
     private static (NavCell Cell, double Distance)? Nearest(INavGridProvider grid, GridPoint point,
-        int? preferredLayer, double radius, Func<NavCell, bool> available)
+        int? preferredLayer, double radius, Func<NavCell, bool> available, double layerPenalty = 0.35)
     {
         var (col, row) = point;
         var spec = grid.Metadata.Spec;
@@ -79,7 +89,7 @@ internal static class PositionFixSupport
             if (!available(cell)) continue;
             double dist = NavMath.Distance(cell.Id.Col - col, cell.Id.Row - row);
             if (dist > radius) continue;
-            double score = dist + (preferredLayer is int pl && cell.Id.Layer != pl ? 0.35 : 0)
+            double score = dist + (preferredLayer is int pl && cell.Id.Layer != pl ? layerPenalty : 0)
                 + (cell.StepSeam || cell.Narrow ? 0.25 : 0);
             if (score >= bestScore) continue;
             best = cell;

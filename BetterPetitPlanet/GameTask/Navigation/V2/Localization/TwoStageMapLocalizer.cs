@@ -524,23 +524,36 @@ public sealed class TwoStageMapLocalizer : IPositionFixProvider, IDisposable
                         Serilog.Log.Information("Localization:MaxPointerStalled rec={Rec} canFallback={Fallback}", recoverySteps, canFallback);
                     }
 
-                    // If MIN zoom was edge-clamped outside MinSafeBox, zooming to MAX can push the nameplate
-                    // past MaxZoomSearchRoi on that same side; pan toward the clamped MIN anchor to bring it back.
-                    if (det.State == NameplateState.NotFound &&
-                        minAnchor is { } anchor &&
-                        !IsInside(_options.MinSafeBox, anchor) &&
-                        recoverySteps < 4)
+                    // If the nameplate is missing at MAX zoom (either edge-clamped at MIN zoom, clipped
+                    // under a HUD corner, or minAnchor was a false positive inside MinSafeBox), pan toward
+                    // an edge-clamped MIN anchor or immediately sweep corner/left unclip directions.
+                    if (det.State == NameplateState.NotFound && recoverySteps < 4)
                     {
                         previousPointer = null;
+                        double dx = 0.0, dy = 0.0;
+                        if (minAnchor is { } anchor && !IsInside(_options.MinSafeBox, anchor))
+                        {
+                            double ex = anchor.X - _options.TargetCenter.X;
+                            double ey = anchor.Y - _options.TargetCenter.Y;
+                            double absX = Math.Abs(ex);
+                            double absY = Math.Abs(ey);
+                            double scale = Math.Max(1e-6, Math.Max(absX, absY));
+                            dx = absX >= absY * 0.85 ? ex / scale : 0.0;
+                            dy = absY >= absX * 0.85 ? ey / scale : 0.0;
+                        }
+                        else
+                        {
+                            // Sweep top-left and left first (coastal nameplates often clip at the left edge/top-left HUD).
+                            (dx, dy) = (recoverySteps % 4) switch
+                            {
+                                0 => (-0.707, -0.707),
+                                1 => (-1.0, 0.0),
+                                2 => (0.707, -0.707),
+                                _ => (-0.707, 0.707)
+                            };
+                        }
                         recoverySteps++;
-                        double ex = anchor.X - _options.TargetCenter.X;
-                        double ey = anchor.Y - _options.TargetCenter.Y;
-                        double absX = Math.Abs(ex);
-                        double absY = Math.Abs(ey);
-                        double scale = Math.Max(1e-6, Math.Max(absX, absY));
-                        double dx = absX >= absY * 0.85 ? ex / scale : 0.0;
-                        double dy = absY >= absX * 0.85 ? ey / scale : 0.0;
-                        await PanByDirectionAsync(dx, dy, TimeSpan.FromMilliseconds(300), ct).ConfigureAwait(false);
+                        await PanByDirectionAsync(dx, dy, TimeSpan.FromMilliseconds(280), ct).ConfigureAwait(false);
                         continue;
                     }
 
