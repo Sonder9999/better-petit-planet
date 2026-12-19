@@ -1,74 +1,149 @@
+using System;
+using System.Linq;
+using System.Threading.Tasks;
 using System.Windows;
-using BetterPetitPlanet.Core.Beta;
+using System.Windows.Media.Imaging;
 using BetterPetitPlanet.GameTask.Common;
 using BetterPetitPlanet.GameTask.Navigation.V2.Diagnostics;
+using BetterPetitPlanet.GameTask.Navigation.V2.Sources.Island;
 using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
 
 namespace BetterPetitPlanet.ViewModel.Pages.Beta;
 
 public partial class MinimapNavigationPageViewModel : ObservableObject
 {
-    private readonly IMinimapNavigationService _service;
+    private readonly IIslandCacheSessionService _cache;
+    private bool _active;
+    private bool _rendering;
+    private int _version;
+    private bool _pendingTrail;
 
-    [ObservableProperty] private bool _minimapOverlayEnabled;
-    [ObservableProperty] private bool _layeredAStarEnabled;
-    [ObservableProperty] private int _minimapSizePx;
-    [ObservableProperty] private int _minimapOpacityPercent;
-    [ObservableProperty] private string _statusMessage;
-    [ObservableProperty] private string _mapIdText = "未加载";
-    [ObservableProperty] private string _layerText = "L0";
-    [ObservableProperty] private string _driftText = "0.00 格";
-    [ObservableProperty] private string _lastFixText = "无";
-    [ObservableProperty] private string _traceText = "Seq 0 · 0 点";
+    public MinimapNavigationPageViewModel(IIslandCacheSessionService cache) => _cache = cache;
 
-    public int FishingSpotsCount => _service.FishingSpotsCount;
-    public int BeachZonesCount => _service.BeachZonesCount;
-    public int TreesAndOresCount => _service.TreesAndOresCount;
-    public int FarmAndFlowerTilesCount => _service.FarmAndFlowerTilesCount;
+    public string[] Layers { get; } = ["全部", "L0", "L1", "L2"];
+    public IslandCacheState State => _cache.State;
+    public bool HasMap => State.Summary is not null;
+    public bool CanRead => !HasMap && !State.Loading;
+    public bool CanRefresh => HasMap && !State.Loading;
+    public string Elevations => State.Summary is { } s ? string.Join("  ", s.Layers.Select(l => $"L{l}")) : "—";
+    public string FishingCount => State.Summary is { } s ? (s.CoastalSpots + s.InlandSpots).ToString() : "—";
+    public string FishingDetail => State.Summary is { } s ? $"海岸 {s.CoastalSpots} · 内陆 {s.InlandSpots}" : "海岸与内陆候选钓点";
+    public string TreeCount => State.Summary?.TreeAnchors.ToString() ?? "—";
+    public string Updated => State.Summary?.UpdatedUtc.ToLocalTime().ToString("MM-dd HH:mm") ?? "—";
+    public string MapKey => State.Summary?.Key.Id ?? "未读取";
 
-    public MinimapNavigationPageViewModel(IMinimapNavigationService service)
+    [ObservableProperty] private int _layerIndex;
+    [ObservableProperty] private bool _showFishing = true;
+    [ObservableProperty] private bool _showTrees = true;
+    [ObservableProperty] private bool _showTrail = true;
+    [ObservableProperty] private bool _confirming;
+    [ObservableProperty] private BitmapSource? _preview;
+    [ObservableProperty] private string _emptyText = "尚未读取岛屿缓存";
+
+    public void SetActive(bool active)
     {
-        _service = service;
-        _minimapOverlayEnabled = service.MinimapOverlayEnabled;
-        _layeredAStarEnabled = service.LayeredAStarEnabled;
-        _minimapSizePx = service.MinimapSizePx;
-        _minimapOpacityPercent = service.MinimapOpacityPercent;
-        _statusMessage = service.StatusText;
-
-        if (_service is LiveMinimapNavigationService live)
+        if (_active == active) return;
+        _active = active;
+        if (active)
         {
-            live.SnapshotUpdated += OnSnapshotUpdated;
-            if (live.LatestSnapshot is { } snap) ApplySnapshot(snap);
+            _cache.Changed += StateChanged;
+            _cache.TrailChanged += TrailChanged;
+            StateChanged();
+        }
+        else
+        {
+            _cache.Changed -= StateChanged;
+            _cache.TrailChanged -= TrailChanged;
+            _version++;
+            Preview = null;
+            Confirming = false;
         }
     }
 
-    private void OnSnapshotUpdated(MinimapSnapshot snap)
+    [RelayCommand]
+    private async Task ReadAsync()
+    {
+        if (!CanRead) return;
+        if (!State.Consented) Confirming = true;
+        else await _cache.ReadAsync();
+    }
+
+    [RelayCommand]
+    private async Task ConfirmAsync()
+    {
+        if (!Confirming || State.Consented) return;
+        Confirming = false;
+        await _cache.ReadAsync(confirm: true);
+    }
+
+    [RelayCommand]
+    private void Cancel() => Confirming = false;
+
+    [RelayCommand]
+    private async Task RefreshAsync()
+    {
+        if (CanRefresh) await _cache.ReadAsync();
+    }
+
+    private void StateChanged() => Dispatch(() =>
+    {
+        if (!_active) return;
+        if (State.Consented) Confirming = false;
+        EmptyText = State.Loading ? "正在读取岛屿缓存" : HasMap ? "正在绘制" : "尚未读取岛屿缓存";
+        Preview = null;
+        OnPropertyChanged(string.Empty);
+        RequestRender();
+    });
+
+    private void TrailChanged() => Dispatch(() =>
+    {
+        if (!ShowTrail) return;
+        if (_rendering) _pendingTrail = true;
+        else RequestRender();
+    });
+
+    private static void Dispatch(Action action)
     {
         var dispatcher = Application.Current?.Dispatcher;
-        if (dispatcher is not null && !dispatcher.CheckAccess())
-            dispatcher.BeginInvoke(() => ApplySnapshot(snap));
-        else
-            ApplySnapshot(snap);
+        if (dispatcher is not null && !dispatcher.CheckAccess()) dispatcher.BeginInvoke(action);
+        else action();
     }
 
-    private void ApplySnapshot(MinimapSnapshot snap)
+    partial void OnLayerIndexChanged(int value) => RequestRender();
+    partial void OnShowFishingChanged(bool value) => RequestRender();
+    partial void OnShowTreesChanged(bool value) => RequestRender();
+    partial void OnShowTrailChanged(bool value) => RequestRender();
+
+    private async void RequestRender()
     {
-        StatusMessage = _service.StatusText;
-        MapIdText = $"{snap.Map.Id} ({snap.Map.Revision[..System.Math.Min(8, snap.Map.Revision.Length)]})";
-        LayerText = $"L{snap.DisplayLayer}";
-        DriftText = $"{snap.Pose.State.EstimatedDriftCells:F2} 格";
-        LastFixText = snap.ObservedFixes.IsDefaultOrEmpty
-            ? "无"
-            : $"({snap.ObservedFixes[^1].Observed.Col:F1},{snap.ObservedFixes[^1].Observed.Row:F1}) ±{snap.ObservedFixes[^1].ErrorCells:F2}";
-        TraceText = $"Seq {snap.Seq} · 计划 {snap.PlannedPath.Length} 点 · 观测 {snap.ObservedFixes.Length} 次";
-        OnPropertyChanged(nameof(FishingSpotsCount));
-        OnPropertyChanged(nameof(BeachZonesCount));
-        OnPropertyChanged(nameof(TreesAndOresCount));
-        OnPropertyChanged(nameof(FarmAndFlowerTilesCount));
+        _version++;
+        if (_rendering || !_active || !HasMap) return;
+        _rendering = true;
+        try
+        {
+            while (_active && HasMap)
+            {
+                _pendingTrail = false;
+                int version = _version;
+                var options = new IslandPreview(LayerIndex > 0 ? LayerIndex - 1 : null, ShowFishing, ShowTrees, ShowTrail);
+                var bitmap = await Task.Run(() =>
+                {
+                    using var image = _cache.Render(options);
+                    return image is null ? null : AutomationFrameHelper.ToPreviewBitmapSource(image);
+                });
+                if (version != _version) continue;
+                Preview = bitmap;
+                if (!_pendingTrail) break;
+                await Task.Delay(120);
+            }
+        }
+        catch (Exception ex)
+        {
+            Serilog.Log.Warning(ex, "Island preview failed");
+            EmptyText = "预览失败，请刷新";
+            Preview = null;
+        }
+        finally { _rendering = false; }
     }
-
-    partial void OnMinimapOverlayEnabledChanged(bool value) => _service.MinimapOverlayEnabled = value;
-    partial void OnLayeredAStarEnabledChanged(bool value) => _service.LayeredAStarEnabled = value;
-    partial void OnMinimapSizePxChanged(int value) => _service.MinimapSizePx = value;
-    partial void OnMinimapOpacityPercentChanged(int value) => _service.MinimapOpacityPercent = value;
 }

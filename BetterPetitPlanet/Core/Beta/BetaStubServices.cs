@@ -61,22 +61,6 @@ public sealed class StubModelingPreviewService : BetaModuleStubBase, IModelingPr
         Task.FromResult("已触发 PetitMaker v3 存档 JSON 导出接口（预留）");
 }
 
-public sealed class StubMinimapNavigationService : BetaModuleStubBase, IMinimapNavigationService
-{
-    public StubMinimapNavigationService() : base(new BetaModuleDescriptor(
-        "minimap-nav", "小地图与分层寻路", "Beta · 玩法与地图", "Beta · T06 预留", "T06 Minimap + A*", false))
-    { }
-
-    public bool MinimapOverlayEnabled { get; set; }
-    public bool LayeredAStarEnabled { get; set; } = true;
-    public int MinimapSizePx { get; set; } = 220;
-    public int MinimapOpacityPercent { get; set; } = 85;
-    public int FishingSpotsCount => 12;
-    public int BeachZonesCount => 4;
-    public int TreesAndOresCount => 28;
-    public int FarmAndFlowerTilesCount => 75;
-}
-
 public sealed class StubAutoFishingService : BetaModuleStubBase, IAutoFishingService
 {
     public BetterPetitPlanet.GameTask.AutoFishing.FishingPatrolMode PatrolMode { get; set; }

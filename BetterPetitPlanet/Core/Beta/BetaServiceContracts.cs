@@ -55,17 +55,9 @@ public interface IModelingPreviewService : IBetaModuleService
     Task<string> ExportPetitMakerJsonAsync(CancellationToken cancellationToken = default);
 }
 
-// 4. 圆形小地图与分层寻路 (T06 预留)
-public interface IMinimapNavigationService : IBetaModuleService
+public interface IMinimapNavigationService
 {
-    bool MinimapOverlayEnabled { get; set; }
-    bool LayeredAStarEnabled { get; set; }
-    int MinimapSizePx { get; set; }
-    int MinimapOpacityPercent { get; set; }
-    int FishingSpotsCount { get; }
-    int BeachZonesCount { get; }
-    int TreesAndOresCount { get; }
-    int FarmAndFlowerTilesCount { get; }
+    OpenCvSharp.Mat? RenderLatestBitmap(int? sizePx = null);
 }
 
 // 5. 自动钓鱼 (petit_fishing)

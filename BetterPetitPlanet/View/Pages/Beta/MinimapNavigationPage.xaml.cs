@@ -12,5 +12,7 @@ public partial class MinimapNavigationPage : Page
         ViewModel = viewModel;
         DataContext = viewModel;
         InitializeComponent();
+        Loaded += (_, _) => ViewModel.SetActive(true);
+        Unloaded += (_, _) => ViewModel.SetActive(false);
     }
 }
