@@ -232,7 +232,9 @@ public sealed class UnstuckService : IUnstuckService
 
     private async Task<bool> WaitForNearbyPhoneReturnAsync(CancellationToken ct)
     {
-        long deadline = _clockMs() + (long)_timing.StageTimeout.TotalMilliseconds;
+        // On slower hardware or higher-latency servers, rescue fade + teleport + phone re-open can exceed 12s.
+        long timeoutMs = Math.Max(25_000, (long)_timing.StageTimeout.TotalMilliseconds);
+        long deadline = _clockMs() + timeoutMs;
         while (_clockMs() <= deadline)
         {
             ct.ThrowIfCancellationRequested();
@@ -316,8 +318,31 @@ public sealed class UnstuckService : IUnstuckService
 
     private async Task<bool> ClosePhoneToHudAsync(CancellationToken ct)
     {
-        await _input.HoldAsync(KeyMask.Esc, _timing.KeyHold, ct).ConfigureAwait(false);
-        return await WaitForTwoConsecutiveHudFramesAsync(ct).ConfigureAwait(false);
+        long overallDeadline = _clockMs() + (long)_timing.StageTimeout.TotalMilliseconds;
+        for (int attempt = 0; attempt < 3 && _clockMs() <= overallDeadline; attempt++)
+        {
+            ct.ThrowIfCancellationRequested();
+            if (attempt > 0)
+                await _delayAsync(_timing.PollInterval, ct).ConfigureAwait(false);
+            await _input.HoldAsync(KeyMask.Esc, _timing.KeyHold, ct).ConfigureAwait(false);
+            long attemptDeadline = Math.Min(overallDeadline, _clockMs() + 2500);
+            int hits = 0;
+            while (_clockMs() <= attemptDeadline)
+            {
+                ct.ThrowIfCancellationRequested();
+                using var frame = await _frames.CaptureAsync(ct).ConfigureAwait(false);
+                if (frame is not null && _reader.IsHudVisible(frame.Image, out _))
+                {
+                    if (++hits >= 2) return true;
+                }
+                else
+                {
+                    hits = 0;
+                }
+                await _delayAsync(_timing.PollInterval, ct).ConfigureAwait(false);
+            }
+        }
+        return false;
     }
 
     private async Task<bool> ConfirmTwoConsecutiveHudFramesAsync(CancellationToken ct)

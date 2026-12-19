@@ -63,16 +63,19 @@ public sealed class DirectMlOcrEngine : IOcrEngine, IDisposable
                 GraphOptimizationLevel = GraphOptimizationLevel.ORT_ENABLE_ALL
             };
             bool dmlAttached = false;
-            try
+            foreach (int devId in System.Linq.Enumerable.Distinct(new[] { _deviceId, 0, 1, 2, 3 }))
             {
-                // Try DirectML GPU acceleration on configured adapter
-                options.AppendExecutionProvider_DML(_deviceId);
-                dmlAttached = true;
-                _logger?.LogInformation("DirectML Execution Provider initialized on adapter {DeviceId}.", _deviceId);
-            }
-            catch (Exception ex)
-            {
-                _logger?.LogWarning(ex, "DirectML execution provider failed on adapter {DeviceId}, falling back to CPU.", _deviceId);
+                try
+                {
+                    options.AppendExecutionProvider_DML(devId);
+                    dmlAttached = true;
+                    _logger?.LogInformation("DirectML Execution Provider initialized on adapter {DeviceId}.", devId);
+                    break;
+                }
+                catch (Exception ex)
+                {
+                    _logger?.LogWarning("DirectML execution provider failed on adapter {DeviceId}: {Message}", devId, ex.Message);
+                }
             }
 
             var candidate = new InferenceSession(modelPath, options);

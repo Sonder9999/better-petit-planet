@@ -221,7 +221,7 @@ public sealed class NavigationDigitalTwin : INavigationDigitalTwin
                 catch (InvalidOperationException)
                 {
                     // On narrow 1-cell intermediate terrace steps, minor pre-jump drift can place the
-                    // integrated point just past the ledge cell on target.Layer even when within 2.0 cells.
+                    // integrated point just past the ledge cell on target.Layer even when within tolerance.
                     // The confirmed Space prompt anchors the landing onto target.
                     landedCell = ValidateSite(new(target.Col, target.Row), target.Layer, null);
                     s = s with { Col = target.Col, Row = target.Row };
@@ -234,6 +234,7 @@ public sealed class NavigationDigitalTwin : INavigationDigitalTwin
                 break;
             case MotionEventKind.Contact when world:
                 s = s with { SpeedMps = 0, EstimatedDriftCells = s.EstimatedDriftCells + Math.Abs(e.LateralM) / _model.Scale };
+                cursor = cursor with { JumpLength = 0, Since = e.MonoMs };
                 f = f with { Phase = e.LateralM == 0 ? MotionPhase.Blocked : MotionPhase.Sliding };
                 break;
             case MotionEventKind.Settled:

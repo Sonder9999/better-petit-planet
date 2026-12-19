@@ -50,9 +50,9 @@ public sealed class AtlasCanopyFilter(
                 if (score == null) output.Add(tree);
                 else if (score >= .45)
                     output.Add(tree with { Confidence = Math.Clamp(.4 * tree.Confidence + .6 * score.Value, 0, 1) });
-                else if (retainUnrenderedFlora && score == 0)
-                    // Bamboo and cacti exist in NVDB/BTID physical cores but are not rendered as canopies on the M-map.
-                    // Retain them as low-prior candidates so on-arrival YOLO VerifyMatureAsync can authorize or reject them.
+                else if (retainUnrenderedFlora && (score == 0 || atlasLoader == null))
+                    // Bamboo, cacti, or trees planted after the atlas scan exist in NVDB/BTID physical cores
+                    // but lack an M-map canopy. Retain them as low-prior candidates for live YOLO verification.
                     output.Add(tree with { Confidence = Math.Min(tree.Confidence, .35) });
             }
             return output.ToImmutable();

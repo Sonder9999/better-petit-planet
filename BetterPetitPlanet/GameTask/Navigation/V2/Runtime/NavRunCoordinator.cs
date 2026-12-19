@@ -164,7 +164,7 @@ public sealed class NavRunCoordinator : INavRunCoordinator
                 if (request.Case == NavCase.FishCoast)
                     anchorMeters = Math.Max(anchorMeters, 155.0);
                 else if (request.Case == NavCase.FishInland)
-                    anchorMeters = Math.Max(anchorMeters, 120.0);
+                    anchorMeters = Math.Min(anchorMeters, 45.0);
                 anchorPolicy = new AnchorPolicy(grid.Metadata.SupportsMapUi, anchorMeters, anchored: false);
                 (outcome, failureCode, completedGoals, arrivalError, mapOpens) =
                     await ExecuteLiveOrReplayAsync(request, grid, liveCtx, anchorPolicy, writer, runCts.Token).ConfigureAwait(false);

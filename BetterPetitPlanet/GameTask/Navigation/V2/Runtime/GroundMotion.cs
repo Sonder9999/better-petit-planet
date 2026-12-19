@@ -129,6 +129,7 @@ public sealed class GroundMotion
         bool collided = false;
         bool interruptedForTarget = false;
         bool pausedForFocus = false;
+        bool moveScanTooSlow = false;
         long downMs = NextMonoMs();
         long upMs = downMs;
         long lastMoveScanMs = downMs;
@@ -181,7 +182,9 @@ public sealed class GroundMotion
                     now = NextMonoMs();
                     ApplyTwin(MotionEventKind.Tick, KeyMask.None, now);
 
-                    if (_frames is not null)
+                    // Never start a potentially slow capture+optical-flow pass when close to the hold deadline,
+                    // otherwise capture latency (e.g. Win10 PrintWindow fallback) causes 2-3x movement overshoot.
+                    if (_frames is not null && (deadlineMs - now) >= 150)
                     {
                         using var currentFrame = await _frames.CaptureAsync(ct).ConfigureAwait(false);
                         if (currentFrame is not null && !currentFrame.Image.Empty())
@@ -213,17 +216,25 @@ public sealed class GroundMotion
                                 }
                             }
 
-                            if (MoveScanPredicate is { } moveScan &&
+                            if (!moveScanTooSlow &&
+                                MoveScanPredicate is { } moveScan &&
                                 elapsedSec >= 0.10 &&
                                 (deadlineMs - NextMonoMs()) >= 120 &&
                                 now - lastMoveScanMs >= 80)
                             {
                                 lastMoveScanMs = now;
-                                if (moveScan(currentFrame.Image))
+                                long scanBeforeMs = NextMonoMs();
+                                bool hit = moveScan(currentFrame.Image);
+                                long scanAfterMs = NextMonoMs();
+                                if (scanAfterMs - scanBeforeMs > 200)
+                                    moveScanTooSlow = true;
+                                if (hit)
                                 {
                                     interruptedForTarget = true;
                                     break;
                                 }
+                                if (scanAfterMs >= deadlineMs)
+                                    break;
                             }
 
                             prevImage?.Dispose();

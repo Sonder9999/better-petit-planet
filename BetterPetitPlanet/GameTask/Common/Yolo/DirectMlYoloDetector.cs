@@ -59,14 +59,22 @@ public sealed class DirectMlYoloDetector : IDisposable
             };
 
             bool dmlAttached = false;
-            try
+            int activeDeviceId = _deviceId;
+            foreach (int devId in new[] { _deviceId, 0, 1, 2, 3 }.Distinct())
             {
-                options.AppendExecutionProvider_DML(_deviceId);
-                dmlAttached = true;
-            }
-            catch (Exception ex)
-            {
-                _logger?.LogWarning(ex, "[YOLO] DirectML provider failed on adapter {DeviceId} for {ModelId}, falling back to CPU.", _deviceId, Spec.Id);
+                try
+                {
+                    options.AppendExecutionProvider_DML(devId);
+                    dmlAttached = true;
+                    activeDeviceId = devId;
+                    if (devId != _deviceId)
+                        _logger?.LogInformation("[YOLO] DirectML fallback succeeded on adapter {DeviceId} for {ModelId}.", devId, Spec.Id);
+                    break;
+                }
+                catch (Exception ex)
+                {
+                    _logger?.LogWarning("[YOLO] DirectML provider failed on adapter {DeviceId} for {ModelId}: {Message}", devId, Spec.Id, ex.Message);
+                }
             }
 
             var candidate = new InferenceSession(ModelPath, options);

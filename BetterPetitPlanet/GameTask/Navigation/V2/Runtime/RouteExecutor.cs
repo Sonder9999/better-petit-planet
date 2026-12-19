@@ -168,11 +168,12 @@ public sealed class RouteExecutor
                     plan = _planner.Rehearse(_grid, overlaySnap, subRequest, ct);
                 }
                 catch (NavPlanException ex) when (
-                    (ex.Code == "UnsupportedStart" || (ex.Code == "UnsafeEndpoint" && !IsStoppableStart(_grid, overlaySnap, request.Policy, subRequest.Start))) &&
+                    (ex.Code is "UnsupportedStart" or "NoPath" ||
+                     (ex.Code == "UnsafeEndpoint" && !IsStoppableStart(_grid, overlaySnap, request.Policy, subRequest.Start))) &&
                     !startRechecked && _localizer is not null && (_camera.PendingDepth == 0 || _allowMapFixInView))
                 {
-                    // A bank pulse, partial step-jump, or coast drift may leave the predicted start
-                    // unsupported or on a non-stoppable cell. Re-measure once without relaxing clearance checks.
+                    // A bank pulse, partial step-jump, isolated pocket, or coast drift may leave the predicted start
+                    // unsupported, disconnected, or on a non-stoppable cell. Re-measure once without relaxing clearance checks.
                     startRechecked = true;
                     var fix = await TryAnchorAsync(0, true, Suppression.None, null, true, goalIdx, -1, ct).ConfigureAwait(false);
                     if (fix is null) return Fail(ex.Code);
@@ -279,14 +280,16 @@ public sealed class RouteExecutor
                             if (!stepRes.Succeeded)
                             {
                                 var code = stepRes.FailureCode ?? "StepUnconfirmed";
-                                if (code != "PromptNotAppeared" || stepRes.ExecutedSteps != 0 ||
+                                bool recoverableNoPrompt = code == "PromptNotAppeared" && stepRes.ExecutedSteps == 0;
+                                bool recoverableLanding = code == "UnconfirmedLanding" && _localizer is not null;
+                                if ((!recoverableNoPrompt && !recoverableLanding) ||
                                     seg.Edges.IsDefaultOrEmpty || _stepReplans >= 5)
                                 {
                                     if (stepRes.ExecutedSteps > 0) _recheckAfterView = true;
                                     return Fail(code);
                                 }
 
-                                // A missing prompt gives no evidence for a landing. Close the view before measuring.
+                                // A missing prompt or unconfirmed landing requires settling and re-anchoring.
                                 if (!await _groundMotion.SettleAsync(ct).ConfigureAwait(false)) return Fail(code);
                                 foreach (var pair in activeTurns.OrderByDescending(p => p.Value.Id).ToArray())
                                 {
@@ -296,7 +299,8 @@ public sealed class RouteExecutor
                                 }
                                 if (_camera.PendingDepth != 0) return Fail(code);
                                 var edge = seg.Edges[0];
-                                _overlay.BlockStep(edge);
+                                if (recoverableNoPrompt)
+                                    _overlay.BlockStep(edge);
                                 _stepReplans++;
                                 _events?.WriteStateChange(_twin.Current.Seq, _clockMs(), code, "Replan",
                                     $"{edge.From}->{edge.To},attempt={_stepReplans},{stepRes.Evidence}");
