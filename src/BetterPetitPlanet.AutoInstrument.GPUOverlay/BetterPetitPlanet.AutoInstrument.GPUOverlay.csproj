@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="BetterPetitPlanet.AutoInstrument.Tests" />
+    <ProjectReference Include="../BetterPetitPlanet.Core/BetterPetitPlanet.Core.csproj" />
+    <ProjectReference Include="../BetterPetitPlanet.AutoInstrument/BetterPetitPlanet.AutoInstrument.csproj" />
+    <PackageReference Include="Vortice.Direct3D11" Version="3.8.3" />
+    <PackageReference Include="Vortice.DirectComposition" Version="3.8.3" />
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection.Abstractions" Version="8.0.0" />
+  </ItemGroup>
+</Project>

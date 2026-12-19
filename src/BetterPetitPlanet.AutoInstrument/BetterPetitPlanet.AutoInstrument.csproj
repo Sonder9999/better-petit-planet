@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="../BetterPetitPlanet.Core/BetterPetitPlanet.Core.csproj" />
+    <ProjectReference Include="../BetterPetitPlanet.Capture/BetterPetitPlanet.Capture.csproj" />
+    <ProjectReference Include="../BetterPetitPlanet.Input/BetterPetitPlanet.Input.csproj" />
+    <PackageReference Include="Melanchall.DryWetMidi" Version="8.0.3" />
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection.Abstractions" Version="8.0.0" />
+    <PackageReference Include="System.Drawing.Common" Version="8.0.11" />
+    <InternalsVisibleTo Include="BetterPetitPlanet.AutoInstrument.Tests" />
+    <Content Include="../../Assets/Templates/common/Instruments/**/*.png" Link="Assets/Templates/common/Instruments/%(RecursiveDir)%(Filename)%(Extension)"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="../../Assets/AutoInstrument/**/*" Link="Assets/AutoInstrument/%(RecursiveDir)%(Filename)%(Extension)"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>
