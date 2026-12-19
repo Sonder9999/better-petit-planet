@@ -1,3 +1,4 @@
+using BetterPetitPlanet.GameTask.Navigation.V2.Sources.Island;
 using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
@@ -9,7 +10,7 @@ using CommunityToolkit.Mvvm.Input;
 
 namespace BetterPetitPlanet.ViewModel.Pages.Beta;
 
-public partial class BeachcombingPageViewModel : ObservableObject
+public partial class BeachcombingPageViewModel : IslandAwareViewModel
 {
     private readonly IBeachcombingService _service;
 
@@ -26,7 +27,8 @@ public partial class BeachcombingPageViewModel : ObservableObject
     [ObservableProperty] private bool _isRunning;
     [ObservableProperty] private VisionPreviewSnapshot _preview;
 
-    public bool CanChangePatrol => !IsRunning;
+    public override bool CanChangePatrol => !IsRunning && !IsStarting;
+    public override bool RequiresIsland => IsCoastalPatrolSelected;
     public bool IsCoastalPatrolSelected => BeachcombingPatrolRoutes.ParseMode(PatrolRoute) == BeachcombingPatrolMode.CoastalLoop;
     public string PatrolHintText => IsCoastalPatrolSelected
         ? "沿全岛沙滩循环巡逻（自动避开码头），遇赶海高亮标自动停步下钳，F12 急停"
@@ -36,7 +38,7 @@ public partial class BeachcombingPageViewModel : ObservableObject
     public int AlertStopCount => _service.AlertStopCount;
     public int SpookedCount => _service.SpookedCount;
 
-    public BeachcombingPageViewModel(IBeachcombingService service)
+    public BeachcombingPageViewModel(IBeachcombingService service, IIslandCacheSessionService cache) : base(cache)
     {
         _service = service;
         _autoSwitchClampEnabled = service.AutoSwitchClampEnabled;
@@ -66,6 +68,7 @@ public partial class BeachcombingPageViewModel : ObservableObject
     private void RefreshFromService()
     {
         IsRunning = _service.IsRunning;
+        PatrolRoute = BeachcombingPatrolRoutes.NormalizeLabel(_service.PatrolRoute);
         StatusMessage = _service.StatusText;
         Preview = _service.GetPreviewSnapshot();
         OnPropertyChanged(nameof(CanChangePatrol));
@@ -74,13 +77,14 @@ public partial class BeachcombingPageViewModel : ObservableObject
         OnPropertyChanged(nameof(SpookedCount));
     }
 
-    partial void OnIsRunningChanged(bool value) => OnPropertyChanged(nameof(CanChangePatrol));
+    partial void OnIsRunningChanged(bool value) => RefreshGate();
     partial void OnAutoSwitchClampEnabledChanged(bool value) => _service.AutoSwitchClampEnabled = value;
     partial void OnForceWalkApproachEnabledChanged(bool value) => _service.ForceWalkApproachEnabled = value;
     partial void OnAlertExclamationStopEnabledChanged(bool value) => _service.AlertExclamationStopEnabled = value;
     partial void OnPatrolRouteChanged(string value)
     {
-        _service.PatrolRoute = value;
+        if (_service.PatrolRoute != value) _service.PatrolRoute = value;
+        RefreshGate();
         OnPropertyChanged(nameof(IsCoastalPatrolSelected));
         OnPropertyChanged(nameof(PatrolHintText));
     }
@@ -90,8 +94,10 @@ public partial class BeachcombingPageViewModel : ObservableObject
     [RelayCommand]
     private async Task StartBeachcombingAsync()
     {
-        StatusMessage = await _service.StartAsync();
-        RefreshFromService();
+        if (!CanStart) return;
+        IsStarting = true;
+        try { StatusMessage = await _service.StartAsync(); }
+        finally { IsStarting = false; }
     }
 
     [RelayCommand]

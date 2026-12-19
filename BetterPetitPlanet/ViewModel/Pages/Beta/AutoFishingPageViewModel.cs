@@ -1,3 +1,4 @@
+using BetterPetitPlanet.GameTask.Navigation.V2.Sources.Island;
 using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
@@ -10,7 +11,7 @@ using CommunityToolkit.Mvvm.Input;
 
 namespace BetterPetitPlanet.ViewModel.Pages.Beta;
 
-public partial class AutoFishingPageViewModel : ObservableObject
+public partial class AutoFishingPageViewModel : IslandAwareViewModel
 {
     private readonly IAutoFishingService _service;
 
@@ -20,19 +21,9 @@ public partial class AutoFishingPageViewModel : ObservableObject
         [FishingPatrolMode.Stationary, FishingPatrolMode.Coastal, FishingPatrolMode.Inland];
 
     public IReadOnlyList<string> PatrolModes { get; } = Array.ConvertAll(Modes, mode => mode.DisplayName());
-    public bool RequiresIsland => SelectedPatrolModeIndex > 0;
-    public bool CanChangePatrol => !IsRunning && !IsReadingCache && !IsStarting;
-    public bool CanStart => CanChangePatrol && !ShowReadNotice;
-    public string IslandCacheStatus => IsReadingCache ? "正在读取…" : _service.IslandCacheStatus;
-
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(RequiresIsland))]
-    private int _selectedPatrolModeIndex;
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(CanStart))]
-    private bool _showReadNotice;
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(CanChangePatrol), nameof(CanStart), nameof(IslandCacheStatus))]
-    private bool _isReadingCache;
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(CanChangePatrol), nameof(CanStart))]
-    private bool _isStarting;
+    public override bool RequiresIsland => SelectedPatrolModeIndex > 0;
+    public override bool CanChangePatrol => !IsRunning && !IsStarting;
+    [ObservableProperty] private int _selectedPatrolModeIndex;
 
     [ObservableProperty] private string _fishingMode;
     [ObservableProperty] private string _targetShadowFilter;
@@ -54,7 +45,7 @@ public partial class AutoFishingPageViewModel : ObservableObject
     public string AvgLatencyText => $"{_service.AvgFrameLatencyMs:0.0}ms";
     public VisionPreviewSnapshot Preview => _service.GetPreviewSnapshot();
 
-    public AutoFishingPageViewModel(IAutoFishingService service)
+    public AutoFishingPageViewModel(IAutoFishingService service, IIslandCacheSessionService cache) : base(cache)
     {
         _service = service;
         _selectedPatrolModeIndex = Array.IndexOf(Modes, service.PatrolMode);
@@ -85,7 +76,7 @@ public partial class AutoFishingPageViewModel : ObservableObject
     private void RefreshFromService()
     {
         IsRunning = _service.IsRunning;
-        OnPropertyChanged(nameof(IslandCacheStatus));
+        SelectedPatrolModeIndex = Array.IndexOf(Modes, _service.PatrolMode);
         StatusMessage = _service.StatusText;
         OnPropertyChanged(nameof(StateMachineStage));
         OnPropertyChanged(nameof(TensionStatusText));
@@ -107,36 +98,17 @@ public partial class AutoFishingPageViewModel : ObservableObject
 
     partial void OnSelectedPatrolModeIndexChanged(int value)
     {
-        ShowReadNotice = false;
+        RefreshGate();
         if (value < 0 || value >= Modes.Length || !CanChangePatrol) return;
+        if (_service.PatrolMode == Modes[value]) return;
         _service.PatrolMode = Modes[value];
         StatusMessage = RequiresIsland ? "巡视时请保持游戏在前台" : "原地钓鱼无需读取缓存";
     }
 
     [RelayCommand]
-    private void RequestCacheRead() => ShowReadNotice = RequiresIsland && CanChangePatrol;
-
-    [RelayCommand]
-    private void CancelCacheRead() => ShowReadNotice = false;
-
-    [RelayCommand]
-    private async Task ConfirmCacheReadAsync()
-    {
-        if (!ShowReadNotice || !RequiresIsland || !CanChangePatrol) return;
-        IsReadingCache = true;
-        ShowReadNotice = false;
-        try { await _service.ReadIslandCacheAsync(); }
-        finally
-        {
-            IsReadingCache = false;
-            RefreshFromService();
-        }
-    }
-
-    [RelayCommand]
     private async Task StartFishingAsync()
     {
-        if (!CanStart) return;
+        if (!CanStart) { if (NeedsCache) StatusMessage = "请先读取本地缓存"; return; }
         IsStarting = true;
         try
         {

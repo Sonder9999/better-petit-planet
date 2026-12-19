@@ -1,3 +1,4 @@
+using BetterPetitPlanet.GameTask.Navigation.V2.Sources.Island;
 using System;
 using System.Threading.Tasks;
 using System.Windows;
@@ -7,7 +8,7 @@ using CommunityToolkit.Mvvm.Input;
 
 namespace BetterPetitPlanet.ViewModel.Pages.Beta;
 
-public partial class AutoTreePageViewModel : ObservableObject
+public partial class AutoTreePageViewModel : IslandAwareViewModel
 {
     private readonly IAutoTreeService _service;
 
@@ -16,11 +17,25 @@ public partial class AutoTreePageViewModel : ObservableObject
     [ObservableProperty] private bool _isRunning;
     [ObservableProperty] private VisionPreviewSnapshot _preview;
 
+    public override bool CanChangePatrol => !IsRunning && !IsStarting;
+    public override bool RequiresIsland => AutoHarvest;
+    public bool AutoHarvest
+    {
+        get => _service.AutoHarvest;
+        set
+        {
+            if (!CanChangePatrol) return;
+            _service.AutoHarvest = value;
+            OnPropertyChanged();
+            RefreshGate();
+        }
+    }
+    partial void OnIsRunningChanged(bool value) => RefreshGate();
     public string ModelBadge => _service.ModelBadge;
     public int DetectedTreeCount => _service.DetectedTreeCount;
     public string AvgLatencyText => _service.AvgFrameLatencyMs > 0 ? $"{_service.AvgFrameLatencyMs:0.0} ms" : "待机";
 
-    public AutoTreePageViewModel(IAutoTreeService service)
+    public AutoTreePageViewModel(IAutoTreeService service, IIslandCacheSessionService cache) : base(cache)
     {
         _service = service;
         _showRoiOverlay = service.ShowRoiOverlay;
@@ -47,6 +62,7 @@ public partial class AutoTreePageViewModel : ObservableObject
         IsRunning = _service.IsRunning;
         StatusMessage = _service.StatusText;
         Preview = _service.GetPreviewSnapshot();
+        OnPropertyChanged(nameof(ModelBadge));
         OnPropertyChanged(nameof(DetectedTreeCount));
         OnPropertyChanged(nameof(AvgLatencyText));
     }
@@ -56,8 +72,10 @@ public partial class AutoTreePageViewModel : ObservableObject
     [RelayCommand]
     private async Task StartPreviewAsync()
     {
-        StatusMessage = await _service.StartAsync();
-        RefreshFromService();
+        if (!CanStart) return;
+        IsStarting = true;
+        try { StatusMessage = await _service.StartAsync(); }
+        finally { IsStarting = false; }
     }
 
     [RelayCommand]

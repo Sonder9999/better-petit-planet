@@ -133,7 +133,7 @@ public sealed class UniversalPatrolAndBeachcombingTest
         Assert.False(config.AutoSwitchClampEnabled);
 
         var stub = new StubBeachcombingService();
-        var vm = new BeachcombingPageViewModel(stub);
+        var vm = new BeachcombingPageViewModel(stub, NavigationV2.IslandCacheSessionTest.Session());
         Assert.Equal(new[] { BeachcombingPatrolRoutes.ManualRouteLabel, BeachcombingPatrolRoutes.CoastalLoopRouteLabel }, vm.PatrolRoutes);
         Assert.True(vm.CanChangePatrol);
 

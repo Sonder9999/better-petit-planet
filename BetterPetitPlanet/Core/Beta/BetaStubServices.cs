@@ -79,13 +79,6 @@ public sealed class StubMinimapNavigationService : BetaModuleStubBase, IMinimapN
 
 public sealed class StubAutoFishingService : BetaModuleStubBase, IAutoFishingService
 {
-    public string IslandCacheStatus { get; private set; } = "未读取本地缓存";
-    public Task ReadIslandCacheAsync(CancellationToken cancellationToken = default)
-    {
-        IslandCacheStatus = "预览岛屿";
-        return Task.CompletedTask;
-    }
-
     public BetterPetitPlanet.GameTask.AutoFishing.FishingPatrolMode PatrolMode { get; set; }
     public StubAutoFishingService() : base(new BetaModuleDescriptor(
         "auto-fishing", "自动钓鱼", "Beta · 日常自动化", "Beta · M1 14/14", "petit_fishing", false))
@@ -134,7 +127,7 @@ public sealed class StubBeachcombingService : BetaModuleStubBase, IBeachcombingS
 
     public bool ForceWalkApproachEnabled { get; set; } = true;
     public bool AlertExclamationStopEnabled { get; set; } = true;
-    public string PatrolRoute { get; set; } = "全海滩循环巡逻";
+    public string PatrolRoute { get; set; } = GameTask.Common.BeachcombingPatrolRoutes.ManualRouteLabel;
     public string TargetFilter { get; set; } = "全部赶海生物";
     public int HarvestedCount => 16;
     public int AlertStopCount => 5;

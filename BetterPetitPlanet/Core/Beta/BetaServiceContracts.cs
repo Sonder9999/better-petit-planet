@@ -71,8 +71,6 @@ public interface IMinimapNavigationService : IBetaModuleService
 // 5. 自动钓鱼 (petit_fishing)
 public interface IAutoFishingService : IBetaModuleService, IVisionPreviewProvider
 {
-    string IslandCacheStatus { get; }
-    Task ReadIslandCacheAsync(CancellationToken cancellationToken = default);
     BetterPetitPlanet.GameTask.AutoFishing.FishingPatrolMode PatrolMode { get; set; }
     string FishingMode { get; set; }
     string TargetShadowFilter { get; set; }
@@ -125,6 +123,7 @@ public interface IBugCatchingService : IBetaModuleService, IVisionPreviewProvide
 // 8. 自动砍树 (tree_v1 YOLO 树木感知)
 public interface IAutoTreeService : IBetaModuleService, IVisionPreviewProvider
 {
+    bool AutoHarvest { get; set; }
     string ModelBadge { get; }
     int DetectedTreeCount { get; }
     double AvgFrameLatencyMs { get; }
