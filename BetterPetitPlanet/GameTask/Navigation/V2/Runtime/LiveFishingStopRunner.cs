@@ -489,7 +489,11 @@ public sealed class LiveFishingStopRunner(
         if (!await FaceAsync(state.CameraYawDeg, ct).ConfigureAwait(false)) return false;
 
         var (ux, uy) = NavMath.Unit(state.CameraYawDeg);
-        var ahead = NavMath.Round(new(state.Col + ux, state.Row + uy), state.Layer, grid.Metadata.Spec);
+        double aheadCol = state.Col + ux, aheadRow = state.Row + uy;
+        var spec = grid.Metadata.Spec;
+        if (aheadCol < 0 || aheadCol >= spec.Width || aheadRow < 0 || aheadRow >= spec.Height)
+            return false;
+        var ahead = NavMath.Round(new(aheadCol, aheadRow), state.Layer, spec);
         if (grid.TryGet(ahead, out var aheadCell) && (aheadCell.Tags & (Region.Dock | Region.Cliff)) != 0)
             return false;
 
