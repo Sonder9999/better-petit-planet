@@ -23,16 +23,19 @@ public partial class BeachcombingPageViewModel : IslandAwareViewModel
     [ObservableProperty] private string _patrolRoute;
     [ObservableProperty] private string _targetFilter;
     [ObservableProperty] private bool _showRoiOverlay;
-    [ObservableProperty] private string _statusMessage;
-    [ObservableProperty] private bool _isRunning;
+    public string Activity => DisplayStatus(StatusMessage, IsRunning, IsCoastalPatrolSelected ? "沿岸巡逻中" : "辅助中");
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(Activity))] private string _statusMessage;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(Activity))] private bool _isRunning;
     [ObservableProperty] private VisionPreviewSnapshot _preview;
 
     public override bool CanChangePatrol => !IsRunning && !IsStarting;
     public override bool RequiresIsland => IsCoastalPatrolSelected;
     public bool IsCoastalPatrolSelected => BeachcombingPatrolRoutes.ParseMode(PatrolRoute) == BeachcombingPatrolMode.CoastalLoop;
-    public string PatrolHintText => IsCoastalPatrolSelected
-        ? "沿全岛沙滩循环巡逻（自动避开码头），遇赶海高亮标自动停步下钳，F12 急停"
-        : "手动手持赶海夹跑图，出现赶海高亮标立即下钳，F12 急停";
+    public int ModeIndex
+    {
+        get => IsCoastalPatrolSelected ? 1 : 0;
+        set { if (CanChangePatrol && value is 0 or 1) PatrolRoute = PatrolRoutes[value]; }
+    }
 
     public int HarvestedCount => _service.HarvestedCount;
     public int AlertStopCount => _service.AlertStopCount;
@@ -86,7 +89,7 @@ public partial class BeachcombingPageViewModel : IslandAwareViewModel
         if (_service.PatrolRoute != value) _service.PatrolRoute = value;
         RefreshGate();
         OnPropertyChanged(nameof(IsCoastalPatrolSelected));
-        OnPropertyChanged(nameof(PatrolHintText));
+        OnPropertyChanged(nameof(ModeIndex));
     }
     partial void OnTargetFilterChanged(string value) => _service.TargetFilter = value;
     partial void OnShowRoiOverlayChanged(bool value) => _service.ShowRoiOverlay = value;

@@ -63,6 +63,20 @@ public class IslandPageTest
     }
 
     [Fact]
+    public void CompactFishingLabelsKeepTheOriginalStrategyValues()
+    {
+        var service = new StubAutoFishingService();
+        var page = new AutoFishingPageViewModel(service, IslandCacheSessionTest.Session());
+        Assert.Equal(6, page.FishingModes.Select(m => m.Label).Distinct().Count());
+        foreach (var option in page.FishingModes)
+        {
+            Assert.InRange(option.Label.Length, 2, 6);
+            page.FishingMode = option.Value;
+            Assert.Equal(option.Value, service.FishingMode);
+        }
+    }
+
+    [Fact]
     public async Task LeavingPatrolCancelsPendingNotice()
     {
         var session = IslandCacheSessionTest.Session();

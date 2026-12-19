@@ -3,74 +3,81 @@
       xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
       xmlns:controls="clr-namespace:BetterPetitPlanet.View.Controls"
       xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
-      Title="AutoTreePage">
+      Title="自动伐木">
     <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
-        <StackPanel Margin="{StaticResource PagePadding}">
-            <controls:BetaBannerBar Message="{Binding StatusMessage}"
-                                    ContractHint="实时识别大树、中树、竹子与仙人掌（仅识别预览）"
-                                    StatusBadge="识别预览" />
-
-            <Grid>
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="1*" MinWidth="280" MaxWidth="370" />
-                    <ColumnDefinition Width="14" />
-                    <ColumnDefinition Width="1.45*" MinWidth="320" />
-                </Grid.ColumnDefinitions>
-
-                <StackPanel Grid.Column="0">
-                    <Border Style="{StaticResource PetitCardStyle}" Margin="0,0,0,12">
-                        <StackPanel>
-                            <TextBlock Style="{StaticResource PetitSectionTitleStyle}" Text="树木识别" />
-                            <TextBlock Margin="0,3,0,12"
-                                       Style="{StaticResource PetitSubtitleStyle}"
-                                       Text="实时识别大树、竹子与仙人掌" />
-
-                            <UniformGrid Columns="2" Margin="0,0,0,8">
-                                <ui:Button Margin="0,0,6,0"
-                                           HorizontalAlignment="Stretch"
-                                           Command="{Binding StartPreviewCommand}"
-                                           Content="启动预览"
-                                           Style="{StaticResource PetitPrimaryPillButtonStyle}" />
-                                <ui:Button Margin="6,0,0,0"
-                                           HorizontalAlignment="Stretch"
-                                           Height="34"
-                                           CornerRadius="17"
-                                           FontWeight="SemiBold"
-                                           Background="{DynamicResource PetitAccentCoralBrush}"
-                                           Foreground="#FFFDF6"
-                                           Command="{Binding StopPreviewCommand}"
-                                           Content="停止预览" />
-                            </UniformGrid>
-
-                            <ui:Button HorizontalAlignment="Stretch"
-                                       Command="{Binding CaptureSnapshotCommand}"
-                                       Content="截图留档"
-                                       Style="{StaticResource PetitSecondaryPillButtonStyle}" />
-                        </StackPanel>
-                    </Border>
-
-                    <Border Style="{StaticResource PetitCardStyle}">
-                        <StackPanel>
-                            <TextBlock Style="{StaticResource PetitMutedLabelStyle}" Text="检测树木" />
-                            <TextBlock Margin="0,4,0,0"
-                                       FontSize="18"
-                                       FontWeight="Bold"
-                                       Foreground="{DynamicResource PetitAccentGreenBrush}">
-                                <Run Text="{Binding DetectedTreeCount, Mode=OneWay}" /><Run Text=" 棵" />
-                            </TextBlock>
-                        </StackPanel>
-                    </Border>
+        <Grid Margin="{StaticResource CompactPagePadding}">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="1*" MinWidth="300" MaxWidth="370" />
+                <ColumnDefinition Width="14" />
+                <ColumnDefinition Width="1.35*" MinWidth="320" />
+            </Grid.ColumnDefinitions>
+            <StackPanel>
+                <Border Style="{StaticResource PetitCardStyle}">
+                    <StackPanel>
+                        <DockPanel Margin="0,0,0,12">
+                            <TextBlock Text="伐木设置" Style="{StaticResource PetitSectionTitleStyle}" />
+                            <Border HorizontalAlignment="Right" Background="{DynamicResource PetitTintAutoBrush}"
+                                    Style="{StaticResource PetitBadgeStyle}">
+                                <TextBlock Text="{Binding Activity}" FontSize="12" Foreground="{DynamicResource PetitAccentTealBrush}" />
+                            </Border>
+                        </DockPanel>
+                        <DockPanel>
+                            <TextBlock Text="运行模式" VerticalAlignment="Center" Margin="0,0,12,0" />
+                            <ComboBox HorizontalAlignment="Stretch" SelectedIndex="{Binding ModeIndex, Mode=TwoWay}"
+                                      IsEnabled="{Binding CanChangePatrol}">
+                                <ComboBoxItem Content="识别预览" />
+                                <ComboBoxItem Content="自动伐木" />
+                            </ComboBox>
+                        </DockPanel>
+                        <ContentControl Content="{Binding}" ContentTemplate="{StaticResource IslandCachePrompt}"
+                                        HorizontalContentAlignment="Stretch"
+                                        Visibility="{Binding NeedsCache, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                        <DockPanel Margin="0,12,0,0" Visibility="{Binding AutoHarvest, Converter={StaticResource BooleanToVisibilityConverter}}">
+                            <Border Style="{StaticResource PetitBadgeStyle}" Background="{DynamicResource PetitTintMarketBrush}">
+                                <TextBlock Text="实验性" FontSize="12" Foreground="{DynamicResource PetitAccentCaramelBrush}" />
+                            </Border>
+                            <TextBlock Text="巡逻并采集成熟树木" VerticalAlignment="Center" Margin="8,0,0,0" Style="{StaticResource PetitSubtitleStyle}" />
+                        </DockPanel>
+                        <UniformGrid Columns="2" Margin="0,14,0,0">
+                            <ui:Button Content="开始" HorizontalAlignment="Stretch" Margin="0,0,4,0"
+                                       Style="{StaticResource PetitPrimaryPillButtonStyle}" IsEnabled="{Binding CanStart}"
+                                       Command="{Binding StartPreviewCommand}" />
+                            <ui:Button Content="停止" ToolTip="F12 停止" HorizontalAlignment="Stretch" Margin="4,0,0,0"
+                                       Style="{StaticResource PetitSecondaryPillButtonStyle}" IsEnabled="{Binding IsRunning}"
+                                       Command="{Binding StopPreviewCommand}" />
+                        </UniformGrid>
+                    </StackPanel>
+                </Border>
+                <Border Style="{StaticResource PetitSubCardStyle}" Margin="0,10,0,0" Visibility="{Binding AutoHarvest, Converter={StaticResource BooleanToVisibilityRevertConverter}}">
+                    <DockPanel>
+                        <TextBlock Text="可伐树木" VerticalAlignment="Center" />
+                        <TextBlock Text="{Binding DetectedTreeCount}" FontWeight="SemiBold"
+                                   HorizontalAlignment="Right" Foreground="{DynamicResource PetitAccentTealBrush}" />
+                    </DockPanel>
+                </Border>
+            </StackPanel>
+            <controls:VisionPreviewPanel x:Name="AutoTreePreview" Grid.Column="2" PanelTitle="识别预览"
+                                         Visibility="{Binding AutoHarvest, Converter={StaticResource BooleanToVisibilityRevertConverter}}"
+                                         StatusStripText="{Binding Activity}" PreviewImage="{Binding Preview.PreviewImage}"
+                                         OverlayBoxes="{Binding Preview.Boxes}" ShowRoiOverlay="{Binding ShowRoiOverlay, Mode=TwoWay}"
+                                         CaptureSnapshotCommand="{Binding CaptureSnapshotCommand}" />
+            <Border Grid.Column="2" Style="{StaticResource PetitCardStyle}"
+                    Visibility="{Binding AutoHarvest, Converter={StaticResource BooleanToVisibilityConverter}}">
+                <StackPanel>
+                    <TextBlock Text="伐木巡逻" Style="{StaticResource PetitSectionTitleStyle}" />
+                    <Rectangle Style="{StaticResource PetitDottedDividerStyle}" />
+                    <TextBlock Text="{Binding CacheState.Status}" Foreground="{DynamicResource PetitAccentTealBrush}" />
+                    <TextBlock Margin="0,12" Text="{Binding TreeSummary}" />
+                    <ui:Button Content="查看轨迹" Visibility="{Binding CacheState.Ready, Converter={StaticResource BooleanToVisibilityConverter}}"
+                               Style="{StaticResource PetitSecondaryPillButtonStyle}"
+                               Command="{Binding DataContext.NavigateByKeyCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                               CommandParameter="MinimapNavigation" />
                 </StackPanel>
-
-                <controls:VisionPreviewPanel Grid.Column="2"
-                                             PanelTitle="{Binding Preview.PanelTitle}"
-                                             StatusStripText="{Binding Preview.StatusStripText}"
-                                             FooterNote="{Binding Preview.FooterNote}"
-                                             PreviewImage="{Binding Preview.PreviewImage}"
-                                             OverlayBoxes="{Binding Preview.Boxes}"
-                                             ShowRoiOverlay="{Binding ShowRoiOverlay, Mode=TwoWay}"
-                                             CaptureSnapshotCommand="{Binding CaptureSnapshotCommand}" />
-            </Grid>
-        </StackPanel>
+            </Border>
+        </Grid>
     </ScrollViewer>
 </Page>

@@ -2,6 +2,7 @@ using BetterPetitPlanet.GameTask.Navigation.V2.Sources.Island;
 using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
+using System.Linq;
 using System.Windows;
 using BetterPetitPlanet.Core.Beta;
 using BetterPetitPlanet.GameTask.AutoFishing;
@@ -15,7 +16,14 @@ public partial class AutoFishingPageViewModel : IslandAwareViewModel
 {
     private readonly IAutoFishingService _service;
 
-    public IReadOnlyList<string> FishingModes { get; } = FishingReelAlgorithmRegistry.DisplayNames;
+    public sealed record ReelOption(string Label, string Value);
+    public IReadOnlyList<ReelOption> FishingModes { get; } = FishingReelAlgorithmRegistry.All
+        .Select(d => new ReelOption(d.Id switch
+        {
+            FishingReelAlgorithm.AdaptiveRound => "轮次自适应",
+            FishingReelAlgorithm.LongGraceYellowResume => "黄线复按",
+            _ => d.DisplayName.Split('·')[0]
+        }, d.DisplayName)).ToArray();
     public IReadOnlyList<string> ShadowFilters { get; } = ["金色优先 + 全钓", "仅金色鱼影", "五条小鱼群优先"];
     private static readonly FishingPatrolMode[] Modes =
         [FishingPatrolMode.Stationary, FishingPatrolMode.Coastal, FishingPatrolMode.Inland];
@@ -32,17 +40,17 @@ public partial class AutoFishingPageViewModel : IslandAwareViewModel
     [ObservableProperty] private bool _enableLineRegionLock;
     [ObservableProperty] private bool _enableShadowDetection;
     [ObservableProperty] private bool _showRoiOverlay;
-    [ObservableProperty] private string _statusMessage;
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(CanChangePatrol), nameof(CanStart))]
+    public string Activity => DisplayStatus(StatusMessage, IsRunning, "钓鱼中");
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(Activity))] private string _statusMessage;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(CanChangePatrol), nameof(CanStart), nameof(CanReadCache), nameof(Activity))]
     private bool _isRunning;
 
-    public string StateMachineStage => _service.StateMachineStage;
-    public string TensionStatusText => _service.TensionStatusText;
-    public string DetectedToolText => _service.DetectedToolText;
-    public string ShadowStatusText => _service.ShadowStatusText;
+    public string StateMachineStage => IsRunning ? _service.StateMachineStage.Split('·')[0].Trim() : Activity;
+    public string TensionStatusText => IsRunning ? _service.TensionStatusText.Split('·')[0].Trim() : "—";
+    public string DetectedToolText => IsRunning ? _service.DetectedToolText.Split('(')[0].Trim() : "—";
+    public string ShadowStatusText => IsRunning ? _service.ShadowStatusText.Split('(')[0].Trim() : "—";
     public int CaughtCount => _service.CaughtCount;
     public int GoldenShadowCount => _service.GoldenShadowCount;
-    public string AvgLatencyText => $"{_service.AvgFrameLatencyMs:0.0}ms";
     public VisionPreviewSnapshot Preview => _service.GetPreviewSnapshot();
 
     public AutoFishingPageViewModel(IAutoFishingService service, IIslandCacheSessionService cache) : base(cache)
@@ -84,7 +92,6 @@ public partial class AutoFishingPageViewModel : IslandAwareViewModel
         OnPropertyChanged(nameof(ShadowStatusText));
         OnPropertyChanged(nameof(CaughtCount));
         OnPropertyChanged(nameof(GoldenShadowCount));
-        OnPropertyChanged(nameof(AvgLatencyText));
         OnPropertyChanged(nameof(Preview));
     }
 
@@ -102,7 +109,7 @@ public partial class AutoFishingPageViewModel : IslandAwareViewModel
         if (value < 0 || value >= Modes.Length || !CanChangePatrol) return;
         if (_service.PatrolMode == Modes[value]) return;
         _service.PatrolMode = Modes[value];
-        StatusMessage = RequiresIsland ? "巡视时请保持游戏在前台" : "原地钓鱼无需读取缓存";
+        StatusMessage = _service.StatusText;
     }
 
     [RelayCommand]
