@@ -10,6 +10,7 @@ using System.Windows;
 using BetterPetitPlanet.GameTask.Navigation.V2.Contracts;
 using BetterPetitPlanet.GameTask.Navigation.V2.Planning;
 using BetterPetitPlanet.GameTask.Navigation.V2.Runtime;
+using BetterPetitPlanet.GameTask.Navigation.V2.Sources.Island;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 
@@ -28,13 +29,23 @@ public partial class NavRunViewModel : ObservableObject
         Converters = { new JsonStringEnumConverter() }
     };
 
+    private readonly IIslandCacheSessionService? _cache;
     private readonly INavRunCoordinator _coordinator;
     private readonly Action<Action> _dispatch;
     private Guid _activeRunId;
     private NavRunRequest? _overrideRequest;
 
-    public NavCase[] AvailableCases { get; } = Enum.GetValues<NavCase>();
-    public RunMode[] AvailableModes { get; } = Enum.GetValues<RunMode>();
+    public sealed record Option<T>(T Value, string Label);
+    public Option<NavCase>[] AvailableCases { get; } =
+    [
+        new(NavCase.Locate, "角色定位"), new(NavCase.NorthReset, "朝北复位"), new(NavCase.EntranceReset, "入口复位"),
+        new(NavCase.ReversibleTurn, "转向复原"), new(NavCase.PointToPoint, "定点行走"), new(NavCase.JumpChain, "连续跳跃"),
+        new(NavCase.Recovery, "脱困"), new(NavCase.CoastV1, "沿岸巡逻"), new(NavCase.CoastV2, "贴岸巡逻"),
+        new(NavCase.LakeCover, "湖岸巡逻"), new(NavCase.FishInland, "内陆钓鱼"), new(NavCase.FishCoast, "沿岸钓鱼"),
+        new(NavCase.DiscoverTrees, "寻找树木"), new(NavCase.HarvestTrees, "自动伐木")
+    ];
+    public Option<RunMode>[] AvailableModes { get; } =
+        [new(RunMode.Rehearse, "预演"), new(RunMode.Live, "执行")];
 
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(RunCommand))]
@@ -50,7 +61,7 @@ public partial class NavRunViewModel : ObservableObject
 
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(RunCommand))]
-    private string _profileId = "CN-0.2";
+    private string _profileId = new GameTask.Navigation.V2.Twin.MotionProfile().Id;
 
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(RunCommand))]
@@ -79,7 +90,7 @@ public partial class NavRunViewModel : ObservableObject
     private bool _isRunning;
 
     [ObservableProperty] private string _runIdText = string.Empty;
-    [ObservableProperty] private string _stateText = nameof(NavCoordinatorState.Idle);
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(Summary))] private string _stateText = nameof(NavCoordinatorState.Idle);
     [ObservableProperty] private string _progressText = "就绪";
     [ObservableProperty] private string _resultJson = string.Empty;
     [ObservableProperty] private string _failureText = string.Empty;
@@ -89,6 +100,15 @@ public partial class NavRunViewModel : ObservableObject
     [ObservableProperty] private long _lastFrameAgeMs;
     [ObservableProperty] private string _gateReason = string.Empty;
     [ObservableProperty] private NavRunResult? _lastResult;
+
+    public string Summary => StateText switch
+    {
+        nameof(NavCoordinatorState.Idle) => "待机",
+        nameof(NavCoordinatorState.Completed) => "已完成",
+        nameof(NavCoordinatorState.Failed) or nameof(NavCoordinatorState.ReleaseFault) => "导航失败",
+        nameof(NavCoordinatorState.Cancelled) => "已停止",
+        _ => "导航中"
+    };
 
     public bool CanEditParameters => !IsRunning;
 
@@ -117,10 +137,17 @@ public partial class NavRunViewModel : ObservableObject
         }
     }
 
-    public NavRunViewModel(INavRunCoordinator coordinator, Action<Action>? dispatch = null)
+    public NavRunViewModel(INavRunCoordinator coordinator, Action<Action>? dispatch = null,
+        IIslandCacheSessionService? cache = null)
     {
         _coordinator = coordinator ?? throw new ArgumentNullException(nameof(coordinator));
         _dispatch = dispatch ?? DefaultDispatch;
+        _cache = cache;
+        if (cache is not null) cache.Changed += () => _dispatch(() =>
+        {
+            UpdateGateReason();
+            RunCommand.NotifyCanExecuteChanged();
+        });
 
         if (_coordinator is NavRunCoordinator concrete)
             concrete.SnapshotChanged += OnCoordinatorSnapshotChanged;
@@ -133,8 +160,9 @@ public partial class NavRunViewModel : ObservableObject
         if (IsRunning) return false;
         if (_overrideRequest is not null)
         {
-            GateReason = string.Empty;
-            return true;
+            bool allowed = Prepare(_overrideRequest, out _, out var issue);
+            GateReason = issue ?? string.Empty;
+            return allowed;
         }
         bool ok = TryBuildRequest(out _, out string? reason);
         GateReason = ok ? string.Empty : (reason ?? "参数无效");
@@ -149,7 +177,11 @@ public partial class NavRunViewModel : ObservableObject
         NavRunRequest req;
         if (_overrideRequest is not null)
         {
-            req = _overrideRequest;
+            if (!Prepare(_overrideRequest, out req, out var issue))
+            {
+                GateReason = issue ?? string.Empty;
+                return;
+            }
             _overrideRequest = null;
         }
         else if (!TryBuildRequest(out req!, out string? reason))
@@ -200,32 +232,32 @@ public partial class NavRunViewModel : ObservableObject
 
         if (string.IsNullOrWhiteSpace(MapId))
         {
-            error = "MapId 不能为空";
+            error = "请填写地图编号";
             return false;
         }
         if (string.IsNullOrWhiteSpace(ProfileId))
         {
-            error = "ProfileId 不能为空";
+            error = "请选择配置";
             return false;
         }
         if (MaxLoops < 1 || MaxLoops > 100)
         {
-            error = "MaxLoops 须在 1-100 之间";
+            error = "轮次范围为 1 至 100";
             return false;
         }
         if (!double.IsFinite(TimeoutSeconds) || TimeoutSeconds < 1 || TimeoutSeconds > 1800)
         {
-            error = "Timeout 须在 1-1800 秒之间";
+            error = "超时范围为 1 至 1800 秒";
             return false;
         }
         if (!double.IsFinite(TurnDeg) || Math.Abs(TurnDeg) > 360)
         {
-            error = "TurnDeg 须在 [-360, 360]";
+            error = "转角范围为正负 360 度";
             return false;
         }
         if (StepCount is < 1 or > 2)
         {
-            error = "StepCount 仅支持 1 或 2";
+            error = "仅支持一级或二级连跳";
             return false;
         }
 
@@ -238,7 +270,7 @@ public partial class NavRunViewModel : ObservableObject
         }
         else if (requiresGoals)
         {
-            error = "当前用例需要至少一个目标 (Col,Row,Layer)";
+            error = "请填写目标格的列、行和层号";
             return false;
         }
 
@@ -253,7 +285,20 @@ public partial class NavRunViewModel : ObservableObject
             TimeSpan.FromSeconds(TimeoutSeconds),
             TurnDeg,
             StepCount);
-        return true;
+        if (Prepare(request, out var ready, out error))
+        {
+            request = ready;
+            return true;
+        }
+        request = null;
+        return false;
+    }
+
+    private bool Prepare(NavRunRequest request, out NavRunRequest prepared, out string? issue)
+    {
+        prepared = request;
+        issue = null;
+        return _cache is null || IslandMap.TryPrepare(request, _cache.State, out prepared, out issue);
     }
 
     public static bool TryParseGoals(string text, out ImmutableArray<NavGoal> goals, out string? error)
@@ -269,13 +314,13 @@ public partial class NavRunViewModel : ObservableObject
                 !int.TryParse(parts[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out int col) ||
                 !int.TryParse(parts[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out int row))
             {
-                error = $"目标格式无效: '{item}' (应为 Col,Row 或 Col,Row,Layer)";
+                error = "请填写有效的目标格";
                 return false;
             }
             int layer = 0;
             if (parts.Length == 3 && !int.TryParse(parts[2], NumberStyles.Integer, CultureInfo.InvariantCulture, out layer))
             {
-                error = $"层号无效: '{item}'";
+                error = "请填写有效的层号";
                 return false;
             }
             builder.Add(new NavGoal(new CellId(col, row, layer), ToleranceCells: 0.5, KeyTarget: true, FacingDeg: null));
@@ -302,7 +347,7 @@ public partial class NavRunViewModel : ObservableObject
             MapOpens = snap.MapOpens;
             DiagnosticDir = snap.EvidenceDir;
             LastFrameAgeMs = snap.LastFrameAgeMs;
-            if (snap.LastResult is not null)
+            if (snap.LastResult?.RunId == snap.RunId)
                 ApplyFinalResult(snap.LastResult);
         });
     }
@@ -310,6 +355,12 @@ public partial class NavRunViewModel : ObservableObject
     private void ApplyFinalResult(NavRunResult result)
     {
         LastResult = result;
+        StateText = result.Outcome switch
+        {
+            "Busy" => nameof(NavCoordinatorState.Idle),
+            "Completed" or "Cancelled" or "ReleaseFault" => result.Outcome,
+            _ => nameof(NavCoordinatorState.Failed)
+        };
         RunIdText = result.RunId.ToString("D");
         FailureText = result.FailureCode ?? string.Empty;
         OwnedKeys = result.OwnedKeys;

@@ -6,6 +6,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using BetterPetitPlanet.GameTask.MapScanner.Reconstruct;
+using OfflineNavigationMap = BetterPetitPlanet.GameTask.MapScanner.Navigation.OfflineNavigationMap;
 using BetterPetitPlanet.GameTask.Navigation.V2.Contracts;
 using BetterPetitPlanet.GameTask.Navigation.V2.Diagnostics;
 using BetterPetitPlanet.GameTask.Navigation.V2.Planning;
@@ -43,6 +44,8 @@ public interface IIslandCacheSessionService
 // The grid, fishing positions and tree evidence always refer to one immutable revision.
 public sealed class IslandMap : INavMapSource, IObjectAnchorSource
 {
+    internal OfflineNavigationMap? Evidence { get; private init; }
+    internal string? AtlasPath { get; private init; }
     internal INavGridProvider Grid { get; }
     internal ImmutableArray<CellId> Coast { get; }
     internal ImmutableArray<CellId> Inland { get; }
@@ -74,8 +77,51 @@ public sealed class IslandMap : INavMapSource, IObjectAnchorSource
             ? IslandObjectAnchorSource.Extract(grid, nav, perception, ct) : [];
         var updated = new[] { snapshot.NavmeshLastWriteUtc, snapshot.LatestBtidLastWriteUtc,
             snapshot.UblkLastWriteUtc }.Max() ?? DateTime.UtcNow;
-        return new(grid, updated, trees, ct);
+        return new(grid, updated, trees, ct)
+        {
+            Evidence = evidence,
+            AtlasPath = source.ResolvedAtlasDirectory is { } dir
+                ? Path.Combine(dir, IslandAtlasBinding.StitchedSquareFileName) : null
+        };
     }
+
+    internal static bool IsAlias(string id) =>
+        id.Equals("auto", StringComparison.OrdinalIgnoreCase) ||
+        id.Equals("island", StringComparison.OrdinalIgnoreCase) ||
+        id.Equals("default", StringComparison.OrdinalIgnoreCase);
+
+    internal static bool TryPrepare(NavRunRequest request, IslandCacheState state,
+        out NavRunRequest prepared, out string? reason)
+    {
+        prepared = request;
+        reason = null;
+        string id = request.MapId;
+        if (string.IsNullOrWhiteSpace(id))
+        {
+            reason = "请填写地图编号";
+            return false;
+        }
+        bool patrol = request.Case is NavCase.FishCoast or NavCase.FishInland or NavCase.HarvestTrees
+            or NavCase.DiscoverTrees or NavCase.CoastV1 or NavCase.CoastV2 or NavCase.LakeCover;
+        if (!IsAlias(id) && !id.StartsWith("2_", StringComparison.Ordinal) && !id.All(char.IsDigit)
+            && request.PreparedSource is null && !(patrol && request.Mode == RunMode.Live))
+            return true; // Explicit static map.
+        if (!state.Ready || state.Map is not { } map)
+        {
+            reason = state.Hint ?? "请先读取岛屿缓存";
+            return false;
+        }
+        if (!map.Matches(id) || request.PreparedSource is not null && request.PreparedSource != map)
+        {
+            reason = "岛屿已变化，请重新选择";
+            return false;
+        }
+        prepared = request with { PreparedSource = map, MapId = map.Summary.Key.Id };
+        return true;
+    }
+
+    internal bool Matches(string id) => IsAlias(id) || Summary.Key.Id == id ||
+        (id.All(char.IsDigit) && Summary.Key.Id == "2_" + id);
 
     public ValueTask<INavGridProvider> LoadAsync(string mapId, CancellationToken ct = default)
     {
@@ -98,7 +144,7 @@ public sealed class IslandMap : INavMapSource, IObjectAnchorSource
 }
 
 internal sealed class IslandCacheSessionService(Func<CancellationToken, IslandMap> load,
-    MinimapRenderer renderer) : IIslandCacheSessionService
+    MinimapRenderer renderer) : IIslandCacheSessionService, IObjectAnchorSource
 {
     private readonly object _gate = new();
     private volatile IslandCacheState _state = new();
@@ -138,6 +184,13 @@ internal sealed class IslandCacheSessionService(Func<CancellationToken, IslandMa
         }
         _state = next;
         Changed?.Invoke();
+    }
+
+    public ImmutableArray<TreeCandidate> FindCandidates(MapKey map, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        return State is { Ready: true, Map: { } current } && current.Summary.Key == map
+            ? current.Trees : [];
     }
 
     internal void Observe(NavRunRequest request, TwinFrame pose)

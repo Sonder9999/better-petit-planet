@@ -62,6 +62,31 @@ public sealed class IslandNavigationContext : IDisposable
     }
 
     private bool _loadAttempted;
+    private bool _usePreparedMap;
+
+    // Called only between lab operations. Never rediscover an island during a running operation.
+    internal bool BindPreparedMap(V2.Sources.Island.IslandMap? prepared)
+    {
+        lock (_gate)
+        {
+            _usePreparedMap = true;
+            if (ReferenceEquals(_map, prepared?.Evidence)) return false;
+            Dispose();
+            _map = prepared?.Evidence;
+            _dynamicObstacles = null;
+            _atlasPath = null;
+            _cachedPxPerCellX = _cachedPxPerCellY = _cachedZoomFrac = null;
+            _zoomScales.Clear();
+            if (_map is { } map)
+            {
+                var root = Path.Combine(AppContext.BaseDirectory, "data", "navigation", "dynamic_obstacles");
+                _dynamicObstacles = new DynamicObstacleStore(root, map.Topology.Scope);
+                if (prepared?.AtlasPath is { } path)
+                    LoadMatchingSquareAtlas(map.Topology.Cols, map.Topology.Rows, path);
+            }
+            return true;
+        }
+    }
     private OfflineNavigationMap? _map;
     private DynamicObstacleStore? _dynamicObstacles;
     private AtlasFeatures? _coarseAtlas;
@@ -111,7 +136,7 @@ public sealed class IslandNavigationContext : IDisposable
     {
         lock (_gate)
         {
-            if (_loadAttempted && !forceReload)
+            if (_usePreparedMap || _loadAttempted && !forceReload)
                 return _map is not null;
 
             _loadAttempted = true;
@@ -1306,9 +1331,9 @@ public sealed class IslandNavigationContext : IDisposable
         return img;
     }
 
-    private void LoadMatchingSquareAtlas(int cols, int rows)
+    private void LoadMatchingSquareAtlas(int cols, int rows, string? candidate = null)
     {
-        string? candidate = FindSquareAtlasPath();
+        candidate ??= FindSquareAtlasPath();
         if (candidate is null) return;
 
         try

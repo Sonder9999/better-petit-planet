@@ -580,17 +580,22 @@
                                               MaxDecimalPlaces="0" />
                             </Grid>
 
+                            <ui:Button Content="岛屿缓存" Margin="0,0,0,8"
+                                       Visibility="{Binding CanPatrol, Converter={StaticResource BooleanToVisibilityRevertConverter}}"
+                                       Style="{StaticResource PetitSecondaryPillButtonStyle}"
+                                       Command="{Binding DataContext.NavigateByKeyCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                       CommandParameter="MinimapNavigation" />
                             <UniformGrid Columns="2" Margin="0,0,0,8">
                                 <ui:Button Margin="0,0,6,0"
                                            HorizontalAlignment="Stretch"
                                            Command="{Binding NavPreviewCoastalPatrolCommand}"
-                                           Content="8A. 预览环岛海岸路线"
+                                           Content="预览海岸"
                                            ToolTip="纯只读缓存规划：渲染全岛海岸停靠点、面海箭头与红色码头禁区（不操作游戏）"
                                            Style="{StaticResource PetitSecondaryPillButtonStyle}" />
                                 <ui:Button Margin="6,0,0,0"
                                            HorizontalAlignment="Stretch"
                                            Command="{Binding NavRunCoastalPatrolCommand}"
-                                           Content="8B. 海岸线空跑巡视"
+                                           Content="沿岸试走"
                                            ToolTip="不抛竿空跑：自动锁俯视、从最近沙滩点环岛巡游、绕开码头与沙滩家具、每点贴岸面海留图验证"
                                            Style="{StaticResource PetitPrimaryPillButtonStyle}" />
                             </UniformGrid>

@@ -6,6 +6,8 @@ using System.Threading;
 using System.Threading.Tasks;
 using BetterPetitPlanet.Core.Beta;
 using BetterPetitPlanet.Core.Process;
+using BetterPetitPlanet.Core.Config;
+using BetterPetitPlanet.GameTask.Navigation.V2.Sources.Island;
 using BetterPetitPlanet.GameTask.AutoFishing;
 using BetterPetitPlanet.GameTask.AutoPick.Ocr;
 using BetterPetitPlanet.GameTask.Common.Yolo;
@@ -23,6 +25,7 @@ namespace BetterPetitPlanet.GameTask.Common;
 /// </summary>
 public sealed class LiveVisionLabService : IVisionLabService, IDisposable
 {
+    private readonly NameplateColor _nameplateColor;
     private readonly GameProcessDetector _processDetector;
     private readonly StaminaGuardController? _stamina;
     private readonly YoloModelManager _yoloModels;
@@ -126,7 +129,8 @@ public sealed class LiveVisionLabService : IVisionLabService, IDisposable
         YoloModelManager yoloModels,
         IOcrEngine ocrEngine,
         ILogger<LiveVisionLabService> logger,
-        StaminaGuardController? stamina = null)
+        StaminaGuardController? stamina = null, IConfigService? config = null,
+        IIslandCacheSessionService? cache = null)
     {
         _stamina = stamina;
         _processDetector = processDetector;
@@ -135,7 +139,9 @@ public sealed class LiveVisionLabService : IVisionLabService, IDisposable
         _logger = logger;
         _movementController = new GridMovementController(processDetector, _moveInputOwner, logger);
         _mapPlayerController = new MapPlayerNavigationController(processDetector, ocrEngine, _mapLocateInputOwner, logger);
-        _navLabController = new NavLabController(processDetector, ocrEngine, logger);
+        _nameplateColor = config?.Config.General.NameplateColor ?? NameplateColor.White;
+        _navLabController = new NavLabController(processDetector, ocrEngine, logger,
+            new PoseTrackingOptions { NameplateColor = _nameplateColor }, cache);
         _previewSnapshot = BuildIdlePreview();
     }
 
@@ -402,7 +408,7 @@ public sealed class LiveVisionLabService : IVisionLabService, IDisposable
                     }
                     NotifyStateChanged();
                 },
-                linkedCts.Token), CancellationToken.None).ConfigureAwait(false);
+                linkedCts.Token, _nameplateColor), CancellationToken.None).ConfigureAwait(false);
 
             Volatile.Write(ref _playerLocateStatusText, summary.Message);
             return summary.Message;
@@ -582,7 +588,8 @@ public sealed class LiveVisionLabService : IVisionLabService, IDisposable
                 lock (_stateLock) { mapPlayerEnabled = _moduleEnabled.TryGetValue("map_player", out bool mp) && mp; }
                 if (mapPlayerEnabled && MapUiInspector.InspectMapUi(frame, new MapUiConfig()).IsMapScreen)
                 {
-                    var mapRes = MapPlayerLocator.Locate(frame, targetName: null, ocrEngine: _ocrEngine, applyHudMask: true);
+                    var mapRes = MapPlayerLocator.Locate(frame, targetName: null, ocrEngine: _ocrEngine, applyHudMask: true,
+                        nameplateColor: _nameplateColor);
                     boxes.AddRange(MapPlayerLocator.BuildOverlayBoxes(mapRes));
                     if (mapRes.Primary is { } p)
                     {

@@ -94,14 +94,9 @@ public sealed class NavRunCoordinator : INavRunCoordinator
             if (_activeRunId.HasValue)
                 return Task.FromResult(new NavRunResult(request.RunId, "Busy", "Busy", string.Empty, 0, 0, 0, 0, null, 0));
 
-            if (request.Mode == RunMode.Live && _options.ReadyMap is { } ready &&
-                request.Case is NavCase.FishCoast or NavCase.FishInland or NavCase.HarvestTrees
-                    or NavCase.DiscoverTrees or NavCase.CoastV1 or NavCase.CoastV2 or NavCase.LakeCover)
-            {
-                var map = ready();
-                if (map is null || request.PreparedSource != map)
-                    return Task.FromResult(FailImmediate(request, "IslandCacheRequired"));
-            }
+            if (_options.Cache is { } cache &&
+                !Sources.Island.IslandMap.TryPrepare(request, cache.State, out request, out _))
+                return Task.FromResult(FailImmediate(request, "IslandCacheRequired"));
             var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
             cts.CancelAfter(request.Timeout);
             _activeRunId = request.RunId;
@@ -267,7 +262,8 @@ public sealed class NavRunCoordinator : INavRunCoordinator
         }
 
         if (request.Case is NavCase.DiscoverTrees or NavCase.HarvestTrees)
-            return TreeRunHelper.ExecuteRehearse(request, grid, initialPose, overlay, _treeAnchors,
+            return TreeRunHelper.ExecuteRehearse(request, grid, initialPose, overlay,
+                request.PreparedSource as IObjectAnchorSource ?? _treeAnchors,
                 _treeDiscovery, _treePlanner, _planner, writer, _clockMs, PatrolComplete, ct);
         if (request.Case is NavCase.LakeCover or NavCase.FishInland or NavCase.FishCoast)
             return FishingRunHelper.ExecuteRehearse(request, grid, initialPose, overlay, _lakePlanner,

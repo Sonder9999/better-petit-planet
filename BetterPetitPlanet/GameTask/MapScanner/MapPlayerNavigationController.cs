@@ -74,7 +74,7 @@ public sealed class MapPlayerNavigationController
     public MapPlayerLocateSummary ExecuteLocate(
         string? targetName,
         Action<MapPlayerLocateProgress>? onProgress,
-        CancellationToken ct)
+        CancellationToken ct, NameplateColor nameplateColor = NameplateColor.White)
     {
         var totalSw = Stopwatch.StartNew();
         IntPtr hwnd = _processDetector.FindMainWindowHandle();
@@ -110,7 +110,7 @@ public sealed class MapPlayerNavigationController
                 allowNameplateOnlyFallback: false,
                 fastAcceptSafeInterior: false,
                 onProgress: onProgress,
-                ct: ct);
+                ct: ct, nameplateColor: nameplateColor);
             finalFrame?.Dispose();
             return summary;
         }
