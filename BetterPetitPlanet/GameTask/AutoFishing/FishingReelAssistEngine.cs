@@ -173,14 +173,23 @@ public sealed class FishingReelAssistEngine
             _pendingCastUntilMs = null;
 
         // Track last explicitly recognized tool (FishingRod vs BeachClamp/BugNet/Axe/etc.)
-        if (obs.CurrentTool.Tool != FishingToolType.Unknown)
+        // Only trust tool classification when Tab HUD is visible (or outside active fishing stages),
+        // because during Reeling/Aiming/Casting the bottom tool slot is hidden and bright sea/sand pixels
+        // can false-match BugNet/other tools.
+        bool inActiveFishing = _stage is FishingAssistStage.Aiming or FishingAssistStage.Cancelling
+            or FishingAssistStage.Casting or FishingAssistStage.WaitingBite or FishingAssistStage.Hooking
+            or FishingAssistStage.Reeling or FishingAssistStage.Settling;
+        bool nonFishingDetected = CurrentToolDetector.IsNonFishingTool(obs.CurrentTool.Tool) &&
+            (!inActiveFishing || obs.CurrentTool.TabVisible);
+
+        if (obs.CurrentTool.Tool != FishingToolType.Unknown && (!inActiveFishing || obs.CurrentTool.TabVisible))
         {
             _lastKnownTool = obs.CurrentTool.Tool;
         }
 
-        // Hard guard #1: if a non-fishing tool (e.g. BeachClamp / BugNet / Axe / Hands) is detected,
-        // immediately abort any fishing stage and release mouse input.
-        if (CurrentToolDetector.IsNonFishingTool(obs.CurrentTool.Tool))
+        // Hard guard #1: if a non-fishing tool (e.g. BeachClamp / BugNet / Axe / Hands) is detected
+        // while the tool HUD is actually visible, immediately abort any fishing stage and release mouse input.
+        if (nonFishingDetected)
         {
             _reelingConfirmStreak = 0;
             _reelIconAbsentSinceMs = null;
@@ -657,6 +666,7 @@ public sealed class FishingReelAssistEngine
             }
 
             if (_options.AutoAimYawEnabled &&
+                !obs.CurrentTool.TabVisible &&
                 (_lastAimDragMs is null || (nowMs - _lastAimDragMs.Value) >= AimDragCooldownMs))
             {
                 var ringCenter = obs.AimRing.NormalizedCenter;
@@ -744,6 +754,11 @@ public sealed class FishingReelAssistEngine
             SetInterval(NormalIntervalMs, cmds);
             return;
         }
+
+        // Never emit raw relative mouse drags when Tab HUD is visible or no aim ring is active:
+        // outside aiming mode, relative mouse movement rotates the 3D navigation camera!
+        if (obs.CurrentTool.TabVisible || obs.AimRing.State == AimRingState.None)
+            return;
 
         if (_lastCancelDragMs is null || (nowMs - _lastCancelDragMs.Value) >= CancelDragStepMs)
         {
