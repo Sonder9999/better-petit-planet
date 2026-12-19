@@ -210,7 +210,8 @@ public sealed class NavigationDigitalTwin : INavigationDigitalTwin
             case MotionEventKind.Landed when world:
                 if (cursor.JumpLength <= 0 || e.Landing is not CellId target || !_grid.TryGet(target, out _))
                     throw new InvalidOperationException("Unconfirmed landing.");
-                if (NavMath.Distance(s.Col - target.Col, s.Row - target.Row) > 2.0)
+                double maxLandingError = Math.Max(2.0, Math.Min(6.0, s.EstimatedDriftCells + 1.5));
+                if (NavMath.Distance(s.Col - target.Col, s.Row - target.Row) > maxLandingError)
                     throw new InvalidOperationException("Unconfirmed landing.");
                 NavCell landedCell;
                 try
