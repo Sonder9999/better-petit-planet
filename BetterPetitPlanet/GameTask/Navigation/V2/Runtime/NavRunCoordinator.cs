@@ -312,19 +312,8 @@ public sealed class NavRunCoordinator : INavRunCoordinator
         if (request.Case is NavCase.NorthReset or NavCase.EntranceReset)
         {
             if (ctx.Unstuck is null) return ("Failed", "UnstuckUnavailable", 0, null, 0);
-            var res = await ctx.Unstuck.UnstuckAsync(RescueIntent.NorthOnly, ct).ConfigureAwait(false);
-            if (request.Case == NavCase.EntranceReset && res.HudReady &&
-                res is { Text: RescueText.Nearby, Confirmed: true } or { Text: RescueText.Entrance, Confirmed: false })
-            {
-                // NorthOnly cancels an entrance prompt. Reopen it with the matching intent.
-                for (int attempt = 0; attempt < 2; attempt++)
-                {
-                    if (res.Text == RescueText.Nearby)
-                        await _delayAsync(TimeSpan.FromSeconds(2), ct).ConfigureAwait(false);
-                    res = await ctx.Unstuck.UnstuckAsync(RescueIntent.ReturnToEntrance, ct).ConfigureAwait(false);
-                    if (res.Text != RescueText.Nearby || !res.HudReady) break;
-                }
-            }
+            var intent = request.Case == NavCase.EntranceReset ? RescueIntent.ChainToEntrance : RescueIntent.NorthOnly;
+            var res = await ctx.Unstuck.UnstuckAsync(intent, ct).ConfigureAwait(false);
             if (!res.Confirmed || !res.HudReady || res.Text == RescueText.Cooling ||
                 (request.Case == NavCase.EntranceReset && res.Text != RescueText.Entrance))
             {
