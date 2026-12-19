@@ -1,0 +1,238 @@
+{
+  "version": "1.0",
+  "species": [
+    {
+      "id": "rose",
+      "name": "玫瑰",
+      "colors": [
+        { "id": "red", "name": "红", "hexColor": "#D9534F", "tier": "base", "isBase": true },
+        { "id": "white", "name": "白", "hexColor": "#EFECE6", "tier": "base", "isBase": true },
+        { "id": "yellow", "name": "黄", "hexColor": "#E8C14A", "tier": "base", "isBase": true },
+        { "id": "pink", "name": "粉", "hexColor": "#E98EA8", "tier": "blue", "isBase": false },
+        { "id": "orange", "name": "橙", "hexColor": "#E68A3E", "tier": "blue", "isBase": false },
+        { "id": "purple", "name": "紫", "hexColor": "#9C78C4", "tier": "purple", "isBase": false },
+        { "id": "black", "name": "黑", "hexColor": "#3C3836", "tier": "purple", "isBase": false },
+        { "id": "blue", "name": "蓝", "hexColor": "#5DA9E9", "tier": "gold", "isBase": false },
+        { "id": "gold", "name": "金", "hexColor": "#E5B73B", "tier": "gold", "isBase": false }
+      ],
+      "recipes": [
+        { "parentA": "red", "parentB": "white", "outputs": [ { "colorId": "pink", "probability": 0.5 }, { "colorId": "red", "probability": 0.25 }, { "colorId": "white", "probability": 0.25 } ] },
+        { "parentA": "red", "parentB": "yellow", "outputs": [ { "colorId": "orange", "probability": 0.5 }, { "colorId": "red", "probability": 0.25 }, { "colorId": "yellow", "probability": 0.25 } ] },
+        { "parentA": "white", "parentB": "white", "outputs": [ { "colorId": "purple", "probability": 0.25 }, { "colorId": "white", "probability": 0.75 } ] },
+        { "parentA": "red", "parentB": "red", "outputs": [ { "colorId": "black", "probability": 0.25 }, { "colorId": "red", "probability": 0.75 } ] },
+        { "parentA": "orange", "parentB": "purple", "outputs": [ { "colorId": "blue", "probability": 0.25 }, { "colorId": "orange", "probability": 0.375 }, { "colorId": "purple", "probability": 0.375 } ] },
+        { "parentA": "black", "parentB": "black", "outputs": [ { "colorId": "gold", "probability": 0.2 }, { "colorId": "black", "probability": 0.8 } ] },
+        { "parentA": "pink", "parentB": "pink", "outputs": [ { "colorId": "pink", "probability": 1.0 } ] },
+        { "parentA": "orange", "parentB": "orange", "outputs": [ { "colorId": "orange", "probability": 1.0 } ] },
+        { "parentA": "blue", "parentB": "blue", "outputs": [ { "colorId": "blue", "probability": 1.0 } ] }
+      ]
+    },
+    {
+      "id": "tulip",
+      "name": "郁金香",
+      "colors": [
+        { "id": "red", "name": "红", "hexColor": "#D9534F", "tier": "base", "isBase": true },
+        { "id": "white", "name": "白", "hexColor": "#EFECE6", "tier": "base", "isBase": true },
+        { "id": "yellow", "name": "黄", "hexColor": "#E8C14A", "tier": "base", "isBase": true },
+        { "id": "pink", "name": "粉", "hexColor": "#E98EA8", "tier": "blue", "isBase": false },
+        { "id": "orange", "name": "橙", "hexColor": "#E68A3E", "tier": "blue", "isBase": false },
+        { "id": "black", "name": "黑", "hexColor": "#3C3836", "tier": "purple", "isBase": false },
+        { "id": "purple", "name": "紫", "hexColor": "#9C78C4", "tier": "gold", "isBase": false }
+      ],
+      "recipes": [
+        { "parentA": "red", "parentB": "white", "outputs": [ { "colorId": "pink", "probability": 0.5 }, { "colorId": "red", "probability": 0.25 }, { "colorId": "white", "probability": 0.25 } ] },
+        { "parentA": "red", "parentB": "yellow", "outputs": [ { "colorId": "orange", "probability": 0.5 }, { "colorId": "red", "probability": 0.25 }, { "colorId": "yellow", "probability": 0.25 } ] },
+        { "parentA": "red", "parentB": "red", "outputs": [ { "colorId": "black", "probability": 0.25 }, { "colorId": "red", "probability": 0.75 } ] },
+        { "parentA": "orange", "parentB": "orange", "outputs": [ { "colorId": "purple", "probability": 0.25 }, { "colorId": "orange", "probability": 0.75 } ] },
+        { "parentA": "black", "parentB": "orange", "outputs": [ { "colorId": "purple", "probability": 0.35 }, { "colorId": "black", "probability": 0.35 }, { "colorId": "orange", "probability": 0.3 } ] }
+      ]
+    },
+    {
+      "id": "lily",
+      "name": "百合",
+      "colors": [
+        { "id": "red", "name": "红", "hexColor": "#D9534F", "tier": "base", "isBase": true },
+        { "id": "white", "name": "白", "hexColor": "#EFECE6", "tier": "base", "isBase": true },
+        { "id": "yellow", "name": "黄", "hexColor": "#E8C14A", "tier": "base", "isBase": true },
+        { "id": "pink", "name": "粉", "hexColor": "#E98EA8", "tier": "blue", "isBase": false },
+        { "id": "orange", "name": "橙", "hexColor": "#E68A3E", "tier": "blue", "isBase": false },
+        { "id": "black", "name": "黑", "hexColor": "#3C3836", "tier": "purple", "isBase": false },
+        { "id": "gold", "name": "金", "hexColor": "#E5B73B", "tier": "gold", "isBase": false }
+      ],
+      "recipes": [
+        { "parentA": "red", "parentB": "white", "outputs": [ { "colorId": "pink", "probability": 0.5 }, { "colorId": "red", "probability": 0.25 }, { "colorId": "white", "probability": 0.25 } ] },
+        { "parentA": "red", "parentB": "yellow", "outputs": [ { "colorId": "orange", "probability": 0.5 }, { "colorId": "red", "probability": 0.25 }, { "colorId": "yellow", "probability": 0.25 } ] },
+        { "parentA": "red", "parentB": "red", "outputs": [ { "colorId": "black", "probability": 0.25 }, { "colorId": "red", "probability": 0.75 } ] },
+        { "parentA": "orange", "parentB": "yellow", "outputs": [ { "colorId": "gold", "probability": 0.2 }, { "colorId": "orange", "probability": 0.4 }, { "colorId": "yellow", "probability": 0.4 } ] }
+      ]
+    },
+    {
+      "id": "hyacinth",
+      "name": "风信子",
+      "colors": [
+        { "id": "red", "name": "红", "hexColor": "#D9534F", "tier": "base", "isBase": true },
+        { "id": "white", "name": "白", "hexColor": "#EFECE6", "tier": "base", "isBase": true },
+        { "id": "yellow", "name": "黄", "hexColor": "#E8C14A", "tier": "base", "isBase": true },
+        { "id": "pink", "name": "粉", "hexColor": "#E98EA8", "tier": "blue", "isBase": false },
+        { "id": "orange", "name": "橙", "hexColor": "#E68A3E", "tier": "blue", "isBase": false },
+        { "id": "blue", "name": "蓝", "hexColor": "#5DA9E9", "tier": "purple", "isBase": false },
+        { "id": "purple", "name": "紫", "hexColor": "#9C78C4", "tier": "gold", "isBase": false }
+      ],
+      "recipes": [
+        { "parentA": "red", "parentB": "white", "outputs": [ { "colorId": "pink", "probability": 0.5 }, { "colorId": "red", "probability": 0.25 }, { "colorId": "white", "probability": 0.25 } ] },
+        { "parentA": "red", "parentB": "yellow", "outputs": [ { "colorId": "orange", "probability": 0.5 }, { "colorId": "red", "probability": 0.25 }, { "colorId": "yellow", "probability": 0.25 } ] },
+        { "parentA": "white", "parentB": "white", "outputs": [ { "colorId": "blue", "probability": 0.25 }, { "colorId": "white", "probability": 0.75 } ] },
+        { "parentA": "blue", "parentB": "blue", "outputs": [ { "colorId": "purple", "probability": 0.25 }, { "colorId": "blue", "probability": 0.75 } ] },
+        { "parentA": "orange", "parentB": "orange", "outputs": [ { "colorId": "purple", "probability": 0.2 }, { "colorId": "orange", "probability": 0.8 } ] }
+      ]
+    },
+    {
+      "id": "pansy",
+      "name": "三色堇",
+      "colors": [
+        { "id": "red", "name": "红", "hexColor": "#D9534F", "tier": "base", "isBase": true },
+        { "id": "white", "name": "白", "hexColor": "#EFECE6", "tier": "base", "isBase": true },
+        { "id": "yellow", "name": "黄", "hexColor": "#E8C14A", "tier": "base", "isBase": true },
+        { "id": "orange", "name": "橙", "hexColor": "#E68A3E", "tier": "blue", "isBase": false },
+        { "id": "blue", "name": "蓝", "hexColor": "#5DA9E9", "tier": "purple", "isBase": false },
+        { "id": "purple", "name": "紫", "hexColor": "#9C78C4", "tier": "gold", "isBase": false }
+      ],
+      "recipes": [
+        { "parentA": "red", "parentB": "yellow", "outputs": [ { "colorId": "orange", "probability": 0.5 }, { "colorId": "red", "probability": 0.25 }, { "colorId": "yellow", "probability": 0.25 } ] },
+        { "parentA": "white", "parentB": "white", "outputs": [ { "colorId": "blue", "probability": 0.25 }, { "colorId": "white", "probability": 0.75 } ] },
+        { "parentA": "red", "parentB": "blue", "outputs": [ { "colorId": "purple", "probability": 0.25 }, { "colorId": "red", "probability": 0.4 }, { "colorId": "blue", "probability": 0.35 } ] }
+      ]
+    },
+    {
+      "id": "cosmos",
+      "name": "波斯菊",
+      "colors": [
+        { "id": "red", "name": "红", "hexColor": "#D9534F", "tier": "base", "isBase": true },
+        { "id": "white", "name": "白", "hexColor": "#EFECE6", "tier": "base", "isBase": true },
+        { "id": "yellow", "name": "黄", "hexColor": "#E8C14A", "tier": "base", "isBase": true },
+        { "id": "pink", "name": "粉", "hexColor": "#E98EA8", "tier": "blue", "isBase": false },
+        { "id": "orange", "name": "橙", "hexColor": "#E68A3E", "tier": "blue", "isBase": false },
+        { "id": "black", "name": "黑", "hexColor": "#3C3836", "tier": "gold", "isBase": false }
+      ],
+      "recipes": [
+        { "parentA": "red", "parentB": "white", "outputs": [ { "colorId": "pink", "probability": 0.5 }, { "colorId": "red", "probability": 0.25 }, { "colorId": "white", "probability": 0.25 } ] },
+        { "parentA": "red", "parentB": "yellow", "outputs": [ { "colorId": "orange", "probability": 0.5 }, { "colorId": "red", "probability": 0.25 }, { "colorId": "yellow", "probability": 0.25 } ] },
+        { "parentA": "orange", "parentB": "orange", "outputs": [ { "colorId": "black", "probability": 0.2 }, { "colorId": "orange", "probability": 0.8 } ] }
+      ]
+    },
+    {
+      "id": "hydrangea",
+      "name": "绣球",
+      "colors": [
+        { "id": "pink", "name": "粉", "hexColor": "#E98EA8", "tier": "base", "isBase": true },
+        { "id": "blue", "name": "蓝", "hexColor": "#5DA9E9", "tier": "base", "isBase": true },
+        { "id": "white", "name": "白", "hexColor": "#EFECE6", "tier": "base", "isBase": true },
+        { "id": "purple", "name": "紫", "hexColor": "#9C78C4", "tier": "blue", "isBase": false },
+        { "id": "green", "name": "绿", "hexColor": "#76B87A", "tier": "purple", "isBase": false },
+        { "id": "gold", "name": "金", "hexColor": "#E5B73B", "tier": "gold", "isBase": false }
+      ],
+      "recipes": [
+        { "parentA": "pink", "parentB": "blue", "outputs": [ { "colorId": "purple", "probability": 0.5 }, { "colorId": "pink", "probability": 0.25 }, { "colorId": "blue", "probability": 0.25 } ] },
+        { "parentA": "white", "parentB": "blue", "outputs": [ { "colorId": "green", "probability": 0.35 }, { "colorId": "white", "probability": 0.35 }, { "colorId": "blue", "probability": 0.3 } ] },
+        { "parentA": "purple", "parentB": "green", "outputs": [ { "colorId": "gold", "probability": 0.2 }, { "colorId": "purple", "probability": 0.4 }, { "colorId": "green", "probability": 0.4 } ] }
+      ]
+    },
+    {
+      "id": "daisy",
+      "name": "雏菊",
+      "colors": [
+        { "id": "white", "name": "白", "hexColor": "#EFECE6", "tier": "base", "isBase": true },
+        { "id": "yellow", "name": "黄", "hexColor": "#E8C14A", "tier": "base", "isBase": true },
+        { "id": "red", "name": "红", "hexColor": "#D9534F", "tier": "base", "isBase": true },
+        { "id": "pink", "name": "粉", "hexColor": "#E98EA8", "tier": "blue", "isBase": false },
+        { "id": "purple", "name": "紫", "hexColor": "#9C78C4", "tier": "purple", "isBase": false },
+        { "id": "green", "name": "绿", "hexColor": "#76B87A", "tier": "gold", "isBase": false }
+      ],
+      "recipes": [
+        { "parentA": "red", "parentB": "white", "outputs": [ { "colorId": "pink", "probability": 0.5 }, { "colorId": "red", "probability": 0.25 }, { "colorId": "white", "probability": 0.25 } ] },
+        { "parentA": "white", "parentB": "white", "outputs": [ { "colorId": "purple", "probability": 0.25 }, { "colorId": "white", "probability": 0.75 } ] },
+        { "parentA": "purple", "parentB": "yellow", "outputs": [ { "colorId": "green", "probability": 0.25 }, { "colorId": "purple", "probability": 0.4 }, { "colorId": "yellow", "probability": 0.35 } ] }
+      ]
+    },
+    {
+      "id": "anemone",
+      "name": "银莲花",
+      "colors": [
+        { "id": "red", "name": "红", "hexColor": "#D9534F", "tier": "base", "isBase": true },
+        { "id": "white", "name": "白", "hexColor": "#EFECE6", "tier": "base", "isBase": true },
+        { "id": "orange", "name": "橙", "hexColor": "#E68A3E", "tier": "base", "isBase": true },
+        { "id": "pink", "name": "粉", "hexColor": "#E98EA8", "tier": "blue", "isBase": false },
+        { "id": "blue", "name": "蓝", "hexColor": "#5DA9E9", "tier": "purple", "isBase": false },
+        { "id": "purple", "name": "紫", "hexColor": "#9C78C4", "tier": "gold", "isBase": false }
+      ],
+      "recipes": [
+        { "parentA": "red", "parentB": "orange", "outputs": [ { "colorId": "pink", "probability": 0.5 }, { "colorId": "red", "probability": 0.25 }, { "colorId": "orange", "probability": 0.25 } ] },
+        { "parentA": "white", "parentB": "white", "outputs": [ { "colorId": "blue", "probability": 0.25 }, { "colorId": "white", "probability": 0.75 } ] },
+        { "parentA": "pink", "parentB": "blue", "outputs": [ { "colorId": "purple", "probability": 0.25 }, { "colorId": "pink", "probability": 0.4 }, { "colorId": "blue", "probability": 0.35 } ] }
+      ]
+    },
+    {
+      "id": "sunflower",
+      "name": "向日葵",
+      "colors": [
+        { "id": "yellow", "name": "黄", "hexColor": "#E8C14A", "tier": "base", "isBase": true },
+        { "id": "orange", "name": "橙", "hexColor": "#E68A3E", "tier": "base", "isBase": true },
+        { "id": "red", "name": "红", "hexColor": "#D9534F", "tier": "blue", "isBase": false },
+        { "id": "white", "name": "白", "hexColor": "#EFECE6", "tier": "purple", "isBase": false },
+        { "id": "gold", "name": "金", "hexColor": "#E5B73B", "tier": "gold", "isBase": false }
+      ],
+      "recipes": [
+        { "parentA": "yellow", "parentB": "orange", "outputs": [ { "colorId": "red", "probability": 0.45 }, { "colorId": "yellow", "probability": 0.3 }, { "colorId": "orange", "probability": 0.25 } ] },
+        { "parentA": "yellow", "parentB": "yellow", "outputs": [ { "colorId": "white", "probability": 0.25 }, { "colorId": "yellow", "probability": 0.75 } ] },
+        { "parentA": "red", "parentB": "white", "outputs": [ { "colorId": "gold", "probability": 0.2 }, { "colorId": "red", "probability": 0.4 }, { "colorId": "white", "probability": 0.4 } ] }
+      ]
+    },
+    {
+      "id": "bellflower",
+      "name": "风铃草",
+      "colors": [
+        { "id": "blue", "name": "蓝", "hexColor": "#5DA9E9", "tier": "base", "isBase": true },
+        { "id": "white", "name": "白", "hexColor": "#EFECE6", "tier": "base", "isBase": true },
+        { "id": "pink", "name": "粉", "hexColor": "#E98EA8", "tier": "blue", "isBase": false },
+        { "id": "purple", "name": "紫", "hexColor": "#9C78C4", "tier": "purple", "isBase": false },
+        { "id": "gold", "name": "金", "hexColor": "#E5B73B", "tier": "gold", "isBase": false }
+      ],
+      "recipes": [
+        { "parentA": "blue", "parentB": "white", "outputs": [ { "colorId": "pink", "probability": 0.5 }, { "colorId": "blue", "probability": 0.25 }, { "colorId": "white", "probability": 0.25 } ] },
+        { "parentA": "blue", "parentB": "pink", "outputs": [ { "colorId": "purple", "probability": 0.35 }, { "colorId": "blue", "probability": 0.35 }, { "colorId": "pink", "probability": 0.3 } ] },
+        { "parentA": "purple", "parentB": "white", "outputs": [ { "colorId": "gold", "probability": 0.2 }, { "colorId": "purple", "probability": 0.4 }, { "colorId": "white", "probability": 0.4 } ] }
+      ]
+    },
+    {
+      "id": "lily_of_the_valley",
+      "name": "铃兰",
+      "colors": [
+        { "id": "white", "name": "白", "hexColor": "#EFECE6", "tier": "base", "isBase": true },
+        { "id": "pink", "name": "粉", "hexColor": "#E98EA8", "tier": "blue", "isBase": false },
+        { "id": "blue", "name": "蓝", "hexColor": "#5DA9E9", "tier": "purple", "isBase": false },
+        { "id": "gold", "name": "金", "hexColor": "#E5B73B", "tier": "gold", "isBase": false }
+      ],
+      "recipes": [
+        { "parentA": "white", "parentB": "white", "outputs": [ { "colorId": "pink", "probability": 0.35 }, { "colorId": "white", "probability": 0.65 } ] },
+        { "parentA": "pink", "parentB": "white", "outputs": [ { "colorId": "blue", "probability": 0.3 }, { "colorId": "pink", "probability": 0.35 }, { "colorId": "white", "probability": 0.35 } ] },
+        { "parentA": "pink", "parentB": "blue", "outputs": [ { "colorId": "gold", "probability": 0.2 }, { "colorId": "pink", "probability": 0.4 }, { "colorId": "blue", "probability": 0.4 } ] }
+      ]
+    },
+    {
+      "id": "peony",
+      "name": "牡丹",
+      "colors": [
+        { "id": "red", "name": "红", "hexColor": "#D9534F", "tier": "base", "isBase": true },
+        { "id": "white", "name": "白", "hexColor": "#EFECE6", "tier": "base", "isBase": true },
+        { "id": "pink", "name": "粉", "hexColor": "#E98EA8", "tier": "blue", "isBase": false },
+        { "id": "purple", "name": "紫", "hexColor": "#9C78C4", "tier": "purple", "isBase": false },
+        { "id": "gold", "name": "金", "hexColor": "#E5B73B", "tier": "gold", "isBase": false }
+      ],
+      "recipes": [
+        { "parentA": "red", "parentB": "white", "outputs": [ { "colorId": "pink", "probability": 0.5 }, { "colorId": "red", "probability": 0.25 }, { "colorId": "white", "probability": 0.25 } ] },
+        { "parentA": "red", "parentB": "pink", "outputs": [ { "colorId": "purple", "probability": 0.35 }, { "colorId": "red", "probability": 0.35 }, { "colorId": "pink", "probability": 0.3 } ] },
+        { "parentA": "purple", "parentB": "white", "outputs": [ { "colorId": "gold", "probability": 0.2 }, { "colorId": "purple", "probability": 0.4 }, { "colorId": "white", "probability": 0.4 } ] }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,67 @@
+using System.Collections.Immutable;
+using System.Drawing;
+using BetterPetitPlanet.Capture;
+
+namespace BetterPetitPlanet.Perception;
+
+[Flags]
+public enum PerceptionMask
+{
+    None = 0, Scene = 1, Tool = 2, ToolWheel = 4, Stamina = 8,
+    Sprint = 16, Jump = 32, HighlightPin = 64, CollectiblePopup = 128, Dialog = 256
+}
+
+public enum SignalStatus { NotRequested, Valid, Unavailable }
+public enum PerceptionFrameStatus { Valid, Retired, CaptureInvalid }
+
+public readonly record struct Signal<T>(SignalStatus Status, T Value) where T : struct
+{
+    public bool IsValid => Status == SignalStatus.Valid;
+    internal static Signal<T> Available(T value) => new(SignalStatus.Valid, value);
+    internal static Signal<T> Unavailable => new(SignalStatus.Unavailable, default);
+}
+
+public enum SceneState { Unknown, WorldPlayable, ToolWheelOpen, DialogueOrNewSpecies, MenuOrConfig }
+public enum GameTool { Unknown, FishingRod, BugNet, BeachClamp, Axe, Pickaxe, Shovel, WateringCan, Hands, Empty }
+public enum ToolWheelState { Unknown, Closed, Open }
+public enum HighlightPinKind { Unknown, FishHook, Bug, BeachCreature }
+public enum DialogKind { Unknown, PostCatchAnnouncement }
+
+/// <summary>A physical client point normalized to the full captured client rectangle.</summary>
+public readonly record struct ClientPoint(double X, double Y)
+{
+    public bool IsValid => X is >= 0 and <= 1 && Y is >= 0 and <= 1;
+}
+
+public readonly record struct SceneObservation(SceneState State, bool HasTopHUD, double DialogueBoxRatio)
+{
+    public bool IsMapOpen { get; init; }
+}
+public readonly record struct CurrentToolObservation(GameTool Tool, double Confidence, bool TabVisible, bool HasFishingActionUI);
+public readonly record struct WheelSlotMatch(int SlotIndex, GameTool Tool, double Confidence, ClientPoint Center);
+public readonly record struct ToolWheelObservation(
+    ToolWheelState State, int? SelectedSlotIndex, ClientPoint Center, ImmutableArray<WheelSlotMatch> Slots);
+public readonly record struct StaminaWarningObservation(
+    bool IsDepleted, bool IsNoFoodToast, bool HasTopDarkToast, int RedZeroPixels1080p, double NoFoodMatchScore,
+    bool IsNoFoodEvidenceAvailable = true);
+public readonly record struct SprintObservation(bool IsSprintHighlighted, int YellowHaloPixels1080p);
+public readonly record struct JumpPromptObservation(bool CanJump, int YellowPixels1080p);
+public readonly record struct HighlightPinMatch(HighlightPinKind Kind, double Confidence, Rectangle ClientBounds, int Area1080p);
+public readonly record struct HighlightPinObservation(ImmutableArray<HighlightPinMatch> Matches);
+public readonly record struct CollectiblePopupSlot(int SlotIndex, Rectangle TextBounds, double DarkRatio, int BrightTextPixels1080p)
+{
+    public bool HasPopup => !TextBounds.IsEmpty;
+}
+public readonly record struct CollectiblePopupObservation(ImmutableArray<CollectiblePopupSlot> Slots);
+public readonly record struct DialogObservation(DialogKind Kind, ulong PageId, ClientPoint AdvancePoint);
+
+public sealed record PerceptionSnapshot(
+    CaptureFrameInfo Frame, PerceptionFrameStatus Status,
+    Signal<SceneObservation> Scene = default, Signal<CurrentToolObservation> CurrentTool = default,
+    Signal<ToolWheelObservation> ToolWheel = default, Signal<StaminaWarningObservation> StaminaWarning = default,
+    Signal<SprintObservation> Sprint = default, Signal<JumpPromptObservation> JumpPrompt = default,
+    Signal<HighlightPinObservation> HighlightPin = default, Signal<CollectiblePopupObservation> CollectiblePopup = default,
+    Signal<DialogObservation> Dialog = default)
+{
+    public long FrameSeq => Frame.FrameSeq;
+}

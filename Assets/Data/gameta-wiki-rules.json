@@ -1,0 +1,54 @@
+{
+  "en": {
+    "ingredientQuality": [
+      { "tier": 1, "prefix": "Premium " },
+      { "tier": 2, "prefix": "Prime " }
+    ],
+    "noEffectNames": ["No effect"],
+    "commonBasicItems": ["Quartz", "Iron Ore", "Stone", "Goldflux Ore", "Mango", "Blueberry", "Dragon Fruit", "Garlic"],
+    "starseaCategoryOrder": {
+      "Insects": 1,
+      "Saltwater Fish": 2,
+      "Sea Fish": 2,
+      "Freshwater Fish": 3,
+      "River Fish": 3,
+      "Shore Creatures": 4
+    }
+  },
+  "ja": {
+    "ingredientQuality": [
+      { "tier": 1, "suffix": "(特選)" },
+      { "tier": 1, "suffix": "（特選）" },
+      { "tier": 2, "suffix": "(最高品質)" },
+      { "tier": 2, "suffix": "（最高品質）" }
+    ],
+    "noEffectNames": ["効果なし"],
+    "commonBasicItems": ["クォーツ", "鉄鉱石", "砕石", "流金石", "マンゴー", "ブルーベリー", "ドラゴンフルーツ", "ニンニク"],
+    "starseaCategoryOrder": {
+      "虫": 1,
+      "昆虫類": 1,
+      "海魚": 2,
+      "海の魚": 2,
+      "川魚": 3,
+      "川の魚": 3,
+      "沿岸生物": 4,
+      "磯の生き物": 4
+    }
+  },
+  "zh-hans": {
+    "ingredientQuality": [
+      { "tier": 1, "suffix": "(特优)" },
+      { "tier": 1, "suffix": "（特优）" },
+      { "tier": 2, "suffix": "(顶级)" },
+      { "tier": 2, "suffix": "（顶级）" }
+    ],
+    "noEffectNames": ["无效果"],
+    "commonBasicItems": ["石英", "铁矿石", "碎石", "流金石", "芒果", "蓝莓", "火龙果", "大蒜"],
+    "starseaCategoryOrder": {
+      "昆虫": 1,
+      "海鱼": 2,
+      "河鱼": 3,
+      "海岸生物": 4
+    }
+  }
+}

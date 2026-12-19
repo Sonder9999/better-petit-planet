@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../BetterPetitPlanet.Core/BetterPetitPlanet.Core.csproj" />
+    <ProjectReference Include="../BetterPetitPlanet.Capture/BetterPetitPlanet.Capture.csproj" />
+    <PackageReference Include="OpenCvSharp4" Version="4.11.0.20250507" />
+    <PackageReference Include="OpenCvSharp4.runtime.win" Version="4.11.0.20250507" />
+    <PackageReference Include="Microsoft.ML.OnnxRuntime.DirectML" Version="1.21.0" />
+    <InternalsVisibleTo Include="BetterPetitPlanet.PerceptionHost.Tests" />
+    <InternalsVisibleTo Include="BetterPetitPlanet.DailyAutomation.Tests" />
+    <Content Include="../../Assets/Data/vision-overrides.json" Link="Assets/Data/vision-overrides.json"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="../../Assets/Models/manifest.json" Link="Assets/Models/manifest.json"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="../../Assets/Models/**/*.onnx" Link="Assets/Models/%(RecursiveDir)%(Filename)%(Extension)"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="../../Assets/Templates/**/*.png" Link="Assets/Templates/%(RecursiveDir)%(Filename)%(Extension)"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="../../data/ocr/**/*.json" Link="data/ocr/%(RecursiveDir)%(Filename)%(Extension)"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

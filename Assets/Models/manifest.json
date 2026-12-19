@@ -1,0 +1,36 @@
+{
+  "models": {
+    "fishing": {
+      "file": "YOLO/fishing_v1.onnx",
+      "inputSize": 960,
+      "confidence": 0.40,
+      "nmsIou": 0.45,
+      "allowCpuFallback": true,
+      "classes": ["single_shadow", "five_school", "golden_shadow", "bobber", "aim_ring_solid", "aim_ring_dashed"]
+    },
+    "tree": {
+      "file": "YOLO/tree_v2.onnx",
+      "inputSize": 640,
+      "confidence": 0.45,
+      "nmsIou": 0.45,
+      "allowCpuFallback": true,
+      "classes": ["tree_mature", "tree_medium", "bamboo", "cactus"]
+    },
+    "flower": {
+      "file": "YOLO/flower_v2.onnx",
+      "inputSize": 960,
+      "confidence": 0.35,
+      "nmsIou": 0.45,
+      "allowCpuFallback": true,
+      "classes": ["flower_seedling", "flower_bud", "flower_bloom", "crop"]
+    },
+    "ocr_rec": {
+      "allowCpuFallback": true,
+      "localeFiles": { "zh-Hans": "OCR/zh-Hans/ch_PP-OCRv3_rec_infer.onnx" }
+    },
+    "ocr_det": {
+      "allowCpuFallback": true,
+      "localeFiles": { "common": "OCR/common/ch_PP-OCRv3_det_infer.onnx" }
+    }
+  }
+}

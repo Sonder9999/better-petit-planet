@@ -1,0 +1,205 @@
+using BetterPetitPlanet.Core.Geometry;
+using OpenCvSharp;
+using PixelSize = System.Drawing.Size;
+using static BetterPetitPlanet.Perception.VisionPixels;
+
+namespace BetterPetitPlanet.Perception;
+
+internal static class SceneStateDetector
+{
+    private static readonly AnchoredRect TopLeft = At1080p(45, 12, 91, 92, AnchorMode.TopLeft);
+    private static readonly AnchoredRect[] TopRight =
+    [
+        At1080p(1497, 12, 1539, 70, AnchorMode.TopRight),
+        At1080p(1589, 10, 1640, 77, AnchorMode.TopRight),
+        At1080p(1696, 8, 1747, 75, AnchorMode.TopRight),
+        At1080p(1801, 8, 1854, 75, AnchorMode.TopRight)
+    ];
+    private static readonly AnchoredRect Chat = At1080p(0, 540, 800, 1080, AnchorMode.BottomLeft);
+    private static readonly AnchoredRect Inventory = At1080p(1260, 0, 1920, 1080, AnchorMode.TopRight);
+    private static readonly AnchoredRect MapClose = At1080p(1760, 0, 1920, 116, AnchorMode.TopRight);
+    private static readonly AnchoredRect Centered = At1080p(0, 0, 1920, 1080, AnchorMode.Center16x9);
+    private static readonly AnchoredRect DialoguePanel = At1080p(440, 670, 1480, 1080, AnchorMode.Center16x9);
+    private static readonly AnchoredRect Dialogue = At1080p(600, 820, 1320, 1015, AnchorMode.Center16x9);
+
+    public static Signal<SceneObservation> Detect(DetectorFrame frame, ToolWheelObservation wheel)
+    {
+        var thresholds = frame.Thresholds;
+        double? left = GoldRatio(frame, TopLeft);
+        var right = TopRight.Select(roi => GoldRatio(frame, roi)).ToArray();
+        var dialog = frame.Read(Dialogue, new PixelSize(360, 98));
+        var chat = frame.Read(Chat, new PixelSize(200, 135));
+        var inventory = frame.Read(Inventory, new PixelSize(165, 270));
+        var mapClose = frame.Read(MapClose, new PixelSize(40, 29));
+        if (left is null || right.Any(ratio => ratio is null) || dialog is null || mapClose is null ||
+            chat is null || inventory is null)
+        {
+            return Signal<SceneObservation>.Unavailable;
+        }
+
+        bool hasHUD = left >= thresholds.Number("scene.topLeftGold", 0.18) &&
+            right.Count(ratio => ratio >= thresholds.Number("scene.topRightGold", 0.12)) >= 3;
+        using var hsv = HSV(dialog);
+        using var cream = new Mat();
+        Mask(hsv, cream, thresholds, "scene.dialogueCream", new(14, 9, 200), new(37, 65, 255));
+        double ratio = Ratio(cream);
+        var templates = frame.Profile.Templates;
+        var mapMarker = templates?.Get("scene/MapClose");
+        var inventoryMarker = templates?.Get("scene/InventoryClose");
+        // These markers are shipped for every locale. The other panel probes also use geometry and color.
+        if (!CanMatch(mapClose, mapMarker) || !CanMatch(inventory, inventoryMarker))
+            return Signal<SceneObservation>.Available(new(SceneState.Unknown, hasHUD, ratio));
+
+        double minimumDialogue = thresholds.Number("scene.dialogueMinRatio", 0.78);
+        bool dialogue = false;
+        if (ratio >= minimumDialogue && ratio < thresholds.Number("scene.dialogueMaxRatio", 0.995))
+        {
+            var panel = frame.Read(DialoguePanel, new PixelSize(260, 102));
+            if (panel is null)
+                return Signal<SceneObservation>.Unavailable;
+            dialogue = HasDialogueContour(panel, thresholds);
+        }
+        bool chatPanel = HasPanel(chat, thresholds, local: true);
+        bool inventoryPanel = HasPanel(inventory, thresholds, local: true);
+        bool mapOpen = HasAffordance(frame, mapClose, mapMarker, "scene.mapCloseMatch", 0.78);
+        bool menu = mapOpen ||
+            (chatPanel && HasAffordance(frame, chat, templates?.Get("scene/ChatInput"))) ||
+            (inventoryPanel && HasAffordance(frame, inventory, inventoryMarker));
+
+        // Classify broad menus after the cheap local probes. A full-span, flat region is
+        // only a blocker when its contour or a localized affordance corroborates it.
+        bool ambiguous = chatPanel || inventoryPanel || ratio >= minimumDialogue;
+        if (!hasHUD || (wheel.State == ToolWheelState.Closed && !dialogue && !menu && ambiguous))
+        {
+            var center = frame.Read(Centered, new PixelSize(480, 270));
+            if (center is null)
+                return Signal<SceneObservation>.Unavailable;
+            bool centerPanel = HasPanel(center, thresholds, local: false, excludeDialogue: dialogue);
+            menu |= centerPanel && (!hasHUD || HasAffordance(frame, center, templates?.Get("scene/Settings")));
+        }
+
+        SceneState state = (wheel.State, menu, dialogue, ambiguous, hasHUD) switch
+        {
+            (ToolWheelState.Open, false, false, _, _) => SceneState.ToolWheelOpen,
+            (ToolWheelState.Closed or ToolWheelState.Unknown, true, false, _, _) => SceneState.MenuOrConfig,
+            (ToolWheelState.Closed, false, true, _, false) => SceneState.DialogueOrNewSpecies,
+            (ToolWheelState.Closed, false, false, false, true) => SceneState.WorldPlayable,
+            _ => SceneState.Unknown
+        };
+        return Signal<SceneObservation>.Available(new(state, hasHUD, ratio)
+        {
+            IsMapOpen = mapOpen && state == SceneState.MenuOrConfig && !hasHUD
+        });
+    }
+
+    private static double? GoldRatio(DetectorFrame frame, AnchoredRect roi)
+    {
+        var sample = frame.Read(roi, new PixelSize(
+            Math.Max(1, (int)Math.Round(roi.Width * 960)), Math.Max(1, (int)Math.Round(roi.Height * 540))));
+        if (sample is null)
+            return null;
+        using var hsv = HSV(sample);
+        using var mask = new Mat();
+        Mask(hsv, mask, frame.Thresholds, "scene.gold", new(9, 85, 150), new(42, 255, 255));
+        return Ratio(mask);
+    }
+
+    private static bool CanMatch(Capture.CaptureFrame sample, GrayTemplate? template) =>
+        template is not null && sample.Width >= template.Width && sample.Height >= template.Height;
+
+    private static bool HasAffordance(DetectorFrame frame, Capture.CaptureFrame sample, GrayTemplate? template,
+        string thresholdKey = "scene.affordanceMatch", double defaultThreshold = 0.85)
+    {
+        if (!CanMatch(sample, template))
+            return false;
+        using var gray = Convert(sample, ColorConversionCodes.BGRA2GRAY);
+        return Match(gray, template) >= frame.Thresholds.Number(thresholdKey, defaultThreshold);
+    }
+
+    private static bool HasDialogueContour(Capture.CaptureFrame sample, VisionThresholds thresholds)
+    {
+        using var hsv = HSV(sample);
+        using var mask = new Mat();
+        Mask(hsv, mask, thresholds, "scene.dialogueCream", new(14, 9, 200), new(37, 65, 255));
+        using var flat = new Mat();
+        FindFlatPixels(sample, flat, thresholds.Number("scene.dialogueGradient", 13, 0, 255));
+        Cv2.BitwiseAnd(mask, flat, mask);
+        using var kernel = Cv2.GetStructuringElement(MorphShapes.Rect, new Size(5, 5));
+        Cv2.MorphologyEx(mask, mask, MorphTypes.Close, kernel);
+        Cv2.FindContours(mask, out Point[][] contours, out _, RetrievalModes.External, ContourApproximationModes.ApproxSimple);
+        foreach (var contour in contours)
+        {
+            var box = Cv2.BoundingRect(contour);
+            if (box.Width >= 175 && box.Height is >= 42 and <= 84 && box.Y > 4 && box.Bottom < mask.Height - 1 &&
+                box.Left < mask.Width / 2 && box.Right > mask.Width / 2 &&
+                Cv2.ContourArea(contour) >= box.Width * box.Height * 0.68)
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static bool HasPanel(Capture.CaptureFrame sample, VisionThresholds thresholds, bool local, bool excludeDialogue = false)
+    {
+        using var hsv = HSV(sample);
+        using var flat = new Mat();
+        FindFlatPixels(sample, flat, thresholds.Number("scene.panelGradient", 20, 0, 255));
+        return FindPanel(hsv, flat, thresholds, local, excludeDialogue, dark: false) ||
+            FindPanel(hsv, flat, thresholds, local, excludeDialogue, dark: true);
+    }
+
+    private static void FindFlatPixels(Capture.CaptureFrame sample, Mat flat, double maximumGradient)
+    {
+        using var gray = Convert(sample, ColorConversionCodes.BGRA2GRAY);
+        using var gradient = new Mat();
+        using var kernel = Cv2.GetStructuringElement(MorphShapes.Rect, new Size(3, 3));
+        Cv2.MorphologyEx(gray, gradient, MorphTypes.Gradient, kernel);
+        Cv2.InRange(gradient, Scalar.All(0), Scalar.All(maximumGradient), flat);
+    }
+
+    private static bool FindPanel(Mat hsv, Mat flat, VisionThresholds thresholds, bool local, bool excludeDialogue, bool dark)
+    {
+        using var pixels = new Mat();
+        if (dark)
+            Mask(hsv, pixels, thresholds, "scene.panelDark", new(0, 0, 28), new(180, 88, 98));
+        else
+            Mask(hsv, pixels, thresholds, "scene.panelCream", new(10, 4, 160), new(45, 107, 255));
+        Cv2.BitwiseAnd(pixels, flat, pixels);
+        using var kernel = Cv2.GetStructuringElement(MorphShapes.Rect, new Size(9, 9));
+        using var joined = new Mat();
+        Cv2.MorphologyEx(pixels, joined, MorphTypes.Close, kernel);
+        Cv2.FindContours(joined, out Point[][] contours, out _, RetrievalModes.External, ContourApproximationModes.ApproxSimple);
+        foreach (var contour in contours)
+        {
+            var box = Cv2.BoundingRect(contour);
+            bool tallPanel = box.Width >= 80 && box.Height >= 65 && (!dark || box.Width <= box.Height * 3.2);
+            bool toolbar = dark && box.Width >= hsv.Width * 0.75 && box.Height >= 24 && box.Height <= hsv.Height * 0.45;
+            int area = box.Width * box.Height;
+            if (excludeDialogue && !dark && box.Y >= hsv.Height * 0.62 && box.Height < hsv.Height * 0.38 &&
+                box.Left < hsv.Width / 2 && box.Right > hsv.Width / 2)
+                continue;
+            if ((!tallPanel && !toolbar) || (!local && area >= hsv.Width * hsv.Height * 0.94) ||
+                Cv2.ContourArea(contour) < area * (toolbar ? 0.60 : 0.69))
+            {
+                continue;
+            }
+
+            using var shape = new Mat(joined, box);
+            using var interior = new Mat(pixels, box);
+            if ((!dark || toolbar || HasStraightSides(shape)) && Ratio(interior) >= thresholds.Number("scene.panelFill", 0.62))
+                return true;
+        }
+        return false;
+    }
+
+    private static bool HasStraightSides(Mat shape)
+    {
+        const int inset = 5;
+        using var top = shape.Row(inset);
+        using var bottom = shape.Row(shape.Height - inset - 1);
+        using var left = shape.Col(inset);
+        using var right = shape.Col(shape.Width - inset - 1);
+        return Ratio(top) >= 0.62 && Ratio(bottom) >= 0.62 && Ratio(left) >= 0.62 && Ratio(right) >= 0.62;
+    }
+}
