@@ -545,6 +545,7 @@ public sealed class LiveFishingStopRunner(
 
         try
         {
+            if (!await FaceAsync(moveYaw, ct).ConfigureAwait(false)) return false;
             await _ground.NudgeAsync(key, holdMs, ct).ConfigureAwait(false);
             await FaceAsync(state.CameraYawDeg, ct).ConfigureAwait(false);
             var after = _twin.Current.State;
