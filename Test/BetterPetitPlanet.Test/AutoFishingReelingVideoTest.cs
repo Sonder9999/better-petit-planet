@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using BetterPetitPlanet.GameTask.AutoFishing;
@@ -91,6 +92,207 @@ public sealed class AutoFishingReelingVideoTest(ITestOutputHelper output)
         Assert.False(engine.BankCastRejected);
     }
 
+    [Fact]
+    public void EarlyRedGraceCannotRestartAfterAOneFrameDropout()
+    {
+        var controller = new FishingTensionController(new FishingControlOptions { StartupHoldMs = 900 });
+        controller.Step(TensionLevel.WhiteSafe, 0);
+        controller.Step(TensionLevel.RedDanger, 20);
+        Assert.False(controller.InStartupHold(20));
+        Assert.Equal(TensionPhase.RedPush, controller.Phase);
+        controller.Step(TensionLevel.WhiteSafe, 50);
+        Assert.False(controller.IsHolding);
+        controller.Step(TensionLevel.RedDanger, 85);
+        Assert.True(controller.InRedRecovery);
+        controller.Step(TensionLevel.RedDanger, 145);
+        Assert.True(controller.IsHolding);
+        controller.Step(TensionLevel.None, 150);
+        Assert.False(controller.IsHolding);
+        Assert.True(controller.InRedRecovery);
+        controller.Step(TensionLevel.WhiteSafe, 160);
+        Assert.True(controller.InRedRecovery);
+        controller.Step(TensionLevel.WhiteSafe, 180);
+        Assert.False(controller.InRedRecovery);
+    }
+
+    [Fact]
+    public void CaptureFailureReleasesWithoutCountingOrExitingTheRound()
+    {
+        var engine = new FishingReelAssistEngine();
+        var reel = new FishingFrameObservation(0, 1920, 1080, new(), new(), new(),
+            new TensionResult(TensionLevel.WhiteSafe, IsReelIconPresent: true, HasLineEvidence: true));
+        engine.Step(reel);
+        engine.Step(reel with { TimestampMs = 33 });
+        Assert.True(engine.IsHoldingReel);
+        engine.StepMissingFrame(45);
+        var release = Assert.Single(engine.StepMissingFrame(95));
+        Assert.Equal(new FishingMouseButtonCommand(false, true), release);
+        Assert.Empty(engine.StepMissingFrame(600));
+        Assert.False(engine.IsHoldingReel);
+        Assert.Equal(FishingAssistStage.Reeling, engine.Stage);
+        Assert.Equal(0, engine.CompletedRounds);
+    }
+
+    [Fact]
+    public void MotionHistoryRejectsMissingShortOrJumpingEndpoints()
+    {
+        using var tracker = new FishingFishMotionTracker();
+        using var frame = new Mat(1080, 1920, MatType.CV_8UC3, Scalar.Black);
+        var line = new LineSegmentGeometry(600, 300, 1330, 610, 23, 793, 2, 2, .95);
+        Cv2.Rectangle(frame, new Rect(1329, 609, 22, 22), Scalar.White, -1);
+        foreach (var bad in new LineSegmentGeometry?[] { null, line with { Length1080p = 180 },
+                     line with { X2 = 1600 }, line with { ContinuityRatio = .65 } })
+        {
+            for (int i = 0; i < 9; i++)
+                tracker.Update(frame, i * 30, TensionLevel.WhiteSafe, line);
+            Assert.True(tracker.HasMotionEvidence);
+            var result = tracker.Update(frame, 270, TensionLevel.WhiteSafe, bad);
+            Assert.False(result.IsStalled);
+            Assert.False(tracker.HasMotionEvidence);
+            tracker.Reset();
+        }
+    }
+
+    [Fact]
+    public void FadingRedAndAmberUsePreviousVerifiedColor()
+    {
+        using var frame = new Mat(1080, 1920, MatType.CV_8UC3, Scalar.Black);
+        using var detector = new FishingTensionDetector();
+        Cv2.Rectangle(frame, new Rect(1800, 970, 60, 60), Scalar.White, -1);
+        TensionResult Sample(int ms, Scalar color)
+        {
+            Cv2.Line(frame, new Point(650, 310), new Point(1440, 640), color, 3);
+            return detector.Detect(frame, ms);
+        }
+
+        Assert.Equal(TensionLevel.YellowCaution, Sample(0, Scalar.Yellow).Level);
+        var orange = Sample(33, new Scalar(100, 165, 255));
+        Assert.Equal(TensionLevel.YellowCaution, orange.RawLevel);
+        Assert.Equal(TensionLevel.RedDanger, orange.Level);
+        var pink = Sample(66, new Scalar(210, 195, 240));
+        Assert.Equal(TensionLevel.WhiteSafe, pink.RawLevel);
+        Assert.Equal(TensionLevel.RedDanger, pink.Level);
+        Assert.Equal(TensionLevel.WhiteSafe, Sample(99, Scalar.White).Level);
+    }
+
+    private static string[] DuskVideos()
+    {
+        string? root = Environment.GetEnvironmentVariable("BPP_FISHING_DUSK_ROOT");
+        if (string.IsNullOrWhiteSpace(root)) return [];
+        string coast = Path.Combine(root, "r5_deep_twilight_15m", "videos", "coast");
+        string[] times = ["231121", "231154", "231224", "231254", "231324", "231354", "231424", "231454", "231524"];
+        return [Path.Combine(root, "dusk_tension_debug_2300_gameonly.mp4"),
+            .. times.Select(time => Path.Combine(coast, $"coast_20261219_{time}.mp4"))];
+    }
+
+    private sealed class DuskVideoFactAttribute : FactAttribute
+    {
+        public DuskVideoFactAttribute()
+        {
+            var paths = DuskVideos();
+            if (paths.Length != 10 || paths.Any(path => !File.Exists(path)))
+                Skip = "Set BPP_FISHING_DUSK_ROOT to the directory containing all ten dusk clips.";
+        }
+    }
+
+    // Manually reviewed zero-based frame ranges. O = amber transition, P = fading pink.
+    private static char DuskLabel(int clip, int frame) => (clip, frame) switch
+    {
+        (4, >= 891) or (5, <= 12) or (7, >= 890) or (8, <= 10) or
+            (9, >= 341 and <= 378 or >= 447 and <= 481 or >= 550 and <= 585) => 'R',
+        (4, 889 or 890) or (5, 13) or (7, >= 887 and <= 889) or (8, 11) or
+            (9, >= 334 and <= 340 or >= 442 and <= 446 or >= 544 and <= 549) => 'O',
+        (9, 379 or 482 or 586) => 'P',
+        (4, >= 868) or (5, <= 27) or (7, >= 867) or (8, <= 25) or
+            (9, >= 309 and <= 333 or >= 415 and <= 441 or >= 519 and <= 543 or >= 623 and <= 631) => 'Y',
+        (4, >= 814) or (5, <= 50) or (7, >= 812) or (8, <= 49) or (9, >= 258 and <= 631) => 'W',
+        _ => '-'
+    };
+
+    [DuskVideoFact]
+    [Trait("Category", "VideoReplay")]
+    public void DuskReplay_AllTenClips_TracksVerifiedLineAndTransitions()
+    {
+        using var detector = new FishingTensionDetector();
+        using var pipeline = new FishingPerceptionPipeline();
+        var tracker = new RoundLineRegionTracker();
+        using var frame = new Mat();
+        var counts = new int[128];
+        var hits = new int[128];
+        var active = new List<double>();
+        var idle = new List<double>();
+        var pipelineTimes = new List<double>();
+        int missing = 0, longest = 0, lost = 0, locks = 0, motion = 0, strict = 0, tracked = 0;
+        long offset = 0;
+        var files = DuskVideos();
+        for (int clip = 0; clip < files.Length; clip++)
+        {
+            using var cap = new VideoCapture(files[clip]);
+            Assert.True(cap.IsOpened(), files[clip]);
+            int i = 0;
+            long now = offset;
+            while (cap.Read(frame) && !frame.Empty())
+            {
+                now = offset + (long)Math.Round(cap.Get(VideoCaptureProperties.PosMsec));
+                char label = DuskLabel(clip, i);
+                bool reeling = label != '-';
+                var start = Stopwatch.GetTimestamp();
+                var direct = detector.Detect(frame, now, tracker);
+                (reeling ? active : idle).Add(Stopwatch.GetElapsedTime(start).TotalMilliseconds);
+                start = Stopwatch.GetTimestamp();
+                var result = pipeline.Analyze(frame, now, matchWheelSlots: false).Tension;
+                if (reeling) pipelineTimes.Add(Stopwatch.GetElapsedTime(start).TotalMilliseconds);
+                Assert.Equal(direct.Level, result.Level);
+                Assert.Equal(result.Level != TensionLevel.None, result.HasLineEvidence);
+                Assert.Equal(result.HasLineEvidence, result.PrimaryLine is not null);
+                counts[label]++;
+                bool match = label switch
+                {
+                    'R' or 'P' => result.Level == TensionLevel.RedDanger,
+                    'O' => result.Level is TensionLevel.YellowCaution or TensionLevel.RedDanger,
+                    'Y' => result.Level == TensionLevel.YellowCaution,
+                    'W' => result.Level == TensionLevel.WhiteSafe,
+                    _ => result.Level == TensionLevel.None
+                };
+                if (match) hits[label]++;
+                else output.WriteLine($"C{clip}/{i} {label} -> {result.Level} {result.DetectionPath} {result.Failure}");
+                if (result.HasMotionEvidence) motion++;
+                if (result.LockedRoi.HasValue) locks++;
+                if (result.DetectionPath == LineDetectionPath.StrictRed) strict++;
+                if (result.DetectionPath == LineDetectionPath.Track) tracked++;
+                if (reeling && !result.HasLineEvidence)
+                {
+                    lost++;
+                    longest = Math.Max(longest, ++missing);
+                }
+                else missing = 0;
+                i++;
+            }
+            output.WriteLine($"C{clip} frames={i}");
+            Assert.Equal(clip == 0 ? 1738 : clip == 1 ? 960 : 900, i);
+            offset = now + 33;
+        }
+
+        foreach (char label in "-WYROP")
+            output.WriteLine($"{label} correct={hits[label]}/{counts[label]}");
+        output.WriteLine($"lost={lost} longest={longest} locked={locks} tracked={tracked} strict={strict} motion={motion}");
+        void Timing(string name, List<double> ms)
+        {
+            ms.Sort();
+            output.WriteLine($"{name} n={ms.Count} mean={ms.Average():F3}ms p95={ms[(int)Math.Ceiling(ms.Count * .95) - 1]:F3}ms");
+        }
+        Timing("Detector idle", idle);
+        Timing("Detector active", active);
+        Timing("Pipeline active", pipelineTimes);
+        Timing("Detector total", [.. idle, .. active]);
+        Assert.Equal(9249, hits['-']);
+        Assert.Equal(152, hits['R']);
+        Assert.True(hits['W'] >= 305 && hits['Y'] >= 152 && hits['O'] >= 24);
+        Assert.Equal(3, hits['P']);
+        Assert.InRange(longest, 0, 3);
+        Assert.True(locks > 0 && tracked > 0 && motion > 0);
+    }
+
     private static string FishingAssetsRoot => TestAssetPaths.FishingAssetsRoot!;
     private static string LabVideosRoot => TestAssetPaths.FishingLabVideosRoot!;
 
@@ -151,6 +353,103 @@ public sealed class AutoFishingReelingVideoTest(ITestOutputHelper output)
         return results;
     }
 
+    [Theory]
+    [InlineData(1280, 720)]
+    [InlineData(1920, 1080)]
+    [InlineData(2560, 1440)]
+    public void RidgeSearchWorksAtMultipleScalesAndResetsOnHudLoss(int width, int height)
+    {
+        using var detector = new FishingTensionDetector();
+        using var frame = new Mat(height, width, MatType.CV_8UC3, Scalar.Black);
+        var tracker = new RoundLineRegionTracker();
+        double scale = height / 1080.0;
+        Point At(int x, int y) => new((int)(x * scale), (int)(y * scale));
+        Cv2.Rectangle(frame, new Rect(At(1800, 970), new Size((int)(60 * scale), (int)(60 * scale))), Scalar.White, -1);
+        Cv2.Line(frame, At(620, 300), At(1460, 650), Scalar.White, (int)Math.Round(3 * scale));
+        var result = detector.Detect(frame, 0, tracker);
+        Assert.Equal(TensionLevel.WhiteSafe, result.Level);
+        Assert.True(result.SupportStations >= 62);
+        Assert.Equal(LineDetectionPath.Track, detector.Detect(frame, 33, tracker).DetectionPath);
+        for (int i = 2; i <= 14; i++)
+            detector.Detect(frame, 33 * i, tracker);
+        Assert.Equal(LineDetectionPath.Search, detector.Detect(frame, 495, tracker).DetectionPath);
+        frame.SetTo(Scalar.Black);
+        Assert.Equal(TensionLevel.None, detector.Detect(frame, 528, tracker).Level);
+        Assert.Null(tracker.LastReliableLine);
+        Assert.Null(tracker.LockedRoi);
+    }
+
+    [Fact]
+    public void VerticalFallbackAndStrictRedRemainAvailable()
+    {
+        using var detector = new FishingTensionDetector();
+        using var frame = new Mat(1080, 1920, MatType.CV_8UC3, Scalar.Black);
+        Cv2.Rectangle(frame, new Rect(1800, 970, 60, 60), Scalar.White, -1);
+        Cv2.Line(frame, new Point(900, 300), new Point(900, 650), Scalar.Yellow, 3);
+        Assert.Equal(TensionLevel.YellowCaution, detector.Detect(frame).Level);
+        // A short diagonal is below the Hough length limit but meets the old strict red geometry.
+        Cv2.Rectangle(frame, new Rect(800, 200, 200, 540), Scalar.Black, -1);
+        Cv2.Line(frame, new Point(730, 340), new Point(846, 397), Scalar.Red, 1);
+        var red = detector.Detect(frame, 33);
+        Assert.Equal(TensionLevel.RedDanger, red.Level);
+        Assert.Equal(LineDetectionPath.StrictRed, red.DetectionPath);
+        Assert.True(red.RedLinePx1080p >= 120);
+    }
+
+    [Fact]
+    public void MissingWheelAndUnverifiedLineNeverPublishTension()
+    {
+        using var detector = new FishingTensionDetector();
+        using var frame = new Mat(1080, 1920, MatType.CV_8UC3, Scalar.Black);
+        var tracker = new RoundLineRegionTracker();
+        Cv2.Line(frame, new Point(630, 310), new Point(1490, 660), Scalar.Red, 2);
+        var blocked = detector.Detect(frame, 0, tracker);
+        Assert.Equal(LineDetectionFailure.MissingWheel, blocked.Failure);
+        Assert.Equal(TensionLevel.None, blocked.Level);
+        Assert.False(blocked.HasLineEvidence);
+        frame.SetTo(Scalar.Black);
+        Cv2.Rectangle(frame, new Rect(1800, 970, 60, 60), Scalar.White, -1);
+        var lost = detector.Detect(frame, 33, tracker);
+        Assert.True(lost.IsReelIconPresent);
+        Assert.False(lost.HasLineEvidence);
+        Assert.Null(lost.PrimaryLine);
+        Assert.Equal(TensionLevel.None, lost.Level);
+    }
+
+    [Fact]
+    public void AllStrategiesGuardStartupLossAndInterruptedWhiteConfirmation()
+    {
+        foreach (var id in Enum.GetValues<FishingReelAlgorithm>())
+        {
+            var ctrl = new FishingTensionController(new FishingControlOptions { Algorithm = id, StartupHoldMs = 900 });
+            ctrl.Step(TensionLevel.WhiteSafe, 0);
+            ctrl.Step(TensionLevel.None, 10);
+            ctrl.Step(TensionLevel.WhiteSafe, 20, hasLineEvidence: false);
+            Assert.False(ctrl.IsHolding);
+            Assert.Empty(ctrl.Step(TensionLevel.None, 30));
+            ctrl.Reset();
+            ctrl.Step(TensionLevel.WhiteSafe, 0);
+            ctrl.Step(TensionLevel.None, 80);
+            Assert.False(ctrl.IsHolding);
+            ctrl.Reset();
+            ctrl.Step(TensionLevel.WhiteSafe, 0);
+            for (int ms = 10; ms <= 350; ms += 10)
+                ctrl.Step(TensionLevel.RedDanger, ms);
+            Assert.False(ctrl.InStartupHold(350));
+            Assert.True(ctrl.InRedRecovery);
+            ctrl.Step(TensionLevel.WhiteSafe, 360);
+            ctrl.Step(TensionLevel.None, 370);
+            Assert.False(ctrl.IsHolding);
+            ctrl.Step(TensionLevel.YellowCaution, 380);
+            ctrl.Step(TensionLevel.YellowCaution, 390);
+            ctrl.Step(TensionLevel.WhiteSafe, 400);
+            Assert.True(ctrl.InRedRecovery);
+            ctrl.Step(TensionLevel.WhiteSafe, 425);
+            Assert.False(ctrl.InRedRecovery);
+            Assert.True(ctrl.IsHolding);
+        }
+    }
+
     [Fact]
     public void TensionController_AllSixAlgorithms_BehaveDeterministically()
     {
@@ -165,9 +464,9 @@ public sealed class AutoFishingReelingVideoTest(ITestOutputHelper output)
             StartupHoldMs = 350
         });
 
-        // Startup hold protection (0..349ms): even RedDanger stays holding
-        var y0 = yellowPreempt.Step(TensionLevel.RedDanger, 0, isFishStalled: true);
-        var f0 = redGraceFast.Step(TensionLevel.RedDanger, 0, isFishStalled: true);
+        // A valid initial white can start the normal startup hold.
+        var y0 = yellowPreempt.Step(TensionLevel.WhiteSafe, 0, isFishStalled: true);
+        var f0 = redGraceFast.Step(TensionLevel.WhiteSafe, 0, isFishStalled: true);
         Assert.Single(y0);
         Assert.Single(f0);
         Assert.True(((FishingMouseButtonCommand)y0[0]).Pressed);
@@ -191,10 +490,12 @@ public sealed class AutoFishingReelingVideoTest(ITestOutputHelper output)
         Assert.Single(fRel);
         Assert.False(((FishingMouseButtonCommand)fRel[0]).Pressed);
 
-        // First WhiteSafe frame resumes RedGraceFast immediately (1-frame exit), YellowPreempt needs 2 frames
+        // Both strategies now require two consecutive evidence-backed white frames.
         var fSafe1 = redGraceFast.Step(TensionLevel.WhiteSafe, 700, isFishStalled: false);
-        Assert.Single(fSafe1);
-        Assert.True(((FishingMouseButtonCommand)fSafe1[0]).Pressed);
+        Assert.Empty(fSafe1);
+        Assert.True(redGraceFast.InRedRecovery);
+        redGraceFast.Step(TensionLevel.WhiteSafe, 720, isFishStalled: false);
+        Assert.True(redGraceFast.IsHolding);
         Assert.False(redGraceFast.InRedRecovery);
 
         yellowPreempt.Step(TensionLevel.WhiteSafe, 700, isFishStalled: false);
@@ -269,11 +570,12 @@ public sealed class AutoFishingReelingVideoTest(ITestOutputHelper output)
         Assert.Contains(cmds3.OfType<FishingMouseButtonCommand>(), c => c.Pressed);
 
         // 4. If line disappears for >=1500ms after startup hold, engine aborts Reeling and releases mouse
-        engine.Step(spuriousObs with { TimestampMs = 800 });
+        var lost = engine.Step(spuriousObs with { TimestampMs = 800 });
+        Assert.Contains(lost.OfType<FishingMouseButtonCommand>(), c => !c.Pressed);
         var cmdsAbort = engine.Step(spuriousObs with { TimestampMs = 2400 });
         Assert.NotEqual(FishingAssistStage.Reeling, engine.Stage);
         Assert.False(engine.IsHoldingReel);
-        Assert.Contains(cmdsAbort.OfType<FishingMouseButtonCommand>(), c => !c.Pressed);
+        Assert.Empty(cmdsAbort.OfType<FishingMouseButtonCommand>());
     }
 
     [Fact]

@@ -24,6 +24,7 @@ public sealed class FishingPerceptionPipeline : IDisposable
     public FishingShadowDetector ShadowDetector { get; }
     public RoundLineRegionTracker? LineRegionTracker { get; }
 
+    private readonly Mat _sharedHsv = new();
     private readonly YoloModelManager? _yoloModels;
     private readonly bool _ownsTemplates;
     private long _lastYoloRunMs = long.MinValue;
@@ -57,6 +58,7 @@ public sealed class FishingPerceptionPipeline : IDisposable
     public void ResetRound()
     {
         LineRegionTracker?.Reset();
+        TensionDetector.Reset();
         FishMotionTracker.Reset();
         _lastYoloRunMs = long.MinValue;
         _cachedYoloShadow = new ShadowResult();
@@ -73,6 +75,7 @@ public sealed class FishingPerceptionPipeline : IDisposable
     {
         if (bgr is null || bgr.Empty())
         {
+            ResetRound();
             return new FishingFrameObservation(
                 nowMs, 0, 0,
                 new CurrentToolResult(),
@@ -83,7 +86,7 @@ public sealed class FishingPerceptionPipeline : IDisposable
                 default);
         }
 
-        using Mat sharedHsv = new();
+        Mat sharedHsv = _sharedHsv;
         Cv2.CvtColor(bgr, sharedHsv, ColorConversionCodes.BGR2HSV);
 
         var currentTool = CurrentToolDetector.Detect(bgr);
@@ -91,14 +94,6 @@ public sealed class FishingPerceptionPipeline : IDisposable
             detectShadow = detectAimRing = false;
         var toolWheel = ToolWheelDetector.Detect(bgr, matchSlots: matchWheelSlots);
         bool isNonFishingTool = CurrentToolDetector.IsNonFishingTool(currentTool.Tool);
-
-        var bite = isNonFishingTool
-            ? new BiteResult()
-            : BiteDetector.Detect(
-                bgr,
-                isWheelOpen: toolWheel.IsOpen,
-                tabVisible: currentTool.TabVisible,
-                sharedHsv: sharedHsv);
 
         // Only detect fishing line & reel icon when NOT holding a non-fishing tool,
         // NOT standing with Tab badge visible, and NOT inside the tool wheel.
@@ -112,30 +107,37 @@ public sealed class FishingPerceptionPipeline : IDisposable
                 nowMs: nowMs,
                 regionTracker: LineRegionTracker,
                 sharedHsv: sharedHsv);
-            bool hasLine = tension.PrimaryLine is not null && tension.Level != TensionLevel.None;
             isActivelyReeling = tension.IsReelIconPresent;
-            if (isActivelyReeling)
+            if (isActivelyReeling && tension.HasLineEvidence && tension.HasReliableEndpoints)
             {
-                var motion = FishMotionTracker.Update(bgr, nowMs, tension.Level, tension.PrimaryLine);
+                var motion = FishMotionTracker.Update(bgr, nowMs, tension.Level, tension.MotionLine);
                 tension = tension with
                 {
                     FishVel1080PerSec = motion.Vel1080PerSec,
-                    IsFishStalled = motion.IsStalled,
-                    HasLineEvidence = hasLine
+                    HasMotionEvidence = FishMotionTracker.HasMotionEvidence,
+                    IsFishStalled = motion.IsStalled
                 };
             }
             else
             {
                 FishMotionTracker.Reset();
-                tension = tension with { HasLineEvidence = hasLine };
             }
         }
         else
         {
             FishMotionTracker.Reset();
             LineRegionTracker?.Reset();
-            tension = new TensionResult();
+            TensionDetector.Reset();
+            tension = new TensionResult(Failure: LineDetectionFailure.ToolBlocked);
         }
+
+        var bite = isNonFishingTool
+            ? new BiteResult()
+            : BiteDetector.Detect(
+                bgr,
+                isWheelOpen: toolWheel.IsOpen,
+                tabVisible: currentTool.TabVisible,
+                sharedHsv: sharedHsv);
 
         ShadowResult shadow;
         if ((!detectShadow && !detectAimRing) || toolWheel.IsOpen || isActivelyReeling)
@@ -317,6 +319,7 @@ public sealed class FishingPerceptionPipeline : IDisposable
     public void Dispose()
     {
         ToolWheelDetector.Dispose();
+        _sharedHsv.Dispose();
         TensionDetector.Dispose();
         FishMotionTracker.Dispose();
         ShadowDetector.Dispose();

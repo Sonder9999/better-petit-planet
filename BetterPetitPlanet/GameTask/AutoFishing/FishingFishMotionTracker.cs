@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using OpenCvSharp;
 
 namespace BetterPetitPlanet.GameTask.AutoFishing;
@@ -12,138 +11,92 @@ public sealed class FishingFishMotionTracker : IDisposable
 {
     private const int FlowW = 960;
     private const int FlowH = 540;
-    private const int MaxHistory = 18;
+    private readonly Mat _small = new();
+    private Mat _previous = new(), _current = new();
+    private readonly Point2f[] _from = new Point2f[1];
+    private Point2f[] _to = new Point2f[1];
+    private readonly (long Time, double Distance)[] _history = new (long, double)[6];
+    private int _count;
+    private Point2f _rod, _fish;
+    private long? _previousMs;
+    private Size _size;
 
-    private Mat? _prevGray;
-    private Point2f? _rodPt;
-    private Point2f? _fishPt;
-    private readonly Queue<(long TimeMs, double Dist1080)> _distHist = new();
+    public bool HasMotionEvidence => _count == _history.Length;
 
     public void Reset()
     {
-        _prevGray?.Dispose();
-        _prevGray = null;
-        _rodPt = null;
-        _fishPt = null;
-        _distHist.Clear();
+        _previousMs = null;
+        _count = 0;
     }
 
     public (double Vel1080PerSec, bool IsStalled) Update(
-        Mat bgr,
-        long nowMs,
-        TensionLevel level,
-        LineSegmentGeometry? seg)
+        Mat bgr, long nowMs, TensionLevel level, LineSegmentGeometry? seg)
     {
-        if (bgr is null || bgr.Empty())
-            return (0.0, false);
-
-        float sx = FlowW / (float)Math.Max(1, bgr.Width);
-        float sy = FlowH / (float)Math.Max(1, bgr.Height);
-
-        using var small = new Mat();
-        Cv2.Resize(bgr, small, new Size(FlowW, FlowH), 0, 0, InterpolationFlags.Area);
-        var gray = new Mat();
-        Cv2.CvtColor(small, gray, ColorConversionCodes.BGR2GRAY);
-
-        if (seg is not null)
+        if (bgr is null || bgr.Empty() || level == TensionLevel.None ||
+            seg is not { Length1080p: >= 400, ContinuityRatio: >= 0.85 } ||
+            seg.Y2 - seg.Y1 < bgr.Height * 0.07 ||
+            !Inside(seg.X1, seg.Y1, bgr) || !Inside(seg.X2, seg.Y2, bgr))
         {
-            float rx = seg.X1 * sx;
-            float ry = seg.Y1 * sy;
-            float fx = seg.X2 * sx;
-            float fy = seg.Y2 * sy;
-
-            _rodPt = _rodPt is { } oldRod
-                ? new Point2f(0.9f * oldRod.X + 0.1f * rx, 0.9f * oldRod.Y + 0.1f * ry)
-                : new Point2f(rx, ry);
-
-            if (_fishPt is null && (level == TensionLevel.WhiteSafe || level == TensionLevel.YellowCaution))
-            {
-                _fishPt = new Point2f(fx, fy);
-            }
+            Reset();
+            return (0, false);
         }
 
-        if (_prevGray is not null && _fishPt is { } fp)
-        {
-            Point2f[] prevPts = [fp];
-            Point2f[] nextPts = new Point2f[1];
-            Cv2.CalcOpticalFlowPyrLK(
-                _prevGray,
-                gray,
-                prevPts,
-                ref nextPts,
-                out byte[] status,
-                out float[] _,
-                new Size(21, 21),
-                3);
+        float sx = (float)FlowW / bgr.Width, sy = (float)FlowH / bgr.Height;
+        var rod = new Point2f(seg.X1 * sx, seg.Y1 * sy);
+        var fish = new Point2f(seg.X2 * sx, seg.Y2 * sy);
+        if (_previousMs is { } previous && (nowMs <= previous || nowMs - previous > 120 ||
+            _size != bgr.Size() || Distance(rod, _rod) > 32 || Distance(fish, _fish) > 32))
+            Reset();
 
-            if (status.Length > 0 && status[0] == 1)
+        Cv2.Resize(bgr, _small, new Size(FlowW, FlowH), 0, 0, InterpolationFlags.Area);
+        Cv2.CvtColor(_small, _current, ColorConversionCodes.BGR2GRAY);
+        if (_previousMs.HasValue)
+        {
+            _from[0] = _fish;
+            Cv2.CalcOpticalFlowPyrLK(_previous, _current, _from, ref _to,
+                out byte[] status, out float[] errors, new Size(21, 21), 3);
+            if (status.Length == 1 && status[0] == 1 && errors[0] < 30 && Distance(_to[0], fish) < 12)
             {
-                var tracked = nextPts[0];
-                if (seg is not null && (level == TensionLevel.WhiteSafe || level == TensionLevel.YellowCaution))
+                fish = new Point2f(.7f * _to[0].X + .3f * fish.X, .7f * _to[0].Y + .3f * fish.Y);
+                if (_count == _history.Length)
                 {
-                    float sx2 = seg.X2 * sx;
-                    float sy2 = seg.Y2 * sy;
-                    double dx = tracked.X - sx2;
-                    double dy = tracked.Y - sy2;
-                    if (Math.Sqrt(dx * dx + dy * dy) < 22.0)
-                    {
-                        tracked = new Point2f(0.7f * tracked.X + 0.3f * sx2, 0.7f * tracked.Y + 0.3f * sy2);
-                    }
+                    Array.Copy(_history, 1, _history, 0, _count - 1);
+                    _count--;
                 }
-
-                _fishPt = tracked;
-
-                if (_rodPt is { } rp)
-                {
-                    double dx = tracked.X - rp.X;
-                    double dy = tracked.Y - rp.Y;
-                    double dist1080 = Math.Sqrt(dx * dx + dy * dy) * 2.0; // 960x540 -> 1920x1080
-                    _distHist.Enqueue((nowMs, dist1080));
-                    while (_distHist.Count > MaxHistory)
-                        _distHist.Dequeue();
-                }
+                _history[_count++] = (nowMs, 2 * Distance(fish, rod));
             }
+            else
+                _count = 0;
         }
 
-        _prevGray?.Dispose();
-        _prevGray = gray;
+        (_previous, _current) = (_current, _previous);
+        _rod = rod;
+        _fish = fish;
+        _previousMs = nowMs;
+        _size = bgr.Size();
+        if (!HasMotionEvidence) return (0, false);
 
-        double vel = 0.0;
-        bool isStalled = false;
-        if (_distHist.Count >= 6)
+        // Difference of the latest and preceding three-sample means.
+        double elapsed = 0, distance = 0;
+        for (int i = 0; i < 3; i++)
         {
-            var arr = _distHist.ToArray();
-            int n = arr.Length;
-            // Compare recent 3 samples mean vs ~100ms earlier samples
-            double tNow = (arr[n - 1].TimeMs + arr[n - 2].TimeMs + arr[n - 3].TimeMs) / 3.0;
-            double dNow = (arr[n - 1].Dist1080 + arr[n - 2].Dist1080 + arr[n - 3].Dist1080) / 3.0;
-
-            int oldEnd = Math.Max(2, n - 4);
-            int oldStart = Math.Max(0, oldEnd - 2);
-            double tOld = 0.0;
-            double dOld = 0.0;
-            int cnt = 0;
-            for (int i = oldStart; i <= oldEnd; i++)
-            {
-                tOld += arr[i].TimeMs;
-                dOld += arr[i].Dist1080;
-                cnt++;
-            }
-            tOld /= cnt;
-            dOld /= cnt;
-
-            double dtSec = Math.Max(0.02, (tNow - tOld) / 1000.0);
-            vel = (dNow - dOld) / dtSec;
-            // Stalled when fish is NOT approaching player at >= 20 px/s (1080p)
-            isStalled = vel > -20.0;
+            elapsed += _history[i + 3].Time - _history[i].Time;
+            distance += _history[i + 3].Distance - _history[i].Distance;
         }
-
-        return (vel, isStalled);
+        double velocity = distance * 1000 / Math.Max(60, elapsed);
+        return (velocity, velocity > -20);
     }
+
+    private static bool Inside(int x, int y, Mat frame) =>
+        x >= 0 && y >= 0 && x < frame.Width && y < frame.Height;
+
+    private static double Distance(Point2f a, Point2f b) =>
+        Math.Sqrt((a.X - b.X) * (a.X - b.X) + (a.Y - b.Y) * (a.Y - b.Y));
 
     public void Dispose()
     {
-        _prevGray?.Dispose();
-        _prevGray = null;
+        _previous.Dispose();
+        _current.Dispose();
+        _small.Dispose();
     }
 }

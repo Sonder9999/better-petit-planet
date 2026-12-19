@@ -49,7 +49,7 @@ public sealed class FishingTensionController
         bool hasLineEvidence = true)
     {
         var input = new FishingTensionStepInput(
-            level,
+            hasLineEvidence ? level : TensionLevel.None,
             nowMs,
             isFishStalled,
             fishVel1080PerSec,
