@@ -1,36 +1,31 @@
 using System.Collections.Immutable;
 using System.Diagnostics;
 using System.Drawing;
-using BetterPetitPlanet.Automation.Modules.Farming;
 using BetterPetitPlanet.Capture;
 using BetterPetitPlanet.Input;
 using BetterPetitPlanet.Perception;
-using Microsoft.Extensions.DependencyInjection;
 
 namespace BetterPetitPlanet.Automation.Modules.VisionLab;
 
 public sealed record VisionLabTelemetry(CaptureFrame Preview, PerceptionSnapshot Perception,
     ImmutableArray<VisionModelCount> Models, ImmutableArray<VisionOverlayBox> Boxes) : AutomationTelemetry;
 
-public sealed class VisionLabModule(ICaptureHub capture, YOLOModelManager models,
-    [FromKeyedServices(VisionLabModule.GridMovementKey)] GridMovementController? movement = null) : IAutomationModule
+public sealed class VisionLabModule(ICaptureHub capture, YOLOModelManager models) : IAutomationModule
 {
-    public const string GridMovementKey = "vision-lab";
+    public const string Id = "vision-lab";
     private static readonly ImmutableArray<string> ModelKeys = ["fishing", "tree", "flower"];
     private const PerceptionMask WorldSignals = PerceptionMask.Tool | PerceptionMask.Stamina | PerceptionMask.Sprint |
         PerceptionMask.Jump | PerceptionMask.HighlightPin | PerceptionMask.CollectiblePopup;
     private Task<VisionLabTelemetry?>? _analysis;
     private long? _generation;
 
-    public string ModuleId => GridMovementKey;
+    public string ModuleId => Id;
     public string LocalizationKey => "Module.VisionLab";
-    public AutomationCapabilities RequiredCapabilities => AutomationCapabilities.Capture | AutomationCapabilities.Perception |
-        (movement is null ? AutomationCapabilities.None : AutomationCapabilities.Input);
+    public AutomationCapabilities RequiredCapabilities => AutomationCapabilities.Capture | AutomationCapabilities.Perception;
     public bool SupportsStaminaGuard => false;
-    public int DefaultCadenceMs => movement is null ? 150 : 25;
+    public int DefaultCadenceMs => 150;
     public InputPriority InputPriority => InputPriority.Background;
     public PerceptionMask RequiredPerception => PerceptionMask.Scene | PerceptionMask.ToolWheel;
-    public bool ReceivesInterruptions => movement is not null;
 
     public PerceptionMask GetOptionalPerception(AutomationTickContext context) => context.Perception?.Scene.Value.State switch
     {
@@ -41,10 +36,9 @@ public sealed class VisionLabModule(ICaptureHub capture, YOLOModelManager models
 
     public ValueTask<AutomationTickResult> TickAsync(AutomationTickContext context)
     {
-        var move = movement?.Tick(context) ?? new AutomationTickResult();
         if (context.Frame is not { } frame || context.Perception is not { Status: PerceptionFrameStatus.Valid } snapshot ||
             frame.Info != snapshot.Frame)
-            return ValueTask.FromResult(move);
+            return ValueTask.FromResult(new AutomationTickResult());
 
         if (_generation != frame.Info.Generation)
         {
@@ -60,12 +54,11 @@ public sealed class VisionLabModule(ICaptureHub capture, YOLOModelManager models
         if (_analysis is null && capture.CapturePreview(frame, VisionModelPreview.MaxWidth) is { } image &&
             image.Info == snapshot.Frame)
             _analysis = AnalyzeAsync(image, snapshot, context.StopToken);
-        return ValueTask.FromResult(move with { Telemetry = telemetry });
+        return ValueTask.FromResult(new AutomationTickResult { Telemetry = telemetry });
     }
 
     public void OnRunEnded(AutomationRunId run)
     {
-        movement?.Reset();
         _analysis = null;
         _generation = null;
     }

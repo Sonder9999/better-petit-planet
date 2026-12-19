@@ -1,0 +1,299 @@
+<Page Loaded="OnPageLoaded" Unloaded="OnPageUnloaded" x:Class="BetterPetitPlanet.App.Pages.TriggerSettingsPage"
+      xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+      xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+      xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+      xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+      xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
+      xmlns:viewModel="clr-namespace:BetterPetitPlanet.App.Pages"
+      Title="{DynamicResource UI.Page.LiveTriggers}"
+      d:DataContext="{d:DesignInstance Type=viewModel:TriggerSettingsPageViewModel}"
+      mc:Ignorable="d">
+    <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+        <StackPanel Margin="{StaticResource PagePadding}">
+            <!-- 区块 1：自动拾取核心开关与参数 -->
+            <Border Margin="0,0,0,12" Style="{StaticResource PetitCardStyle}">
+                <StackPanel>
+                    <DockPanel Margin="0,0,0,10">
+                        <ui:ToggleSwitch DockPanel.Dock="Right"
+                                         IsChecked="{Binding AutoPickEnabled, Mode=TwoWay}" />
+                        <StackPanel VerticalAlignment="Center" ToolTip="{DynamicResource UI.Trigger.AutoPickTooltip}">
+                            <TextBlock Style="{StaticResource PetitSectionTitleStyle}" Text="{DynamicResource UI.Trigger.AutoPick}" />
+                            <TextBlock Margin="0,2,0,0" Style="{StaticResource PetitSubtitleStyle}" Text="{DynamicResource UI.Trigger.AutoPickHint}" />
+                        </StackPanel>
+                    </DockPanel>
+
+                    <Rectangle Style="{StaticResource PetitDottedDividerStyle}" />
+
+                    <DockPanel Margin="0,6">
+                        <ComboBox DockPanel.Dock="Right" MinWidth="148"
+                                  ItemsSource="{Binding PickModes}" DisplayMemberPath="Label"
+                                  SelectedValuePath="Value" SelectedValue="{Binding PickMode, Mode=TwoWay}" />
+                        <StackPanel Margin="0,0,12,0">
+                            <TextBlock FontWeight="SemiBold" Text="{DynamicResource UI.Trigger.Mode}" />
+                            <TextBlock Style="{StaticResource PetitSubtitleStyle}" TextWrapping="Wrap"
+                                       Text="{DynamicResource UI.Trigger.ModeHint}" />
+                        </StackPanel>
+                    </DockPanel>
+                    <Rectangle Style="{StaticResource PetitDottedDividerStyle}" />
+                    <Grid Margin="0,6">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel VerticalAlignment="Center" ToolTip="{DynamicResource UI.Trigger.PickLogTooltip}">
+                            <TextBlock FontWeight="SemiBold" Text="{DynamicResource UI.Trigger.PickLog}" />
+                            <TextBlock Margin="0,2,0,0" Style="{StaticResource PetitSubtitleStyle}" Text="{DynamicResource UI.Trigger.PickLogHint}" />
+                        </StackPanel>
+                        <ui:ToggleSwitch Grid.Column="1" IsChecked="{Binding AutoPickOCR, Mode=TwoWay}" />
+                    </Grid>
+
+                    <Rectangle Style="{StaticResource PetitDottedDividerStyle}" />
+
+                    <Grid Margin="0,6">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel VerticalAlignment="Center" ToolTip="{DynamicResource UI.Trigger.PickCooldownTooltip}">
+                            <TextBlock FontWeight="SemiBold" Text="{DynamicResource UI.Trigger.PickCooldown}" />
+                            <TextBlock Margin="0,2,0,0" Style="{StaticResource PetitSubtitleStyle}" Text="{DynamicResource UI.Trigger.PickCooldownHint}" />
+                        </StackPanel>
+                        <ui:TextBox Grid.Column="1"
+                                    Width="96"
+                                    Text="{Binding AutoPickCooldownMs, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                    </Grid>
+
+                    <Rectangle Style="{StaticResource PetitDottedDividerStyle}" />
+
+                    <Grid Margin="0,6">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel VerticalAlignment="Center" ToolTip="{DynamicResource UI.Trigger.KeyHoldTooltip}">
+                            <TextBlock FontWeight="SemiBold" Text="{DynamicResource UI.Trigger.KeyHold}" />
+                            <TextBlock Margin="0,2,0,0" Style="{StaticResource PetitSubtitleStyle}" Text="{DynamicResource UI.Trigger.KeyHoldHint}" />
+                        </StackPanel>
+                        <ui:TextBox Grid.Column="1"
+                                    Width="96"
+                                    IsEnabled="{Binding CanEditTapDuration}"
+                                    Text="{Binding AutoPickPressMs, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                    </Grid>
+
+                    <Rectangle Style="{StaticResource PetitDottedDividerStyle}" />
+
+                    <Grid Margin="0,6">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel VerticalAlignment="Center">
+                            <TextBlock FontWeight="SemiBold" Text="{DynamicResource UI.Trigger.PickKey}" />
+                            <TextBlock Margin="0,2,0,0" Style="{StaticResource PetitSubtitleStyle}" Text="{DynamicResource UI.Trigger.PickKeyHint}" />
+                        </StackPanel>
+                        <ComboBox Grid.Column="1" Width="96"
+                                  ItemsSource="{Binding AvailablePickKeys}" DisplayMemberPath="Label"
+                                  SelectedValuePath="Value" SelectedValue="{Binding SelectedPickKey, Mode=TwoWay}" />
+                    </Grid>
+                </StackPanel>
+            </Border>
+
+            <!-- 区块 2：关键词过滤（触发白名单与忽略黑名单） -->
+            <Border Margin="0,0,0,12" Style="{StaticResource PetitCardStyle}">
+                <StackPanel>
+                    <DockPanel Margin="0,0,0,10">
+                        <ui:Button DockPanel.Dock="Right"
+                                   Command="{Binding ResetKeywordsCommand}"
+                                   Content="{DynamicResource UI.Trigger.ResetKeywords}"
+                                   Style="{StaticResource PetitSecondaryPillButtonStyle}" />
+                        <TextBlock VerticalAlignment="Center"
+                                   Style="{StaticResource PetitSectionTitleStyle}"
+                                   Text="{DynamicResource UI.Trigger.KeywordFilter}" />
+                    </DockPanel>
+
+                    <!-- 触发白名单 -->
+                    <DockPanel Margin="0,4,0,8">
+                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                            <ui:TextBox Width="160"
+                                        PlaceholderText="{DynamicResource UI.Trigger.WhitelistPlaceholder}"
+                                        Text="{Binding NewWhitelistKeyword, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}">
+                                <ui:TextBox.InputBindings>
+                                    <KeyBinding Key="Return" Command="{Binding AddWhitelistKeywordCommand}" />
+                                </ui:TextBox.InputBindings>
+                            </ui:TextBox>
+                            <ui:Button Margin="8,0,0,0"
+                                       Command="{Binding AddWhitelistKeywordCommand}"
+                                       Content="{DynamicResource UI.Trigger.AddKeyword}"
+                                       Style="{StaticResource PetitPrimaryPillButtonStyle}" />
+                        </StackPanel>
+                        <StackPanel VerticalAlignment="Center" ToolTip="{DynamicResource UI.Trigger.WhitelistTooltip}">
+                            <TextBlock FontWeight="SemiBold" Text="{DynamicResource UI.Trigger.Whitelist}" />
+                            <TextBlock Margin="0,2,0,0" Style="{StaticResource PetitSubtitleStyle}" Text="{DynamicResource UI.Trigger.WhitelistHint}" />
+                        </StackPanel>
+                    </DockPanel>
+
+                    <ItemsControl Margin="0,0,0,8" ItemsSource="{Binding WhitelistKeywords}">
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <WrapPanel Orientation="Horizontal" />
+                            </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Border Margin="0,0,8,6"
+                                        Padding="10,4,6,4"
+                                        Background="{DynamicResource PetitTintPlantBrush}"
+                                        BorderBrush="{DynamicResource PetitBorderBrush}"
+                                        BorderThickness="1"
+                                        CornerRadius="12">
+                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                        <TextBlock VerticalAlignment="Center" FontSize="12" Text="{Binding}" />
+                                        <ui:Button Margin="6,0,0,0"
+                                                   Padding="2"
+                                                   Appearance="Transparent"
+                                                   BorderThickness="0"
+                                                   Command="{Binding DataContext.RemoveWhitelistKeywordCommand, RelativeSource={RelativeSource AncestorType=Page}}"
+                                                   CommandParameter="{Binding}">
+                                            <ui:SymbolIcon FontSize="11" Symbol="Dismiss16" />
+                                        </ui:Button>
+                                    </StackPanel>
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+
+                    <Rectangle Style="{StaticResource PetitDottedDividerStyle}" />
+
+                    <!-- 忽略黑名单 -->
+                    <DockPanel Margin="0,4,0,8">
+                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                            <ui:TextBox Width="160"
+                                        PlaceholderText="{DynamicResource UI.Trigger.BlacklistPlaceholder}"
+                                        Text="{Binding NewBlacklistKeyword, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}">
+                                <ui:TextBox.InputBindings>
+                                    <KeyBinding Key="Return" Command="{Binding AddBlacklistKeywordCommand}" />
+                                </ui:TextBox.InputBindings>
+                            </ui:TextBox>
+                            <ui:Button Margin="8,0,0,0"
+                                       Command="{Binding AddBlacklistKeywordCommand}"
+                                       Content="{DynamicResource UI.Trigger.AddKeyword}"
+                                       Style="{StaticResource PetitSecondaryPillButtonStyle}" />
+                        </StackPanel>
+                        <StackPanel VerticalAlignment="Center" ToolTip="{DynamicResource UI.Trigger.BlacklistTooltip}">
+                            <TextBlock FontWeight="SemiBold" Text="{DynamicResource UI.Trigger.Blacklist}" />
+                            <TextBlock Margin="0,2,0,0" Style="{StaticResource PetitSubtitleStyle}" Text="{DynamicResource UI.Trigger.BlacklistHint}" />
+                        </StackPanel>
+                    </DockPanel>
+
+                    <ItemsControl ItemsSource="{Binding BlacklistKeywords}">
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <WrapPanel Orientation="Horizontal" />
+                            </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Border Margin="0,0,8,6"
+                                        Padding="10,4,6,4"
+                                        Background="{DynamicResource PetitTintCoralBrush}"
+                                        BorderBrush="{DynamicResource PetitBorderBrush}"
+                                        BorderThickness="1"
+                                        CornerRadius="12">
+                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                        <TextBlock VerticalAlignment="Center" FontSize="12" Text="{Binding}" />
+                                        <ui:Button Margin="6,0,0,0"
+                                                   Padding="2"
+                                                   Appearance="Transparent"
+                                                   BorderThickness="0"
+                                                   Command="{Binding DataContext.RemoveBlacklistKeywordCommand, RelativeSource={RelativeSource AncestorType=Page}}"
+                                                   CommandParameter="{Binding}">
+                                            <ui:SymbolIcon FontSize="11" Symbol="Dismiss16" />
+                                        </ui:Button>
+                                    </StackPanel>
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </StackPanel>
+            </Border>
+
+            <!-- 区块 3：自动对话（统一管理对话与弹窗跳过，默认关闭） -->
+            <Border Margin="0,0,0,12" Style="{StaticResource PetitCardStyle}">
+                <StackPanel>
+                    <DockPanel Margin="0,0,0,10">
+                        <ui:ToggleSwitch DockPanel.Dock="Right"
+                                         IsChecked="{Binding AutoDialogueEnabled, Mode=TwoWay}" />
+                        <StackPanel VerticalAlignment="Center" ToolTip="{DynamicResource UI.Trigger.DialogueTooltip}">
+                            <TextBlock Style="{StaticResource PetitSectionTitleStyle}" Text="{DynamicResource UI.Trigger.AutoDialogue}" />
+                            <TextBlock Margin="0,2,0,0" Style="{StaticResource PetitSubtitleStyle}" Text="{DynamicResource UI.Trigger.DialogueHint}" />
+                        </StackPanel>
+                    </DockPanel>
+
+                    <Rectangle Style="{StaticResource PetitDottedDividerStyle}" />
+
+                    <Grid Margin="0,6">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel VerticalAlignment="Center" ToolTip="{DynamicResource UI.Trigger.ClickIntervalTooltip}">
+                            <TextBlock FontWeight="SemiBold" Text="{DynamicResource UI.Trigger.ClickInterval}" />
+                            <TextBlock Margin="0,2,0,0" Style="{StaticResource PetitSubtitleStyle}" Text="{DynamicResource UI.Trigger.ClickIntervalHint}" />
+                        </StackPanel>
+                        <ui:TextBox Grid.Column="1"
+                                    Width="96"
+                                    Text="{Binding DialogueIntervalMs, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                    </Grid>
+                </StackPanel>
+            </Border>
+
+            <!-- 区块 3：体力守护（全局唯一自动补食开关与参数） -->
+            <Border Style="{StaticResource PetitCardStyle}">
+                <StackPanel>
+                    <DockPanel Margin="0,0,0,10">
+                        <ui:ToggleSwitch DockPanel.Dock="Right"
+                                         IsChecked="{Binding StaminaGuardEnabled, Mode=TwoWay}" />
+                        <StackPanel VerticalAlignment="Center" ToolTip="{DynamicResource UI.Trigger.StaminaTooltip}">
+                            <TextBlock Style="{StaticResource PetitSectionTitleStyle}" Text="{DynamicResource UI.Stamina.Guard}" />
+                            <TextBlock Margin="0,2,0,0" Style="{StaticResource PetitSubtitleStyle}" Text="{Binding StaminaText}" />
+                        </StackPanel>
+                    </DockPanel>
+
+                    <Rectangle Style="{StaticResource PetitDottedDividerStyle}" />
+
+                    <Grid Margin="0,6">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel VerticalAlignment="Center" ToolTip="{DynamicResource UI.Trigger.EatDelayTooltip}">
+                            <TextBlock FontWeight="SemiBold" Text="{DynamicResource UI.Trigger.FoodDelay}" />
+                            <TextBlock Margin="0,2,0,0" Style="{StaticResource PetitSubtitleStyle}" Text="{DynamicResource UI.Trigger.FoodDelayHint}" />
+                        </StackPanel>
+                        <ui:TextBox Grid.Column="1"
+                                    Width="96"
+                                    Text="{Binding EatDelayMs, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                    </Grid>
+
+                    <Rectangle Style="{StaticResource PetitDottedDividerStyle}" />
+
+                    <Grid Margin="0,6">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel VerticalAlignment="Center" ToolTip="{DynamicResource UI.Trigger.RestockTooltip}">
+                            <TextBlock FontWeight="SemiBold" Text="{DynamicResource UI.Trigger.Restock}" />
+                            <TextBlock Margin="0,2,0,0" Style="{StaticResource PetitSubtitleStyle}" Text="{DynamicResource UI.Trigger.RestockHint}" />
+                        </StackPanel>
+                        <ui:Button Grid.Column="1"
+                                   Command="{Binding AcknowledgeRestockedCommand}"
+                                   Content="{DynamicResource UI.Trigger.ConfirmFood}"
+                                   Style="{StaticResource PetitSecondaryPillButtonStyle}" />
+                    </Grid>
+                </StackPanel>
+            </Border>
+            <TextBlock Margin="0,8,0,0" Style="{StaticResource PetitSubtitleStyle}" Text="{Binding StatusMessage}" />
+        </StackPanel>
+    </ScrollViewer>
+</Page>

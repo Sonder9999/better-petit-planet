@@ -1,0 +1,206 @@
+<Page x:Class="BetterPetitPlanet.App.Pages.BlueprintGuidePage"
+      xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+      xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+      xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
+      xmlns:controls="clr-namespace:BetterPetitPlanet.App.Controls"
+      Title="{DynamicResource UI.Page.BlueprintGuide}" Loaded="PageLoaded">
+    <Grid Margin="{StaticResource CompactPagePadding}">
+        <Grid Visibility="{Binding Accepted, Converter={StaticResource BooleanToVisibilityConverter}}">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+            <WrapPanel IsEnabled="{Binding Available}">
+                <ui:Button Style="{StaticResource PetitPrimaryPillButtonStyle}" Margin="0,2,6,2" Padding="11,0"
+                           Content="{DynamicResource UI.Blueprint.Import}" Command="{Binding ImportCommand}" />
+                <ui:Button Style="{StaticResource PetitSecondaryPillButtonStyle}" Margin="0,2,6,2" Padding="11,0"
+                           Content="{DynamicResource UI.Blueprint.Sync}" Command="{Binding SyncCommand}" IsEnabled="{Binding CanManualSync}" />
+                <ui:Button Style="{StaticResource PetitSecondaryPillButtonStyle}" Margin="0,2,6,2" Padding="11,0"
+                           Content="{DynamicResource UI.Blueprint.Export}" Command="{Binding ExportCommand}" CommandParameter="full" IsEnabled="{Binding CanExport}" />
+                <ui:Button Style="{StaticResource PetitSecondaryPillButtonStyle}" Margin="0,2,6,2" Padding="11,0"
+                           Content="{DynamicResource UI.Blueprint.Terrain}" Command="{Binding ExportCommand}" CommandParameter="terrain" IsEnabled="{Binding CanExport}" />
+                <ui:Button Style="{StaticResource PetitSecondaryPillButtonStyle}" Margin="0,2,6,2" Padding="11,0"
+                           Content="{Binding OverlayLabel}" Click="ToggleOverlay" />
+                <CheckBox Content="{DynamicResource UI.Blueprint.ClickThrough}" VerticalAlignment="Center"
+                          IsEnabled="{Binding OverlayOpen}" IsChecked="{Binding ClickThrough}" />
+                <Border Style="{StaticResource PetitHelpDotStyle}" Margin="6,0,0,0"
+                        ToolTip="{DynamicResource UI.Blueprint.Help}">
+                    <TextBlock Text="?" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                </Border>
+            </WrapPanel>
+            <Grid Grid.Row="1" Margin="0,6,0,8">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <ComboBox x:Name="CachePicker" Style="{StaticResource PetitComboBoxStyle}" Margin="0,0,8,0"
+                          ItemsSource="{Binding CacheSets}" SelectedItem="{Binding SelectedCache}"
+                          IsEnabled="{Binding Available}" ToolTip="{Binding SelectedCache.SnapshotRoot}">
+                    <ComboBox.ItemTemplate>
+                        <DataTemplate>
+                            <TextBlock TextTrimming="CharacterEllipsis" ToolTip="{Binding SnapshotRoot}">
+                                <Run Text="{Binding UID, Mode=OneWay}" /> · <Run Text="{Binding MapKey.Prefix, Mode=OneWay}" />
+                                <Run Text="{Binding SnapshotRoot, Mode=OneWay}" />
+                            </TextBlock>
+                        </DataTemplate>
+                    </ComboBox.ItemTemplate>
+                </ComboBox>
+                <StackPanel Grid.Column="1" Orientation="Horizontal" IsEnabled="{Binding Available}">
+                    <ui:Button Style="{StaticResource PetitSecondaryPillButtonStyle}" Margin="0,2,6,2" Padding="11,0"
+                           Content="{DynamicResource UI.Blueprint.Folder}" ToolTip="{Binding SearchDirectory}" Command="{Binding BrowseCommand}" />
+                    <ui:Button Style="{StaticResource PetitSecondaryPillButtonStyle}" Margin="0,2,6,2" Padding="11,0"
+                           Content="{DynamicResource UI.Blueprint.Auto}" Command="{Binding AutoCommand}" />
+                    <ui:Button Style="{StaticResource PetitSecondaryPillButtonStyle}" Margin="0,2,6,2" Padding="11,0"
+                           Content="{DynamicResource UI.Blueprint.Refresh}" Command="{Binding DiscoverCommand}" />
+                    <ui:Button Style="{StaticResource PetitPrimaryPillButtonStyle}" Margin="0,2,6,2" Padding="11,0"
+                           Content="{Binding WatchLabel}" Command="{Binding ToggleWatchCommand}" IsEnabled="{Binding CanSync}" />
+                </StackPanel>
+            </Grid>
+
+            <Grid Grid.Row="2">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="0.31*" MinWidth="222" MaxWidth="330" />
+                    <ColumnDefinition Width="0.69*" />
+                </Grid.ColumnDefinitions>
+                <Border Style="{StaticResource PetitCardStyle}" Padding="12">
+                    <DockPanel>
+                        <StackPanel DockPanel.Dock="Top">
+                            <TextBlock Style="{StaticResource PetitSectionTitleStyle}" Text="{Binding Heading}"
+                                       ToolTip="{Binding Heading}" TextTrimming="CharacterEllipsis" />
+                            <TextBlock Style="{StaticResource PetitSubtitleStyle}" Margin="0,4"
+                                       Text="{Binding Summary}" TextWrapping="Wrap" />
+                            <StackPanel Visibility="{Binding IsLive, Converter={StaticResource BooleanToVisibilityRevertConverter}}">
+                                <TextBlock Text="{Binding Progress}" TextWrapping="Wrap" FontSize="12" />
+                                <ProgressBar Height="5" Margin="0,6,0,4" Value="{Binding Completion, Mode=OneWay}"
+                                             Foreground="{DynamicResource PetitAccentGreenBrush}" />
+                            </StackPanel>
+                            <DockPanel Margin="0,6,0,6">
+                                <Button DockPanel.Dock="Right" Content="{DynamicResource UI.Blueprint.Whole}"
+                                        Command="{Binding FocusCommand}" FontSize="11" Padding="7,4" />
+                                <TextBlock VerticalAlignment="Center" Text="{Binding RegionTitle}" FontWeight="SemiBold" />
+                            </DockPanel>
+                        </StackPanel>
+                        <Grid>
+                            <TextBlock Text="{Binding EmptyList}" TextWrapping="Wrap" Style="{StaticResource PetitSubtitleStyle}"
+                                       Visibility="{Binding NoRegions, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                            <ListBox ItemsSource="{Binding Regions}" Background="Transparent" BorderThickness="0"
+                                     HorizontalContentAlignment="Stretch" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                     VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling">
+                                <ListBox.ItemTemplate>
+                                    <DataTemplate>
+                                        <Button Command="{Binding DataContext.FocusCommand, RelativeSource={RelativeSource AncestorType=Page}}"
+                                                CommandParameter="{Binding}" HorizontalContentAlignment="Stretch"
+                                                Background="Transparent" BorderThickness="0" Padding="3">
+                                            <StackPanel>
+                                                <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                                                <TextBlock Text="{Binding Detail}" Style="{StaticResource PetitSubtitleStyle}" TextWrapping="Wrap" />
+                                                <TextBlock Text="{Binding Hint}" FontSize="12" TextWrapping="Wrap"
+                                                           Foreground="{DynamicResource PetitAccentTealBrush}" />
+                                            </StackPanel>
+                                        </Button>
+                                    </DataTemplate>
+                                </ListBox.ItemTemplate>
+                            </ListBox>
+                        </Grid>
+                    </DockPanel>
+                </Border>
+                <Border Grid.Column="1" Style="{StaticResource PetitCardStyle}" Padding="10" Margin="10,0,0,0">
+                    <DockPanel>
+                        <WrapPanel DockPanel.Dock="Top" Margin="0,0,0,6">
+                            <RadioButton Style="{StaticResource PetitSegmentTabStyle}" GroupName="GuideViews" Padding="10,0"
+                                         Content="{DynamicResource UI.Blueprint.BuildDiff}" Command="{Binding SelectViewCommand}"
+                                         CommandParameter="BuildDiff" IsChecked="{Binding IsBuild, Mode=OneWay}" />
+                            <RadioButton Style="{StaticResource PetitSegmentTabStyle}" GroupName="GuideViews" Padding="10,0"
+                                         Content="{DynamicResource UI.Blueprint.LiveCache}" Command="{Binding SelectViewCommand}"
+                                         CommandParameter="LiveCache" IsChecked="{Binding IsLive, Mode=OneWay}" />
+                            <RadioButton Style="{StaticResource PetitSegmentTabStyle}" GroupName="GuideViews" Padding="10,0"
+                                         Content="{DynamicResource UI.Blueprint.BlueprintOnly}" Command="{Binding SelectViewCommand}"
+                                         CommandParameter="BlueprintOnly" IsChecked="{Binding IsPlan, Mode=OneWay}" />
+                            <ComboBox x:Name="LayerPicker" ItemsSource="{Binding Layers}" SelectedItem="{Binding Layer}"
+                                      Style="{StaticResource PetitComboBoxStyle}" MinWidth="116" MaxDropDownHeight="300" Margin="6,0">
+                                <ComboBox.ItemTemplate>
+                                    <DataTemplate>
+                                        <StackPanel Orientation="Horizontal">
+                                            <Ellipse Width="10" Height="10" Fill="{Binding Color}" Margin="0,0,6,0" />
+                                            <TextBlock Text="{Binding Label}" />
+                                        </StackPanel>
+                                    </DataTemplate>
+                                </ComboBox.ItemTemplate>
+                            </ComboBox>
+                            <Button Content="−" Width="30" Click="ZoomOut" ToolTip="{DynamicResource UI.Blueprint.ZoomOut}" />
+                            <Button Content="+" Width="30" Click="ZoomIn" ToolTip="{DynamicResource UI.Blueprint.ZoomIn}" />
+                            <Button Content="{DynamicResource UI.Blueprint.Reset}" Command="{Binding FocusCommand}" Padding="8,3" />
+                        </WrapPanel>
+                        <WrapPanel DockPanel.Dock="Bottom" Margin="0,6,0,0"
+                                   Visibility="{Binding IsBuild, Converter={StaticResource BooleanToVisibilityConverter}}">
+                            <StackPanel Orientation="Horizontal" Margin="0,1,12,1">
+                                <Ellipse Width="10" Height="10" Fill="#4498F6" Margin="0,0,4,0" />
+                                <TextBlock Text="{DynamicResource UI.Blueprint.TooLow}" FontSize="12" />
+                                <TextBlock Text="{Binding Diff.TooLowCount}" Margin="4,0,0,0" FontSize="12" FontWeight="Bold" />
+                            </StackPanel>
+                            <StackPanel Orientation="Horizontal" Margin="0,1,12,1">
+                                <Ellipse Width="10" Height="10" Fill="#F68026" Margin="0,0,4,0" />
+                                <TextBlock Text="{DynamicResource UI.Blueprint.TooHigh}" FontSize="12" />
+                                <TextBlock Text="{Binding Diff.TooHighCount}" Margin="4,0,0,0" FontSize="12" FontWeight="Bold" />
+                            </StackPanel>
+                            <StackPanel Orientation="Horizontal" Margin="0,1,12,1">
+                                <Ellipse Width="10" Height="10" Fill="#18C6DA" Margin="0,0,4,0" />
+                                <TextBlock Text="{DynamicResource UI.Blueprint.MissingWater}" FontSize="12" />
+                                <TextBlock Text="{Binding Diff.MissingWaterCount}" Margin="4,0,0,0" FontSize="12" FontWeight="Bold" />
+                            </StackPanel>
+                            <StackPanel Orientation="Horizontal" Margin="0,1,12,1">
+                                <Ellipse Width="10" Height="10" Fill="#A848EA" Margin="0,0,4,0" />
+                                <TextBlock Text="{DynamicResource UI.Blueprint.ExtraWater}" FontSize="12" />
+                                <TextBlock Text="{Binding Diff.ExtraWaterCount}" Margin="4,0,0,0" FontSize="12" FontWeight="Bold" />
+                            </StackPanel>
+                            <StackPanel Orientation="Horizontal" Margin="0,1,12,1">
+                                <Ellipse Width="10" Height="10" Fill="#8876DC" Margin="0,0,4,0" />
+                                <TextBlock Text="{DynamicResource UI.Blueprint.WaterElevationMismatch}" FontSize="12" />
+                                <TextBlock Text="{Binding Diff.WaterMismatchCount}" Margin="4,0,0,0" FontSize="12" FontWeight="Bold" />
+                            </StackPanel>
+                            <StackPanel Orientation="Horizontal" Margin="0,1,12,1">
+                                <Ellipse Width="10" Height="10" Fill="#629464" Margin="0,0,4,0" />
+                                <TextBlock Text="{DynamicResource UI.Blueprint.AlignedFeature}" FontSize="12" />
+                                <TextBlock Text="{Binding Diff.CompletedTargetFeatureCells}" Margin="4,0,0,0" FontSize="12" FontWeight="Bold" />
+                            </StackPanel>
+                        </WrapPanel>
+                        <TextBlock DockPanel.Dock="Bottom" Text="{Binding Hover}" FontSize="12" MinHeight="20" TextWrapping="Wrap" />
+                        <Grid Background="{DynamicResource PetitPreviewCanvasBrush}">
+                            <controls:BlueprintViewport x:Name="Map" Source="{Binding Image}" />
+                            <TextBlock Text="{Binding EmptyHint}" Foreground="#FFFDF6" TextWrapping="Wrap" Margin="20"
+                                       HorizontalAlignment="Center" VerticalAlignment="Center"
+                                       Visibility="{Binding IsEmpty, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                        </Grid>
+                    </DockPanel>
+                </Border>
+            </Grid>
+            <WrapPanel Grid.Row="3" Margin="0,6,0,0">
+                <TextBlock Text="{Binding Status}" Margin="0,0,18,0" TextWrapping="Wrap" />
+                <TextBlock Text="{Binding Pulse}" Style="{StaticResource PetitSubtitleStyle}" VerticalAlignment="Center" />
+            </WrapPanel>
+        </Grid>
+        <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                      Visibility="{Binding Accepted, Converter={StaticResource BooleanToVisibilityRevertConverter}}">
+            <Border Style="{StaticResource PetitCardStyle}" MaxWidth="660" Margin="0,12" Padding="24">
+                <StackPanel>
+                    <TextBlock Style="{StaticResource PetitPageTitleStyle}" Text="{DynamicResource UI.Blueprint.Notice}" />
+                    <TextBlock Text="{DynamicResource UI.Blueprint.ReadOnly}" TextWrapping="Wrap" Margin="0,14,0,0" />
+                    <TextBlock Text="{DynamicResource UI.Blueprint.Timing}" TextWrapping="Wrap" Margin="0,14,0,0" />
+                    <TextBlock Text="{DynamicResource UI.Blueprint.Risk}" TextWrapping="Wrap" Margin="0,14,0,0" />
+                    <CheckBox Margin="0,18,0,10" IsChecked="{Binding Confirmed}">
+                        <TextBlock Text="{DynamicResource UI.Blueprint.Consent}" TextWrapping="Wrap" />
+                    </CheckBox>
+                    <WrapPanel>
+                        <ui:Button Style="{StaticResource PetitSecondaryPillButtonStyle}" Margin="0,2,6,2" Padding="11,0"
+                           Content="{DynamicResource UI.Blueprint.Back}" Click="GoHome" />
+                        <ui:Button Style="{StaticResource PetitPrimaryPillButtonStyle}" Margin="0,2,6,2" Padding="11,0"
+                           Content="{DynamicResource UI.Blueprint.Enter}" Command="{Binding AcceptCommand}" IsEnabled="{Binding Confirmed}" />
+                    </WrapPanel>
+                    <TextBlock Text="{Binding NoticeError}" Foreground="{DynamicResource PetitAccentCoralBrush}" />
+                </StackPanel>
+            </Border>
+        </ScrollViewer>
+    </Grid>
+</Page>

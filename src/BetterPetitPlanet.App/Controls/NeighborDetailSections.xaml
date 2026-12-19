@@ -1,0 +1,484 @@
+<UserControl x:Class="BetterPetitPlanet.App.Controls.NeighborDetailSections"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:loc="clr-namespace:BetterPetitPlanet.App.Converters"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:conv="clr-namespace:BetterPetitPlanet.App.Converters"
+             xmlns:viewModel="clr-namespace:BetterPetitPlanet.App.Pages"
+             HorizontalContentAlignment="Stretch"
+             VerticalContentAlignment="Stretch"
+             d:DataContext="{d:DesignInstance Type=viewModel:NeighborsPageViewModel}"
+             mc:Ignorable="d">
+    <StackPanel>
+        <!-- 2. 亲密度等级与奖励表 -->
+        <Border Margin="0,14,0,0"
+                Background="{DynamicResource PetitCardBrush}"
+                BorderBrush="{DynamicResource PetitBorderBrush}"
+                BorderThickness="1"
+                CornerRadius="16"
+                Visibility="{Binding IsBondSectionVisible, Converter={StaticResource BooleanToVisibilityConverter}}">
+            <StackPanel>
+                <Border Padding="16,10" Background="{DynamicResource PetitDarkPillBrush}" CornerRadius="15,15,0,0">
+                    <DockPanel>
+                        <CheckBox DockPanel.Dock="Right"
+                                  VerticalAlignment="Center"
+                                  Content="{DynamicResource UI.Wiki.ShowSection}"
+                                  Foreground="{DynamicResource PetitAccentYellowBrush}"
+                                  IsChecked="{Binding DisplaySettings.ShowNeighborBondLevels, Mode=TwoWay}"
+                                  Visibility="{Binding IsConfigPreviewMode, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                        <StackPanel Orientation="Horizontal">
+                            <Image Width="22" Height="22" Margin="0,0,8,0" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality"
+                                   conv:RemoteImageHelper.SourceURL="{Binding SelectedDetail.HeadURL}" />
+                            <TextBlock VerticalAlignment="Center" FontSize="14.5" FontWeight="Bold" Foreground="{DynamicResource PetitDarkPillTextBrush}"
+                                       loc:LocalizedText.Template="{DynamicResource UI.Neighbors.AffinityAndRewards}">
+                                <TextBlock.Text>
+                                    <MultiBinding Converter="{StaticResource LocalizedTextConverter}" ConverterParameter="Format">
+                                        <Binding Path="(loc:LocalizedText.Template)" RelativeSource="{RelativeSource Self}" />
+                                        <Binding Path="SelectedDetail.Name" />
+                                    </MultiBinding>
+                                </TextBlock.Text>
+                            </TextBlock>
+                        </StackPanel>
+                    </DockPanel>
+                </Border>
+
+                <StackPanel Margin="14,12" Visibility="{Binding DisplaySettings.ShowNeighborBondLevels, Converter={StaticResource BooleanToVisibilityConverter}}">
+                    <Border Padding="12,8" Background="#F4C85D" CornerRadius="10">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="72" />
+                                <ColumnDefinition Width="260" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock FontSize="12" FontWeight="Bold" Foreground="#3B332D" Text="{DynamicResource UI.Wiki.Level}" />
+                            <TextBlock Grid.Column="1" FontSize="12" FontWeight="Bold" Foreground="#3B332D" Text="{DynamicResource UI.Neighbors.AffinityTasks}" />
+                            <TextBlock Grid.Column="2" FontSize="12" FontWeight="Bold" Foreground="#3B332D" Text="{DynamicResource UI.Neighbors.Rewards}" />
+                        </Grid>
+                    </Border>
+
+                    <ItemsControl Margin="0,6,0,0" ItemsSource="{Binding SelectedDetail.BondLevels}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Border Margin="0,0,0,5" Padding="12,8" Background="{DynamicResource PetitSubtleBrush}" CornerRadius="10">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="72" />
+                                            <ColumnDefinition Width="260" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock VerticalAlignment="Center" FontSize="12.5" FontWeight="Bold" Foreground="{DynamicResource PetitAccentYellowBrush}" Text="{Binding LevelLabel}" />
+                                        <TextBlock Grid.Column="1" VerticalAlignment="Center" FontSize="12.5" Foreground="{DynamicResource PetitTextPrimaryBrush}" Text="{Binding TaskName}" />
+                                        <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                                            <Image Width="22" Height="22" Margin="0,0,8,0" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality"
+                                                   Visibility="{Binding RewardIconURL, Converter={StaticResource StringNotEmptyToVisibilityConverter}}"
+                                                   conv:RemoteImageHelper.SourceURL="{Binding RewardIconURL}" />
+                                            <TextBlock VerticalAlignment="Center" FontSize="12" Foreground="{DynamicResource PetitTextSecondaryBrush}" Text="{Binding RewardSummary}" TextWrapping="Wrap" />
+                                        </StackPanel>
+                                    </Grid>
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </StackPanel>
+                <TextBlock Margin="16,10" FontSize="12" Foreground="{DynamicResource PetitTextMutedBrush}" Text="{DynamicResource UI.Wiki.HiddenInBrowse}"
+                           Visibility="{Binding DisplaySettings.ShowNeighborBondLevels, Converter={StaticResource BooleanToVisibilityRevertConverter}}" />
+            </StackPanel>
+        </Border>
+
+        <!-- 3 & 4. 双列：最爱和喜欢 vs 送的礼物 -->
+        <Grid Margin="0,14,0,0" Visibility="{Binding IsLovesOrGiftsVisible, Converter={StaticResource BooleanToVisibilityConverter}}">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="14" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+
+            <Border Grid.Column="0"
+                    Background="{DynamicResource PetitCardBrush}"
+                    BorderBrush="{DynamicResource PetitBorderBrush}"
+                    BorderThickness="1"
+                    CornerRadius="16"
+                    Visibility="{Binding IsLovesSectionVisible, Converter={StaticResource BooleanToVisibilityConverter}}">
+                <StackPanel>
+                    <Border Padding="14,10" Background="{DynamicResource PetitDarkPillBrush}" CornerRadius="15,15,0,0">
+                        <DockPanel>
+                            <CheckBox DockPanel.Dock="Right"
+                                      VerticalAlignment="Center"
+                                      Content="{DynamicResource UI.Wiki.Show}"
+                                      Foreground="{DynamicResource PetitAccentYellowBrush}"
+                                      IsChecked="{Binding DisplaySettings.ShowNeighborLovesAndLikes, Mode=TwoWay}"
+                                      Visibility="{Binding IsConfigPreviewMode, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                            <TextBlock FontSize="14" FontWeight="Bold" Foreground="{DynamicResource PetitDarkPillTextBrush}"
+                                       loc:LocalizedText.Template="{DynamicResource UI.Neighbors.FavoritesAndLikes}">
+                                <TextBlock.Text>
+                                    <MultiBinding Converter="{StaticResource LocalizedTextConverter}" ConverterParameter="Format">
+                                        <Binding Path="(loc:LocalizedText.Template)" RelativeSource="{RelativeSource Self}" />
+                                        <Binding Path="SelectedDetail.Name" />
+                                    </MultiBinding>
+                                </TextBlock.Text>
+                            </TextBlock>
+                        </DockPanel>
+                    </Border>
+
+                    <StackPanel Margin="14,12" Visibility="{Binding DisplaySettings.ShowNeighborLovesAndLikes, Converter={StaticResource BooleanToVisibilityConverter}}">
+                        <ItemsControl ItemsSource="{Binding SelectedDetail.Loves}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Border Margin="0,0,0,8" Padding="10,8" Background="{DynamicResource PetitSubtleBrush}" CornerRadius="12">
+                                        <StackPanel Orientation="Horizontal">
+                                            <Image Width="38" Height="38" Margin="0,0,10,0" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality"
+                                                   conv:RemoteImageHelper.SourceURL="{Binding IconURL}" />
+                                            <StackPanel VerticalAlignment="Center">
+                                                <TextBlock FontSize="13" FontWeight="Bold" Foreground="{DynamicResource PetitTextPrimaryBrush}" Text="{Binding Name}" />
+                                                <TextBlock FontSize="11" Foreground="{DynamicResource PetitTextMutedBrush}" Text="{Binding Kind}" />
+                                            </StackPanel>
+                                        </StackPanel>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+
+                        <TextBlock Margin="0,6,0,6" FontSize="12" FontWeight="Bold" Foreground="{DynamicResource PetitTextSecondaryBrush}" Text="{DynamicResource UI.Neighbors.Likes}" />
+                        <ItemsControl ItemsSource="{Binding SelectedDetail.Likes}">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <WrapPanel Orientation="Horizontal" />
+                                </ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Border Margin="0,0,6,6" Padding="9,4" Background="{DynamicResource PetitSubtleBrush}" CornerRadius="12">
+                                        <StackPanel Orientation="Horizontal">
+                                            <Image Width="14" Height="14" Margin="0,0,4,0" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality"
+                                                   Visibility="{Binding IconURL, Converter={StaticResource StringNotEmptyToVisibilityConverter}}"
+                                                   conv:RemoteImageHelper.SourceURL="{Binding IconURL}" />
+                                            <TextBlock FontSize="11.5" Foreground="{DynamicResource PetitTextPrimaryBrush}" Text="{Binding Name}" />
+                                        </StackPanel>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+
+                        <TextBlock Margin="0,6,0,6" FontSize="12" FontWeight="Bold" Foreground="{DynamicResource PetitAccentCoralBrush}" Text="{DynamicResource UI.Neighbors.Dislikes}" />
+                        <ItemsControl ItemsSource="{Binding SelectedDetail.Dislikes}">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <WrapPanel Orientation="Horizontal" />
+                                </ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Border Margin="0,0,6,6" Padding="9,4" Background="{DynamicResource PetitTintCoralBrush}" CornerRadius="12">
+                                        <TextBlock FontSize="11.5" Foreground="{DynamicResource PetitAccentCoralBrush}" Text="{Binding Name}" />
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+                    <TextBlock Margin="14,10" FontSize="12" Foreground="{DynamicResource PetitTextMutedBrush}" Text="{DynamicResource UI.Wiki.Hidden}"
+                               Visibility="{Binding DisplaySettings.ShowNeighborLovesAndLikes, Converter={StaticResource BooleanToVisibilityRevertConverter}}" />
+                </StackPanel>
+            </Border>
+
+            <Border Grid.Column="2"
+                    VerticalAlignment="Top"
+                    Background="{DynamicResource PetitCardBrush}"
+                    BorderBrush="{DynamicResource PetitBorderBrush}"
+                    BorderThickness="1"
+                    CornerRadius="16"
+                    Visibility="{Binding IsGiftsSectionVisible, Converter={StaticResource BooleanToVisibilityConverter}}">
+                <StackPanel>
+                    <Border Padding="14,10" Background="{DynamicResource PetitDarkPillBrush}" CornerRadius="15,15,0,0">
+                        <DockPanel>
+                            <CheckBox DockPanel.Dock="Right"
+                                      VerticalAlignment="Center"
+                                      Content="{DynamicResource UI.Wiki.Show}"
+                                      Foreground="{DynamicResource PetitAccentYellowBrush}"
+                                      IsChecked="{Binding DisplaySettings.ShowNeighborGifts, Mode=TwoWay}"
+                                      Visibility="{Binding IsConfigPreviewMode, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                            <TextBlock FontSize="14" FontWeight="Bold" Foreground="{DynamicResource PetitDarkPillTextBrush}"
+                                       loc:LocalizedText.Template="{DynamicResource UI.Neighbors.GiftsFrom}">
+                                <TextBlock.Text>
+                                    <MultiBinding Converter="{StaticResource LocalizedTextConverter}" ConverterParameter="Format">
+                                        <Binding Path="(loc:LocalizedText.Template)" RelativeSource="{RelativeSource Self}" />
+                                        <Binding Path="SelectedDetail.Name" />
+                                    </MultiBinding>
+                                </TextBlock.Text>
+                            </TextBlock>
+                        </DockPanel>
+                    </Border>
+
+                    <ItemsControl Margin="14,12"
+                                  ItemsSource="{Binding SelectedDetail.Gifts}"
+                                  Visibility="{Binding DisplaySettings.ShowNeighborGifts, Converter={StaticResource BooleanToVisibilityConverter}}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Border Margin="0,0,0,8" Padding="10,8" Background="{DynamicResource PetitSubtleBrush}" CornerRadius="12">
+                                    <StackPanel Orientation="Horizontal">
+                                        <Image Width="38" Height="38" Margin="0,0,10,0" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality"
+                                               conv:RemoteImageHelper.SourceURL="{Binding IconURL}" />
+                                        <StackPanel VerticalAlignment="Center">
+                                            <TextBlock FontSize="13" FontWeight="Bold" Foreground="{DynamicResource PetitTextPrimaryBrush}" Text="{Binding Name}" />
+                                            <TextBlock FontSize="11" Foreground="{DynamicResource PetitTextMutedBrush}" Text="{Binding Kind}" />
+                                        </StackPanel>
+                                    </StackPanel>
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    <TextBlock Margin="14,10" FontSize="12" Foreground="{DynamicResource PetitTextMutedBrush}" Text="{DynamicResource UI.Wiki.Hidden}"
+                               Visibility="{Binding DisplaySettings.ShowNeighborGifts, Converter={StaticResource BooleanToVisibilityRevertConverter}}" />
+                </StackPanel>
+            </Border>
+        </Grid>
+
+        <!-- 5. 友邻纪念礼（1:1 复刻 gameta.gg） -->
+        <Border Margin="0,14,0,0"
+                Background="{DynamicResource PetitCardBrush}"
+                BorderBrush="{DynamicResource PetitBorderBrush}"
+                BorderThickness="1"
+                CornerRadius="16"
+                Visibility="{Binding IsKeepsakesSectionVisible, Converter={StaticResource BooleanToVisibilityConverter}}">
+            <StackPanel>
+                <Border Padding="16,10" Background="{DynamicResource PetitDarkPillBrush}" CornerRadius="15,15,0,0">
+                    <DockPanel>
+                        <CheckBox DockPanel.Dock="Right"
+                                  VerticalAlignment="Center"
+                                  Content="{DynamicResource UI.Wiki.ShowSection}"
+                                  Foreground="{DynamicResource PetitAccentYellowBrush}"
+                                  IsChecked="{Binding DisplaySettings.ShowNeighborKeepsakes, Mode=TwoWay}"
+                                  Visibility="{Binding IsConfigPreviewMode, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                        <StackPanel Orientation="Horizontal">
+                            <Image Width="22" Height="22" Margin="0,0,8,0" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality"
+                                   conv:RemoteImageHelper.SourceURL="{Binding SelectedDetail.HeadURL}" />
+                            <TextBlock VerticalAlignment="Center" FontSize="14.5" FontWeight="Bold" Foreground="{DynamicResource PetitDarkPillTextBrush}"
+                                       loc:LocalizedText.Template="{DynamicResource UI.Neighbors.KeepsakesFrom}">
+                                <TextBlock.Text>
+                                    <MultiBinding Converter="{StaticResource LocalizedTextConverter}" ConverterParameter="Format">
+                                        <Binding Path="(loc:LocalizedText.Template)" RelativeSource="{RelativeSource Self}" />
+                                        <Binding Path="SelectedDetail.Name" />
+                                    </MultiBinding>
+                                </TextBlock.Text>
+                            </TextBlock>
+                        </StackPanel>
+                    </DockPanel>
+                </Border>
+
+                <StackPanel Margin="14,12" Visibility="{Binding DisplaySettings.ShowNeighborKeepsakes, Converter={StaticResource BooleanToVisibilityConverter}}">
+                    <Border Padding="12,8" Background="#F4C85D" CornerRadius="10">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="72" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock FontSize="12" FontWeight="Bold" Foreground="#3B332D" Text="{DynamicResource UI.Wiki.Level}" />
+                            <TextBlock Grid.Column="1" FontSize="12" FontWeight="Bold" Foreground="#3B332D" Text="{DynamicResource UI.Neighbors.Keepsakes}" />
+                        </Grid>
+                    </Border>
+
+                    <ItemsControl Margin="0,6,0,0" ItemsSource="{Binding SelectedDetail.Keepsakes}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Border Margin="0,0,0,5" Padding="12,7" Background="{DynamicResource PetitSubtleBrush}" CornerRadius="10">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="72" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock VerticalAlignment="Center" FontSize="12.5" FontWeight="Bold" Foreground="{DynamicResource PetitAccentYellowBrush}" Text="{Binding LevelLabel}" />
+                                        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                            <Image Width="26" Height="26" Margin="0,0,10,0" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality"
+                                                   conv:RemoteImageHelper.SourceURL="{Binding IconURL}" />
+                                            <TextBlock VerticalAlignment="Center" FontSize="12.5" FontWeight="SemiBold" Foreground="{DynamicResource PetitTextPrimaryBrush}" Text="{Binding Name}" />
+                                        </StackPanel>
+                                    </Grid>
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </StackPanel>
+                <TextBlock Margin="16,10" FontSize="12" Foreground="{DynamicResource PetitTextMutedBrush}" Text="{DynamicResource UI.Wiki.HiddenInBrowse}"
+                           Visibility="{Binding DisplaySettings.ShowNeighborKeepsakes, Converter={StaticResource BooleanToVisibilityRevertConverter}}" />
+            </StackPanel>
+        </Border>
+
+        <!-- 6. 友邻的旅程（1:1 复刻 gameta.gg） -->
+        <Border Margin="0,14,0,0"
+                Background="{DynamicResource PetitCardBrush}"
+                BorderBrush="{DynamicResource PetitBorderBrush}"
+                BorderThickness="1"
+                CornerRadius="16"
+                Visibility="{Binding IsJourneySectionVisible, Converter={StaticResource BooleanToVisibilityConverter}}">
+            <StackPanel>
+                <Border Padding="16,10" Background="{DynamicResource PetitDarkPillBrush}" CornerRadius="15,15,0,0">
+                    <DockPanel>
+                        <CheckBox DockPanel.Dock="Right"
+                                  VerticalAlignment="Center"
+                                  Content="{DynamicResource UI.Wiki.ShowSection}"
+                                  Foreground="{DynamicResource PetitAccentYellowBrush}"
+                                  IsChecked="{Binding DisplaySettings.ShowNeighborJourney, Mode=TwoWay}"
+                                  Visibility="{Binding IsConfigPreviewMode, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                        <StackPanel Orientation="Horizontal">
+                            <Image Width="22" Height="22" Margin="0,0,8,0" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality"
+                                   conv:RemoteImageHelper.SourceURL="{Binding SelectedDetail.HeadURL}" />
+                            <TextBlock VerticalAlignment="Center" FontSize="14.5" FontWeight="Bold" Foreground="{DynamicResource PetitDarkPillTextBrush}"
+                                       loc:LocalizedText.Template="{DynamicResource UI.Neighbors.Journey}">
+                                <TextBlock.Text>
+                                    <MultiBinding Converter="{StaticResource LocalizedTextConverter}" ConverterParameter="Format">
+                                        <Binding Path="(loc:LocalizedText.Template)" RelativeSource="{RelativeSource Self}" />
+                                        <Binding Path="SelectedDetail.Name" />
+                                    </MultiBinding>
+                                </TextBlock.Text>
+                            </TextBlock>
+                        </StackPanel>
+                    </DockPanel>
+                </Border>
+
+                <StackPanel Margin="14,12" Visibility="{Binding DisplaySettings.ShowNeighborJourney, Converter={StaticResource BooleanToVisibilityConverter}}">
+                    <Border Padding="12,8" Background="#F4C85D" CornerRadius="10">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="180" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="120" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock FontSize="12" FontWeight="Bold" Foreground="#3B332D" Text="{DynamicResource UI.Neighbors.Goal}" />
+                            <TextBlock Grid.Column="1" FontSize="12" FontWeight="Bold" Foreground="#3B332D" Text="{DynamicResource UI.Neighbors.Task}" />
+                            <TextBlock Grid.Column="2" FontSize="12" FontWeight="Bold" Foreground="#3B332D" Text="{DynamicResource UI.Neighbors.Rewards}" />
+                        </Grid>
+                    </Border>
+
+                    <ItemsControl Margin="0,8,0,0" ItemsSource="{Binding SelectedDetail.JourneyGroups}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <StackPanel Margin="0,0,0,10">
+                                    <StackPanel Orientation="Horizontal" Margin="2,2,0,6">
+                                        <Image Width="18" Height="18" Margin="0,0,6,0" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality"
+                                               conv:RemoteImageHelper.SourceURL="{Binding IconURL}" />
+                                        <TextBlock VerticalAlignment="Center" FontSize="12.5" FontWeight="Bold" Foreground="{DynamicResource PetitTextPrimaryBrush}" Text="{Binding Name}" />
+                                    </StackPanel>
+                                    <ItemsControl ItemsSource="{Binding Tasks}">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <Border Margin="0,0,0,4" Padding="12,7" Background="{DynamicResource PetitSubtleBrush}" CornerRadius="10">
+                                                    <Grid>
+                                                        <Grid.ColumnDefinitions>
+                                                            <ColumnDefinition Width="180" />
+                                                            <ColumnDefinition Width="*" />
+                                                            <ColumnDefinition Width="120" />
+                                                        </Grid.ColumnDefinitions>
+                                                        <TextBlock VerticalAlignment="Center" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource PetitTextPrimaryBrush}" Text="{Binding Title}" />
+                                                        <TextBlock Grid.Column="1" VerticalAlignment="Center" FontSize="12" Foreground="{DynamicResource PetitTextSecondaryBrush}" Text="{Binding Task}" TextWrapping="Wrap" />
+                                                        <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                                                            <Image Width="16" Height="16" Margin="0,0,5,0" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality"
+                                                                   Visibility="{Binding RewardIconURL, Converter={StaticResource StringNotEmptyToVisibilityConverter}}"
+                                                                   conv:RemoteImageHelper.SourceURL="{Binding RewardIconURL}" />
+                                                            <TextBlock VerticalAlignment="Center" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource PetitAccentYellowBrush}" Text="{Binding RewardLabel}" />
+                                                        </StackPanel>
+                                                    </Grid>
+                                                </Border>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </StackPanel>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </StackPanel>
+                <TextBlock Margin="16,10" FontSize="12" Foreground="{DynamicResource PetitTextMutedBrush}" Text="{DynamicResource UI.Wiki.HiddenInBrowse}"
+                           Visibility="{Binding DisplaySettings.ShowNeighborJourney, Converter={StaticResource BooleanToVisibilityRevertConverter}}" />
+            </StackPanel>
+        </Border>
+
+        <!-- 7. 友邻的家（1:1 复刻 gameta.gg） -->
+        <Border Margin="0,14,0,14"
+                Background="{DynamicResource PetitCardBrush}"
+                BorderBrush="{DynamicResource PetitBorderBrush}"
+                BorderThickness="1"
+                CornerRadius="16"
+                Visibility="{Binding IsHousesSectionVisible, Converter={StaticResource BooleanToVisibilityConverter}}">
+            <StackPanel>
+                <Border Padding="16,10" Background="{DynamicResource PetitDarkPillBrush}" CornerRadius="15,15,0,0">
+                    <DockPanel>
+                        <CheckBox DockPanel.Dock="Right"
+                                  VerticalAlignment="Center"
+                                  Content="{DynamicResource UI.Wiki.ShowSection}"
+                                  Foreground="{DynamicResource PetitAccentYellowBrush}"
+                                  IsChecked="{Binding DisplaySettings.ShowNeighborHouses, Mode=TwoWay}"
+                                  Visibility="{Binding IsConfigPreviewMode, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                        <StackPanel Orientation="Horizontal">
+                            <Image Width="22" Height="22" Margin="0,0,8,0" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality"
+                                   conv:RemoteImageHelper.SourceURL="{Binding SelectedDetail.HeadURL}" />
+                            <TextBlock VerticalAlignment="Center" FontSize="14.5" FontWeight="Bold" Foreground="{DynamicResource PetitDarkPillTextBrush}"
+                                       loc:LocalizedText.Template="{DynamicResource UI.Neighbors.Home}">
+                                <TextBlock.Text>
+                                    <MultiBinding Converter="{StaticResource LocalizedTextConverter}" ConverterParameter="Format">
+                                        <Binding Path="(loc:LocalizedText.Template)" RelativeSource="{RelativeSource Self}" />
+                                        <Binding Path="SelectedDetail.Name" />
+                                    </MultiBinding>
+                                </TextBlock.Text>
+                            </TextBlock>
+                        </StackPanel>
+                    </DockPanel>
+                </Border>
+
+                <StackPanel Margin="14,12" Visibility="{Binding DisplaySettings.ShowNeighborHouses, Converter={StaticResource BooleanToVisibilityConverter}}">
+                    <Border Padding="12,8" Background="#F4C85D" CornerRadius="10">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="230" />
+                                <ColumnDefinition Width="86" />
+                                <ColumnDefinition Width="86" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock FontSize="12" FontWeight="Bold" Foreground="#3B332D" Text="{DynamicResource UI.Neighbors.House}" />
+                            <TextBlock Grid.Column="1" FontSize="12" FontWeight="Bold" Foreground="#3B332D" Text="{DynamicResource UI.Neighbors.Yard}" />
+                            <TextBlock Grid.Column="2" FontSize="12" FontWeight="Bold" Foreground="#3B332D" Text="{DynamicResource UI.Neighbors.Interior}" />
+                            <TextBlock Grid.Column="3" FontSize="12" FontWeight="Bold" Foreground="#3B332D" Text="{DynamicResource UI.Wiki.HowToGet}" />
+                        </Grid>
+                    </Border>
+
+                    <ItemsControl Margin="0,6,0,0" ItemsSource="{Binding SelectedDetail.Houses}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Border Margin="0,0,0,6" Padding="12,9" Background="{DynamicResource PetitSubtleBrush}" CornerRadius="10">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="230" />
+                                            <ColumnDefinition Width="86" />
+                                            <ColumnDefinition Width="86" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                            <Image Width="46" Height="46" Margin="0,0,10,0" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality"
+                                                   conv:RemoteImageHelper.SourceURL="{Binding ImageURL}" />
+                                            <StackPanel VerticalAlignment="Center">
+                                                <Border HorizontalAlignment="Left" Padding="6,1" Background="#F4C85D" CornerRadius="6">
+                                                    <TextBlock FontSize="10" FontWeight="Bold" Foreground="#3B332D" loc:LocalizedText.Template="{DynamicResource UI.Neighbors.Stage}">
+                                                        <TextBlock.Text>
+                                                            <MultiBinding Converter="{StaticResource LocalizedTextConverter}" ConverterParameter="Format">
+                                                                <Binding Path="(loc:LocalizedText.Template)" RelativeSource="{RelativeSource Self}" />
+                                                                <Binding Path="Stage" />
+                                                            </MultiBinding>
+                                                        </TextBlock.Text>
+                                                    </TextBlock>
+                                                </Border>
+                                                <TextBlock Margin="0,3,0,0" FontSize="12.5" FontWeight="Bold" Foreground="{DynamicResource PetitTextPrimaryBrush}" Text="{Binding Name}" />
+                                            </StackPanel>
+                                        </StackPanel>
+                                        <TextBlock Grid.Column="1" VerticalAlignment="Center" FontSize="12" Foreground="{DynamicResource PetitTextPrimaryBrush}" Text="{Binding YardSize}" />
+                                        <TextBlock Grid.Column="2" VerticalAlignment="Center" FontSize="12" Foreground="{DynamicResource PetitTextPrimaryBrush}" Text="{Binding IndoorsSize}" />
+                                        <TextBlock Grid.Column="3" VerticalAlignment="Center" FontSize="12" Foreground="{DynamicResource PetitTextSecondaryBrush}" Text="{Binding UnlockHow}" TextWrapping="Wrap" />
+                                    </Grid>
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </StackPanel>
+                <TextBlock Margin="16,10" FontSize="12" Foreground="{DynamicResource PetitTextMutedBrush}" Text="{DynamicResource UI.Wiki.HiddenInBrowse}"
+                           Visibility="{Binding DisplaySettings.ShowNeighborHouses, Converter={StaticResource BooleanToVisibilityRevertConverter}}" />
+            </StackPanel>
+        </Border>
+    </StackPanel>
+</UserControl>

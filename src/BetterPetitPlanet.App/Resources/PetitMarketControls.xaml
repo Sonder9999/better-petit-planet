@@ -1,0 +1,91 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml">
+    <!-- 深色/暖色主题友好的复制胶囊按钮（禁用态不发白） -->
+    <Style x:Key="PetitMarketCopyButtonStyle"
+           TargetType="{x:Type ui:Button}"
+           BasedOn="{StaticResource PetitPrimaryPillButtonStyle}">
+        <Setter Property="Height" Value="30"/>
+        <Setter Property="Padding" Value="12,0"/>
+        <Setter Property="CornerRadius" Value="15"/>
+        <Setter Property="FontSize" Value="12"/>
+        <Style.Triggers>
+            <Trigger Property="IsEnabled" Value="False">
+                <Setter Property="Opacity" Value="0.32"/>
+                <Setter Property="Background" Value="{DynamicResource PetitSubtleBrush}"/>
+                <Setter Property="BorderBrush" Value="{DynamicResource PetitBorderBrush}"/>
+                <Setter Property="Foreground" Value="{DynamicResource PetitTextMutedBrush}"/>
+            </Trigger>
+        </Style.Triggers>
+    </Style>
+    <!-- Petit 官方风格圆角勾选框（替代系统蓝勾） -->
+    <Style x:Key="PetitOliveCheckBoxStyle" TargetType="CheckBox">
+        <Setter Property="Foreground" Value="{DynamicResource PetitTextSecondaryBrush}"/>
+        <Setter Property="FontFamily" Value="{StaticResource PetitFontFamily}"/>
+        <Setter Property="FontSize" Value="13"/>
+        <Setter Property="Cursor" Value="Hand"/>
+        <Setter Property="VerticalContentAlignment" Value="Center"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="CheckBox">
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <Border x:Name="CheckBoxBorder"
+                                Width="18"
+                                Height="18"
+                                CornerRadius="5"
+                                Background="{DynamicResource PetitSubtleBrush}"
+                                BorderBrush="{DynamicResource PetitAccentYellowBrush}"
+                                BorderThickness="1.6"
+                                VerticalAlignment="Center">
+                            <Path x:Name="CheckMark"
+                                  Data="M 3.5 9 L 7.2 12.5 L 14.5 5"
+                                  Stroke="#7EA656"
+                                  StrokeThickness="2.2"
+                                  StrokeStartLineCap="Round"
+                                  StrokeEndLineCap="Round"
+                                  StrokeLineJoin="Round"
+                                  Visibility="Collapsed"/>
+                        </Border>
+                        <ContentPresenter Margin="8,0,0,0" VerticalAlignment="Center"/>
+                    </StackPanel>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsChecked" Value="True">
+                            <Setter TargetName="CheckMark" Property="Visibility" Value="Visible"/>
+                            <Setter TargetName="CheckBoxBorder"
+                                    Property="Background"
+                                    Value="{DynamicResource PetitTintMarketBrush}"/>
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+    <!-- 可点击无边框卡片按钮模板（用于 Top3 直接点击复制，零文字负担） -->
+    <Style x:Key="PetitClickableCardButtonStyle" TargetType="Button">
+        <Setter Property="Background" Value="Transparent"/>
+        <Setter Property="BorderThickness" Value="0"/>
+        <Setter Property="Padding" Value="0"/>
+        <Setter Property="Cursor" Value="Hand"/>
+        <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+        <Setter Property="VerticalContentAlignment" Value="Stretch"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Button">
+                    <ContentPresenter/>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+    <!-- 星币矢量图标（复用官方金币配色与样式） -->
+    <DataTemplate x:Key="StarCoinIconTemplate">
+        <Grid Width="18" Height="18" VerticalAlignment="Center">
+            <Ellipse Fill="#F5CE5B" Stroke="#C58B1E" StrokeThickness="1.5"/>
+            <Ellipse Margin="2.5" Fill="Transparent" Stroke="#FFF3B8" StrokeThickness="0.8" Opacity="0.7"/>
+            <Path Data="M 6.2 5.4 L 9 9.2 L 11.8 5.4 M 9 9.2 L 9 13.2 M 6.4 9.8 L 11.6 9.8 M 6.8 11.6 L 11.2 11.6"
+                  Stroke="#9C660F"
+                  StrokeThickness="1.35"
+                  StrokeStartLineCap="Round"
+                  StrokeEndLineCap="Round"/>
+        </Grid>
+    </DataTemplate>
+</ResourceDictionary>

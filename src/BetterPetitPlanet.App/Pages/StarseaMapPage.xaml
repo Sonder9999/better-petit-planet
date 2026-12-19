@@ -1,0 +1,275 @@
+<Page x:Class="BetterPetitPlanet.App.Pages.StarseaMapPage"
+      xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+      xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+      xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+      xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+      xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
+      xmlns:conv="clr-namespace:BetterPetitPlanet.App.Converters"
+      xmlns:controls="clr-namespace:BetterPetitPlanet.App.Controls"
+      xmlns:viewModel="clr-namespace:BetterPetitPlanet.App.Pages"
+      Title="{DynamicResource UI.Page.StarseaMap}"
+      Loaded="OnPageLoaded"
+      d:DataContext="{d:DesignInstance Type=viewModel:StarseaMapPageViewModel}"
+      mc:Ignorable="d">
+
+    <Grid Margin="{StaticResource PagePadding}">
+        <!-- ======================== 视图 1：星海交互地图总览 ======================== -->
+        <ScrollViewer Visibility="{Binding IsMapVisible, Converter={StaticResource BooleanToVisibilityConverter}}"
+                      HorizontalScrollBarVisibility="Disabled"
+                      VerticalScrollBarVisibility="Auto">
+            <StackPanel>
+                <!-- 顶部说明条 -->
+                <Border Margin="0,0,0,12"
+                        Padding="14,12"
+                        Background="{DynamicResource PetitCardBrush}"
+                        BorderBrush="{DynamicResource PetitBorderBrush}"
+                        BorderThickness="1"
+                        CornerRadius="16">
+                    <DockPanel>
+                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                            <TextBlock Margin="0,0,12,0"
+                                       VerticalAlignment="Center"
+                                       FontSize="12"
+                                       FontWeight="SemiBold"
+                                       Foreground="{DynamicResource PetitAccentGreenBrush}"
+                                       Text="{Binding ZoneUnlockedLabel}" />
+                            <TextBlock Margin="0,0,10,0"
+                                       VerticalAlignment="Center"
+                                       Style="{StaticResource PetitMutedLabelStyle}"
+                                       Text="{Binding SyncSummary}" />
+                            <ui:Button Margin="0,0,8,0"
+                                       Command="{Binding OpenCompendiumCommand}"
+                                       Content="{DynamicResource UI.Page.Collections}"
+                                       Style="{StaticResource PetitSecondaryPillButtonStyle}"
+                                       ToolTip="{DynamicResource UI.Starsea.OpenCompendiumHint}" />
+                            <ui:Button Margin="0,0,8,0"
+                                       Command="{Binding OpenDisplaySettingsCommand}"
+                                       Content="{DynamicResource UI.Starsea.DisplaySettings}"
+                                       Style="{StaticResource PetitSecondaryPillButtonStyle}" />
+                            <ui:Button Margin="0,0,8,0"
+                                       Command="{Binding OpenGametaWebCommand}"
+                                       Content="{DynamicResource UI.Wiki.OpenGameta}"
+                                       Style="{StaticResource PetitSecondaryPillButtonStyle}"
+                                       ToolTip="{DynamicResource UI.Starsea.OpenGametaHint}" />
+                            <ui:Button Command="{Binding SyncCommand}"
+                                       Content="{DynamicResource UI.Wiki.Sync}"
+                                       Style="{StaticResource PetitSecondaryPillButtonStyle}" />
+                        </StackPanel>
+
+                        <StackPanel>
+                            <TextBlock FontSize="15"
+                                       FontWeight="Bold"
+                                       Foreground="{DynamicResource PetitTextPrimaryBrush}"
+                                       Text="{DynamicResource UI.Starsea.MapTitle}" />
+                            <TextBlock Margin="0,3,0,0"
+                                       FontSize="12"
+                                       Foreground="{DynamicResource PetitTextSecondaryBrush}"
+                                       Text="{DynamicResource UI.Starsea.MapHint}" />
+                        </StackPanel>
+                    </DockPanel>
+                </Border>
+
+                <!-- 深空星海交互地图卡 -->
+                <Border Padding="18"
+                        CornerRadius="18"
+                        BorderBrush="#273B6B"
+                        BorderThickness="1">
+                    <Border.Background>
+                        <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                            <GradientStop Color="#0F1C3B" Offset="0" />
+                            <GradientStop Color="#0A1329" Offset="1" />
+                        </LinearGradientBrush>
+                    </Border.Background>
+
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="430" />
+                            <ColumnDefinition Width="22" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+
+                        <!-- 左列：地图底图 + 可点击星屿锚点（同步已解锁变灰反馈）+ 底部 3 星域切换 -->
+                        <StackPanel Grid.Column="0">
+                            <Border Width="420"
+                                    Height="403"
+                                    HorizontalAlignment="Left"
+                                    CornerRadius="14"
+                                    ClipToBounds="True"
+                                    Background="#091228">
+                                <Grid>
+                                    <Image Stretch="Fill"
+                                           RenderOptions.BitmapScalingMode="HighQuality"
+                                           conv:RemoteImageHelper.SourceURL="{Binding SelectedZone.MapImageURL}" />
+                                    <controls:StarseaMapPinLayer IsletItems="{Binding CurrentIslets}"
+                                                                 SelectedIslet="{Binding SelectedIslet}"
+                                                                 SelectIsletCommand="{Binding PreviewIsletCommand}"
+                                                                 OpenDetailCommand="{Binding SelectIsletCommand}" />
+                                </Grid>
+                            </Border>
+
+                            <!-- 3 个星域缩略图切换 -->
+                            <ItemsControl Margin="0,12,0,0" ItemsSource="{Binding ZoneTabs}">
+                                <ItemsControl.ItemsPanel>
+                                    <ItemsPanelTemplate>
+                                        <StackPanel Orientation="Horizontal" />
+                                    </ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Button Style="{StaticResource ZoneThumbBtnStyle}"
+                                                Command="{Binding DataContext.SelectZoneCommand, RelativeSource={RelativeSource AncestorType=Page}}"
+                                                CommandParameter="{Binding}">
+                                            <Grid>
+                                                <Image Stretch="UniformToFill"
+                                                       RenderOptions.BitmapScalingMode="HighQuality"
+                                                       conv:RemoteImageHelper.SourceURL="{Binding StationImageURL}" />
+                                                <Border VerticalAlignment="Bottom" Padding="6,4" Background="#BB0A1329">
+                                                    <TextBlock HorizontalAlignment="Center"
+                                                               FontSize="11"
+                                                               FontWeight="Bold"
+                                                               Foreground="#FAF7EC"
+                                                               Text="{Binding ShortName}"
+                                                               TextTrimming="CharacterEllipsis" />
+                                                </Border>
+                                            </Grid>
+                                        </Button>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+
+                        <!-- 右列：模式 A（星域总览 + 12 星屿列表） / 模式 B（点击地图图标后的右侧星屿速览） -->
+                        <Grid Grid.Column="2">
+                            <!-- 模式 A：星域总览 -->
+                            <StackPanel Visibility="{Binding IsRightPanelZoneOverviewVisible, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                <DockPanel>
+                                    <TextBlock DockPanel.Dock="Right"
+                                               VerticalAlignment="Center"
+                                               FontSize="12"
+                                               FontWeight="SemiBold"
+                                               Foreground="#8BBF71"
+                                               Text="{Binding ZoneUnlockedLabel}" />
+                                    <TextBlock FontSize="22"
+                                               FontWeight="Bold"
+                                               Foreground="#FFFFFF"
+                                               Text="{Binding SelectedZone.Name}" />
+                                </DockPanel>
+
+                                <Border Height="1" Margin="0,10,0,12" Background="#33FFFFFF" />
+
+                                <TextBlock Margin="0,0,0,8"
+                                           FontSize="12.5"
+                                           FontWeight="Bold"
+                                           Foreground="#F4C85D"
+                                           Text="{DynamicResource UI.Starsea.FirstEncounter}" />
+
+                                <ItemsControl Margin="0,0,0,14" ItemsSource="{Binding SelectedZone.Encounters}">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+                                                <Border Width="34" Height="34" CornerRadius="17" Background="#22FFFFFF" Margin="0,0,10,0">
+                                                    <Image Width="30"
+                                                           Height="30"
+                                                           Stretch="Uniform"
+                                                           RenderOptions.BitmapScalingMode="HighQuality"
+                                                           conv:RemoteImageHelper.SourceURL="{Binding HeadURL}" />
+                                                </Border>
+                                                <StackPanel VerticalAlignment="Center">
+                                                    <StackPanel Orientation="Horizontal">
+                                                        <TextBlock FontSize="13" FontWeight="Bold" Foreground="#FFFFFF" Text="{Binding Name}" />
+                                                        <TextBlock Margin="4,0,0,0"
+                                                                   FontSize="11"
+                                                                   Foreground="#93A3C4"
+                                                                   Text="{Binding ExclusionNote}"
+                                                                   Visibility="{Binding ExclusionNote, Converter={StaticResource StringNotEmptyToVisibilityConverter}}" />
+                                                    </StackPanel>
+                                                    <TextBlock FontSize="11" Foreground="#B5C4E3" Text="{Binding IsletText}" />
+                                                </StackPanel>
+                                            </StackPanel>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+
+                                <TextBlock Margin="0,0,0,8"
+                                           FontSize="12.5"
+                                           FontWeight="Bold"
+                                           Foreground="#F4C85D"
+                                           Text="{DynamicResource UI.Starsea.IsletList}" />
+
+                                <ItemsControl ItemsSource="{Binding CurrentIslets}">
+                                    <ItemsControl.ItemsPanel>
+                                        <ItemsPanelTemplate>
+                                            <UniformGrid Columns="2" />
+                                        </ItemsPanelTemplate>
+                                    </ItemsControl.ItemsPanel>
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Border Margin="0,0,6,6"
+                                                    Background="#1AFFFFFF"
+                                                    CornerRadius="10">
+                                                <Grid>
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="*" />
+                                                        <ColumnDefinition Width="Auto" />
+                                                        <ColumnDefinition Width="Auto" />
+                                                    </Grid.ColumnDefinitions>
+                                                    <Button Grid.Column="0"
+                                                            Height="32"
+                                                            Padding="8,0"
+                                                            Background="Transparent"
+                                                            BorderThickness="0"
+                                                            Cursor="Hand"
+                                                            HorizontalContentAlignment="Left"
+                                                            Command="{Binding DataContext.PreviewIsletItemCommand, RelativeSource={RelativeSource AncestorType=Page}}"
+                                                            CommandParameter="{Binding}">
+                                                        <StackPanel Orientation="Horizontal">
+                                                            <Image Width="16"
+                                                                   Height="16"
+                                                                   Margin="0,0,7,0"
+                                                                   Stretch="Uniform"
+                                                                   RenderOptions.BitmapScalingMode="HighQuality"
+                                                                   conv:RemoteImageHelper.SourceURL="{Binding PinIconURL}" />
+                                                            <TextBlock VerticalAlignment="Center"
+                                                                       FontSize="12"
+                                                                       FontWeight="SemiBold"
+                                                                       Foreground="#DCE5F7"
+                                                                       Text="{Binding Name}"
+                                                                       TextTrimming="CharacterEllipsis" />
+                                                        </StackPanel>
+                                                    </Button>
+                                                    <Border Grid.Column="1"
+                                                            Margin="0,0,4,0"
+                                                            Padding="6,2"
+                                                            VerticalAlignment="Center"
+                                                            Background="#22F4C85D"
+                                                            CornerRadius="8"
+                                                            Visibility="{Binding ProgressBadgeText, Converter={StaticResource StringNotEmptyToVisibilityConverter}}">
+                                                        <TextBlock FontSize="10"
+                                                                   FontWeight="SemiBold"
+                                                                   Foreground="#F4C85D"
+                                                                   Text="{Binding ProgressBadgeText}" />
+                                                    </Border>
+                                                    <CheckBox Grid.Column="2"
+                                                              Margin="0,0,6,0"
+                                                              VerticalAlignment="Center"
+                                                              IsChecked="{Binding IsUnlocked, Mode=TwoWay}"
+                                                              ToolTip="{DynamicResource UI.Starsea.ToggleUnlockedHint}" />
+                                                </Grid>
+                                            </Border>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </StackPanel>
+
+                            <!-- 模式 B：点击地图图标后的右侧星屿速览面板 -->
+                            <controls:StarseaIsletPreview Visibility="{Binding IsRightPanelPreviewOpen, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                        </Grid>
+                    </Grid>
+                </Border>
+            </StackPanel>
+        </ScrollViewer>
+
+        <!-- ======================== 视图 2：星屿完整详情页 ======================== -->
+        <controls:StarseaIsletDetailView Visibility="{Binding IsDetailOpen, Converter={StaticResource BooleanToVisibilityConverter}}" />
+    </Grid>
+</Page>

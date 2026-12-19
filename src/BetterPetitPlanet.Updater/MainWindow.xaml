@@ -3,6 +3,7 @@
                  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
                  xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
                  Title="{DynamicResource Updater.Title}"
+                 Icon="pack://application:,,,/Assets/Brand/app.ico"
                  Width="620"
                  Height="540"
                  MinWidth="560"
@@ -30,11 +31,21 @@
                 <!-- Header Summary -->
                 <Grid Margin="0,0,0,16">
                     <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
                         <ColumnDefinition Width="*" />
                         <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
-                    <StackPanel Grid.Column="0">
+                    <Image Grid.Column="0"
+                           Width="40"
+                           Height="40"
+                           Margin="0,0,12,0"
+                           VerticalAlignment="Center"
+                           RenderOptions.BitmapScalingMode="HighQuality"
+                           Source="pack://application:,,,/Assets/Brand/logo-badge.png"
+                           Stretch="Uniform" />
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
                         <TextBlock x:Name="Heading"
+                                   TextWrapping="Wrap"
                                    FontSize="20"
                                    FontWeight="SemiBold"
                                    Text="{DynamicResource Updater.ModeInstall}" />
@@ -44,7 +55,7 @@
                                    Foreground="{DynamicResource TextFillColorSecondaryBrush}"
                                    Text="{DynamicResource Updater.DownloadHint}" TextWrapping="Wrap" />
                     </StackPanel>
-                    <Border Grid.Column="1"
+                    <Border Grid.Column="2"
                             Padding="10,4"
                             VerticalAlignment="Center"
                             Background="{DynamicResource ControlFillColorDefaultBrush}"

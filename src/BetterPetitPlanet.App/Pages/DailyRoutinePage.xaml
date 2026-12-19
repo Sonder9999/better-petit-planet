@@ -1,0 +1,311 @@
+<Page Loaded="OnPageLoaded" Unloaded="OnPageUnloaded" x:Class="BetterPetitPlanet.App.Pages.DailyRoutinePage"
+      xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+      xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+      xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+      xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+      xmlns:conv="clr-namespace:BetterPetitPlanet.App.Converters"
+      xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
+      xmlns:viewModel="clr-namespace:BetterPetitPlanet.App.Pages"
+      Title="{DynamicResource UI.Page.DailyTodo}"
+      d:DataContext="{d:DesignInstance Type=viewModel:DailyRoutinePageViewModel}"
+      mc:Ignorable="d">
+    <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+        <StackPanel Margin="{StaticResource PagePadding}">
+            <!-- 顶部今日进度与模板操作卡片 -->
+            <Border Margin="0,0,0,12" Style="{StaticResource PetitCardStyle}">
+                <StackPanel>
+                    <DockPanel>
+                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                            <TextBlock Margin="0,0,12,0"
+                                       VerticalAlignment="Center"
+                                       FontSize="13"
+                                       FontWeight="Bold"
+                                       Foreground="{DynamicResource PetitAccentGreenBrush}"
+                                       Text="{Binding ProgressSummary}" />
+                            <ui:Button Margin="0,0,8,0"
+                                       Height="30"
+                                       Padding="12,0"
+                                       FontSize="12"
+                                       Command="{Binding OpenTemplateFolderCommand}"
+                                       Content="{DynamicResource UI.DailyTodo.TemplateSettings}"
+                                       Style="{StaticResource PetitSecondaryPillButtonStyle}"
+                                       ToolTip="{DynamicResource UI.DailyTodo.TemplateTooltip}" />
+                            <ui:Button Margin="0,0,8,0"
+                                       Height="30"
+                                       Padding="12,0"
+                                       FontSize="12"
+                                       Command="{Binding ReloadFromFileCommand}"
+                                       Content="{DynamicResource UI.DailyTodo.Reload}"
+                                       Style="{StaticResource PetitSecondaryPillButtonStyle}"
+                                       ToolTip="{DynamicResource UI.DailyTodo.ReloadTooltip}" />
+                            <ui:Button Height="30"
+                                       Padding="12,0"
+                                       FontSize="12"
+                                       Command="{Binding ResetDefaultTemplateCommand}"
+                                       Content="{DynamicResource UI.ResetDefaults}"
+                                       Style="{StaticResource PetitSecondaryPillButtonStyle}"
+                                       ToolTip="{DynamicResource UI.DailyTodo.ResetTooltip}" />
+                        </StackPanel>
+
+                        <StackPanel VerticalAlignment="Center">
+                            <WrapPanel VerticalAlignment="Center">
+                                <TextBlock Style="{StaticResource PetitSectionTitleStyle}" Text="{DynamicResource UI.DailyTodo.Today}" />
+                                <Border Margin="10,0,0,0"
+                                        Background="{DynamicResource PetitTintMarketBrush}"
+                                        Style="{StaticResource PetitBadgeStyle}">
+                                    <TextBlock FontSize="11"
+                                               FontWeight="SemiBold"
+                                               Foreground="{DynamicResource PetitAccentCaramelBrush}"
+                                               Text="{Binding TodayHeaderText}" />
+                                </Border>
+                            </WrapPanel>
+                            <TextBlock TextWrapping="Wrap" Margin="0,4,12,0"
+                                       Style="{StaticResource PetitSubtitleStyle}"
+                                       Text="{Binding StatsSummary}" />
+                        </StackPanel>
+                    </DockPanel>
+
+                    <ProgressBar Margin="0,12,0,0"
+                                 Height="6"
+                                 Minimum="0"
+                                 Maximum="100"
+                                 Value="{Binding ProgressPercent, Mode=OneWay}"
+                                 Foreground="{DynamicResource PetitAccentGreenBrush}" />
+                </StackPanel>
+            </Border>
+
+            <!-- 新增待办栏 -->
+            <Border Margin="0,0,0,12" Padding="14,12" Style="{StaticResource PetitCardStyle}">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="1.4*" MinWidth="160" />
+                        <ColumnDefinition Width="10" />
+                        <ColumnDefinition Width="126" />
+                        <ColumnDefinition Width="10" />
+                        <ColumnDefinition Width="1.2*" MinWidth="120" />
+                        <ColumnDefinition Width="10" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+
+                    <ui:TextBox Grid.Column="0"
+                                PlaceholderText="{DynamicResource UI.DailyTodo.TitlePlaceholder}"
+                                Text="{Binding NewItemTitle, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}">
+                        <ui:TextBox.InputBindings>
+                            <KeyBinding Key="Return" Command="{Binding AddItemCommand}" />
+                        </ui:TextBox.InputBindings>
+                    </ui:TextBox>
+
+                    <ComboBox Grid.Column="2"
+                              ItemsSource="{Binding PresetCategories}"
+                              DisplayMemberPath="Label" SelectedValuePath="Value"
+                              SelectedValue="{Binding NewItemCategory, Mode=TwoWay}" />
+
+                    <ui:TextBox Grid.Column="4"
+                                PlaceholderText="{DynamicResource UI.DailyTodo.NotesPlaceholder}"
+                                Text="{Binding NewItemNotes, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}">
+                        <ui:TextBox.InputBindings>
+                            <KeyBinding Key="Return" Command="{Binding AddItemCommand}" />
+                        </ui:TextBox.InputBindings>
+                    </ui:TextBox>
+
+                    <ui:Button Grid.Column="6"
+                               Command="{Binding AddItemCommand}"
+                               Content="{DynamicResource UI.DailyTodo.Add}"
+                               Style="{StaticResource PetitPrimaryPillButtonStyle}" />
+                </Grid>
+            </Border>
+
+            <!-- 今日待办列表 -->
+            <Border Margin="0,0,0,12" Style="{StaticResource PetitCardStyle}">
+                <StackPanel>
+                    <DockPanel Margin="0,0,0,10">
+                        <TextBlock DockPanel.Dock="Right"
+                                   VerticalAlignment="Center"
+                                   Style="{StaticResource PetitMutedLabelStyle}"
+                                   Text="{DynamicResource UI.DailyTodo.ListHint}" />
+                        <TextBlock Style="{StaticResource PetitSectionTitleStyle}" Text="{DynamicResource UI.DailyTodo.Items}" />
+                    </DockPanel>
+
+                    <ItemsControl ItemsSource="{Binding Items}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Border Margin="0,4" Style="{StaticResource PetitSubCardStyle}">
+                                    <StackPanel>
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+
+                                            <CheckBox Grid.Column="0"
+                                                      Margin="0,0,10,0"
+                                                      VerticalAlignment="Center"
+                                                      IsChecked="{Binding IsCompleted, Mode=TwoWay}" />
+
+                                            <StackPanel Grid.Column="1" VerticalAlignment="Center" Opacity="{Binding TitleOpacity}">
+                                                <WrapPanel VerticalAlignment="Center">
+                                                    <TextBlock VerticalAlignment="Center" TextWrapping="Wrap"
+                                                               FontSize="13.5"
+                                                               FontWeight="SemiBold"
+                                                               Foreground="{DynamicResource PetitTextPrimaryBrush}"
+                                                               Text="{Binding Title}" />
+                                                    <Border Margin="8,0,0,0"
+                                                            Padding="7,2"
+                                                            Background="{DynamicResource PetitCardBrush}"
+                                                            BorderBrush="{DynamicResource PetitBorderBrush}"
+                                                            BorderThickness="1"
+                                                            CornerRadius="9"
+                                                            VerticalAlignment="Center">
+                                                        <TextBlock FontSize="10.5"
+                                                                   Foreground="{DynamicResource PetitTextSecondaryBrush}"
+                                                                   Text="{Binding Category}" />
+                                                    </Border>
+                                                    <Border Margin="6,0,0,0"
+                                                            Padding="7,2"
+                                                            Background="{DynamicResource PetitTintAutoBrush}"
+                                                            CornerRadius="9"
+                                                            VerticalAlignment="Center"
+                                                            Visibility="{Binding IsNeighborInteraction, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                                        <TextBlock FontSize="10.5"
+                                                                   FontWeight="SemiBold"
+                                                                   Foreground="{DynamicResource PetitAccentTealBrush}"
+                                                                   Text="{Binding ExtensionBadge}" />
+                                                    </Border>
+                                                </WrapPanel>
+
+                                                <TextBlock Margin="0,3,0,0"
+                                                           FontSize="11.5"
+                                                           Foreground="{DynamicResource PetitTextSecondaryBrush}"
+                                                           Text="{Binding Notes}"
+                                                           TextWrapping="Wrap"
+                                                           Visibility="{Binding HasNotes, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                                            </StackPanel>
+
+                                            <Border Grid.Column="2"
+                                                    Margin="10,0,10,0"
+                                                    Background="{DynamicResource PetitTintPlantBrush}"
+                                                    Style="{StaticResource PetitBadgeStyle}"
+                                                    ToolTip="{Binding CompletedTooltip}">
+                                                <TextBlock FontSize="11"
+                                                           FontWeight="SemiBold"
+                                                           Foreground="{DynamicResource PetitAccentGreenBrush}"
+                                                           Text="{Binding CompletedTimeText}" />
+                                            </Border>
+
+                                            <StackPanel Grid.Column="3" Orientation="Horizontal" VerticalAlignment="Center">
+                                                <ui:Button Width="28"
+                                                           Height="28"
+                                                           Margin="0,0,4,0"
+                                                           Padding="0"
+                                                           CornerRadius="14"
+                                                           ToolTip="{DynamicResource UI.MoveUp}"
+                                                           IsEnabled="{Binding CanMoveUp}"
+                                                           Command="{Binding DataContext.MoveUpCommand, RelativeSource={RelativeSource AncestorType=Page}}"
+                                                           CommandParameter="{Binding}"
+                                                           Icon="{ui:SymbolIcon ArrowUp24}"
+                                                           Style="{StaticResource PetitSecondaryPillButtonStyle}" />
+                                                <ui:Button Width="28"
+                                                           Height="28"
+                                                           Margin="0,0,4,0"
+                                                           Padding="0"
+                                                           CornerRadius="14"
+                                                           ToolTip="{DynamicResource UI.MoveDown}"
+                                                           IsEnabled="{Binding CanMoveDown}"
+                                                           Command="{Binding DataContext.MoveDownCommand, RelativeSource={RelativeSource AncestorType=Page}}"
+                                                           CommandParameter="{Binding}"
+                                                           Icon="{ui:SymbolIcon ArrowDown24}"
+                                                           Style="{StaticResource PetitSecondaryPillButtonStyle}" />
+                                                <ui:Button Width="28"
+                                                           Height="28"
+                                                           Padding="0"
+                                                           CornerRadius="14"
+                                                           ToolTip="{DynamicResource UI.DailyTodo.Remove}"
+                                                           Command="{Binding DataContext.RemoveItemCommand, RelativeSource={RelativeSource AncestorType=Page}}"
+                                                           CommandParameter="{Binding}"
+                                                           Icon="{ui:SymbolIcon Delete24}"
+                                                           Style="{StaticResource PetitSecondaryPillButtonStyle}" />
+                                            </StackPanel>
+                                        </Grid>
+                                        <Expander Margin="0,6,0,0" Header="{DynamicResource UI.DailyTodo.Details}"
+                                                  IsExpanded="{Binding IsNeighborsExpanded, Mode=TwoWay}"
+                                                  Visibility="{Binding HasSettledNeighbors, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                            <ItemsControl ItemsSource="{Binding SettledNeighbors}">
+                                                <ItemsControl.ItemTemplate>
+                                                    <DataTemplate>
+                                                        <DockPanel Margin="8,4">
+                                                            <CheckBox DockPanel.Dock="Right" Margin="16,0,0,0" VerticalAlignment="Center"
+                                                                      Content="{DynamicResource UI.DailyTodo.Gift}" IsChecked="{Binding Gifted, Mode=TwoWay}" />
+                                                            <CheckBox DockPanel.Dock="Right" VerticalAlignment="Center"
+                                                                      Content="{DynamicResource UI.DailyTodo.Talk}" IsChecked="{Binding Talked, Mode=TwoWay}" />
+                                                            <Image DockPanel.Dock="Left" Width="36" Height="36" Margin="0,0,8,0"
+                                                                   conv:RemoteImageHelper.SourceURL="{Binding Profile.ArtURL}" />
+                                                            <StackPanel VerticalAlignment="Center">
+                                                                <TextBlock Text="{Binding Profile.Name}" TextWrapping="Wrap" />
+                                                                <TextBlock Text="{Binding Profile.Nickname}" Style="{StaticResource PetitMutedLabelStyle}" TextWrapping="Wrap" />
+                                                            </StackPanel>
+                                                        </DockPanel>
+                                                    </DataTemplate>
+                                                </ItemsControl.ItemTemplate>
+                                            </ItemsControl>
+                                        </Expander>
+                                    </StackPanel>
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </StackPanel>
+            </Border>
+
+            <!-- 近期完成历史摘要（用于长久记录与后续数据分析） -->
+            <Border Style="{StaticResource PetitCardStyle}">
+                <StackPanel>
+                    <DockPanel Margin="0,0,0,10">
+                        <ui:Button DockPanel.Dock="Right"
+                                   Height="28"
+                                   Padding="12,0"
+                                   FontSize="12"
+                                   Command="{Binding OpenHistoryFolderCommand}"
+                                   Content="{DynamicResource UI.DailyTodo.OpenHistory}"
+                                   Style="{StaticResource PetitSecondaryPillButtonStyle}"
+                                   ToolTip="{DynamicResource UI.DailyTodo.HistoryTooltip}" />
+                        <StackPanel VerticalAlignment="Center">
+                            <TextBlock Style="{StaticResource PetitSectionTitleStyle}" Text="{DynamicResource UI.DailyTodo.RecentHistory}" />
+                            <TextBlock Margin="0,2,0,0" Style="{StaticResource PetitSubtitleStyle}" Text="{DynamicResource UI.DailyTodo.HistoryHint}" />
+                        </StackPanel>
+                    </DockPanel>
+
+                    <TextBlock Style="{StaticResource PetitSubtitleStyle}"
+                               Text="{DynamicResource UI.DailyTodo.EmptyHistory}"
+                               Visibility="{Binding HasRecentHistory, Converter={StaticResource BooleanToVisibilityRevertConverter}}" />
+
+                    <ItemsControl ItemsSource="{Binding RecentDays}"
+                                  Visibility="{Binding HasRecentHistory, Converter={StaticResource BooleanToVisibilityConverter}}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Border Margin="0,3" Style="{StaticResource PetitSubCardStyle}">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="96" />
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Grid.Column="0" VerticalAlignment="Center" FontWeight="SemiBold" Text="{Binding Date}" />
+                                        <TextBlock Grid.Column="1" Margin="0,0,10,0" VerticalAlignment="Center" Foreground="{DynamicResource PetitAccentGreenBrush}" FontWeight="SemiBold" Text="{Binding CountText}" />
+                                        <TextBlock Grid.Column="2" Margin="0,0,10,0" VerticalAlignment="Center" Style="{StaticResource PetitMutedLabelStyle}" Text="{Binding LatestTimeText}" />
+                                        <TextBlock Grid.Column="3" VerticalAlignment="Center" Style="{StaticResource PetitSubtitleStyle}" Text="{Binding CompletedItemsSummary}" ToolTip="{Binding CompletedItemsSummary}" />
+                                    </Grid>
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </StackPanel>
+            </Border>
+
+            <TextBlock Margin="0,8,0,0" Style="{StaticResource PetitSubtitleStyle}" TextWrapping="Wrap" Text="{Binding ActionMessage}" />
+            <TextBlock Style="{StaticResource PetitSubtitleStyle}" TextWrapping="Wrap" Text="{Binding StatusMessage}" />
+        </StackPanel>
+    </ScrollViewer>
+</Page>

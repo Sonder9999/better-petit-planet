@@ -1,0 +1,43 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <UseWPF>true</UseWPF>
+    <ApplicationIcon>Assets\Brand\app.ico</ApplicationIcon>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+  <ItemGroup>
+    <None Remove="Assets\Brand\**" />
+    <Resource Include="Assets\Brand\**" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="BetterPetitPlanet.App.Tests" />
+    <ProjectReference Include="../BetterPetitPlanet.Automation/BetterPetitPlanet.Automation.csproj" />
+    <ProjectReference Include="../BetterPetitPlanet.AutoInstrument.GPUOverlay/BetterPetitPlanet.AutoInstrument.GPUOverlay.csproj" />
+    <ProjectReference Include="../BetterPetitPlanet.Integrations/BetterPetitPlanet.Integrations.csproj" />
+    <ProjectReference Include="../BetterPetitPlanet.Updater/BetterPetitPlanet.Updater.csproj"
+                      ReferenceOutputAssembly="false" OutputItemType="UpdaterAssembly" />
+    <PackageReference Include="CommunityToolkit.Mvvm" Version="8.2.2" />
+    <PackageReference Include="Microsoft.Xaml.Behaviors.Wpf" Version="1.1.161" />
+    <PackageReference Include="QRCoder" Version="1.6.0" />
+    <PackageReference Include="WPF-UI" Version="4.3.0" />
+    <Content Include="../../Assets/Data/daily_todo_template.example.json"
+             Link="Assets/Data/%(Filename)%(Extension)"
+             CopyToOutputDirectory="PreserveNewest"
+             CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+  <Target Name="CopyUpdaterLaunchFiles" AfterTargets="Build" Condition="'@(UpdaterAssembly)' != ''">
+    <ItemGroup>
+      <UpdaterLaunchFile Include="@(UpdaterAssembly);@(UpdaterAssembly->'%(RootDir)%(Directory)%(Filename).exe');@(UpdaterAssembly->'%(RootDir)%(Directory)%(Filename).deps.json');@(UpdaterAssembly->'%(RootDir)%(Directory)%(Filename).runtimeconfig.json')" />
+    </ItemGroup>
+    <Copy SourceFiles="@(UpdaterLaunchFile)" DestinationFolder="$(OutDir)" SkipUnchangedFiles="true" />
+  </Target>
+  <Target Name="PublishUpdaterLaunchFiles" AfterTargets="ComputeFilesToPublish" DependsOnTargets="CopyUpdaterLaunchFiles">
+    <ItemGroup>
+      <_DuplicateUpdaterPublishFile Include="@(ResolvedFileToPublish)"
+                                    Condition="'%(ResolvedFileToPublish.RelativePath)' == 'BetterPetitPlanet.Updater.exe' or '%(ResolvedFileToPublish.RelativePath)' == 'BetterPetitPlanet.Updater.dll' or '%(ResolvedFileToPublish.RelativePath)' == 'BetterPetitPlanet.Updater.deps.json' or '%(ResolvedFileToPublish.RelativePath)' == 'BetterPetitPlanet.Updater.runtimeconfig.json'" />
+      <ResolvedFileToPublish Remove="@(_DuplicateUpdaterPublishFile)" />
+      <ResolvedFileToPublish Include="@(UpdaterLaunchFile)" RelativePath="%(UpdaterLaunchFile.Filename)%(UpdaterLaunchFile.Extension)"
+                             CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+    </ItemGroup>
+  </Target>
+</Project>

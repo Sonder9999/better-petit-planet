@@ -1,0 +1,194 @@
+<Page Loaded="OnPageLoaded" Unloaded="OnPageUnloaded" x:Class="BetterPetitPlanet.App.Pages.RhythmGamePage"
+      xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+      xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+      xmlns:controls="clr-namespace:BetterPetitPlanet.App.Controls"
+      xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
+      Title="{DynamicResource UI.Page.RhythmAssistant}"
+      Foreground="{DynamicResource TextFillColorPrimaryBrush}">
+    <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+        <StackPanel Margin="{StaticResource PagePadding}">
+            <!-- Page Header -->
+            <Grid Margin="0,0,0,14">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <TextBlock Grid.Column="0"
+                           VerticalAlignment="Center"
+                           FontSize="20"
+                           FontWeight="SemiBold"
+                           Foreground="{DynamicResource TextFillColorPrimaryBrush}"
+                           Text="{DynamicResource UI.Page.RhythmAssistant}" />
+
+                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                    <ui:Button Margin="0,0,8,0" Style="{StaticResource PetitPrimaryPillButtonStyle}"
+                               IsEnabled="{Binding IsStopped}"
+                               Command="{Binding StartCommand}"
+                               Content="{DynamicResource UI.Rhythm.Listen}" Icon="{ui:SymbolIcon Play24}" />
+                    <ui:Button Margin="0,0,8,0"
+                               IsEnabled="{Binding IsRunning}"
+                               Command="{Binding StopCommand}"
+                               Content="{DynamicResource UI.Stop}" Icon="{ui:SymbolIcon Stop24}" />
+                </StackPanel>
+            </Grid>
+
+            <!-- Live Runtime Status Strip -->
+            <UniformGrid Columns="3" Margin="0,0,0,14">
+                <Border Style="{StaticResource BppCardStyle}" Margin="0,0,6,0" Padding="12">
+                    <StackPanel>
+                        <TextBlock FontSize="11" Foreground="{DynamicResource TextFillColorTertiaryBrush}" Text="{DynamicResource UI.CurrentStage}" />
+                        <TextBlock Margin="0,4,0,2" FontSize="15" FontWeight="SemiBold"
+                                   Foreground="{DynamicResource TextFillColorPrimaryBrush}"
+                                   Text="{Binding ModuleStatusText}" TextTrimming="CharacterEllipsis" />
+                        <TextBlock FontSize="11" Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                   Text="{Binding TurnText}" TextTrimming="CharacterEllipsis" />
+                    </StackPanel>
+                </Border>
+                <Border Style="{StaticResource BppCardStyle}" Margin="3,0" Padding="12">
+                    <StackPanel>
+                        <TextBlock FontSize="11" Foreground="{DynamicResource TextFillColorTertiaryBrush}" Text="{DynamicResource UI.Rhythm.AudioChannel}" />
+                        <TextBlock Margin="0,4,0,2" FontSize="15" FontWeight="SemiBold"
+                                   Foreground="{DynamicResource BppSkyBrush}"
+                                   Text="{Binding AudioText}" TextTrimming="CharacterEllipsis" />
+                        <TextBlock FontSize="11" Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                   Text="{Binding RoundText}" TextTrimming="CharacterEllipsis" />
+                    </StackPanel>
+                </Border>
+                <Border Style="{StaticResource BppCardStyle}" Margin="6,0,0,0" Padding="12">
+                    <StackPanel>
+                        <TextBlock FontSize="11" Foreground="{DynamicResource TextFillColorTertiaryBrush}" Text="{DynamicResource UI.Rhythm.SceneDetection}" />
+                        <TextBlock Margin="0,4,0,2" FontSize="15" FontWeight="SemiBold"
+                                   Foreground="{DynamicResource BppGreenBrush}"
+                                   Text="{Binding CaptureStatusText}" TextTrimming="CharacterEllipsis" />
+                        <TextBlock FontSize="11" Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                   Text="{Binding CaptureReasonText}" TextTrimming="CharacterEllipsis" />
+                    </StackPanel>
+                </Border>
+            </UniformGrid>
+
+            <!-- Main Two-Column Area -->
+            <Grid Margin="0,0,0,14">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="1*" MinWidth="300" MaxWidth="390" />
+                    <ColumnDefinition Width="14" />
+                    <ColumnDefinition Width="1.4*" MinWidth="340" />
+                </Grid.ColumnDefinitions>
+
+                <!-- Left: Core Controls & Roadmap -->
+                <StackPanel Grid.Column="0">
+                    <Border Style="{StaticResource BppCardStyle}" Margin="0,0,0,12">
+                        <StackPanel>
+                            <TextBlock FontSize="14" FontWeight="SemiBold" Margin="0,0,0,10" Text="{DynamicResource UI.Rhythm.InputSettings}" />
+
+                            <Grid Margin="0,6">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Margin="0,0,10,0">
+                                    <TextBlock FontSize="13" FontWeight="Medium" Text="{DynamicResource UI.Rhythm.EnableInput}" />
+                                    <TextBlock FontSize="11" Foreground="{DynamicResource TextFillColorTertiaryBrush}"
+                                               Text="{DynamicResource UI.Rhythm.EnableInputHint}" TextWrapping="Wrap" />
+                                </StackPanel>
+                                <ui:ToggleSwitch Grid.Column="1" VerticalAlignment="Center"
+                                                 IsChecked="{Binding SendGameInput, Mode=TwoWay}" />
+                            </Grid>
+
+                            <Grid Margin="0,6">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Margin="0,0,10,0">
+                                    <TextBlock FontSize="13" FontWeight="Medium" Text="{DynamicResource UI.Rhythm.AudioIsolation}" />
+                                    <TextBlock FontSize="11" Foreground="{DynamicResource TextFillColorTertiaryBrush}"
+                                               Text="{DynamicResource UI.Rhythm.AudioIsolationHint}" ToolTip="{DynamicResource UI.Rhythm.AudioIsolationTooltip}" TextWrapping="Wrap" />
+                                </StackPanel>
+                                <ui:ToggleSwitch Grid.Column="1" VerticalAlignment="Center"
+                                                 IsEnabled="{Binding IsStopped}"
+                                                 IsChecked="{Binding UseProcessLoopback, Mode=TwoWay}" />
+                            </Grid>
+
+                            <Grid Margin="0,6">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Margin="0,0,10,0">
+                                    <TextBlock FontSize="13" FontWeight="Medium" Text="{DynamicResource UI.Rhythm.FirstBeatRecovery}" />
+                                    <TextBlock FontSize="11" Foreground="{DynamicResource TextFillColorTertiaryBrush}"
+                                               Text="{DynamicResource UI.Rhythm.FirstBeatHint}" ToolTip="{DynamicResource UI.Rhythm.FirstBeatTooltip}" TextWrapping="Wrap" />
+                                </StackPanel>
+                                <ui:ToggleSwitch Grid.Column="1" VerticalAlignment="Center"
+                                                 IsChecked="{Binding FirstBeatRecoveryEnabled, Mode=TwoWay}" />
+                            </Grid>
+
+                            <Grid Margin="0,8,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Margin="0,0,10,0">
+                                    <TextBlock FontSize="13" FontWeight="Medium" Text="{DynamicResource UI.Rhythm.Latency}" />
+                                    <TextBlock FontSize="11" Foreground="{DynamicResource TextFillColorTertiaryBrush}"
+                                               Text="{DynamicResource UI.Rhythm.LatencyHint}" TextWrapping="Wrap" />
+                                </StackPanel>
+                                <ui:TextBox Grid.Column="1" Width="80"
+                                            IsEnabled="{Binding IsStopped}"
+                                            Text="{Binding LatencyOffsetMs, Mode=TwoWay}" />
+                            </Grid>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+
+                <!-- Right: Live ROI Sample + Real-Time Queues -->
+                <StackPanel Grid.Column="2">
+                    <Border Style="{StaticResource BppCardStyle}" Margin="0,0,0,12">
+                        <StackPanel>
+                            <Grid Margin="0,0,0,8">
+                                <TextBlock FontSize="13.5" FontWeight="SemiBold" Text="{DynamicResource UI.Rhythm.LiveHostROI}" />
+                                <TextBlock HorizontalAlignment="Right" FontSize="11"
+                                           Foreground="{DynamicResource TextFillColorTertiaryBrush}"
+                                           Text="{Binding FusionText}" />
+                            </Grid>
+                            <Border Height="280" CornerRadius="12"
+                                    ClipToBounds="True"
+                                    Background="{DynamicResource PetitPreviewCanvasBrush}"
+                                    BorderBrush="{DynamicResource PetitBorderBrush}"
+                                    BorderThickness="1">
+                                <Grid>
+                                    <controls:FramePreview Frame="{Binding LiveFrame}" Margin="6"
+                                                           PrimaryStroke="{DynamicResource PetitAccentCoralBrush}"
+                                                           SecondaryStroke="{DynamicResource PetitAccentTealBrush}" />
+                                    <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
+                                        <StackPanel.Style>
+                                            <Style TargetType="StackPanel">
+                                                <Setter Property="Visibility" Value="Collapsed" />
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding LiveFrame}" Value="{x:Null}">
+                                                        <Setter Property="Visibility" Value="Visible" />
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </StackPanel.Style>
+                                        <ui:SymbolIcon Margin="0,0,0,6"
+                                                       HorizontalAlignment="Center"
+                                                       FontSize="22"
+                                                       Foreground="#94A3B8"
+                                                       Symbol="Eye24" />
+                                        <TextBlock HorizontalAlignment="Center"
+                                                   FontSize="12"
+                                                   Foreground="#94A3B8"
+                                                   Text="{DynamicResource UI.Rhythm.LiveHostHint}" />
+                                    </StackPanel>
+                                </Grid>
+                            </Border>
+                        </StackPanel>
+                    </Border>
+
+                </StackPanel>
+            </Grid>
+            <TextBlock Style="{StaticResource PetitSubtitleStyle}" Text="{Binding StatusMessage}" />
+        </StackPanel>
+    </ScrollViewer>
+</Page>

@@ -2,7 +2,13 @@
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
     <UseWPF>true</UseWPF>
+    <ApplicationIcon>..\BetterPetitPlanet.App\Assets\Brand\app.ico</ApplicationIcon>
   </PropertyGroup>
+  <ItemGroup>
+    <Resource Include="..\BetterPetitPlanet.App\Assets\Brand\app.ico" Link="Assets\Brand\app.ico" />
+    <Resource Include="..\BetterPetitPlanet.App\Assets\Brand\logo-badge.png" Link="Assets\Brand\logo-badge.png" />
+    <Resource Include="..\BetterPetitPlanet.App\Assets\Brand\logo-emblem.png" Link="Assets\Brand\logo-emblem.png" />
+  </ItemGroup>
   <ItemGroup>
     <PackageReference Include="WPF-UI" Version="4.3.0" />
     <InternalsVisibleTo Include="BetterPetitPlanet.Integrations.Tests" />

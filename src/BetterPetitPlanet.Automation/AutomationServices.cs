@@ -1,7 +1,6 @@
 using BetterPetitPlanet.Automation.Modules.AutoDialogue;
 using BetterPetitPlanet.Automation.Modules.AutoFishing;
 using BetterPetitPlanet.Automation.Modules.AutoPick;
-using BetterPetitPlanet.Automation.Modules.Farming;
 using BetterPetitPlanet.Automation.Modules.MapScanner;
 using BetterPetitPlanet.Automation.Modules.QuickCatch;
 using BetterPetitPlanet.Automation.Modules.RhythmGame;
@@ -44,8 +43,6 @@ public static class AutomationServices
         services.TryAddSingleton<IStaminaGuardService, StaminaGuardService>();
         services.TryAddSingleton<IToolWheelService, ToolWheelService>();
         services.TryAddSingleton<IDialogSkipGuard, DialogSkipGuard>();
-        services.TryAddSingleton<GridMovementController>();
-        services.TryAddKeyedSingleton<GridMovementController>(VisionLabModule.GridMovementKey);
         services.TryAddSingleton<VisionLabSnapshots>();
         services.TryAddSingleton<MapScannerPipeline>();
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IAutomationModule, AutoFishingModule>());
@@ -55,9 +52,6 @@ public static class AutomationServices
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IAutomationModule, BeachcombingModule>());
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IAutomationModule, BugCatchingModule>());
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IAutomationModule, BugDetectionModule>());
-        services.TryAddEnumerable(ServiceDescriptor.Singleton<IAutomationModule, AutoTreeModule>());
-        services.TryAddEnumerable(ServiceDescriptor.Singleton<IAutomationModule, AutoFlowerModule>());
-        services.TryAddEnumerable(ServiceDescriptor.Singleton<IAutomationModule, TreeFlowerFarmModule>());
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IAutomationModule, VisionLabModule>());
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IAutomationModule, RhythmGameModule>());
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IAutomationModule, MapScannerModule>());
