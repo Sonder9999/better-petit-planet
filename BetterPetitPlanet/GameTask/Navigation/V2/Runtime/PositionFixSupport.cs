@@ -14,7 +14,8 @@ internal static class PositionFixSupport
         if (!frame.PositionValid || !double.IsFinite(s.Col) || !double.IsFinite(s.Row) ||
             !GridEdgeBuilder.NonNegative(s.EstimatedDriftCells)) return frame;
 
-        bool Available(NavCell cell) => GridEdgeBuilder.Walkable(cell) && !overlay.Blocked.Contains(cell.Id);
+        bool Available(NavCell cell) =>
+            GridEdgeBuilder.Walkable(cell) && !cell.StairOnly && !cell.Narrow && !overlay.Blocked.Contains(cell.Id);
         var point = new GridPoint(s.Col, s.Row);
         if (RoundedCell(grid, point, s.Layer) is { } current && Available(current)) return frame;
 

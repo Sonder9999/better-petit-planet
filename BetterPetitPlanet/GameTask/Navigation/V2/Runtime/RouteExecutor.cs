@@ -123,7 +123,7 @@ public sealed class RouteExecutor
                 var first = remainingGoals[0];
                 if (outerDepth > 0 && (first.KeyTarget || (!_allowMapFixInView && _anchorPolicy.FixPending && !IsLongDistanceDeferred())))
                     return Fail("RestoreView");
-                if (outerDepth == 0 && _recheckAfterView && _localizer is not null)
+                if ((outerDepth == 0 || _allowMapFixInView) && _recheckAfterView && _localizer is not null)
                 {
                     _recheckAfterView = false;
                     try
@@ -164,11 +164,12 @@ public sealed class RouteExecutor
                 {
                     plan = _planner.Rehearse(_grid, overlaySnap, subRequest, ct);
                 }
-                catch (NavPlanException ex) when (ex.Code == "UnsupportedStart" && !startRechecked &&
-                    _localizer is not null && (_camera.PendingDepth == 0 || _allowMapFixInView))
+                catch (NavPlanException ex) when (
+                    (ex.Code == "UnsupportedStart" || (ex.Code == "UnsafeEndpoint" && !IsStoppableStart(_grid, overlaySnap, request.Policy, subRequest.Start))) &&
+                    !startRechecked && _localizer is not null && (_camera.PendingDepth == 0 || _allowMapFixInView))
                 {
-                    // A bank pulse or coast drift may leave the predicted start without support.
-                    // Re-measure once, without relaxing the planner's clearance checks.
+                    // A bank pulse, partial step-jump, or coast drift may leave the predicted start
+                    // unsupported or on a non-stoppable cell. Re-measure once without relaxing clearance checks.
                     startRechecked = true;
                     var fix = await TryAnchorAsync(0, true, Suppression.None, null, true, goalIdx, -1, ct).ConfigureAwait(false);
                     if (fix is null) return Fail(ex.Code);
@@ -277,7 +278,10 @@ public sealed class RouteExecutor
                                 var code = stepRes.FailureCode ?? "StepUnconfirmed";
                                 if (code != "PromptNotAppeared" || stepRes.ExecutedSteps != 0 ||
                                     seg.Edges.IsDefaultOrEmpty || _stepReplans >= 5)
+                                {
+                                    if (stepRes.ExecutedSteps > 0) _recheckAfterView = true;
                                     return Fail(code);
+                                }
 
                                 // A missing prompt gives no evidence for a landing. Close the view before measuring.
                                 if (!await _groundMotion.SettleAsync(ct).ConfigureAwait(false)) return Fail(code);
@@ -742,6 +746,19 @@ public sealed class RouteExecutor
         };
         if (!canAnchorAfter) s |= Suppression.NarrowLanding;
         return s;
+    }
+
+    private static bool IsStoppableStart(INavGridProvider grid, ObstacleView overlay, RoutePolicy policy, TwinFrame frame)
+    {
+        if (!frame.PositionValid || !double.IsFinite(frame.State.Col) || !double.IsFinite(frame.State.Row))
+            return false;
+        try
+        {
+            var id = NavMath.Round(new(frame.State.Col, frame.State.Row), frame.State.Layer, grid.Metadata.Spec);
+            return !policy.Forbidden.Contains(id) && !overlay.Blocked.Contains(id) &&
+                grid.TryGet(id, out var cell) && GridEdgeBuilder.Walkable(cell) && !cell.StairOnly && !cell.Narrow;
+        }
+        catch (ArgumentOutOfRangeException) { return false; }
     }
 
     private CellId? CurrentCell(TwinFrame frame)
