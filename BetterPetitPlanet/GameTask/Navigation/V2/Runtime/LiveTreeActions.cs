@@ -267,8 +267,11 @@ public sealed class LiveTreeActions(
             }
         }
 
-        using var before = frames is null ? null : await CaptureCenterAsync(frames, ct).ConfigureAwait(false);
+        using var before = frames is null ? null : await CaptureBgrAsync(frames, ct).ConfigureAwait(false);
         if (frames is not null && before is null) return SwingResult.Interrupted;
+        bool hadPickupPromptBefore = before is not null &&
+            TreeSwingVision.IsSafePickupPrompt(before, PickupPrompt, readText, IgnoredPickupPrompts, out _);
+
         await input.HoldAsync(KeyMask.LeftMouse, TimeSpan.FromMilliseconds(75), ct).ConfigureAwait(false);
         await Task.Delay(1050, ct).ConfigureAwait(false);
         if (frames is null || before is null) return SwingResult.Hit;
@@ -276,33 +279,43 @@ public sealed class LiveTreeActions(
         using var after = await frames.CaptureAsync(ct).ConfigureAwait(false);
         if (after is null || after.Image.Empty()) return SwingResult.Interrupted;
         if (HasEmptyToast(after.Image)) return SwingResult.StaminaEmpty;
-        using var current = GrayCenter(after.Image);
-        if (before.Rows != current.Rows || before.Cols != current.Cols) return SwingResult.Interrupted;
-        using var diff = new Mat();
-        Cv2.Absdiff(before, current, diff);
-        double meanDiff = Cv2.Mean(diff).Val0;
-        Log.Information("NavV2 TreeSwing: tree={TreeId} swing={Swing} diff={Diff:F2}", treeStand.Tree.Id, swingNumber, meanDiff);
+        if (before.Rows != after.Image.Rows || before.Cols != after.Image.Cols) return SwingResult.Interrupted;
+
+        using var afterBgr = after.Image.Channels() == 4
+            ? after.Image.CvtColor(ColorConversionCodes.BGRA2BGR)
+            : after.Image.Clone();
+        var hit = TreeSwingVision.DetectChopHitFeedback(before, afterBgr);
+        var drop = TreeSwingVision.DetectGroundDropDeltaDetailed(before, afterBgr);
+        bool hasNewPickupPrompt = !hadPickupPromptBefore &&
+            TreeSwingVision.IsSafePickupPrompt(afterBgr, PickupPrompt, readText, IgnoredPickupPrompts, out _);
+
+        string? snapshotDir = Environment.GetEnvironmentVariable("BPP_TREE_SNAPSHOT_DIR");
+
+        if (swingNumber == 1 && !hasNewPickupPrompt && !drop.DropDetected)
+        {
+            Log.Information(
+                "NavV2 TreeSwing: tree={TreeId} swing={Swing} result=Reflected hit={Hit}(d={Diff:F2},f={Flash:F3}) drop={Drop}(blobs={Blobs},maxA={MaxA:F4},warm={Warm:F4}) newPrompt={NewPrompt}",
+                treeStand.Tree.Id, swingNumber, hit.HitConfirmed, hit.MotionEnergy, hit.FlashRatio,
+                drop.DropDetected, drop.CandidateBlobs, drop.MaxBlobAreaRatio, drop.WarmChangedRatio, hasNewPickupPrompt);
+            TreeSwingVision.TrySaveVerificationSnapshot(snapshotDir, afterBgr, treeStand.Tree.Id, swingNumber, "REFLECTED", hit, drop, hasNewPickupPrompt);
+            return SwingResult.Reflected;
+        }
+
+        Log.Information(
+            "NavV2 TreeSwing: tree={TreeId} swing={Swing} result=Hit hit={Hit}(d={Diff:F2},f={Flash:F3}) drop={Drop}(blobs={Blobs},maxA={MaxA:F4},warm={Warm:F4}) newPrompt={NewPrompt}",
+            treeStand.Tree.Id, swingNumber, hit.HitConfirmed, hit.MotionEnergy, hit.FlashRatio,
+            drop.DropDetected, drop.CandidateBlobs, drop.MaxBlobAreaRatio, drop.WarmChangedRatio, hasNewPickupPrompt);
+        TreeSwingVision.TrySaveVerificationSnapshot(snapshotDir, afterBgr, treeStand.Tree.Id, swingNumber, "HIT", hit, drop, hasNewPickupPrompt);
         return SwingResult.Hit;
     }
 
-    private static async Task<Mat?> CaptureCenterAsync(ICaptureFrameSource source, CancellationToken ct)
+    private static async Task<Mat?> CaptureBgrAsync(ICaptureFrameSource source, CancellationToken ct)
     {
         using var frame = await source.CaptureAsync(ct).ConfigureAwait(false);
-        return frame is null || frame.Image.Empty() ? null : GrayCenter(frame.Image);
-    }
-
-    private static Mat GrayCenter(Mat image)
-    {
-        using var roi = Center.CropView(image, out _);
-        return roi.Channels() == 1 ? roi.Clone() : roi.CvtColor(ColorConversionCodes.BGR2GRAY);
-    }
-
-    private static bool HasBrightPromptText(Mat roi)
-    {
-        using var gray = roi.Channels() == 1 ? roi.Clone() : roi.CvtColor(ColorConversionCodes.BGR2GRAY);
-        using var bright = new Mat();
-        Cv2.Threshold(gray, bright, 200, 255, ThresholdTypes.Binary);
-        return Cv2.CountNonZero(bright) >= Math.Max(40, roi.Rows * roi.Cols / 1500);
+        if (frame is null || frame.Image.Empty()) return null;
+        return frame.Image.Channels() == 4
+            ? frame.Image.CvtColor(ColorConversionCodes.BGRA2BGR)
+            : frame.Image.Clone();
     }
 
     private bool HasEmptyToast(Mat image)
@@ -325,8 +338,9 @@ public sealed class LiveTreeActions(
     public async Task<bool> RecoverStaminaAsync(CancellationToken ct)
     {
         if (stamina is null || frames is null) return false;
-        long deadline = Environment.TickCount64 + 15_000;
+        long deadline = Environment.TickCount64 + 30_000;
         bool submitted = false;
+        Func<IntPtr, bool> tapOverride = _ => TryTapStaminaKey(input, ct);
         while (Environment.TickCount64 < deadline)
         {
             using (var frame = await frames.CaptureAsync(ct).ConfigureAwait(false))
@@ -334,19 +348,40 @@ public sealed class LiveTreeActions(
                 if (frame is null || frame.Image.Empty()) return false;
                 bool ready = hudReady?.Invoke(frame.Image) != false;
                 var sample = ObserveStamina(stamina, frame.Image);
-                var state = stamina.Evaluate("navigation-tree", sample, ready && !submitted, ct);
+                var state = stamina.Evaluate("navigation-tree", sample, ready && !submitted, ct,
+                    tapOverride: tapOverride);
                 if (state == StaminaGuardResult.OutOfFoodAbort || sample.Observation.IsNoFoodToast) return false;
                 if (!ready && !submitted) return false;
                 if (ready && state == StaminaGuardResult.Ready) return !sample.Observation.IsPouchEmptyIcon;
                 if (state == StaminaGuardResult.EatSubmitted)
                 {
-                    Log.Information("NavV2 TreeStamina: Z submitted");
+                    Log.Information("NavV2 TreeStamina: Z submitted via owned input session");
                     submitted = true;
+                    deadline = Environment.TickCount64 + 12_000;
                 }
             }
             await Task.Delay(StaminaSampler.IntervalMs, ct).ConfigureAwait(false);
         }
         return false;
+    }
+
+    private static bool TryTapStaminaKey(INavInput navInput, CancellationToken ct)
+    {
+        try
+        {
+            navInput.HoldAsync(KeyMask.Z, TimeSpan.FromMilliseconds(100), ct).GetAwaiter().GetResult();
+            Log.Information("NavV2 Tree stamina Z submitted via owned input session");
+            return true;
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            return false;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            Log.Warning(ex, "NavV2 Tree stamina Z submission failed");
+            return false;
+        }
     }
 
     public async Task<PickupResult> CollectAtAsync(Arrival stand, TreeStand treeStand, CancellationToken ct)
@@ -369,25 +404,15 @@ public sealed class LiveTreeActions(
         int empty = 0;
         for (int i = 0; i < 6; i++)
         {
+            bool isPickupPrompt;
             string? text;
             using (var frame = await frames.CaptureAsync(ct).ConfigureAwait(false))
             {
                 if (frame is null || frame.Image.Empty() || hudReady?.Invoke(frame.Image) == false)
                     return Finish(PickupResult.Interrupted);
-                using var roi = PickupPrompt.CropView(frame.Image, out _);
-                if (!HasBrightPromptText(roi))
-                {
-                    text = null;
-                }
-                else
-                {
-                    var raw = readText(roi);
-                    text = raw is null ? null : new string(raw.Where(c => !char.IsWhiteSpace(c)).ToArray());
-                }
+                isPickupPrompt = TreeSwingVision.IsSafePickupPrompt(
+                    frame.Image, PickupPrompt, readText, IgnoredPickupPrompts, out text);
             }
-            bool isPickupPrompt = !string.IsNullOrEmpty(text) &&
-                text.Count(char.IsLetter) >= 2 &&
-                !IgnoredPickupPrompts.Any(k => text.Contains(k, StringComparison.Ordinal));
             if (isPickupPrompt)
             {
                 empty = 0;

@@ -131,6 +131,7 @@ internal static class IslandGridAdapter
             });
         }
         LabelWater(cells);
+        CalibrateWaterBankLayers(cells, metadata.Spec.LevelMeters);
         MeasureClearance(cells, scale);
         survey?.MeasureEdges(cells, candidates);
         var links = candidates.Where(l => GridEdgeBuilder.TrySpecial(cells, metadata.Spec, l, out _));
@@ -162,6 +163,76 @@ internal static class IslandGridAdapter
                     (c.Tags & water) != (seed.Tags & water) || c.BankLayer != seed.BankLayer) return;
                 cells[point] = c with { WaterBodyId = number };
                 queue.Enqueue(point);
+            }
+        }
+    }
+
+    // Align inland water body BankLayer/WaterSurfaceM when BTID WaterElevationGrid (0-indexed grass tier)
+    // is offset below the actual Navmesh layer of all surveyed dry banks surrounding an elevated river/pond.
+    // Lower basins that already have valid low banks (e.g. beach ponds or waterfall bases) are untouched.
+    private static void CalibrateWaterBankLayers(Dictionary<CellId, NavCell> cells, double levelMeters)
+    {
+        const double MaxBankRiseM = 0.45;
+        const Region WetOrBlocked = Region.Water | Region.Ocean | Region.Dock | Region.Cliff;
+
+        var dryByPos = new Dictionary<(int Col, int Row), List<NavCell>>();
+        var inlandBodies = new Dictionary<int, List<NavCell>>();
+        foreach (var c in cells.Values)
+        {
+            if (GridEdgeBuilder.Walkable(c) && (c.Tags & WetOrBlocked) == 0 &&
+                !c.StepSeam && !c.NoLanding && !c.Narrow && !c.StairOnly && c.SupportsTerrace is null)
+            {
+                var pos = (c.Id.Col, c.Id.Row);
+                if (!dryByPos.TryGetValue(pos, out var list)) dryByPos[pos] = list = [];
+                list.Add(c);
+            }
+            else if (c.WaterBodyId is int wid && (c.Tags & (Region.Ocean | Region.Waterfall)) == 0 && c.BankLayer.HasValue)
+            {
+                if (!inlandBodies.TryGetValue(wid, out var wlist)) inlandBodies[wid] = wlist = [];
+                wlist.Add(c);
+            }
+        }
+
+        foreach (var body in inlandBodies.Values)
+        {
+            int reportedLayer = body[0].BankLayer!.Value;
+            double? reportedSurface = body.Min(c => c.WaterSurfaceM);
+            var nearbyDry = new HashSet<NavCell>();
+            bool hasLowBank = false;
+            foreach (var w in body)
+            {
+                for (int dy = -2; dy <= 2; dy++)
+                for (int dx = -2; dx <= 2; dx++)
+                {
+                    if (dx * dx + dy * dy > 4) continue;
+                    if (!dryByPos.TryGetValue((w.Id.Col + dx, w.Id.Row + dy), out var candidates)) continue;
+                    foreach (var d in candidates)
+                    {
+                        nearbyDry.Add(d);
+                        if (d.Id.Layer <= reportedLayer &&
+                            (!reportedSurface.HasValue || !d.ElevationM.HasValue || d.ElevationM.Value - reportedSurface.Value < MaxBankRiseM))
+                        {
+                            hasLowBank = true;
+                        }
+                    }
+                }
+            }
+
+            if (hasLowBank || nearbyDry.Count == 0) continue;
+
+            int minLayer = nearbyDry.Min(d => d.Id.Layer);
+            double minElev = nearbyDry
+                .Where(d => d.Id.Layer == minLayer && d.ElevationM.HasValue)
+                .Select(d => d.ElevationM!.Value)
+                .DefaultIfEmpty(minLayer * levelMeters)
+                .Min();
+            double calibratedSurface = (minElev - minLayer * levelMeters < MaxBankRiseM)
+                ? minLayer * levelMeters
+                : minElev - 0.10;
+
+            foreach (var w in body)
+            {
+                cells[w.Id] = w with { BankLayer = minLayer, WaterSurfaceM = calibratedSurface };
             }
         }
     }

@@ -10,7 +10,7 @@ namespace BetterPetitPlanet.GameTask.MapScanner;
 internal static class MapWorldRegistration
 {
     private const int Chunk = MapChunkGridDetector.ChunkSize;
-    private const int Margin = 3;
+    private const int Margin = 6;
     private const double LandAlignmentMin = 0.50;
     private const double SeaGradientMax = 0.35;
 
@@ -43,8 +43,8 @@ internal static class MapWorldRegistration
         if (cells is null) return null;
         var edges = Structure(ground, layers);
         var best = new Match(0, 0, -1, 0, 0);
-        for (int y = -2; y <= 2; y++)
-            for (int x = -2; x <= 2; x++)
+        for (int y = -5; y <= 5; y++)
+            for (int x = -6; x <= 6; x++)
                 Evaluate((Margin + x) * Chunk, (Margin + y) * Chunk);
 
         if (best.Score < 0) return null;

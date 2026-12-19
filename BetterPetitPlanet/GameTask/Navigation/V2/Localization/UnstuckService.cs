@@ -26,6 +26,7 @@ public sealed record UnstuckTimingOptions
     public TimeSpan DialogTypingWait { get; init; } = TimeSpan.FromMilliseconds(1940);
     public TimeSpan OptionAppearWait { get; init; } = TimeSpan.FromMilliseconds(570);
     public TimeSpan DialogueAdvanceWait { get; init; } = TimeSpan.FromMilliseconds(1400);
+    public TimeSpan PostRescueSettle { get; init; } = TimeSpan.FromMilliseconds(1200);
     public TimeSpan StageTimeout { get; init; } = TimeSpan.FromSeconds(12);
     public int MaxProbes { get; init; } = 3;
     // Observed upper bound from Phase 0.1 cooling transition window (22.263, 57.975] s.
@@ -72,7 +73,7 @@ public sealed class UnstuckService : IUnstuckService
     {
         if (!_map.SupportsRescue)
             return new RescueResult(RescueText.Unknown, false, false, false, null, null, "rescue-unsupported");
-        if (intent == RescueIntent.ReturnToEntrance && _map.Entrance is null)
+        if (intent is RescueIntent.ReturnToEntrance or RescueIntent.ChainToEntrance && _map.Entrance is null)
             return new RescueResult(RescueText.Unknown, false, false, false, null, null, "entrance-missing");
 
         var existing = GetCooldownState();
@@ -95,92 +96,126 @@ public sealed class UnstuckService : IUnstuckService
             if (!await WaitForPhoneAsync(ct).ConfigureAwait(false))
                 return new RescueResult(RescueText.Unknown, false, false, false, null, null, "phone-not-detected");
 
-            await _input.ScrollAsync(RescueDialogReader.PhoneListScrollPoint, _timing.PhoneScrollDetents, _timing.PhoneScrollSpacing, ct).ConfigureAwait(false);
-            await _delayAsync(_timing.PhoneScrollSettle, ct).ConfigureAwait(false);
-
-            var iconFrame = await CaptureRequiredAsync(ct).ConfigureAwait(false);
-            Uv iconCenter;
-            using (iconFrame)
+            int maxPasses = intent == RescueIntent.ChainToEntrance ? 2 : 1;
+            for (int pass = 0; pass < maxPasses; pass++)
             {
-                lastEvidence = iconFrame.FrameId;
-                if (!_reader.TryFindUnstuckIcon(iconFrame.Image, out iconCenter, out _))
+                if (pass == 0)
+                {
+                    await _input.ScrollAsync(RescueDialogReader.PhoneListScrollPoint, _timing.PhoneScrollDetents, _timing.PhoneScrollSpacing, ct).ConfigureAwait(false);
+                    await _delayAsync(_timing.PhoneScrollSettle, ct).ConfigureAwait(false);
+                }
+
+                var iconFrame = await CaptureRequiredAsync(ct).ConfigureAwait(false);
+                Uv iconCenter;
+                bool foundIcon;
+                using (iconFrame)
+                {
+                    lastEvidence = iconFrame.FrameId;
+                    foundIcon = _reader.TryFindUnstuckIcon(iconFrame.Image, out iconCenter, out _);
+                }
+                if (!foundIcon && pass > 0)
+                {
+                    // If Phone scrolled back to top after Nearby rescue, scroll down once inside the still-open Phone UI.
+                    await _input.ScrollAsync(RescueDialogReader.PhoneListScrollPoint, _timing.PhoneScrollDetents, _timing.PhoneScrollSpacing, ct).ConfigureAwait(false);
+                    await _delayAsync(_timing.PhoneScrollSettle, ct).ConfigureAwait(false);
+                    using var retryFrame = await CaptureRequiredAsync(ct).ConfigureAwait(false);
+                    lastEvidence = retryFrame.FrameId;
+                    foundIcon = _reader.TryFindUnstuckIcon(retryFrame.Image, out iconCenter, out _);
+                }
+                if (!foundIcon)
                 {
                     bool closed = await ClosePhoneToHudAsync(ct).ConfigureAwait(false);
                     return new RescueResult(RescueText.Unknown, false, closed, false, null, null, lastEvidence);
                 }
-            }
 
-            await _input.ClickAsync(iconCenter, ct).ConfigureAwait(false);
-            await _delayAsync(_timing.DialogTypingWait, ct).ConfigureAwait(false);
+                await _input.ClickAsync(iconCenter, ct).ConfigureAwait(false);
+                await _delayAsync(_timing.DialogTypingWait, ct).ConfigureAwait(false);
 
-            var (bodyObs, bodyEvidence) = await ReadStableDialogAsync(ct).ConfigureAwait(false);
-            lastEvidence = bodyEvidence;
+                var (bodyObs, bodyEvidence) = await ReadStableDialogAsync(ct).ConfigureAwait(false);
+                lastEvidence = bodyEvidence;
 
-            if (bodyObs.Text == RescueText.Unknown || bodyObs.OptionConflict)
-            {
-                bool hudBack = await TryRecoverFromOverlayToHudAsync(ct).ConfigureAwait(false);
-                SaveState(intent, existing?.ConfirmedAtMs, hudBack ? _clockMs() : existing?.HudReadyAtMs, RescueText.Unknown, existing?.NextProbeAtMs, (existing?.ProbeCount ?? 0) + 1);
-                return new RescueResult(RescueText.Unknown, false, hudBack, false, null, null, lastEvidence);
-            }
+                if (bodyObs.Text == RescueText.Unknown || bodyObs.OptionConflict)
+                {
+                    bool hudBack = await TryRecoverFromOverlayToHudAsync(ct).ConfigureAwait(false);
+                    SaveState(intent, existing?.ConfirmedAtMs, hudBack ? _clockMs() : existing?.HudReadyAtMs, RescueText.Unknown, existing?.NextProbeAtMs, (existing?.ProbeCount ?? 0) + 1);
+                    return new RescueResult(RescueText.Unknown, false, hudBack, false, null, null, lastEvidence);
+                }
 
-            if (bodyObs.Text == RescueText.Cooling)
-            {
+                if (bodyObs.Text == RescueText.Cooling)
+                {
+                    await _input.ClickAsync(RescueDialogReader.AdvanceClickPoint, ct).ConfigureAwait(false);
+                    await WaitForPhoneAsync(ct).ConfigureAwait(false);
+                    bool hudBack = await ClosePhoneToHudAsync(ct).ConfigureAwait(false);
+                    long? nextProbe = existing?.HudReadyAtMs is long readyAt
+                        ? readyAt + _timing.ObservedCoolingProbeHintMs
+                        : _clockMs() + _timing.ObservedCoolingProbeHintMs;
+                    SaveState(intent, existing?.ConfirmedAtMs, existing?.HudReadyAtMs, RescueText.Cooling, nextProbe, (existing?.ProbeCount ?? 0) + 1);
+                    return new RescueResult(RescueText.Cooling, false, hudBack, false, null, nextProbe, lastEvidence);
+                }
+
+                // Confirmed question text (Nearby or Entrance): advance once to expose Confirm / Cancel buttons.
                 await _input.ClickAsync(RescueDialogReader.AdvanceClickPoint, ct).ConfigureAwait(false);
-                await WaitForPhoneAsync(ct).ConfigureAwait(false);
-                bool hudBack = await ClosePhoneToHudAsync(ct).ConfigureAwait(false);
-                long? nextProbe = existing?.HudReadyAtMs is long readyAt
-                    ? readyAt + _timing.ObservedCoolingProbeHintMs
-                    : _clockMs() + _timing.ObservedCoolingProbeHintMs;
-                SaveState(intent, existing?.ConfirmedAtMs, existing?.HudReadyAtMs, RescueText.Cooling, nextProbe, (existing?.ProbeCount ?? 0) + 1);
-                return new RescueResult(RescueText.Cooling, false, hudBack, false, null, nextProbe, lastEvidence);
-            }
+                await _delayAsync(_timing.OptionAppearWait, ct).ConfigureAwait(false);
 
-            // Confirmed question text (Nearby or Entrance): advance once to expose Confirm / Cancel buttons.
-            await _input.ClickAsync(RescueDialogReader.AdvanceClickPoint, ct).ConfigureAwait(false);
-            await _delayAsync(_timing.OptionAppearWait, ct).ConfigureAwait(false);
+                var (optObs, optEvidence) = await ReadOptionStateAsync(ct).ConfigureAwait(false);
+                lastEvidence = optEvidence;
 
-            var (optObs, optEvidence) = await ReadOptionStateAsync(ct).ConfigureAwait(false);
-            lastEvidence = optEvidence;
-
-            if (optObs.OptionConflict || optObs.Text != bodyObs.Text || !optObs.HasConfirmOption)
-            {
-                SaveState(intent, existing?.ConfirmedAtMs, existing?.HudReadyAtMs, RescueText.Unknown, existing?.NextProbeAtMs, (existing?.ProbeCount ?? 0) + 1);
-                return new RescueResult(RescueText.Unknown, false, false, false, null, null, lastEvidence);
-            }
-
-            bool shouldConfirm = (intent == RescueIntent.NorthOnly && optObs.Text == RescueText.Nearby) ||
-                                 (intent == RescueIntent.ReturnToEntrance && optObs.Text == RescueText.Entrance);
-
-            if (!shouldConfirm)
-            {
-                if (!optObs.HasCancelOption)
+                if (optObs.OptionConflict || optObs.Text != bodyObs.Text || !optObs.HasConfirmOption)
+                {
+                    SaveState(intent, existing?.ConfirmedAtMs, existing?.HudReadyAtMs, RescueText.Unknown, existing?.NextProbeAtMs, (existing?.ProbeCount ?? 0) + 1);
                     return new RescueResult(RescueText.Unknown, false, false, false, null, null, lastEvidence);
+                }
 
-                await _input.ClickAsync(RescueDialogReader.CancelClickPoint, ct).ConfigureAwait(false);
-                await WaitForPhoneAsync(ct).ConfigureAwait(false);
-                bool hudBack = await ClosePhoneToHudAsync(ct).ConfigureAwait(false);
-                SaveState(intent, existing?.ConfirmedAtMs, existing?.HudReadyAtMs, optObs.Text, null, (existing?.ProbeCount ?? 0) + 1);
-                return new RescueResult(optObs.Text, false, hudBack, false, null, null, lastEvidence);
+                bool shouldConfirm = (intent == RescueIntent.NorthOnly && optObs.Text == RescueText.Nearby) ||
+                                     (intent == RescueIntent.ReturnToEntrance && optObs.Text == RescueText.Entrance) ||
+                                     (intent is RescueIntent.Any or RescueIntent.ChainToEntrance && optObs.Text is RescueText.Nearby or RescueText.Entrance);
+
+                if (!shouldConfirm)
+                {
+                    if (!optObs.HasCancelOption)
+                        return new RescueResult(RescueText.Unknown, false, false, false, null, null, lastEvidence);
+
+                    await _input.ClickAsync(RescueDialogReader.CancelClickPoint, ct).ConfigureAwait(false);
+                    await WaitForPhoneAsync(ct).ConfigureAwait(false);
+                    bool hudBack = await ClosePhoneToHudAsync(ct).ConfigureAwait(false);
+                    SaveState(intent, existing?.ConfirmedAtMs, existing?.HudReadyAtMs, optObs.Text, null, (existing?.ProbeCount ?? 0) + 1);
+                    return new RescueResult(optObs.Text, false, hudBack, false, null, null, lastEvidence);
+                }
+
+                // Execute confirmed rescue action.
+                await _input.ClickAsync(RescueDialogReader.ConfirmClickPoint, ct).ConfigureAwait(false);
+                long confirmedAt = _clockMs();
+
+                if (optObs.Text == RescueText.Nearby)
+                {
+                    if (intent == RescueIntent.ChainToEntrance && pass + 1 < maxPasses)
+                    {
+                        // Nearby rescue returns directly to the still-open left Phone UI; stay in Phone and trigger Entrance directly.
+                        bool phoneBack = await WaitForNearbyPhoneReturnAsync(ct).ConfigureAwait(false);
+                        SaveState(intent, confirmedAt, null, RescueText.Nearby, null, 0);
+                        if (!phoneBack)
+                            return new RescueResult(RescueText.Nearby, true, false, true, null, null, lastEvidence);
+                        await _delayAsync(_timing.PhoneScrollSettle, ct).ConfigureAwait(false);
+                        continue;
+                    }
+
+                    bool hudBack = await CompleteNearbyRescueAsync(ct).ConfigureAwait(false);
+                    if (hudBack) await _delayAsync(_timing.PostRescueSettle, ct).ConfigureAwait(false);
+                    long hudAt = _clockMs();
+                    SaveState(intent, confirmedAt, hudBack ? hudAt : null, RescueText.Nearby, null, 0);
+                    return new RescueResult(RescueText.Nearby, true, hudBack, true, null, null, lastEvidence);
+                }
+
+                // Entrance return goes directly through loading into 3D HUD without reopening or pressing Esc.
+                bool entranceHud = await WaitForTwoConsecutiveHudFramesAsync(ct).ConfigureAwait(false);
+                if (entranceHud) await _delayAsync(_timing.PostRescueSettle, ct).ConfigureAwait(false);
+                long readyTime = _clockMs();
+                long? nextCoolingProbe = entranceHud ? readyTime + _timing.ObservedCoolingProbeHintMs : null;
+                SaveState(intent, confirmedAt, entranceHud ? readyTime : null, RescueText.Entrance, nextCoolingProbe, 0);
+                return new RescueResult(RescueText.Entrance, true, entranceHud, true, _map.Entrance, nextCoolingProbe, lastEvidence);
             }
 
-            // Execute confirmed rescue action.
-            await _input.ClickAsync(RescueDialogReader.ConfirmClickPoint, ct).ConfigureAwait(false);
-            long confirmedAt = _clockMs();
-
-            if (optObs.Text == RescueText.Nearby)
-            {
-                bool hudBack = await CompleteNearbyRescueAsync(ct).ConfigureAwait(false);
-                long hudAt = _clockMs();
-                SaveState(intent, confirmedAt, hudBack ? hudAt : null, RescueText.Nearby, null, 0);
-                return new RescueResult(RescueText.Nearby, true, hudBack, true, null, null, lastEvidence);
-            }
-
-            // Entrance return goes directly through loading into 3D HUD without reopening or pressing Esc.
-            bool entranceHud = await WaitForTwoConsecutiveHudFramesAsync(ct).ConfigureAwait(false);
-            long readyTime = _clockMs();
-            long? nextCoolingProbe = entranceHud ? readyTime + _timing.ObservedCoolingProbeHintMs : null;
-            SaveState(intent, confirmedAt, entranceHud ? readyTime : null, RescueText.Entrance, nextCoolingProbe, 0);
-            return new RescueResult(RescueText.Entrance, true, entranceHud, true, _map.Entrance, nextCoolingProbe, lastEvidence);
+            return new RescueResult(RescueText.Unknown, false, false, false, null, null, lastEvidence);
         }
         finally
         {
@@ -190,7 +225,16 @@ public sealed class UnstuckService : IUnstuckService
 
     private async Task<bool> CompleteNearbyRescueAsync(CancellationToken ct)
     {
-        long deadline = _clockMs() + (long)_timing.StageTimeout.TotalMilliseconds;
+        if (!await WaitForNearbyPhoneReturnAsync(ct).ConfigureAwait(false))
+            return false;
+        return await ClosePhoneToHudAsync(ct).ConfigureAwait(false);
+    }
+
+    private async Task<bool> WaitForNearbyPhoneReturnAsync(CancellationToken ct)
+    {
+        // On slower hardware or higher-latency servers, rescue fade + teleport + phone re-open can exceed 12s.
+        long timeoutMs = Math.Max(25_000, (long)_timing.StageTimeout.TotalMilliseconds);
+        long deadline = _clockMs() + timeoutMs;
         while (_clockMs() <= deadline)
         {
             ct.ThrowIfCancellationRequested();
@@ -198,7 +242,7 @@ public sealed class UnstuckService : IUnstuckService
             if (frame is not null)
             {
                 if (_reader.IsPhoneVisible(frame.Image, out _))
-                    return await ClosePhoneToHudAsync(ct).ConfigureAwait(false);
+                    return true;
 
                 // Never treat "成功抵达安全地点！" as HUD ready; keep advancing until Phone returns.
                 if (_reader.IsArrivingOrSuccessDialogue(frame.Image, out _))
@@ -275,7 +319,7 @@ public sealed class UnstuckService : IUnstuckService
     private async Task<bool> ClosePhoneToHudAsync(CancellationToken ct)
     {
         await _input.HoldAsync(KeyMask.Esc, _timing.KeyHold, ct).ConfigureAwait(false);
-        return await WaitForTwoConsecutiveHudFramesAsync(ct).ConfigureAwait(false);
+        return await WaitForTwoConsecutiveHudFramesAsync(ct, phoneRetries: 2).ConfigureAwait(false);
     }
 
     private async Task<bool> ConfirmTwoConsecutiveHudFramesAsync(CancellationToken ct)
@@ -303,9 +347,10 @@ public sealed class UnstuckService : IUnstuckService
         return false;
     }
 
-    private async Task<bool> WaitForTwoConsecutiveHudFramesAsync(CancellationToken ct)
+    private async Task<bool> WaitForTwoConsecutiveHudFramesAsync(CancellationToken ct, int phoneRetries = 0)
     {
         long deadline = _clockMs() + (long)_timing.StageTimeout.TotalMilliseconds;
+        long retryAt = _clockMs() + 2500;
         int hits = 0;
         while (_clockMs() <= deadline)
         {
@@ -316,7 +361,18 @@ public sealed class UnstuckService : IUnstuckService
                 hits++;
                 if (hits >= 2) return true;
             }
-            else hits = 0;
+            else
+            {
+                hits = 0;
+                // Esc toggles the phone. A slow HUD transition alone is not evidence it stayed open.
+                if (phoneRetries > 0 && frame is not null && _clockMs() >= retryAt &&
+                    _reader.IsPhoneVisible(frame.Image, out _) && _clockMs() < deadline)
+                {
+                    await _input.HoldAsync(KeyMask.Esc, _timing.KeyHold, ct).ConfigureAwait(false);
+                    phoneRetries--;
+                    retryAt = _clockMs() + 2500;
+                }
+            }
             await _delayAsync(_timing.PollInterval, ct).ConfigureAwait(false);
         }
         return false;

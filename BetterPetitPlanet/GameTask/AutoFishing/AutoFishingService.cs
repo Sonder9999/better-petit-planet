@@ -558,14 +558,19 @@ public sealed class AutoFishingService : IAutoFishingService, IFishingPatrolActi
         double BestDist,
         float BestConf);
 
+    internal long LastQuickScanElapsedMs { get; private set; }
+
     internal bool QuickScanFishShadow(Mat frame) => QuickScanFishShadowDetailed(frame).HasCastable;
 
     internal QuickScanResult QuickScanFishShadowDetailed(Mat frame, FishingSampleContext? sampleContext = null, double? maxNormYOverride = null)
     {
         if (frame is null || frame.Empty()) return default;
+        long startedAtMs = Environment.TickCount64;
         double maxNormY = maxNormYOverride ?? FishingReelAssistEngine.BankPatrolMaxNormY;
         lock (_quickScanLock)
         {
+            try
+            {
             _quickScanPipeline ??= new FishingPerceptionPipeline(enableLineRegionLock: false, yoloModels: _yoloModels);
             if (!_quickScanPipeline.HasFishingYolo) return new QuickScanResult(true, false, 0, 0, 0, 0, 0, 0);
             _quickScanPipeline.ShadowDetector.PreferGolden = _targetShadowFilter != "五条小鱼群优先";
@@ -641,6 +646,11 @@ public sealed class AutoFishingService : IAutoFishingService, IFishingPatrolActi
                 bestNy,
                 bestDist == double.MaxValue ? 0 : bestDist,
                 bestConf);
+            }
+            finally
+            {
+                LastQuickScanElapsedMs = Math.Max(0, Environment.TickCount64 - startedAtMs);
+            }
         }
     }
 
@@ -706,6 +716,7 @@ public sealed class AutoFishingService : IAutoFishingService, IFishingPatrolActi
             int pollIntervalMs = 33;
             double emaLatency = 0.0;
             long lastUiNotifyMs = 0;
+            long lastWaitShadowCheckMs = 0;
             int dialogueDismissClicks = 0;
             long lastDialogueDismissMs = long.MinValue;
             long dialogueBackoffUntilMs = long.MinValue;
@@ -777,7 +788,13 @@ public sealed class AutoFishingService : IAutoFishingService, IFishingPatrolActi
 
                 // During rod startup Tab is still visible. Keep checking input and tool guards,
                 // but wait for the aiming HUD before running another expensive inference.
+                // In WaitingBite, run low-frequency (~450ms) shadow checks so missed casts / swum-away fish
+                // can retract early without interrupting normal bobber nibbles.
+                bool waitShadowTick = finishAtStop && engine.Stage == FishingAssistStage.WaitingBite &&
+                    (frameStartMs - lastWaitShadowCheckMs) >= 450;
+                if (waitShadowTick) lastWaitShadowCheckMs = frameStartMs;
                 bool shouldDetectShadow = finishAtStop ? engine.Stage == FishingAssistStage.Aiming ||
+                    waitShadowTick ||
                     (engine.Stage == FishingAssistStage.Idle && !engine.AwaitingCastHud(frameStartMs))
                     : _enableShadowDetection || _autoCastEnabled;
                 long analyzeStartMs = clock.ElapsedMilliseconds;
@@ -1208,7 +1225,7 @@ public sealed class AutoFishingService : IAutoFishingService, IFishingPatrolActi
             AimingTimeoutMs = aimingTimeoutMs,
             OutOfRangeTimeoutMs = outOfRangeTimeoutMs,
             CancelDragTimeoutMs = cancelDragTimeoutMs,
-            WaitBiteTimeoutMs = navigationStop ? 12000 : 18000,
+            WaitBiteTimeoutMs = navigationStop ? 16000 : 18000,
             EnableLineRegionLock = _enableLineRegionLock,
             // Sea-facing top-down patrol places castable ocean shadows in BankPatrolMinNormY..BankPatrolMaxNormY;
             // shared constants keep QuickScan and FishingReelAssistEngine strictly aligned.

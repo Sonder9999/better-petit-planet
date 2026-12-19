@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Text;
+using BetterPetitPlanet.GameTask.Common;
 using Microsoft.Extensions.Logging;
 using Microsoft.ML.OnnxRuntime;
 using Microsoft.ML.OnnxRuntime.Tensors;
@@ -56,41 +57,8 @@ public sealed class DirectMlOcrEngine : IOcrEngine, IDisposable
 
         try
         {
-            var options = new SessionOptions
-            {
-                EnableMemoryPattern = false,
-                ExecutionMode = ExecutionMode.ORT_SEQUENTIAL,
-                GraphOptimizationLevel = GraphOptimizationLevel.ORT_ENABLE_ALL
-            };
-            bool dmlAttached = false;
-            try
-            {
-                // Try DirectML GPU acceleration on configured adapter
-                options.AppendExecutionProvider_DML(_deviceId);
-                dmlAttached = true;
-                _logger?.LogInformation("DirectML Execution Provider initialized on adapter {DeviceId}.", _deviceId);
-            }
-            catch (Exception ex)
-            {
-                _logger?.LogWarning(ex, "DirectML execution provider failed on adapter {DeviceId}, falling back to CPU.", _deviceId);
-            }
-
-            var candidate = new InferenceSession(modelPath, options);
-            if (dmlAttached && !TryWarmupSession(candidate, TimeSpan.FromSeconds(4)))
-            {
-                _logger?.LogWarning("DirectML OCR warmup timed out or failed on adapter {DeviceId}; falling back to CPU Execution Provider.", _deviceId);
-                // Do not dispose a hung DML session synchronously on startup; switch cleanly to CPU.
-                var cpuOptions = new SessionOptions
-                {
-                    GraphOptimizationLevel = GraphOptimizationLevel.ORT_ENABLE_ALL,
-                    IntraOpNumThreads = Math.Clamp(Environment.ProcessorCount / 2, 1, 4)
-                };
-                _session = new InferenceSession(modelPath, cpuOptions);
-            }
-            else
-            {
-                _session = candidate;
-            }
+            _session = DirectMlSessionFactory.Create(modelPath, _deviceId, _logger, Warmup,
+                TimeSpan.FromSeconds(4), out _);
 
             // Extract embedded character dict metadata if present
             LoadCharacterDict();
@@ -103,24 +71,12 @@ public sealed class DirectMlOcrEngine : IOcrEngine, IDisposable
         }
     }
 
-    private bool TryWarmupSession(InferenceSession session, TimeSpan timeout)
+    private static bool Warmup(InferenceSession session)
     {
-        try
-        {
-            var task = System.Threading.Tasks.Task.Run(() =>
-            {
-                var dummy = new DenseTensor<float>(new[] { 1, 3, 48, 128 });
-                var inputs = new List<NamedOnnxValue> { NamedOnnxValue.CreateFromTensor("x", dummy) };
-                using var res = session.Run(inputs);
-                return res.Count > 0;
-            });
-            return task.Wait(timeout) && task.Result;
-        }
-        catch (Exception ex)
-        {
-            _logger?.LogWarning(ex, "DirectML OCR warmup threw an exception.");
-            return false;
-        }
+        var dummy = new DenseTensor<float>(new[] { 1, 3, 48, 128 });
+        var inputs = new List<NamedOnnxValue> { NamedOnnxValue.CreateFromTensor("x", dummy) };
+        using var res = session.Run(inputs);
+        return res.Count > 0;
     }
 
     private void LoadCharacterDict()

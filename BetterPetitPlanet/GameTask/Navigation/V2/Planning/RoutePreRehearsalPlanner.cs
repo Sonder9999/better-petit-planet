@@ -34,7 +34,15 @@ public sealed class RoutePreRehearsalPlanner(MotionProfile? profile = null) : IR
                 throw new NavPlanException("InvalidGoal", goal.Cell, "Invalid tolerance or heading.");
         if (overlay.RiskSeconds.Values.Concat(request.Policy.ExtraSeconds.Values).Any(v => !GridEdgeBuilder.NonNegative(v)))
             throw new NavPlanException("InvalidCost", target, "Invalid risk.");
-        var id = NavMath.Round(new(s.Col, s.Row), s.Layer, spec);
+        CellId id;
+        try
+        {
+            id = NavMath.Round(new(s.Col, s.Row), s.Layer, spec);
+        }
+        catch (ArgumentOutOfRangeException)
+        {
+            throw new NavPlanException("UnsupportedStart", target, $"({s.Col:F2},{s.Row:F2},{s.Layer})");
+        }
         if (!grid.TryGet(id, out var cell) || cell.ElevationM is not double h || Math.Abs(h - s.ElevationM) > .20 ||
             cell.ClearanceM < _profile.RadiusM + _profile.StopMarginM)
             throw new NavPlanException("UnsupportedStart", target, id.ToString());

@@ -210,17 +210,17 @@ public sealed class NavigationDigitalTwin : INavigationDigitalTwin
             case MotionEventKind.Landed when world:
                 if (cursor.JumpLength <= 0 || e.Landing is not CellId target || !_grid.TryGet(target, out _))
                     throw new InvalidOperationException("Unconfirmed landing.");
-                if (NavMath.Distance(s.Col - target.Col, s.Row - target.Row) > 2.0)
+                double maxLandingError = Math.Max(2.0, Math.Min(6.0, s.EstimatedDriftCells + 1.5));
+                if (NavMath.Distance(s.Col - target.Col, s.Row - target.Row) > maxLandingError)
                     throw new InvalidOperationException("Unconfirmed landing.");
                 NavCell landedCell;
                 try
                 {
                     landedCell = ValidateSite(new(s.Col, s.Row), target.Layer, null);
                 }
-                catch (InvalidOperationException)
+                catch (Exception ex) when (ex is InvalidOperationException or ArgumentOutOfRangeException)
                 {
-                    // On narrow 1-cell intermediate terrace steps, minor pre-jump drift can place the
-                    // integrated point just past the ledge cell on target.Layer even when within 2.0 cells.
+                    // Within tolerance, integration can drift beyond a narrow ledge or the grid boundary.
                     // The confirmed Space prompt anchors the landing onto target.
                     landedCell = ValidateSite(new(target.Col, target.Row), target.Layer, null);
                     s = s with { Col = target.Col, Row = target.Row };
@@ -233,6 +233,7 @@ public sealed class NavigationDigitalTwin : INavigationDigitalTwin
                 break;
             case MotionEventKind.Contact when world:
                 s = s with { SpeedMps = 0, EstimatedDriftCells = s.EstimatedDriftCells + Math.Abs(e.LateralM) / _model.Scale };
+                cursor = cursor with { JumpLength = 0, Since = e.MonoMs };
                 f = f with { Phase = e.LateralM == 0 ? MotionPhase.Blocked : MotionPhase.Sliding };
                 break;
             case MotionEventKind.Settled:

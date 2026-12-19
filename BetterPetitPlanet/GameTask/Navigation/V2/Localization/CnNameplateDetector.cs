@@ -33,8 +33,10 @@ public sealed class CnNameplateDetector
     private const double MaxLabelHeight = 0.036;
 
     // Phase 0.1 / 0.2 CN normalized search areas and anchor offset (47/1080 H = 62.667 px at 1440p).
-    public static readonly UvRect MinZoomSearchRoi = new(0.06, 0.08, 0.94, 0.78);
-    public static readonly UvRect MaxZoomSearchRoi = new(0.06, 0.06, 0.94, 0.76);
+    // Span X=0.005..0.995 so coastal nameplates near the far-left/far-right edges (e.g. X=0.00..0.06 above the
+    // zoom slider) are not clipped off; HudExclusions already masks the top-left title and left zoom slider.
+    public static readonly UvRect MinZoomSearchRoi = new(0.005, 0.08, 0.995, 0.78);
+    public static readonly UvRect MaxZoomSearchRoi = new(0.005, 0.06, 0.995, 0.76);
     public const double AnchorOffsetYPerHeight = 47.0 / 1080.0;
     public const double KnownTemplateMinScore = 0.85;
 

@@ -48,14 +48,21 @@ public sealed class LiveFishingStopRunner(
     private int _moveScanConsecutiveHits;
     private bool _inOpportunisticFish;
     private bool _lastPreflightRejected;
+    private bool _moveScanDisabledForSlowInference;
 
     // The coordinator creates the final twin only after the initial position fix.
     internal void Bind(INavigationDigitalTwin twin, GroundMotion ground) => (_twin, _ground) = (twin, ground);
 
     internal bool TryMoveScan(Mat frame)
     {
-        if (_inOpportunisticFish || fishRound is not null || actions is not AutoFishingService quickFishing)
+        if (_moveScanDisabledForSlowInference || _inOpportunisticFish || fishRound is not null || actions is not AutoFishingService quickFishing)
             return false;
+        if (quickFishing.LastQuickScanElapsedMs > 250)
+        {
+            _moveScanDisabledForSlowInference = true;
+            Log.Information("[MoveScan] Disabled mid-walk scan because QuickScan latency {LatencyMs}ms exceeds real-time budget", quickFishing.LastQuickScanElapsedMs);
+            return false;
+        }
         long now = Environment.TickCount64;
         if (now < _moveScanCooldownUntilMs) return false;
         if (_twin?.Current is not { } pose || !pose.PositionValid || !pose.NorthTrusted || !pose.PitchLocked) return false;
@@ -66,7 +73,14 @@ public sealed class LiveFishingStopRunner(
             pose.State.Col, pose.State.Row, pose.State.Layer,
             pose.State.CameraYawDeg, pose.State.CameraYawDeg,
             "move_scan");
+        long scanStartMs = Environment.TickCount64;
         var scan = quickFishing.QuickScanFishShadowDetailed(frame, sampleCtx);
+        long scanElapsedMs = Environment.TickCount64 - scanStartMs;
+        if (scanElapsedMs > 250)
+        {
+            _moveScanDisabledForSlowInference = true;
+            Log.Information("[MoveScan] Disabled mid-walk scan after slow QuickScan ({LatencyMs}ms)", scanElapsedMs);
+        }
         if (scan.RawCount > 0)
         {
             FishingHotspotRecorder.RecordShadow(
@@ -326,22 +340,31 @@ public sealed class LiveFishingStopRunner(
                             source);
                         await using var controls = new FishingInputs(input);
                         result = await fishing.FishAtStopAsync(ct, controls.SendAsync, roundSampleCtx).ConfigureAwait(false);
-                        // If casting failed due to out-of-range aim and a fish shadow is still visible ahead,
-                        // step 1 stride closer to the deep-water edge and retry once.
+                        // If casting failed due to out-of-range aim and a fish shadow is still visible,
+                        // sidestep left/right toward an off-center fish (or step closer if centered and far) and retry once.
                         if (result == StopResult.Rejected &&
                             fishing.LastStopRejectReason == "AimFailed" &&
-                            round == 0 && !steppedCloser && frames is not null && SafeToAct())
+                            round == 0 && frames is not null && SafeToAct())
                         {
                             using var retryShot = await frames.CaptureAsync(ct).ConfigureAwait(false);
                             if (retryShot is not null && !retryShot.Image.Empty())
                             {
                                 var retryScan = fishing.QuickScanFishShadowDetailed(retryShot.Image, roundSampleCtx);
-                                if (retryScan.RawCount > 0 && retryScan.BestNormY is > 0.08 and < 0.45)
+                                if (retryScan.RawCount > 0)
                                 {
-                                    if (await TryStepTowardWaterAsync(stop.WaterYawDeg, 420, "retry-aim-failed", ct).ConfigureAwait(false))
+                                    bool moved = false;
+                                    if (retryScan.BestNormX is > 0.0 and < 0.38 or > 0.62 and < 1.0)
                                     {
-                                        steppedCloser = true;
-                                        Log.Information("Fishing round {Round} retrying FishAtStopAsync after water step", round + 1);
+                                        moved = await TrySidestepTowardFishAsync(stop.WaterYawDeg, retryScan.BestNormX, 420, "retry-aim-lateral", ct).ConfigureAwait(false);
+                                    }
+                                    else if (!steppedCloser && retryScan.BestNormY is > 0.08 and < 0.45)
+                                    {
+                                        moved = await TryStepTowardWaterAsync(stop.WaterYawDeg, 420, "retry-aim-failed", ct).ConfigureAwait(false);
+                                        if (moved) steppedCloser = true;
+                                    }
+                                    if (moved)
+                                    {
+                                        Log.Information("Fishing round {Round} retrying FishAtStopAsync after reposition", round + 1);
                                         result = await fishing.FishAtStopAsync(ct, controls.SendAsync, roundSampleCtx).ConfigureAwait(false);
                                     }
                                 }
@@ -416,8 +439,15 @@ public sealed class LiveFishingStopRunner(
                     break;
                 case FishingMouseClickCommand when _slot is { } slot:
                     _slot = null;
-                    await input.ClickAsync(slot, ct).ConfigureAwait(false);
-                    Log.Information("NavV2 Fishing rod slot clicked {Slot}", slot);
+                    try
+                    {
+                        await input.ClickAsync(slot, ct).ConfigureAwait(false);
+                        Log.Information("NavV2 Fishing rod slot clicked {Slot}", slot);
+                    }
+                    catch (InvalidOperationException ex) when (ex.Message.StartsWith("CursorMismatch", StringComparison.Ordinal))
+                    {
+                        Log.Warning("NavV2 Fishing rod slot click skipped (wheel closed / cursor locked): {Msg}", ex.Message);
+                    }
                     break;
                 case FishingMouseClickCommand click:
                     await input.HoldAsync(KeyMask.LeftMouse, TimeSpan.FromMilliseconds(click.HoldMs), ct).ConfigureAwait(false);
@@ -489,7 +519,11 @@ public sealed class LiveFishingStopRunner(
         if (!await FaceAsync(state.CameraYawDeg, ct).ConfigureAwait(false)) return false;
 
         var (ux, uy) = NavMath.Unit(state.CameraYawDeg);
-        var ahead = NavMath.Round(new(state.Col + ux, state.Row + uy), state.Layer, grid.Metadata.Spec);
+        double aheadCol = state.Col + ux, aheadRow = state.Row + uy;
+        var spec = grid.Metadata.Spec;
+        if (aheadCol < 0 || aheadCol >= spec.Width || aheadRow < 0 || aheadRow >= spec.Height)
+            return false;
+        var ahead = NavMath.Round(new(aheadCol, aheadRow), state.Layer, spec);
         if (grid.TryGet(ahead, out var aheadCell) && (aheadCell.Tags & (Region.Dock | Region.Cliff)) != 0)
             return false;
 
@@ -504,6 +538,45 @@ public sealed class LiveFishingStopRunner(
         catch (InvalidOperationException ex)
         {
             Log.Debug("Fishing step toward water skipped reason={Reason} error={Error}", reason, ex.Message);
+            return false;
+        }
+    }
+
+    private async Task<bool> TrySidestepTowardFishAsync(double waterYawDeg, double fishNormX, int holdMs, string reason, CancellationToken ct)
+    {
+        if (_twin is null || _ground is null || grid is null) return false;
+        var pose = _twin.Current;
+        if (!pose.PositionValid || !pose.BodyKnown || !pose.NorthTrusted || !pose.PitchLocked) return false;
+        var state = pose.State;
+        if (Math.Abs(NavMath.Wrap180(waterYawDeg - state.CameraYawDeg)) > 55) return false;
+
+        bool goLeft = fishNormX < 0.5;
+        KeyMask key = goLeft ? KeyMask.A : KeyMask.D;
+        double moveYaw = NavMath.Wrap360(state.CameraYawDeg + (goLeft ? -90.0 : 90.0));
+        var (ux, uy) = NavMath.Unit(moveYaw);
+        double targetCol = state.Col + ux, targetRow = state.Row + uy;
+        var spec = grid.Metadata.Spec;
+        if (targetCol < 0 || targetCol >= spec.Width || targetRow < 0 || targetRow >= spec.Height)
+            return false;
+        var targetId = NavMath.Round(new(targetCol, targetRow), state.Layer, spec);
+        if (!grid.TryGet(targetId, out var targetCell) ||
+            !GridEdgeBuilder.Walkable(targetCell) ||
+            (targetCell.Tags & (Region.Dock | Region.Cliff | Region.Water | Region.Ocean)) != 0)
+            return false;
+
+        try
+        {
+            if (!await FaceAsync(moveYaw, ct).ConfigureAwait(false)) return false;
+            await _ground.NudgeAsync(key, holdMs, ct).ConfigureAwait(false);
+            await FaceAsync(state.CameraYawDeg, ct).ConfigureAwait(false);
+            var after = _twin.Current.State;
+            Log.Information("Fishing sidestep toward fish reason={Reason} key={Key} nx={Nx:F2} holdMs={HoldMs} from=({C0:F2},{R0:F2}) to=({C1:F2},{R1:F2})",
+                reason, key, fishNormX, holdMs, state.Col, state.Row, after.Col, after.Row);
+            return true;
+        }
+        catch (InvalidOperationException ex)
+        {
+            Log.Debug("Fishing sidestep toward fish skipped reason={Reason} error={Error}", reason, ex.Message);
             return false;
         }
     }

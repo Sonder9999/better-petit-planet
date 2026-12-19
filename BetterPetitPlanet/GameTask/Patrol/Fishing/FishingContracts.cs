@@ -13,9 +13,10 @@ public sealed record CastSector(double RMinM, double RMaxM, double FovDeg,
     // Offline hypothesis only. No measured casting range or field of view yet.
     public static CastSector DefaultPreliminary { get; } = new(1.2, 5.4, 70, .35, 5, "CN-0.2-prelim");
 
-    // Live-calibrated 2.5D inland pond sector: 16:9 camera covers ~105 deg wide and rod casts ~7.2 m,
-    // allowing each square pond to be covered from 1 south-bank North-facing stand with minimal camera turns.
-    public static CastSector InlandLive { get; } = new(1.0, 7.2, 105, .35, 5, "CN-0.2-inland", IsCalibrated: true);
+    // Live-calibrated 2.5D inland pond sector: ~3.6m effective rod/vision reach (~5.4 cells) and 85 deg FOV
+    // naturally splits long rectangular ponds (e.g. 12x3 waterfall pools), 5x5/6x6 ponds, and winding rivers
+    // into ~4-5 cell spaced bank stands so every fish shadow stays inside reliable cast & YOLO lock range.
+    public static CastSector InlandLive { get; } = new(0.6, 3.6, 85, .35, 5, "CN-0.2-inland", IsCalibrated: true);
 }
 
 /// <summary>Discrete whole-cell coverage, independent of live calibration. LowerBound counts stands.</summary>

@@ -49,7 +49,7 @@ public sealed record BackpackScanOptions
 
     internal void Validate()
     {
-        if (OpenKey is not ("E" or "Tab")) throw new ArgumentException("Expected E or Tab.", nameof(OpenKey));
+        if (OpenKey is not ("B" or "E" or "I" or "Tab")) throw new ArgumentException("Expected B, E, I, or Tab.", nameof(OpenKey));
         if (WheelTicks is < 1 or > 5) throw new ArgumentOutOfRangeException(nameof(WheelTicks));
         if (PageLimit < 1) throw new ArgumentOutOfRangeException(nameof(PageLimit));
         if (!Enum.IsDefined(ScanMode)) throw new ArgumentOutOfRangeException(nameof(ScanMode));

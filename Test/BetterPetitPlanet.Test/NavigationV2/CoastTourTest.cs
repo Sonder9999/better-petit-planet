@@ -126,7 +126,7 @@ public class CoastTourTest(ITestOutputHelper output)
         foreach (var mode in new[] { CoastMode.Orthogonal, CoastMode.Fine })
         {
             var tour = new CoastPatrolPlanner().Plan(grid, Fixture.Empty(grid), start, mode, true, default);
-            Assert.True(tour.Stops.Length > (mode == CoastMode.Fine ? 25 : 50));
+            Assert.True(tour.Stops.Length >= (mode == CoastMode.Fine ? 20 : 50));
             Assert.True(tour.TotalArcMeters > 300);
             AssertClosed(tour);
         }

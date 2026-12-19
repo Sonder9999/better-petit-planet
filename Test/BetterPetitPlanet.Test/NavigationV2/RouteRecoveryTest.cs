@@ -12,6 +12,21 @@ namespace BetterPetitPlanet.Test.NavigationV2;
 public class RouteRecoveryTest
 {
     [Fact]
+    public void OutOfBoundsStartRaisesRecoverablePlanningErrors()
+    {
+        var grid = GridEdgeBuilder.Build(Fixture.Metadata(3, 3), Fixture.Rectangle(3, 3), []);
+        var view = Fixture.Empty(grid);
+        var start = Fixture.Frame(new(-1, 1, 0));
+        var goal = new NavGoal(new(1, 1, 0), .2, false, null);
+        var profile = new MotionProfile();
+        var request = new RouteRequest(start, [goal], Fixture.Policy(), profile.Id);
+        var planner = new RoutePreRehearsalPlanner(profile);
+        Assert.Equal("UnsupportedStart", Assert.Throws<NavPlanException>(() => planner.Rehearse(grid, view, request)).Code);
+        var search = new TimeCostSearch(grid, view, request.Policy, new(profile, .6));
+        Assert.Equal("UnsafeEndpoint", Assert.Throws<NavPlanException>(() => search.Find(start.State, goal, default)).Code);
+    }
+
+    [Fact]
     public async Task ShoreDriftSnapsOnlyTheRehearsalAndDoesNotWalkAgain()
     {
         var bank = new CellId(4, 5, 0);
@@ -62,6 +77,33 @@ public class RouteRecoveryTest
         Assert.True(result.Succeeded, result.FailureCode);
         Assert.Equal(1, Assert.Single(result.Arrivals).ErrorCells);
         Assert.Empty(input.Presses);
+    }
+
+    [Fact]
+    public void NarrowStartCellSnapsToStoppableNeighbor()
+    {
+        var narrow = Fixture.Cell(new(4, 4, 0)) with { Narrow = true };
+        var safe = Fixture.Cell(new(4, 5, 0));
+        var grid = GridEdgeBuilder.Build(Fixture.Metadata(10, 10), [narrow, safe], []);
+        var start = Fixture.Frame(narrow.Id);
+        var snapped = PositionFixSupport.SnapStartFrameToSupported(grid, Fixture.Empty(grid), start);
+        Assert.Equal(safe.Id.Col, snapped.State.Col);
+        Assert.Equal(safe.Id.Row, snapped.State.Row);
+        Assert.True(snapped.State.EstimatedDriftCells >= 1.0);
+    }
+
+    [Fact]
+    public void SnapToSupportedCellPrefersConnectedPreferredLayerOverIsolatedLedge()
+    {
+        var ledge = Fixture.Cell(new(4, 4, 1)) with { ElevationM = 1.2, Narrow = true };
+        var groundA = Fixture.Cell(new(4, 5, 0));
+        var groundB = Fixture.Cell(new(4, 6, 0));
+        var grid = GridEdgeBuilder.Build(Fixture.Metadata(10, 10), [ledge, groundA, groundB], []);
+        var fix = new PositionFix(grid.Metadata.Key, new(4.1, 4.1), null, null, null, 0.6, 0.85, 0, "f");
+        var snapped = PositionFixSupport.SnapToSupportedCell(grid, fix, preferredLayer: 0);
+        Assert.Equal(0, snapped.Layer);
+        Assert.Equal(4, snapped.Point.Col);
+        Assert.Equal(5, snapped.Point.Row);
     }
 
     [Theory]

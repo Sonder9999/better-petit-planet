@@ -5,10 +5,37 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using BetterPetitPlanet.Core.Process;
+using BetterPetitPlanet.GameTask.AutoPick.Ocr;
 using BetterPetitPlanet.GameTask.Common;
 using OpenCvSharp;
 
 namespace BetterPetitPlanet.GameTask.Backpack;
+
+public sealed class CompositeBackpackTextRecognizer : ICollectibleTextRecognizer
+{
+    private static readonly Lazy<DirectMlOcrEngine> SharedDirectMl = new(() => new DirectMlOcrEngine());
+    private readonly WindowsOcrTextRecognizer _fallback = new();
+
+    public bool IsAvailable => SharedDirectMl.Value.IsAvailable || _fallback.IsAvailable;
+
+    public async Task<string?> RecognizeAsync(Mat textImage, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (textImage.Empty())
+            return null;
+
+        if (SharedDirectMl.Value.IsAvailable)
+        {
+            string? dml = SharedDirectMl.Value.Recognize(textImage);
+            if (!string.IsNullOrWhiteSpace(dml))
+                return dml.Trim();
+        }
+
+        return _fallback.IsAvailable
+            ? await _fallback.RecognizeAsync(textImage, cancellationToken).ConfigureAwait(false)
+            : null;
+    }
+}
 
 public sealed partial class BackpackScanner(IBackpackSession session, IBackpackCatalogProvider catalog,
     ICollectibleTextRecognizer ocr, string? dataDirectory = null)
@@ -22,7 +49,7 @@ public sealed partial class BackpackScanner(IBackpackSession session, IBackpackC
     private readonly string _data = dataDirectory ?? Path.Combine(AppContext.BaseDirectory, "data");
 
     public BackpackScanner(GameProcessDetector detector)
-        : this(new BackpackSession(detector), new BackpackCatalog(), new WindowsOcrTextRecognizer()) { }
+        : this(new BackpackSession(detector), new BackpackCatalog(), new CompositeBackpackTextRecognizer()) { }
 
     public Task<BackpackResult> ScanAsync(BackpackScanOptions? options = null, CancellationToken token = default)
         => ScanAsync(options, null, token);
@@ -125,14 +152,53 @@ public sealed partial class BackpackScanner(IBackpackSession session, IBackpackC
     private async Task SwitchToTabAsync(BackpackTab target, BackpackTab? previous, BackpackScanOptions options,
         BackpackDiagnostics log, CancellationToken token)
     {
-        using var current = session.Capture(token);
-        var locked = await LockAsync(current, previous ?? target, options, log, token,
-            initial: previous == null).ConfigureAwait(false);
+        bool initial = previous == null;
+        BackpackTab locked;
+        if (initial)
+        {
+            locked = await WaitForInitialOpenAsync(target, options, log, token).ConfigureAwait(false);
+        }
+        else
+        {
+            using var current = session.Capture(token);
+            locked = await LockAsync(current, previous!.Value, options, log, token, initial: false).ConfigureAwait(false);
+        }
+
         if (locked != target)
         {
             await session.ClickAsync(BackpackLayout.TabCenter(target), token).ConfigureAwait(false);
             await session.WaitAsync(420, token).ConfigureAwait(false);
         }
+    }
+
+    private async Task<BackpackTab> WaitForInitialOpenAsync(BackpackTab fallbackTab, BackpackScanOptions options,
+        BackpackDiagnostics log, CancellationToken token)
+    {
+        const int maxAttempts = 8;
+        for (int attempt = 1; attempt <= maxAttempts; attempt++)
+        {
+            using var frame = session.Capture(token);
+            using var title = BackpackLayout.Title.Crop(frame);
+            string? raw = await log.ReadAsync("title", title, () => ocr.RecognizeAsync(title, token),
+                fallbackTab).ConfigureAwait(false);
+            var actual = options.ResolveTitle(raw);
+            if (actual != null)
+            {
+                log.Event("category", new { raw, expected = (BackpackTab?)null, actual, locked = true, attempt, review = (string?)null });
+                return actual.Value;
+            }
+
+            if (attempt < maxAttempts)
+            {
+                await session.WaitAsync(150, token).ConfigureAwait(false);
+                continue;
+            }
+
+            log.Event("category", new { raw, expected = (BackpackTab?)null, actual, locked = false, attempt, review = log.Review("title", title) });
+            throw new InvalidDataException($"Backpack category mismatch: '{raw}', expected .");
+        }
+
+        throw new InvalidDataException("Backpack category mismatch: '', expected .");
     }
 
     private async Task<BackpackTab> LockAsync(Mat frame, BackpackTab tab, BackpackScanOptions options,

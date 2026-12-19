@@ -10,6 +10,27 @@ namespace BetterPetitPlanet.Test.NavigationV2;
 
 public class MapSourceContractTest
 {
+    [Theory]
+    [InlineData(false, 1)]
+    [InlineData(true, 0)]
+    public void ElevatedPondCalibrationPreservesAnyValidLowBank(bool lowBank, int expectedLayer)
+    {
+        var grid = IslandGridAdapter.Build(Fixture.Metadata(5, 1),
+        [
+            new(new(0, 0, 1), .6, 0, 1, 1, Region.OpenArea),
+            new(new(1, 0, 0), 0, 0, 1, 1, Region.Water, BankLayer: 0, WaterSurface: 0),
+            new(new(2, 0, 0), 0, 0, 1, 1, Region.Water, BankLayer: 0, WaterSurface: 0),
+            new(new(4, 0, 0), 0, 0, 1, 1, Region.OpenArea, Hard: !lowBank)
+        ], []);
+        foreach (int x in new[] { 1, 2 })
+        {
+            var water = Assert.Single(grid.At(x, 0));
+            Assert.Equal(expectedLayer, water.BankLayer);
+            Assert.Equal(expectedLayer * .6, water.WaterSurfaceM);
+            Assert.Equal(Surface.Blocked, water.Surface);
+        }
+    }
+
     [Fact]
     public async Task IndependentSourcesProduceIdenticalGridCostTrajectoryAndPermits()
     {
