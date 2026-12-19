@@ -524,15 +524,14 @@ public sealed class TwoStageMapLocalizer : IPositionFixProvider, IDisposable
                         Serilog.Log.Information("Localization:MaxPointerStalled rec={Rec} canFallback={Fallback}", recoverySteps, canFallback);
                     }
 
-                    // If the nameplate is missing at MAX zoom (either edge-clamped at MIN zoom or clipped
-                    // under a HUD corner like the top-left badge at MAX zoom), pan toward the MIN anchor
-                    // or cycle corner-unclip pans to slide it back into MaxZoomSearchRoi.
+                    // If the nameplate is missing at MAX zoom (either edge-clamped at MIN zoom, clipped
+                    // under a HUD corner, or minAnchor was a false positive inside MinSafeBox), pan toward
+                    // an edge-clamped MIN anchor or immediately sweep corner/left unclip directions.
                     if (det.State == NameplateState.NotFound && recoverySteps < 4)
                     {
                         previousPointer = null;
                         double dx = 0.0, dy = 0.0;
-                        if (minAnchor is { } anchor && (!IsInside(_options.MinSafeBox, anchor) ||
-                            (recoverySteps == 0 && (Math.Abs(anchor.X - _options.TargetCenter.X) > 0.03 || Math.Abs(anchor.Y - _options.TargetCenter.Y) > 0.03))))
+                        if (minAnchor is { } anchor && !IsInside(_options.MinSafeBox, anchor))
                         {
                             double ex = anchor.X - _options.TargetCenter.X;
                             double ey = anchor.Y - _options.TargetCenter.Y;
@@ -544,13 +543,13 @@ public sealed class TwoStageMapLocalizer : IPositionFixProvider, IDisposable
                         }
                         else
                         {
-                            // Cycle corner unclip directions starting with top-left (most common HUD-clip corner).
+                            // Sweep top-left and left first (coastal nameplates often clip at the left edge/top-left HUD).
                             (dx, dy) = (recoverySteps % 4) switch
                             {
                                 0 => (-0.707, -0.707),
-                                1 => (0.707, -0.707),
-                                2 => (-0.707, 0.707),
-                                _ => (0.707, 0.707)
+                                1 => (-1.0, 0.0),
+                                2 => (0.707, -0.707),
+                                _ => (-0.707, 0.707)
                             };
                         }
                         recoverySteps++;
