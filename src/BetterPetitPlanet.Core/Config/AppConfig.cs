@@ -1,0 +1,189 @@
+using System.ComponentModel;
+using System.Text.Json.Serialization;
+
+namespace BetterPetitPlanet.Core.Config;
+
+public sealed record AppConfig
+{
+    public const int CurrentSchemaVersion = 5;
+
+    public int SchemaVersion { get; init; } = CurrentSchemaVersion;
+    public GeneralConfig General { get; init; } = new();
+    public AutoFishingConfig AutoFishing { get; init; } = new();
+    public AutoPickConfig AutoPick { get; init; } = new();
+    public AutoDialogueConfig AutoDialogue { get; init; } = new();
+    public QuickCatchConfig Beachcombing { get; init; } = new();
+    public QuickCatchConfig BugCatching { get; init; } = new();
+    public RhythmGameConfig RhythmGame { get; init; } = new();
+    public MapScannerConfig MapScanner { get; init; } = new();
+    public AutoInstrumentConfig AutoInstrument { get; init; } = new();
+    public MarketConfig Market { get; init; } = new();
+    public UpdateConfig Update { get; init; } = new();
+    public HotkeyConfig Hotkey { get; init; } = new();
+    public StaminaConfig Stamina { get; init; } = new();
+    public GameClientRegion ActiveClientRegion { get; init; } = GameClientRegion.CN;
+    public GameClientProfiles ClientProfiles { get; init; } = new();
+    public GameKeyBindings GameKeys { get; init; } = new();
+
+    public GameClientProfile GetActiveClientProfile() => ClientProfiles.GetProfile(ActiveClientRegion);
+}
+
+public enum CaptureMode
+{
+    WGC,
+    PrintWindow
+}
+
+public enum UITheme { Warm, Dark, Auto }
+
+public sealed record GeneralConfig
+{
+    public const string DefaultUILanguage = "zh-Hans";
+
+    [JsonPropertyName("UiLanguage")]
+    public string UILanguage { get; init; } = DefaultUILanguage;
+    public UITheme UITheme { get; init; }
+    public CaptureMode CaptureMode { get; init; } = CaptureMode.WGC;
+    [JsonPropertyName("EnableHdrToSdr")]
+    public bool EnableHDRToSDR { get; init; }
+    [JsonPropertyName("DirectMlDeviceId")]
+    public int DirectMLDeviceId { get; init; }
+    public string? GameExecutablePath { get; init; }
+    public bool BlueprintGuideDisclaimerAccepted { get; init; }
+    public bool EnableBlueprintGuide { get; init; } = true;
+    public bool EnableHomeDynamicBackground { get; init; } = true;
+}
+
+public sealed record AutoFishingConfig
+{
+    public string ReelMode { get; init; } = "YellowPreempt";
+    public bool AutoCastEnabled { get; init; } = true;
+    public bool AutoHookOnBiteEnabled { get; init; } = true;
+    public bool EnableLineRegionLock { get; init; } = true;
+    public bool EnableShadowDetection { get; init; } = true;
+    public string ShadowFilter { get; init; } = nameof(FishingShadowPreference.GoldenFirst);
+    public int SolidLockConfirmMs { get; init; } = 45;
+    public int CastFlightGraceMs { get; init; } = 350;
+    public int WaitBiteTimeoutMs { get; init; } = 18_000;
+
+    public FishingShadowPreference GetShadowPreference()
+    {
+        if (Enum.TryParse<FishingShadowPreference>(ShadowFilter, ignoreCase: true, out var preference) &&
+            Enum.IsDefined(preference))
+            return preference;
+
+        // Accept the values stored by the previous fishing settings page.
+        return ShadowFilter switch
+        {
+            "仅金色鱼影" => FishingShadowPreference.GoldenOnly,
+            "五条小鱼群优先" => FishingShadowPreference.FiveFishFirst,
+            _ => FishingShadowPreference.GoldenFirst
+        };
+    }
+}
+
+public enum FishingShadowPreference { GoldenFirst, GoldenOnly, FiveFishFirst }
+
+public enum AutoPickTriggerMode { Smart, SingleTap, AlwaysHold }
+
+public sealed record AutoPickConfig
+{
+    public AutoPickTriggerMode TriggerMode { get; init; } = AutoPickTriggerMode.Smart;
+    public bool Enabled { get; init; }
+    public int PressDurationMs { get; init; } = 40;
+    public int CooldownMs { get; init; } = 50;
+    public bool RecognizeItemNames { get; init; } = true;
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string[]? WhitelistKeywords { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string[]? BlacklistKeywords { get; init; }
+}
+
+public sealed record AutoDialogueConfig
+{
+    public bool Enabled { get; init; }
+    public int ClickIntervalMs { get; init; } = 220;
+}
+
+public sealed record QuickCatchConfig
+{
+    public bool AutoSwitchTool { get; init; }
+}
+
+public sealed record RhythmGameConfig
+{
+    public bool SendInputEnabled { get; init; }
+    public bool UseProcessLoopback { get; init; } = true;
+    public bool FirstBeatRecoveryEnabled { get; init; } = true;
+    public int LatencyOffsetMs { get; init; }
+    public int HoldMilliseconds { get; init; } = 35;
+    public double SceneThreshold { get; init; } = 0.80;
+    [Browsable(false)]
+    public bool AutoToolSwitch { get; init; }
+}
+
+public sealed record MapScannerConfig
+{
+    public int HorizontalHoldMs { get; init; } = 55;
+    public int VerticalHoldMs { get; init; } = 50;
+    public int PostMoveSettleMs { get; init; } = 400;
+    public int CornerSeekHoldMs { get; init; } = 500;
+    public int CornerSeekMaxSteps { get; init; } = 14;
+    public int ClickHoverMs { get; init; } = 50;
+    public int TargetZoomClicks { get; init; } = 8;
+    public int MaxRows { get; init; } = 24;
+    public int MaxCols { get; init; } = 26;
+    public double StallMadThreshold { get; init; } = 2;
+    public int StallConfirmSteps { get; init; } = 2;
+    public double PhaseResponseMin { get; init; } = 0.55;
+    public int GridCellPx { get; init; } = 24;
+    public bool EnableChunkGridRectification { get; init; } = true;
+    public bool ExposeDevCacheFusion { get; init; }
+}
+
+public sealed record MarketConfig
+{
+    public bool OnlyWithVisitCode { get; init; }
+    public bool HideStalePeriod { get; init; } = true;
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? CookieFilePath { get; init; }
+    // Retained for installations migrating an older inline login.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? CookieHeader { get; init; }
+
+    public override string ToString() =>
+        $"{nameof(MarketConfig)} {{ OnlyWithVisitCode = {OnlyWithVisitCode}, HideStalePeriod = {HideStalePeriod} }}";
+}
+
+public sealed record UpdateConfig
+{
+    public string Channel { get; init; } = "stable";
+    public bool BackgroundChecksEnabled { get; init; } = true;
+    public double CheckIntervalHours { get; init; } = 6;
+    public bool AutoApplyDataPack { get; init; }
+    public bool UseMirrors { get; init; } = true;
+    public string? CustomMirror { get; init; }
+    public string? ManifestSource { get; init; }
+}
+
+public sealed record HotkeyConfig
+{
+    public const ushort EmergencyStopKey = 0x7B;
+    public string EmergencyStop { get; } = "F12";
+
+    [JsonInclude]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    internal IReadOnlyDictionary<string, HotkeyChord?>? ModuleBindings { get; init; }
+}
+
+[Flags]
+public enum HotkeyModifiers { None = 0, Ctrl = 1, Alt = 2, Shift = 4, Windows = 8 }
+
+public readonly record struct HotkeyChord(ushort Key, HotkeyModifiers Modifiers = HotkeyModifiers.None);
+
+public sealed record StaminaConfig
+{
+    public bool AutoEatEnabled { get; init; }
+    public int AutoEatDelayMs { get; init; } = 3_000;
+    public int EatCooldownMs { get; init; } = 10_000;
+}

@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <InternalsVisibleTo Include="BetterPetitPlanet.Capture" />
+    <InternalsVisibleTo Include="BetterPetitPlanet.Input" />
+    <InternalsVisibleTo Include="BetterPetitPlanet.Integrations" />
+    <InternalsVisibleTo Include="BetterPetitPlanet.Foundation.Tests" />
+    <EmbeddedResource Include="../../Assets/Data/daily_todo_template.example.json" LogicalName="DailyTodo.DefaultTemplate.json" />
+    <Content Include="../../Assets/Locales/*.json" Link="Assets/Locales/%(Filename)%(Extension)"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

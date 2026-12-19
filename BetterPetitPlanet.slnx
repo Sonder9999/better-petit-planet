@@ -1,0 +1,17 @@
+<Solution>
+  <Configurations>
+    <Platform Name="x64" />
+  </Configurations>
+  <Folder Name="/src/">
+    <Project Path="src/BetterPetitPlanet.Core/BetterPetitPlanet.Core.csproj" />
+    <Project Path="src/BetterPetitPlanet.Capture/BetterPetitPlanet.Capture.csproj" />
+    <Project Path="src/BetterPetitPlanet.Input/BetterPetitPlanet.Input.csproj" />
+    <Project Path="src/BetterPetitPlanet.Perception/BetterPetitPlanet.Perception.csproj" />
+    <Project Path="src/BetterPetitPlanet.Automation/BetterPetitPlanet.Automation.csproj" />
+    <Project Path="src/BetterPetitPlanet.AutoInstrument/BetterPetitPlanet.AutoInstrument.csproj" />
+    <Project Path="src/BetterPetitPlanet.AutoInstrument.GPUOverlay/BetterPetitPlanet.AutoInstrument.GPUOverlay.csproj" />
+    <Project Path="src/BetterPetitPlanet.Integrations/BetterPetitPlanet.Integrations.csproj" />
+    <Project Path="src/BetterPetitPlanet.Updater/BetterPetitPlanet.Updater.csproj" />
+    <Project Path="src/BetterPetitPlanet.App/BetterPetitPlanet.App.csproj" />
+  </Folder>
+</Solution>

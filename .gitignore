@@ -1,0 +1,51 @@
+# Build outputs
+bin/
+obj/
+out/
+publish/
+release/
+release-dist/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+.vs/
+.idea/
+.vscode/
+
+# Strictly exclude documentation and agent artifacts from git commits
+*.md
+docs/
+AGENTS.md
+CLAUDE.md
+
+# Local environment, secrets, cookies, runtime data
+config/test.local.json
+config/config.json
+*_cookies.json
+*cookies*.json
+data/logs/
+data/cache/
+data/state/
+data/snapshots/
+data/diagnostics/
+data/mihoyo_cookies.json
+*.log
+*.tmp
+*.bak
+
+# Large binary models & archives (resolved via external setup / AppPathResolver)
+*.onnx
+*.zip
+*.exe
+*.msi
+*.mp4
+*.mkv
+*.wav
+!Assets/RhythmGame/audio/*.wav
+*.png.bak
+
+# OS junk
+Thumbs.db
+Desktop.ini
+.DS_Store

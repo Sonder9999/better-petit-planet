@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../BetterPetitPlanet.Core/BetterPetitPlanet.Core.csproj" />
+    <InternalsVisibleTo Include="BetterPetitPlanet.Foundation.Tests" />
+    <InternalsVisibleTo Include="BetterPetitPlanet.PerceptionHost.Tests" />
+    <InternalsVisibleTo Include="BetterPetitPlanet.AutoFishing.Tests" />
+    <InternalsVisibleTo Include="BetterPetitPlanet.DailyAutomation.Tests" />
+    <InternalsVisibleTo Include="BetterPetitPlanet.RhythmMap.Tests" />
+    <InternalsVisibleTo Include="BetterPetitPlanet.AutoInstrument.Tests" />
+    <InternalsVisibleTo Include="BetterPetitPlanet.App.Tests" />
+  </ItemGroup>
+</Project>
