@@ -55,26 +55,15 @@ public interface IModelingPreviewService : IBetaModuleService
     Task<string> ExportPetitMakerJsonAsync(CancellationToken cancellationToken = default);
 }
 
-// 4. 圆形小地图与分层寻路 (T06 预留)
-public interface IMinimapNavigationService : IBetaModuleService
+public interface IMinimapNavigationService
 {
-    bool MinimapOverlayEnabled { get; set; }
-    bool LayeredAStarEnabled { get; set; }
-    int MinimapSizePx { get; set; }
-    int MinimapOpacityPercent { get; set; }
-    int FishingSpotsCount { get; }
-    int BeachZonesCount { get; }
-    int TreesAndOresCount { get; }
-    int FarmAndFlowerTilesCount { get; }
+    OpenCvSharp.Mat? RenderLatestBitmap(int? sizePx = null);
 }
 
 // 5. 自动钓鱼 (petit_fishing)
 public interface IAutoFishingService : IBetaModuleService, IVisionPreviewProvider
 {
-    string IslandCacheStatus { get; }
-    Task ReadIslandCacheAsync(CancellationToken cancellationToken = default);
     BetterPetitPlanet.GameTask.AutoFishing.FishingPatrolMode PatrolMode { get; set; }
-    bool RequireBlueLocalNameplate { get; set; }
     string FishingMode { get; set; }
     string TargetShadowFilter { get; set; }
     bool RedLineTapControlEnabled { get; set; }
@@ -101,7 +90,6 @@ public interface IBeachcombingService : IBetaModuleService, IVisionPreviewProvid
     bool AutoSwitchClampEnabled { get; set; }
     bool ForceWalkApproachEnabled { get; set; }
     bool AlertExclamationStopEnabled { get; set; }
-    bool RequireBlueLocalNameplate { get; set; }
     string PatrolRoute { get; set; }
     string TargetFilter { get; set; }
     int HarvestedCount { get; }
@@ -127,6 +115,7 @@ public interface IBugCatchingService : IBetaModuleService, IVisionPreviewProvide
 // 8. 自动砍树 (tree_v1 YOLO 树木感知)
 public interface IAutoTreeService : IBetaModuleService, IVisionPreviewProvider
 {
+    bool AutoHarvest { get; set; }
     string ModelBadge { get; }
     int DetectedTreeCount { get; }
     double AvgFrameLatencyMs { get; }

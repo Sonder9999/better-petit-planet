@@ -1,3 +1,4 @@
+using BetterPetitPlanet.Core.Config;
 using System;
 using System.Collections.Concurrent;
 using System.IO;
@@ -40,14 +41,16 @@ public sealed class CompositeNavMapSource : INavMapSource
     private readonly ConcurrentDictionary<string, INavMapSource> _registered = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<string, string> _atlasImagePaths = new(StringComparer.OrdinalIgnoreCase);
     private readonly string _staticMapsDir;
+    private readonly IIslandCacheSessionService? _cache;
     private readonly string? _defaultIslandSnapshotDir;
     private readonly string? _atlasOutputDir;
 
     public CompositeNavMapSource(
         string? staticMapsDir = null,
         string? defaultIslandSnapshotDir = null,
-        string? atlasOutputDir = null)
+        string? atlasOutputDir = null, IIslandCacheSessionService? cache = null)
     {
+        _cache = cache;
         _staticMapsDir = staticMapsDir ?? Path.Combine(AppContext.BaseDirectory, "data", "navigation", "maps");
         _defaultIslandSnapshotDir = defaultIslandSnapshotDir;
         _atlasOutputDir = atlasOutputDir;
@@ -101,6 +104,13 @@ public sealed class CompositeNavMapSource : INavMapSource
             return loaded;
         }
 
+        if (_cache is not null)
+        {
+            if (_cache.State is not { Ready: true, Map: { } map } || !map.Matches(mapId))
+                throw new InvalidOperationException("IslandCacheRequired");
+            return map.Grid;
+        }
+
         // 2. Island cache source: prefers live read-only game cache via GameCacheSnapshotService,
         //    with automatic fallback to local/release cache_snapshot directories and atlas binding.
         string? explicitSnap = !string.IsNullOrWhiteSpace(_defaultIslandSnapshotDir) && Directory.Exists(_defaultIslandSnapshotDir)
@@ -132,7 +142,8 @@ internal sealed class LiveNavigationRuntimeFactory(
     Func<IFishingPatrolActions?>? fishingActions = null,
     StaminaGuardController? stamina = null,
     MotionProfile? profile = null,
-    YoloModelManager? yoloModels = null) : INavLiveRuntimeFactory
+    YoloModelManager? yoloModels = null,
+    IConfigService? config = null) : INavLiveRuntimeFactory
 {
     public async ValueTask<NavLiveRuntimeContext> CreateAsync(NavRunRequest request, INavGridProvider grid, CancellationToken ct)
     {
@@ -217,9 +228,15 @@ internal sealed class LiveNavigationRuntimeFactory(
         var unstuck = new UnstuckService(inputSession, captureSource, dialogReader, grid.Metadata, $"hwnd-{hwnd}");
 
         var mapZoomReader = new MapZoomReader();
-        var nameplateDetector = new CnNameplateDetector(ocrFunc, allowBlue: true,
-            requireBlue: actions is IAutoFishingService { RequireBlueLocalNameplate: true });
+        var nameplateDetector = new CnNameplateDetector(ocrFunc,
+            config?.Config.General.NameplateColor ?? NameplateColor.White);
         var registration = new AtlasRegistration();
+
+        Mat? LoadAtlas(Atlas atlas)
+        {
+            if (request.PreparedSource is not IslandMap island) return ResolveAtlasImage(atlas);
+            return island.AtlasPath is { } path && File.Exists(path) ? Cv2.ImRead(path, ImreadModes.Color) : null;
+        }
 
         var localizer = new TwoStageMapLocalizer(
             inputSession,
@@ -227,7 +244,7 @@ internal sealed class LiveNavigationRuntimeFactory(
             mapZoomReader,
             nameplateDetector,
             registration,
-            atlasLoader: ResolveAtlasImage,
+            atlasLoader: LoadAtlas,
             projectionResolver: (mapKey, vp) => grid.Metadata.Atlas is { } atlasMeta
                 ? AtlasRegistration.BuildAspectNormalizedDefaultProjection(mapKey, vp, atlasMeta)
                 : null,
@@ -249,7 +266,7 @@ internal sealed class LiveNavigationRuntimeFactory(
                 treeToolDetector, treeWheelDetector)
             : null;
         var treeDiscovery = treeTask
-            ? new AtlasCanopyFilter(mapSource, captureSource, yoloModels, atlasLoader: ResolveAtlasImage, retainUnrenderedFlora: true)
+            ? new AtlasCanopyFilter(mapSource, captureSource, yoloModels, atlasLoader: LoadAtlas, retainUnrenderedFlora: true)
             : null;
 
         var lifetime = new LiveLifetimeDisposer(inputSession, localizer, spaceDetector, templates, detEngine, monitor,
@@ -372,13 +389,17 @@ public static class NavigationRegistration
         services.AddSingleton<ICoastPatrolPlanner, CoastPatrolPlanner>();
         services.AddSingleton<ILakeCoveragePlanner, LakeCoveragePlanner>();
         services.AddSingleton<TreeStandPlanner>();
-        services.AddSingleton<IObjectAnchorSource>(sp => new IslandObjectAnchorSource(
-            new IslandCacheNavMapSource(atlasOutputDir: sp.GetService<IMapScannerService>()?.OutputDirectoryPath)));
+        services.AddSingleton<IObjectAnchorSource>(sp => sp.GetRequiredService<IslandCacheSessionService>());
         services.AddSingleton<ITreeDiscovery>(sp => new AtlasCanopyFilter(
             sp.GetService<CompositeNavMapSource>(), sp.GetService<ICaptureFrameSource>(), sp.GetService<YoloModelManager>()));
         services.AddSingleton<MinimapRenderer>();
+        services.AddSingleton(sp => new IslandCacheSessionService(
+            ct => IslandMap.Read(sp.GetService<IConfigService>()?.Config.General.GameExecutablePath,
+                sp.GetService<IMapScannerService>()?.OutputDirectoryPath, ct),
+            sp.GetRequiredService<MinimapRenderer>()));
+        services.AddSingleton<IIslandCacheSessionService>(sp => sp.GetRequiredService<IslandCacheSessionService>());
         services.AddSingleton<CompositeNavMapSource>(sp => new CompositeNavMapSource(
-            atlasOutputDir: sp.GetService<IMapScannerService>()?.OutputDirectoryPath));
+            cache: sp.GetRequiredService<IIslandCacheSessionService>()));
         services.AddSingleton<INavMapSource>(sp => sp.GetRequiredService<CompositeNavMapSource>());
         services.AddSingleton<LiveCaptureFrameSource>(sp => new LiveCaptureFrameSource(
             sp.GetRequiredService<GameProcessDetector>(), SharedGameCaptureService.Default));
@@ -393,7 +414,7 @@ public static class NavigationRegistration
             () => sp.GetService<IFishingPatrolActions>() ?? sp.GetService<IAutoFishingService>() as IFishingPatrolActions,
             sp.GetService<StaminaGuardController>(),
             sp.GetRequiredService<MotionProfile>(),
-            sp.GetService<YoloModelManager>()));
+            sp.GetService<YoloModelManager>(), sp.GetService<IConfigService>()));
 
         services.AddSingleton<NavRunCoordinator>(sp => new NavRunCoordinator(
             sp.GetRequiredService<INavMapSource>(),
@@ -402,6 +423,8 @@ public static class NavigationRegistration
             sp.GetRequiredService<INavLiveRuntimeFactory>(),
             new NavRunCoordinatorOptions
             {
+                Cache = sp.GetRequiredService<IIslandCacheSessionService>(),
+                ObservePose = sp.GetRequiredService<IslandCacheSessionService>().Observe,
                 MotionProfile = sp.GetRequiredService<MotionProfile>(),
                 DiagnosticsRoot = Path.Combine(AppContext.BaseDirectory, "data", "navigation", "diagnostics")
             }, coastPlanner: sp.GetRequiredService<ICoastPatrolPlanner>(),

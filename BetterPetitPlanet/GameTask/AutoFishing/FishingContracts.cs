@@ -82,11 +82,11 @@ public enum FishingReelAlgorithm
     StrictMotionGate = 1,
     /// <summary>3. 光流运动门控·强拉快收：鱼拉近时允许红线强拉至300ms，停滞>=80ms切高频点按。</summary>
     OpticalFlowGate = 2,
-    /// <summary>4. 红线固定宽限·单帧复按：固定150ms红线强冲宽限，首帧回白立即恢复长按。</summary>
+    /// <summary>4. 红线固定宽限·双白复按：固定150ms红线强冲宽限，连续双白恢复长按。</summary>
     RedGraceFast = 3,
     /// <summary>5. 轮次自适应控线：第1轮红线窗口60~240ms，第2轮起自动收紧至25~80ms。</summary>
     AdaptiveRound = 4,
-    /// <summary>6. 长宽限黄线复按：220ms红线强冲宽限，回白1帧或连续2帧黄线即提前恢复长按。</summary>
+    /// <summary>6. 长宽限双白复按：220ms红线强冲宽限，连续双白恢复长按。</summary>
     LongGraceYellowResume = 5
 }
 
@@ -152,6 +152,9 @@ public sealed record LineSegmentGeometry(
     double NormalThickness1080p,
     double ContinuityRatio);
 
+public enum LineDetectionPath { None, Search, Track, StrictRed }
+public enum LineDetectionFailure { None, ToolBlocked, MissingWheel, NoVerifiedLine, EmptyFrame }
+
 public sealed record TensionResult(
     TensionLevel Level = TensionLevel.None,
     int RedLinePx1080p = 0,
@@ -162,7 +165,17 @@ public sealed record TensionResult(
     LineSegmentGeometry? PrimaryLine = null,
     double FishVel1080PerSec = 0.0,
     bool IsFishStalled = false,
-    bool HasLineEvidence = false);
+    bool HasLineEvidence = false,
+    TensionLevel RawLevel = TensionLevel.None,
+    int SupportStations = 0,
+    LineDetectionPath DetectionPath = LineDetectionPath.None,
+    LineDetectionFailure Failure = LineDetectionFailure.None,
+    int WheelWhitePx1080p = 0,
+    LineSegmentGeometry? MotionLine = null,
+    bool HasMotionEvidence = false)
+{
+    public bool HasReliableEndpoints => MotionLine is not null;
+}
 
 public sealed record FishingControlOptions
 {

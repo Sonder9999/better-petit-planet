@@ -3,228 +3,345 @@ using OpenCvSharp;
 
 namespace BetterPetitPlanet.GameTask.AutoFishing;
 
-/// <summary>
-/// Two-tier HSV + 4D geometric fishing line tension detector (WhiteSafe / YellowCaution / RedDanger).
-/// Tier 1 uses strict high-purity HSV cores (preventing bright-scene halo bloat), and Tier 2 provides
-/// a dusk/evening fallback when Tier 1 misses. Reel icon detection uses V >= 170 for dim scenes.
-/// </summary>
+/// <summary>Wheel-gated ridge tracking with the original strict red detector as a safety net.</summary>
 public sealed class FishingTensionDetector : IDisposable
 {
+    private readonly RoundLineRegionTracker _prediction = new();
+    private readonly Mat _buttonHsv = new(), _buttonWhite = new(), _hsv = new();
+    private readonly Mat _red = new(), _bright = new(), _ridge = new(), _small = new();
+    private readonly Mat _low = new(), _high = new(), _dilated = new();
+    private readonly Mat _component = new(), _core = new();
     private readonly Mat _ellipse3x3 = Cv2.GetStructuringElement(MorphShapes.Ellipse, new Size(3, 3));
-    private static readonly double[] Fracs9 = BuildLinspace(0.10, 0.90, 9);
-    private static readonly double[] Fracs40 = BuildLinspace(0.0, 1.0, 40);
+    private Mat? _vertical, _horizontal;
+    private int _kernelLength;
+    private const int Stations = 96;
 
-    private static double[] BuildLinspace(double start, double end, int count)
-    {
-        var arr = new double[count];
-        double step = count > 1 ? (end - start) / (count - 1) : 0.0;
-        for (int i = 0; i < count; i++) arr[i] = start + i * step;
-        return arr;
-    }
+    private readonly record struct Candidate(LineSegmentGeometry Line, TensionLevel Color, int Support,
+        double RedMinusGreen, double GreenMinusBlue);
 
-    public TensionResult Detect(
-        Mat bgr,
-        long nowMs = 0,
-        RoundLineRegionTracker? regionTracker = null,
-        Mat? sharedHsv = null)
+    public void Reset() => _prediction.Reset();
+
+    public TensionResult Detect(Mat bgr, long nowMs = 0, RoundLineRegionTracker? regionTracker = null, Mat? sharedHsv = null)
     {
+        var tracker = regionTracker ?? _prediction;
         if (bgr is null || bgr.Empty())
-            return new TensionResult();
-
-        int hImg = bgr.Height;
-        int wImg = bgr.Width;
-        double areaScale = FishingNormalizedRect.AreaScaleFrom1080p(wImg, hImg);
-        double lenScale = Math.Sqrt(areaScale);
-
-        bool isReelIcon = DetectReelWheelIcon(bgr, areaScale, sharedHsv);
-
-        FishingPixelRect roiRect = regionTracker is not null
-            ? regionTracker.GetActiveRoi(wImg, hImg)
-            : RoundLineRegionTracker.LineBaseRoi.ToPixelRect(wImg, hImg);
-
-        Mat? ownedHsv = null;
-        Mat hsv;
-        if (sharedHsv is not null)
         {
-            hsv = roiRect.CropView(sharedHsv);
-        }
-        else
-        {
-            using Mat sub = roiRect.CropView(bgr);
-            ownedHsv = new Mat();
-            Cv2.CvtColor(sub, ownedHsv, ColorConversionCodes.BGR2HSV);
-            hsv = ownedHsv;
+            tracker.Reset();
+            return new TensionResult(Failure: LineDetectionFailure.EmptyFrame);
         }
 
-        try
+        if (bgr.Type() != MatType.CV_8UC3)
+            throw new ArgumentException("Expected an 8-bit BGR frame.", nameof(bgr));
+        double area = FishingNormalizedRect.AreaScaleFrom1080p(bgr.Width, bgr.Height);
+        if (!DetectReelWheelIcon(bgr, area, sharedHsv, out int wheelPx))
         {
-            // 1. Red danger line: Tier 1 strict -> Tier 2 dusk fallback
-            (int redPx1080, LineSegmentGeometry? redSeg) = DetectRedBand(
-                hsv, roiRect, areaScale, lenScale,
-                hLowMax: 6, hHighMin: 170, sMin: 165, vMin: 185);
-            if (redPx1080 < 120)
-            {
-                var (redPx2, redSeg2) = DetectRedBand(
-                    hsv, roiRect, areaScale, lenScale,
-                    hLowMax: 8, hHighMin: 165, sMin: 125, vMin: 145);
-                if (redPx2 > redPx1080)
-                {
-                    redPx1080 = redPx2;
-                    redSeg = redSeg2;
-                }
-            }
+            tracker.Reset();
+            return new TensionResult(Failure: LineDetectionFailure.MissingWheel, WheelWhitePx1080p: wheelPx);
+        }
 
-            // 2. Yellow caution line: Tier 1 strict -> Tier 2 dusk fallback
-            (int yellowPx1080, LineSegmentGeometry? yellowSeg) = DetectSingleBand(
-                hsv, roiRect, areaScale, lenScale,
-                new Scalar(22, 60, 215), new Scalar(38, 255, 255), 95.0);
-            if (yellowPx1080 < 180 && redPx1080 < 120)
-            {
-                var (yelPx2, yelSeg2) = DetectSingleBand(
-                    hsv, roiRect, areaScale, lenScale,
-                    new Scalar(20, 50, 165), new Scalar(42, 255, 255), 95.0);
-                if (yelPx2 > yellowPx1080)
-                {
-                    yellowPx1080 = yelPx2;
-                    yellowSeg = yelSeg2;
-                }
-            }
+        return DetectLine(bgr, sharedHsv, nowMs, tracker, regionTracker is not null, area, wheelPx);
+    }
 
-            // 3. White safe line: Tier 1 strict -> Tier 2 dusk fallback
-            int whitePx1080 = 0;
-            LineSegmentGeometry? whiteSeg = null;
-            if (isReelIcon && redPx1080 < 120 && yellowPx1080 < 180)
-            {
-                (whitePx1080, whiteSeg) = DetectSingleBand(
-                    hsv, roiRect, areaScale, lenScale,
-                    new Scalar(0, 0, 215), new Scalar(180, 45, 255), 95.0);
-                if (whitePx1080 < 150)
-                {
-                    var (whtPx2, whtSeg2) = DetectSingleBand(
-                        hsv, roiRect, areaScale, lenScale,
-                        new Scalar(0, 0, 175), new Scalar(180, 50, 255), 95.0);
-                    if (whtPx2 > whitePx1080)
-                    {
-                        whitePx1080 = whtPx2;
-                        whiteSeg = whtSeg2;
-                    }
-                }
-            }
+    private bool DetectReelWheelIcon(Mat bgr, double area, Mat? sharedHsv, out int whitePx)
+    {
+        using var button = FishingBiteDetector.BiteButtonRoi.CropView(sharedHsv ?? bgr, out _);
+        if (sharedHsv is null)
+            Cv2.CvtColor(button, _buttonHsv, ColorConversionCodes.BGR2HSV);
+        Cv2.InRange(sharedHsv is null ? _buttonHsv : button,
+            new Scalar(0, 0, 170), new Scalar(180, 60, 255), _buttonWhite);
+        whitePx = (int)Math.Round(Cv2.CountNonZero(_buttonWhite) / area);
+        return whitePx is >= 2000 and <= 7000;
+    }
 
-            TensionLevel level;
-            LineSegmentGeometry? primarySeg;
-            if (redPx1080 >= 120)
+    private TensionResult DetectLine(Mat bgr, Mat? sharedHsv, long nowMs, RoundLineRegionTracker tracker,
+        bool showLock, double area, int wheelPx)
+    {
+        int w = bgr.Width, h = bgr.Height;
+        double scale = FishingNormalizedRect.LengthScaleFrom1080p(w, h);
+        var roi = RoundLineRegionTracker.LineBaseRoi.ToPixelRect(w, h);
+        var previous = tracker.BeginFrame(w, h, nowMs);
+        var candidate = previous is null ? null : Track(bgr, previous, scale);
+        var path = candidate.HasValue ? LineDetectionPath.Track : LineDetectionPath.Search;
+        candidate ??= Search(bgr, roi, scale);
+        var raw = candidate?.Color ?? TensionLevel.None;
+        var level = raw;
+        var line = candidate?.Line;
+        if (candidate is { } hit &&
+            ((tracker.PreviousLevel == TensionLevel.YellowCaution && hit.RedMinusGreen >= 85) ||
+             (tracker.PreviousLevel == TensionLevel.RedDanger && hit.RedMinusGreen >= 40 && hit.GreenMinusBlue < 0)))
+            level = TensionLevel.RedDanger;
+
+        int redPx = 0;
+        if (level != TensionLevel.RedDanger)
+        {
+            var strict = StrictRed(bgr, sharedHsv, roi, tracker.LockedRoi, area, scale);
+            redPx = strict.Sum1080;
+            if (redPx >= 120 && strict.BestSeg is not null)
             {
+                line = strict.BestSeg;
                 level = TensionLevel.RedDanger;
-                primarySeg = redSeg;
+                path = LineDetectionPath.StrictRed;
             }
-            else if (yellowPx1080 >= 180)
+        }
+
+        tracker.Observe(nowMs, line, level, path);
+        var debugRoi = showLock ? tracker.Update(nowMs, w, h, true, line) : null;
+        // Legacy pixel fields only hold measured mask areas. Never put station counts in them.
+        return new TensionResult(level, RedLinePx1080p: redPx, IsReelIconPresent: true,
+            LockedRoi: debugRoi, PrimaryLine: line, HasLineEvidence: line is not null,
+            MotionLine: path != LineDetectionPath.StrictRed && line is not null ? FindEndpoints(bgr, line, scale) : null,
+            RawLevel: raw, SupportStations: path == LineDetectionPath.StrictRed ? 0 : candidate?.Support ?? 0,
+            DetectionPath: path, WheelWhitePx1080p: wheelPx,
+            Failure: line is null ? LineDetectionFailure.NoVerifiedLine : LineDetectionFailure.None);
+    }
+
+    // Hough and band fitting return a visible core, not necessarily the physical endpoints.
+    // Extend both ways from its middle. Refuse clipped, broken or rod-sized observations.
+    private static unsafe LineSegmentGeometry? FindEndpoints(Mat bgr, LineSegmentGeometry line, double scale)
+    {
+        if (line.Length1080p < 350 || line.ContinuityRatio < .85 || line.Y2 - line.Y1 < 70 * scale)
+            return null;
+
+        double length = line.Length1080p * scale;
+        double ux = (line.X2 - line.X1) / length, uy = (line.Y2 - line.Y1) / length;
+        int width = bgr.Width, height = bgr.Height;
+        byte* data = bgr.DataPointer;
+        long step = bgr.Step();
+        int radius = Math.Max(2, (int)Math.Round(4 * scale));
+        int side = Math.Max(radius + 1, (int)Math.Round(10 * scale));
+        int margin = side + radius + 1;
+        if (!Extend(-1, out var rod) || !Extend(1, out var fish)) return null;
+        double dx = fish.X - rod.X, dy = fish.Y - rod.Y;
+        double span = Math.Sqrt(dx * dx + dy * dy) / scale;
+        if (span < 400 || span < .9 * line.Length1080p) return null;
+        return line with { X1 = rod.X, Y1 = rod.Y, X2 = fish.X, Y2 = fish.Y, Length1080p = span };
+
+        bool Extend(int direction, out Point end)
+        {
+            end = default;
+            int misses = 0;
+            for (double t = length * .5; ; t += direction * Math.Max(1, 4 * scale))
             {
-                level = TensionLevel.YellowCaution;
-                primarySeg = yellowSeg;
+                double x = line.X1 + t * ux, y = line.Y1 + t * uy;
+                if (x < margin || y < margin || x >= width - margin || y >= height - margin) return false;
+                int peak = 0, center = 0;
+                for (int d = -radius; d <= radius; d++)
+                {
+                    int r = Red(d);
+                    if (r > peak) { peak = r; center = d; }
+                }
+                if (peak >= 185 && peak - Math.Max(Red(center - side), Red(center + side)) >= 18)
+                {
+                    end = new Point((int)Math.Round(x - center * uy), (int)Math.Round(y + center * ux));
+                    misses = 0;
+                }
+                else if (++misses >= 3)
+                    return end != default;
+
+                int Red(int d) => data[(long)Math.Round(y + d * ux) * step + (int)Math.Round(x - d * uy) * 3 + 2];
             }
-            else
+        }
+    }
+
+    private Candidate? Search(Mat bgr, FishingPixelRect roi, double scale)
+    {
+        int length = Math.Max(5, (int)Math.Round(15 * scale) | 1);
+        if (_kernelLength != length)
+        {
+            _vertical?.Dispose();
+            _horizontal?.Dispose();
+            _vertical = Cv2.GetStructuringElement(MorphShapes.Rect, new Size(1, length));
+            _horizontal = Cv2.GetStructuringElement(MorphShapes.Rect, new Size(length, 1));
+            _kernelLength = length;
+        }
+        using var crop = roi.CropView(bgr);
+        Cv2.ExtractChannel(crop, _red, 2);
+        Cv2.Threshold(_red, _bright, 184, 255, ThresholdTypes.Binary);
+        return SearchDirection(bgr, roi, scale, _vertical!) ?? SearchDirection(bgr, roi, scale, _horizontal!);
+    }
+
+    private Candidate? SearchDirection(Mat bgr, FishingPixelRect roi, double scale, Mat kernel)
+    {
+        // Threshold before decimation so a thin saturated core is not averaged into the sky.
+        Cv2.MorphologyEx(_red, _ridge, MorphTypes.TopHat, kernel);
+        Cv2.Threshold(_ridge, _ridge, 21, 255, ThresholdTypes.Binary);
+        Cv2.BitwiseAnd(_ridge, _bright, _ridge);
+        if (roi.Width < 2 || roi.Height < 2) return null;
+        Cv2.Resize(_ridge, _small, new Size(roi.Width / 2, roi.Height / 2), 0, 0, InterpolationFlags.Nearest);
+        var lines = Cv2.HoughLinesP(_small, 1, Math.PI / 360, Math.Max(10, (int)Math.Round(28 * scale)),
+            85 * scale, 8 * scale);
+        // Select only the four longest peaks without sorting the full Hough result.
+        for (int i = 0; i < Math.Min(4, lines.Length); i++)
+        {
+            int longest = i;
+            for (int j = i + 1; j < lines.Length; j++)
+                if (LengthSquared(lines[j]) > LengthSquared(lines[longest])) longest = j;
+            (lines[i], lines[longest]) = (lines[longest], lines[i]);
+            var (a, b) = (lines[i].P1, lines[i].P2);
+            var result = Verify(bgr, roi.X + 2 * a.X, roi.Y + 2 * a.Y, roi.X + 2 * b.X, roi.Y + 2 * b.Y, scale);
+            if (result.HasValue) return result;
+        }
+        return null;
+
+        static long LengthSquared(LineSegmentPoint line)
+        {
+            long dx = line.P2.X - line.P1.X, dy = line.P2.Y - line.P1.Y;
+            return dx * dx + dy * dy;
+        }
+    }
+
+    private static unsafe Candidate? Track(Mat bgr, LineSegmentGeometry line, double scale)
+    {
+        if ((uint)line.X1 >= bgr.Width || (uint)line.X2 >= bgr.Width) return null;
+        int dx = line.X2 - line.X1, dy = line.Y2 - line.Y1;
+        if (Math.Abs(dx) < 240 * scale) return null;
+        const int count = 100;
+        Span<int> xs = stackalloc int[count], ys = stackalloc int[count];
+        Span<bool> valid = stackalloc bool[count];
+        int radius = Math.Max(1, (int)Math.Round(39 * scale)), flank = Math.Max(1, (int)Math.Round(9 * scale));
+        byte* data = bgr.DataPointer;
+        int height = bgr.Height;
+        long step = bgr.Step();
+        for (int i = 0; i < count; i++)
+        {
+            int x = xs[i] = (int)Math.Round(line.X1 + dx * i / 99.0);
+            int y = (int)Math.Round(line.Y1 + dy * (double)(x - line.X1) / dx);
+            int best = 0;
+            ys[i] = -1;
+            for (int d = Math.Max(-radius, flank - y); d <= radius && y + d + flank < height; d++)
             {
-                level = TensionLevel.WhiteSafe;
-                primarySeg = whiteSeg ?? yellowSeg ?? redSeg;
+                byte* p = data + (y + d) * step + x * 3 + 2;
+                int red = *p;
+                if (red < 182) continue;
+                int contrast = red - Math.Max(p[-flank * step], p[flank * step]);
+                int score = contrast + red / 2 - Math.Abs(d) / 2;
+                if (contrast < 16 || score <= best) continue;
+                best = score;
+                ys[i] = y + d;
             }
-
-            FishingPixelRect? lockedRoi = regionTracker?.Update(
-                nowMs: nowMs,
-                frameW: wImg,
-                frameH: hImg,
-                isReelIconPresent: isReelIcon,
-                detectedLine: primarySeg);
-
-            return new TensionResult(
-                Level: level,
-                RedLinePx1080p: redPx1080,
-                YellowLinePx1080p: yellowPx1080,
-                WhiteLinePx1080p: whitePx1080,
-                IsReelIconPresent: isReelIcon,
-                LockedRoi: lockedRoi,
-                PrimaryLine: primarySeg);
+            valid[i] = ys[i] >= 0;
         }
-        finally
+
+        double slope = 0, intercept = 0;
+        int first = 0, last = 0, accepted = 0;
+        for (int pass = 0; pass < 3; pass++)
         {
-            if (ownedHsv is not null) ownedHsv.Dispose();
-            else hsv.Dispose();
+            double sx = 0, sy = 0, sxx = 0, sxy = 0;
+            int n = 0;
+            for (int i = 0; i < count; i++)
+            {
+                if (!valid[i]) continue;
+                double x = xs[i], y = ys[i];
+                sx += x;
+                sy += y;
+                sxx += x * x;
+                sxy += x * y;
+                n++;
+            }
+            if (n < (pass == 0 ? 64 : 60) || n * sxx <= sx * sx) return null;
+            slope = (n * sxy - sx * sy) / (n * sxx - sx * sx);
+            intercept = (sy - slope * sx) / n;
+            accepted = 0;
+            for (int i = 0; i < count; i++)
+            {
+                valid[i] = ys[i] >= 0 && Math.Abs(xs[i] * slope + intercept - ys[i]) <= (pass == 0 ? 6 : 3) * scale;
+                if (!valid[i]) continue;
+                if (accepted++ == 0) first = xs[i];
+                last = xs[i];
+            }
         }
+        if (accepted < 64 || Math.Abs(last - first) < 240 * scale) return null;
+        return Verify(bgr, first, (int)Math.Round(first * slope + intercept),
+            last, (int)Math.Round(last * slope + intercept), scale);
     }
 
-    private (int Sum1080, LineSegmentGeometry? BestSeg) DetectRedBand(
-        Mat hsv,
-        FishingPixelRect roiRect,
-        double areaScale,
-        double lenScale,
-        int hLowMax,
-        int hHighMin,
-        int sMin,
-        int vMin)
+    private static unsafe Candidate? Verify(Mat bgr, int x1, int y1, int x2, int y2, double scale)
     {
-        using Mat r1 = new();
-        using Mat r2 = new();
-        using Mat redMask = new();
-        Cv2.InRange(hsv, new Scalar(0, sMin, vMin), new Scalar(hLowMax, 255, 255), r1);
-        Cv2.InRange(hsv, new Scalar(hHighMin, sMin, vMin), new Scalar(180, 255, 255), r2);
-        Cv2.BitwiseOr(r1, r2, redMask);
-        if (Cv2.CountNonZero(redMask) < Math.Max(18, (int)(25 * areaScale)))
-            return (0, null);
-        using Mat redDilated = new();
-        Cv2.Dilate(redMask, redDilated, _ellipse3x3);
-        return MeasureLinePixels(redDilated, redMask, roiRect, areaScale, lenScale, 85.0);
+        if ((uint)y1 >= bgr.Height || (uint)y2 >= bgr.Height) return null;
+        double dx = x2 - x1, dy = y2 - y1, length = Math.Sqrt(dx * dx + dy * dy);
+        if (length < 160 * scale) return null;
+        double nx = -dy / length, ny = dx / length;
+        int radius = Math.Max(1, (int)Math.Round(4 * scale));
+        int near = Math.Max(1, (int)Math.Round(5 * scale)), far = Math.Max(near, (int)Math.Round(15 * scale));
+        int margin = radius + far + 1;
+        int width = bgr.Width, height = bgr.Height;
+        long step = bgr.Step();
+        byte* data = bgr.DataPointer;
+        Span<byte> blue = stackalloc byte[Stations], green = stackalloc byte[Stations], red = stackalloc byte[Stations];
+        int support = 0;
+        for (int i = 0; i < Stations; i++)
+        {
+            double fraction = .04 + .92 * i / (Stations - 1);
+            double x = x1 + fraction * dx, y = y1 + fraction * dy;
+            if (x < margin || y < margin || x >= width - margin || y >= height - margin) continue;
+            int peak = 0;
+            for (int d = -radius; d <= radius; d++)
+                peak = Math.Max(peak, Pixel(d)[2]);
+            if (peak < 185) continue;
+
+            int sum = 0, n = 0;
+            for (int d = -radius; d <= radius; d++)
+                if (Pixel(d)[2] >= peak - 8) { sum += d; n++; }
+            int center = (int)Math.Round((double)sum / n);
+            byte* p = Pixel(center);
+            if (p[2] < 185) continue;
+            int left = 0, right = 0;
+            for (int d = near; d <= far; d++)
+            {
+                left += Pixel(center - d)[2];
+                right += Pixel(center + d)[2];
+            }
+            if ((p[2] - 18) * (far - near + 1) < Math.Max(left, right)) continue;
+            blue[support] = p[0];
+            green[support] = p[1];
+            red[support++] = p[2];
+
+            byte* Pixel(int d) => data + (long)Math.Round(y + ny * d) * step + (int)Math.Round(x + nx * d) * 3;
+        }
+
+        if (support < 62) return null;
+        double b = Median(blue[..support]), g = Median(green[..support]), r = Median(red[..support]);
+        var color = r - g >= 95 || (r - g >= 55 && g - b < 25) ? TensionLevel.RedDanger
+            : g - b >= 42 ? TensionLevel.YellowCaution
+            : g >= 165 && b >= 155 ? TensionLevel.WhiteSafe : TensionLevel.None;
+        if (color == TensionLevel.None) return null;
+        if (y1 > y2) (x1, y1, x2, y2) = (x2, y2, x1, y1);
+        double angle = (Math.Atan2(dy, dx) * 180 / Math.PI + 180) % 180;
+        var line = new LineSegmentGeometry(x1, y1, x2, y2, angle, length / scale, 0, 0, support / (double)Stations);
+        return new Candidate(line, color, support, r - g, g - b);
+
+        static double Median(Span<byte> values)
+        {
+            values.Sort();
+            return (values[values.Length / 2] + values[(values.Length - 1) / 2]) * .5;
+        }
     }
 
-    private (int Sum1080, LineSegmentGeometry? BestSeg) DetectSingleBand(
-        Mat hsv,
-        FishingPixelRect roiRect,
-        double areaScale,
-        double lenScale,
-        Scalar lower,
-        Scalar upper,
-        double minSpan1080)
+    private (int Sum1080, LineSegmentGeometry? BestSeg) StrictRed(
+        Mat bgr, Mat? sharedHsv, FishingPixelRect roi, FishingPixelRect? locked, double area, double scale)
     {
-        using Mat mask = new();
-        Cv2.InRange(hsv, lower, upper, mask);
-        if (Cv2.CountNonZero(mask) < Math.Max(20, (int)(30 * areaScale)))
-            return (0, null);
-        using Mat dilated = new();
-        Cv2.Dilate(mask, dilated, _ellipse3x3);
-        return MeasureLinePixels(dilated, mask, roiRect, areaScale, lenScale, minSpan1080);
+        using var crop = roi.CropView(sharedHsv ?? bgr);
+        if (sharedHsv is null) Cv2.CvtColor(crop, _hsv, ColorConversionCodes.BGR2HSV);
+        var hsv = sharedHsv is null ? _hsv : crop;
+        Cv2.InRange(hsv, new Scalar(0, 165, 185), new Scalar(6, 255, 255), _low);
+        Cv2.InRange(hsv, new Scalar(170, 165, 185), new Scalar(180, 255, 255), _high);
+        Cv2.BitwiseOr(_low, _high, _low);
+        if (Cv2.CountNonZero(_low) < Math.Max(18, (int)(25 * area))) return (0, null);
+        Cv2.Dilate(_low, _dilated, _ellipse3x3);
+        var full = MeasureLinePixels(_dilated, _low, roi, area, scale, 85);
+        if (full.Sum1080 >= 120 || locked is not { } box || box == roi) return full;
+
+        // Preserve the legacy cropped contour test without converting or thresholding twice.
+        var rect = new Rect(box.X - roi.X, box.Y - roi.Y, box.Width, box.Height);
+        using var raw = new Mat(_low, rect);
+        if (Cv2.CountNonZero(raw) < Math.Max(18, (int)(25 * area))) return full;
+        using var dilated = new Mat(_dilated, rect);
+        Cv2.Dilate(raw, dilated, _ellipse3x3, borderType: BorderTypes.Isolated);
+        var local = MeasureLinePixels(dilated, raw, box, area, scale, 85);
+        return local.Sum1080 > full.Sum1080 ? local : full;
     }
 
-    private static bool DetectReelWheelIcon(Mat bgr, double areaScale, Mat? sharedHsv)
-    {
-        Mat? ownedHsv = null;
-        Mat hsv;
-        if (sharedHsv is not null)
-        {
-            hsv = FishingBiteDetector.BiteButtonRoi.CropView(sharedHsv, out _);
-        }
-        else
-        {
-            using Mat btnCrop = FishingBiteDetector.BiteButtonRoi.CropView(bgr, out _);
-            ownedHsv = new Mat();
-            Cv2.CvtColor(btnCrop, ownedHsv, ColorConversionCodes.BGR2HSV);
-            hsv = ownedHsv;
-        }
-
-        try
-        {
-            // V >= 170, S <= 60 reliably detects the reel wheel in dim/evening scenes too
-            using Mat whiteMask = new();
-            Cv2.InRange(hsv, new Scalar(0, 0, 170), new Scalar(180, 60, 255), whiteMask);
-            int whitePx = (int)Math.Round(Cv2.CountNonZero(whiteMask) / areaScale);
-            return whitePx >= 2000 && whitePx <= 7000;
-        }
-        finally
-        {
-            if (ownedHsv is not null) ownedHsv.Dispose();
-            else hsv.Dispose();
-        }
-    }
-
-    private static (int Sum1080, LineSegmentGeometry? BestSeg) MeasureLinePixels(
+    private (int Sum1080, LineSegmentGeometry? BestSeg) MeasureLinePixels(
         Mat dilatedMask,
         Mat rawColorMask,
         FishingPixelRect roiRect,
@@ -232,69 +349,78 @@ public sealed class FishingTensionDetector : IDisposable
         double lenScale,
         double minSpan1080)
     {
-        Cv2.FindContours(dilatedMask, out Point[][] contours, out _, RetrievalModes.External, ContourApproximationModes.ApproxSimple);
+        var contours = Cv2.FindContoursAsMat(dilatedMask, RetrievalModes.External, ContourApproximationModes.ApproxSimple);
         int sum1080 = 0;
         LineSegmentGeometry? bestSeg = null;
         double bestLen = 0.0;
 
-        foreach (var c in contours)
+        try
         {
-            Rect box = Cv2.BoundingRect(c);
-            double span1080 = Math.Max(box.Width, box.Height) / lenScale;
-            if (span1080 < minSpan1080)
-                continue;
-
-            using Mat compU8 = new(box.Height, box.Width, MatType.CV_8UC1, Scalar.All(0));
-            Cv2.DrawContours(compU8, new[] { c }, 0, Scalar.All(255), -1, LineTypes.Link8, null, int.MaxValue, new Point(-box.X, -box.Y));
-            using Mat dilatedSub = new(dilatedMask, box);
-            Cv2.BitwiseAnd(compU8, dilatedSub, compU8);
-
-            int rawArea = Cv2.CountNonZero(compU8);
-            double fill = rawArea / (double)Math.Max(1, box.Width * box.Height);
-            if (fill > 0.22)
-                continue;
-
-            using Mat rawSub = new(rawColorMask, box);
-            using Mat compCore = new();
-            Cv2.BitwiseAnd(compU8, rawSub, compCore);
-            int coreCount = Cv2.CountNonZero(compCore);
-            if (coreCount == 0)
-                continue;
-
-            double coreWidth1080 = (coreCount / areaScale) / span1080;
-            if (coreWidth1080 > 3.8)
-                continue;
-
-            Moments m = Cv2.Moments(compCore, binaryImage: true);
-            double spread = m.Mu20 + m.Mu02;
-            double offAxis = m.Mu20 * m.Mu02 - m.Mu11 * m.Mu11;
-            if (spread <= 0.0 || offAxis > 0.007 * spread * spread)
-                continue;
-
-            var seg = VerifySectionAndContinuity(
-                compU8,
-                compCore,
-                m,
-                roiRect.X + box.X,
-                roiRect.Y + box.Y,
-                lenScale,
-                coreWidth1080);
-
-            if (seg is null)
-                continue;
-
-            sum1080 += (int)Math.Round(rawArea / areaScale);
-            if (seg.Length1080p > bestLen)
+            foreach (var c in contours)
             {
-                bestLen = seg.Length1080p;
-                bestSeg = seg;
+                Rect box = Cv2.BoundingRect(c);
+                double span1080 = Math.Max(box.Width, box.Height) / lenScale;
+                if (span1080 < minSpan1080)
+                    continue;
+
+                _component.Create(box.Height, box.Width, MatType.CV_8UC1);
+                var compU8 = _component;
+                compU8.SetTo(Scalar.Black);
+                Cv2.DrawContours(compU8, new[] { c }, 0, Scalar.All(255), -1, LineTypes.Link8, null, int.MaxValue, new Point(-box.X, -box.Y));
+                using Mat dilatedSub = new(dilatedMask, box);
+                Cv2.BitwiseAnd(compU8, dilatedSub, compU8);
+
+                int rawArea = Cv2.CountNonZero(compU8);
+                double fill = rawArea / (double)Math.Max(1, box.Width * box.Height);
+                if (fill > 0.22)
+                    continue;
+
+                using Mat rawSub = new(rawColorMask, box);
+                var compCore = _core;
+                Cv2.BitwiseAnd(compU8, rawSub, compCore);
+                int coreCount = Cv2.CountNonZero(compCore);
+                if (coreCount == 0)
+                    continue;
+
+                double coreWidth1080 = (coreCount / areaScale) / span1080;
+                if (coreWidth1080 > 3.8)
+                    continue;
+
+                Moments m = Cv2.Moments(compCore, binaryImage: true);
+                double spread = m.Mu20 + m.Mu02;
+                double offAxis = m.Mu20 * m.Mu02 - m.Mu11 * m.Mu11;
+                if (spread <= 0.0 || offAxis > 0.007 * spread * spread)
+                    continue;
+
+                var seg = VerifySectionAndContinuity(
+                    compU8,
+                    compCore,
+                    m,
+                    roiRect.X + box.X,
+                    roiRect.Y + box.Y,
+                    lenScale,
+                    coreWidth1080);
+
+                if (seg is null)
+                    continue;
+
+                sum1080 += (int)Math.Round(rawArea / areaScale);
+                if (seg.Length1080p > bestLen)
+                {
+                    bestLen = seg.Length1080p;
+                    bestSeg = seg;
+                }
             }
+        }
+        finally
+        {
+            foreach (var contour in contours) contour.Dispose();
         }
 
         return (sum1080, bestSeg);
     }
 
-    private static LineSegmentGeometry? VerifySectionAndContinuity(
+    private static unsafe LineSegmentGeometry? VerifySectionAndContinuity(
         Mat compDilatedU8,
         Mat compCoreU8,
         Moments m,
@@ -321,12 +447,14 @@ public sealed class FishingTensionDetector : IDisposable
         double tMax = double.NegativeInfinity;
         int nzCount = 0;
 
-        compCoreU8.GetArray(out byte[] coreBytes);
-        compDilatedU8.GetArray(out byte[] dilBytes);
+        byte* coreBytes = compCoreU8.DataPointer;
+        long coreStep = compCoreU8.Step();
+        byte* dilBytes = compDilatedU8.DataPointer;
+        long dilStep = compDilatedU8.Step();
 
         for (int y = 0; y < hBox; y++)
         {
-            int rowOff = y * wBox;
+            long rowOff = y * coreStep;
             double dy = y - cy;
             for (int x = 0; x < wBox; x++)
             {
@@ -353,7 +481,7 @@ public sealed class FishingTensionDetector : IDisposable
         int validCount = 0;
         for (int i = 0; i < 9; i++)
         {
-            double tk = tMin + Fracs9[i] * segLenPx;
+            double tk = tMin + (0.1 + i * 0.1) * segLenPx;
             double bx0 = cx + tk * ux;
             double by0 = cy + tk * uy;
             int hits = 0;
@@ -365,7 +493,7 @@ public sealed class FishingTensionDetector : IDisposable
                 if ((uint)sx < (uint)wBox && (uint)sy < (uint)hBox)
                 {
                     anyValid = true;
-                    if (coreBytes[sy * wBox + sx] != 0)
+                    if (coreBytes[sy * coreStep + sx] != 0)
                         hits++;
                 }
             }
@@ -389,7 +517,7 @@ public sealed class FishingTensionDetector : IDisposable
         int stationHits = 0;
         for (int i = 0; i < 40; i++)
         {
-            double tk = tMin + Fracs40[i] * segLenPx;
+            double tk = tMin + (i / 39.0) * segLenPx;
             double bx0 = cx + tk * ux;
             double by0 = cy + tk * uy;
             bool hit = false;
@@ -397,7 +525,7 @@ public sealed class FishingTensionDetector : IDisposable
             {
                 int sx = (int)Math.Round(bx0 + s * nx);
                 int sy = (int)Math.Round(by0 + s * ny);
-                if ((uint)sx < (uint)wBox && (uint)sy < (uint)hBox && dilBytes[sy * wBox + sx] != 0)
+                if ((uint)sx < (uint)wBox && (uint)sy < (uint)hBox && dilBytes[sy * dilStep + sx] != 0)
                 {
                     hit = true;
                     break;
@@ -431,5 +559,22 @@ public sealed class FishingTensionDetector : IDisposable
             continuity);
     }
 
-    public void Dispose() => _ellipse3x3.Dispose();
+    public void Dispose()
+    {
+        _buttonHsv.Dispose();
+        _buttonWhite.Dispose();
+        _hsv.Dispose();
+        _red.Dispose();
+        _bright.Dispose();
+        _ridge.Dispose();
+        _small.Dispose();
+        _low.Dispose();
+        _high.Dispose();
+        _dilated.Dispose();
+        _component.Dispose();
+        _core.Dispose();
+        _ellipse3x3.Dispose();
+        _vertical?.Dispose();
+        _horizontal?.Dispose();
+    }
 }

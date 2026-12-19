@@ -1,3 +1,4 @@
+using BetterPetitPlanet.Core.Config;
 using System;
 using System.Collections.Generic;
 using System.Threading;
@@ -85,7 +86,7 @@ public sealed partial class UniversalPatrolSession : IUniversalPatrolSession, IS
         GameProcessDetector detector,
         ILogger logger,
         string ownerName,
-        bool requireBlueLocalNameplate = false,
+        NameplateColor nameplateColor = NameplateColor.White,
         IOcrEngine? ocrEngine = null)
     {
         _detector = detector ?? throw new ArgumentNullException(nameof(detector));
@@ -95,7 +96,7 @@ public sealed partial class UniversalPatrolSession : IUniversalPatrolSession, IS
         _pose = new PoseTracker(detector, ocrEngine, _owner, logger, _island,
             new PoseTrackingOptions
             {
-                RequireBlueLocalNameplate = requireBlueLocalNameplate
+                NameplateColor = nameplateColor
             });
         _camera = new CameraServo(detector, _owner, _pose, logger);
         _mover = new VectorMover(detector, _owner, _pose, logger, cameraServo: _camera);

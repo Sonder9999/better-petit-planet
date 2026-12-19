@@ -5,191 +5,104 @@
       xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
       Title="自动钓鱼">
     <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
-        <StackPanel Margin="{StaticResource PagePadding}">
-            <controls:BetaBannerBar Message="{Binding StatusMessage}"
-                                    ContractHint="{Binding StatusMessage}"
-                                    StatusBadge="{Binding StateMachineStage}" />
-
-            <Grid x:Name="FishingLayout" Margin="0,0,0,12" SizeChanged="OnFishingLayoutSizeChanged">
-                <Grid.RowDefinitions>
-                    <RowDefinition Height="Auto" />
-                    <RowDefinition Height="Auto" />
-                </Grid.RowDefinitions>
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="1*" MinWidth="290" MaxWidth="390" />
-                    <ColumnDefinition Width="14" />
-                    <ColumnDefinition Width="1.35*" MinWidth="320" />
-                </Grid.ColumnDefinitions>
-
-                <StackPanel x:Name="FishingSettings" Grid.Column="0">
-                    <Border Style="{StaticResource PetitCardStyle}" Margin="0,0,0,12">
-                        <StackPanel>
-                            <DockPanel Margin="0,0,0,10">
-                                <Border DockPanel.Dock="Right"
-                                        Background="{DynamicResource PetitTintAutoBrush}"
-                                        Style="{StaticResource PetitBadgeStyle}">
-                                    <TextBlock FontSize="11"
-                                               FontWeight="SemiBold"
-                                               Foreground="{DynamicResource PetitAccentTealBrush}"
-                                               Text="{Binding TensionStatusText}" />
-                                </Border>
-                                <TextBlock Style="{StaticResource PetitSectionTitleStyle}" Text="钓鱼设置" />
-                            </DockPanel>
-
-                            <Grid Margin="0,4,0,8">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="Auto" />
-                                    <ColumnDefinition Width="*" />
-                                </Grid.ColumnDefinitions>
-                                <TextBlock VerticalAlignment="Center"
-                                           Margin="0,0,10,0"
-                                           FontWeight="SemiBold"
-                                           Text="收杆算法"
-                                           ToolTip="按实测表现排序，默认推荐：黄线预泄压·运动门控" />
-                                <ComboBox Grid.Column="1"
-                                          HorizontalAlignment="Stretch"
-                                          ItemsSource="{Binding FishingModes}"
-                                          SelectedItem="{Binding FishingMode, Mode=TwoWay}" />
-                            </Grid>
-
-                            <DockPanel Margin="0,0,0,6">
-                                <TextBlock VerticalAlignment="Center" Margin="0,0,10,0"
-                                           FontWeight="SemiBold" Text="钓鱼模式" />
-                                <ComboBox x:Name="PatrolModeBox" HorizontalAlignment="Stretch"
-                                          ItemsSource="{Binding PatrolModes}"
-                                          SelectedIndex="{Binding SelectedPatrolModeIndex, Mode=TwoWay}"
-                                          IsEnabled="{Binding CanChangePatrol}" />
-                            </DockPanel>
-                            <StackPanel x:Name="IslandCachePanel"
-                                        Visibility="{Binding RequiresIsland, Converter={StaticResource BooleanToVisibilityConverter}}">
-                                <DockPanel Margin="0,2">
-                                    <ui:Button DockPanel.Dock="Right" Margin="6,0,0,0" Padding="8,4"
-                                               Content="读取本地缓存" Command="{Binding RequestCacheReadCommand}"
-                                               IsEnabled="{Binding CanChangePatrol}" />
-                                    <TextBlock VerticalAlignment="Center" Style="{StaticResource PetitSubtitleStyle}"
-                                               Text="{Binding IslandCacheStatus}" TextWrapping="Wrap" />
-                                </DockPanel>
-                                <Border Margin="0,4,0,0" Padding="10" CornerRadius="8"
-                                        Background="{DynamicResource PetitSubtleBrush}"
-                                        Visibility="{Binding ShowReadNotice, Converter={StaticResource BooleanToVisibilityConverter}}">
-                                    <StackPanel>
-                                        <TextBlock TextWrapping="Wrap" FontSize="12"
-                                                   Text="只读访问最近的本地岛屿地形缓存，在应用目录保存快照，不修改游戏文件。是否继续？" />
-                                        <UniformGrid Columns="2" Margin="0,8,0,0">
-                                            <ui:Button Content="确认读取" HorizontalAlignment="Stretch" Margin="0,0,4,0"
-                                                       Command="{Binding ConfirmCacheReadCommand}" />
-                                            <ui:Button Content="取消" HorizontalAlignment="Stretch" Margin="4,0,0,0"
-                                                       Command="{Binding CancelCacheReadCommand}" />
-                                        </UniformGrid>
-                                    </StackPanel>
-                                </Border>
-                            </StackPanel>
-
-                            <TextBlock Text="自动补食可在「设置」中调整。"
-                                       TextWrapping="Wrap" Style="{StaticResource PetitSubtitleStyle}" Margin="0,6,0,8" />
-                            <Rectangle Style="{StaticResource PetitDottedDividerStyle}" />
-
-                            <Grid Margin="0,5">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-                                <StackPanel VerticalAlignment="Center" ToolTip="装备鱼竿时自动长按瞄准实线落点圈并甩竿，自动微调对准鱼影">
-                                    <TextBlock FontWeight="SemiBold" Text="自动抛竿" />
-                                    <TextBlock Margin="0,2,0,0" Style="{StaticResource PetitSubtitleStyle}" Text="装备鱼竿后自动瞄准抛竿" />
-                                </StackPanel>
-                                <ui:ToggleSwitch Grid.Column="1" IsChecked="{Binding AutoCastEnabled, Mode=TwoWay}" />
-                            </Grid>
-
-                            <Grid Margin="0,5">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-                                <StackPanel VerticalAlignment="Center" ToolTip="水面鱼钩与右下角黄光双通道监测咬钩并提竿">
-                                    <TextBlock FontWeight="SemiBold" Text="咬钩提竿" />
-                                    <TextBlock Margin="0,2,0,0" Style="{StaticResource PetitSubtitleStyle}" Text="监测咬钩后自动提竿" />
-                                </StackPanel>
-                                <ui:ToggleSwitch Grid.Column="1" IsChecked="{Binding AutoHookOnBiteEnabled, Mode=TwoWay}" />
-                            </Grid>
-
-                            <Grid Margin="0,5">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-                                <StackPanel VerticalAlignment="Center" ToolTip="稳定追踪后锁定鱼线区域，减少晚霞岸边干扰">
-                                    <TextBlock FontWeight="SemiBold" Text="鱼线锁定" />
-                                    <TextBlock Margin="0,2,0,0" Style="{StaticResource PetitSubtitleStyle}" Text="锁定鱼线区域防误判" />
-                                </StackPanel>
-                                <ui:ToggleSwitch Grid.Column="1" IsChecked="{Binding EnableLineRegionLock, Mode=TwoWay}" />
-                            </Grid>
-
-                            <Grid Margin="0,5">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-                                <StackPanel VerticalAlignment="Center" ToolTip="两种巡视模式均需 fishing_v2.onnx。原地钓鱼可使用传统图像识别。">
-                                    <TextBlock FontWeight="SemiBold" Text="鱼影识别" />
-                                    <TextBlock Margin="0,2,0,0" Style="{StaticResource PetitSubtitleStyle}" Text="识别鱼影、浮漂与落点圈" />
-                                </StackPanel>
-                                <ui:ToggleSwitch Grid.Column="1" IsChecked="{Binding EnableShadowDetection, Mode=TwoWay}" />
-                            </Grid>
-
-                            <UniformGrid Columns="2" Margin="0,7,0,0">
-                                <ui:Button Margin="0,0,6,0"
-                                           HorizontalAlignment="Stretch"
-                                           Command="{Binding StartFishingCommand}"
-                                           IsEnabled="{Binding CanStart}"
-                                           Content="开始钓鱼"
-                                           Style="{StaticResource PetitPrimaryPillButtonStyle}" />
-                                <ui:Button Margin="6,0,0,0"
-                                           HorizontalAlignment="Stretch"
-                                           Height="34"
-                                           CornerRadius="17"
-                                           FontWeight="SemiBold"
-                                           Background="{DynamicResource PetitAccentCoralBrush}"
-                                           Foreground="#FFFDF6"
-                                           Command="{Binding EmergencyStopCommand}"
-                                           Content="停止 (F12)" />
-                            </UniformGrid>
-                        </StackPanel>
-                    </Border>
-
-                    <Border Style="{StaticResource PetitCardStyle}">
-                        <UniformGrid Columns="2">
-                            <StackPanel>
-                                <TextBlock Style="{StaticResource PetitMutedLabelStyle}" Text="当前工具" />
-                                <TextBlock Margin="0,4,0,0"
-                                           FontSize="13.5"
-                                           FontWeight="Bold"
-                                           Foreground="{DynamicResource PetitTextPrimaryBrush}"
-                                           Text="{Binding DetectedToolText}"
-                                           TextTrimming="CharacterEllipsis" />
-                            </StackPanel>
-                            <StackPanel>
-                                <TextBlock Style="{StaticResource PetitMutedLabelStyle}" Text="鱼影状态" />
-                                <TextBlock Margin="0,4,0,0"
-                                           FontSize="13.5"
-                                           FontWeight="Bold"
-                                           Foreground="{DynamicResource PetitAccentCaramelBrush}"
-                                           Text="{Binding ShadowStatusText}"
-                                           TextTrimming="CharacterEllipsis" />
-                            </StackPanel>
+        <Grid Margin="{StaticResource CompactPagePadding}" x:Name="FishingLayout" SizeChanged="OnFishingLayoutSizeChanged">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="1*" MinWidth="300" MaxWidth="370" />
+                <ColumnDefinition Width="14" />
+                <ColumnDefinition Width="1.35*" MinWidth="320" />
+            </Grid.ColumnDefinitions>
+            <StackPanel>
+                <Border Style="{StaticResource PetitCardStyle}">
+                    <StackPanel>
+                        <DockPanel Margin="0,0,0,12">
+                            <TextBlock Text="钓鱼设置" Style="{StaticResource PetitSectionTitleStyle}" />
+                            <Border HorizontalAlignment="Right" Background="{DynamicResource PetitTintAutoBrush}"
+                                    Style="{StaticResource PetitBadgeStyle}">
+                                <TextBlock Text="{Binding Activity}" FontSize="12" Foreground="{DynamicResource PetitAccentTealBrush}" />
+                            </Border>
+                        </DockPanel>
+                        <DockPanel>
+                            <TextBlock Text="运行模式" VerticalAlignment="Center" Margin="0,0,12,0" />
+                            <ComboBox HorizontalAlignment="Stretch" ItemsSource="{Binding PatrolModes}"
+                                      SelectedIndex="{Binding SelectedPatrolModeIndex, Mode=TwoWay}" IsEnabled="{Binding CanChangePatrol}" />
+                        </DockPanel>
+                        <ContentControl Content="{Binding}" ContentTemplate="{StaticResource IslandCachePrompt}"
+                                        HorizontalContentAlignment="Stretch"
+                                        Visibility="{Binding NeedsCache, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                        <DockPanel Margin="0,8,0,0">
+                            <TextBlock Text="收杆策略" VerticalAlignment="Center" Margin="0,0,12,0" />
+                            <ComboBox HorizontalAlignment="Stretch" ItemsSource="{Binding FishingModes}"
+                                      DisplayMemberPath="Label" SelectedValuePath="Value"
+                                      SelectedValue="{Binding FishingMode, Mode=TwoWay}" />
+                        </DockPanel>
+                        <Rectangle Style="{StaticResource PetitDottedDividerStyle}" />
+                        <DockPanel Margin="0,2">
+                            <TextBlock Text="自动抛竿" VerticalAlignment="Center" />
+                            <Border Style="{StaticResource PetitHelpDotStyle}" ToolTip="装备鱼竿后自动瞄准抛竿" Margin="8,0,0,0">
+                                <TextBlock Text="?" HorizontalAlignment="Center" Foreground="{DynamicResource PetitDarkPillTextBrush}" />
+                            </Border>
+                            <ui:ToggleSwitch HorizontalAlignment="Right" IsChecked="{Binding AutoCastEnabled, Mode=TwoWay}" />
+                        </DockPanel>
+                        <DockPanel Margin="0,2">
+                            <TextBlock Text="咬钩提竿" VerticalAlignment="Center" />
+                            <Border Style="{StaticResource PetitHelpDotStyle}" ToolTip="监测咬钩信号并提竿" Margin="8,0,0,0">
+                                <TextBlock Text="?" HorizontalAlignment="Center" Foreground="{DynamicResource PetitDarkPillTextBrush}" />
+                            </Border>
+                            <ui:ToggleSwitch HorizontalAlignment="Right" IsChecked="{Binding AutoHookOnBiteEnabled, Mode=TwoWay}" />
+                        </DockPanel>
+                        <DockPanel Margin="0,2">
+                            <TextBlock Text="鱼线锁定" VerticalAlignment="Center" />
+                            <Border Style="{StaticResource PetitHelpDotStyle}" ToolTip="锁定鱼线区域，减少误判" Margin="8,0,0,0">
+                                <TextBlock Text="?" HorizontalAlignment="Center" Foreground="{DynamicResource PetitDarkPillTextBrush}" />
+                            </Border>
+                            <ui:ToggleSwitch HorizontalAlignment="Right" IsChecked="{Binding EnableLineRegionLock, Mode=TwoWay}" />
+                        </DockPanel>
+                        <DockPanel Margin="0,2">
+                            <TextBlock Text="鱼影识别" VerticalAlignment="Center" />
+                            <Border Style="{StaticResource PetitHelpDotStyle}" ToolTip="识别鱼影、浮漂与落点圈" Margin="8,0,0,0">
+                                <TextBlock Text="?" HorizontalAlignment="Center" Foreground="{DynamicResource PetitDarkPillTextBrush}" />
+                            </Border>
+                            <ui:ToggleSwitch HorizontalAlignment="Right" IsChecked="{Binding EnableShadowDetection, Mode=TwoWay}" />
+                        </DockPanel>
+                        <UniformGrid Columns="2" Margin="0,14,0,0">
+                            <ui:Button Content="开始" HorizontalAlignment="Stretch" Margin="0,0,4,0"
+                                       Style="{StaticResource PetitPrimaryPillButtonStyle}" IsEnabled="{Binding CanStart}"
+                                       Command="{Binding StartFishingCommand}" />
+                            <ui:Button Content="停止" ToolTip="F12 停止" HorizontalAlignment="Stretch" Margin="4,0,0,0"
+                                       Style="{StaticResource PetitSecondaryPillButtonStyle}" IsEnabled="{Binding IsRunning}"
+                                       Command="{Binding EmergencyStopCommand}" />
                         </UniformGrid>
-                    </Border>
-                </StackPanel>
-
-                <controls:VisionPreviewPanel x:Name="FishingPreview" Grid.Column="2"
-                                             PanelTitle="{Binding Preview.PanelTitle}"
-                                             StatusStripText="{Binding Preview.StatusStripText}"
-                                             FooterNote="{Binding Preview.FooterNote}"
-                                             PreviewImage="{Binding Preview.PreviewImage}"
-                                             OverlayBoxes="{Binding Preview.Boxes}"
-                                             ShowRoiOverlay="{Binding ShowRoiOverlay, Mode=TwoWay}"
-                                             CaptureSnapshotCommand="{Binding CaptureSnapshotCommand}" />
-            </Grid>
-        </StackPanel>
+                    </StackPanel>
+                </Border>
+                <Border Style="{StaticResource PetitSubCardStyle}" Margin="0,10,0,0">
+                    <UniformGrid Columns="2">
+                        <StackPanel>
+                            <TextBlock Text="工具" Style="{StaticResource PetitMutedLabelStyle}" />
+                            <TextBlock Text="{Binding DetectedToolText}" FontSize="12" Margin="0,4,0,0" />
+                        </StackPanel>
+                        <StackPanel>
+                            <TextBlock Text="鱼影" Style="{StaticResource PetitMutedLabelStyle}" />
+                            <TextBlock Text="{Binding ShadowStatusText}" FontSize="12" Margin="0,4,0,0" />
+                        </StackPanel>
+                        <StackPanel Margin="0,6,0,0">
+                            <TextBlock Text="张力" Style="{StaticResource PetitMutedLabelStyle}" />
+                            <TextBlock Text="{Binding TensionStatusText}" FontSize="12" Margin="0,4,0,0" />
+                        </StackPanel>
+                        <StackPanel Margin="0,6,0,0">
+                            <TextBlock Text="钓获" Style="{StaticResource PetitMutedLabelStyle}" />
+                            <TextBlock Text="{Binding CaughtCount}" FontSize="12" Margin="0,4,0,0" />
+                        </StackPanel>
+                    </UniformGrid>
+                </Border>
+            </StackPanel>
+            <controls:VisionPreviewPanel x:Name="FishingPreview" Grid.Column="2" PanelTitle="识别预览"
+                                         StatusStripText="{Binding StateMachineStage}" PreviewImage="{Binding Preview.PreviewImage}"
+                                         OverlayBoxes="{Binding Preview.Boxes}" ShowRoiOverlay="{Binding ShowRoiOverlay, Mode=TwoWay}"
+                                         CaptureSnapshotCommand="{Binding CaptureSnapshotCommand}" />
+        </Grid>
     </ScrollViewer>
 </Page>

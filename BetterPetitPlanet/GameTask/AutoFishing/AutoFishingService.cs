@@ -1,3 +1,4 @@
+using BetterPetitPlanet.GameTask.Navigation.V2.Sources.Island;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -38,7 +39,7 @@ public sealed class AutoFishingService : IAutoFishingService, IFishingPatrolActi
     private readonly GameProcessDetector _processDetector;
     private readonly YoloModelManager _yoloModels;
     private readonly INavRunCoordinator? _navigation;
-    private volatile FishingPatrolMap? _island;
+    private readonly IIslandCacheSessionService? _cache;
     private volatile NavRunRequest? _patrolRequest;
     private readonly ILogger<AutoFishingService> _logger;
     private readonly AutomationSceneCoordinator? _sceneCoordinator;
@@ -93,17 +94,6 @@ public sealed class AutoFishingService : IAutoFishingService, IFishingPatrolActi
         }
     }
 
-    public bool RequireBlueLocalNameplate
-    {
-        get => _configService.Config.AutoFishing.RequireBlueLocalNameplate;
-        set
-        {
-            if (_isRunning) return;
-            _configService.Config.AutoFishing.RequireBlueLocalNameplate = value;
-            _configService.Save();
-        }
-    }
-
     public BetaModuleDescriptor Descriptor { get; } = new(
         "auto-fishing",
         "自动钓鱼",
@@ -125,12 +115,13 @@ public sealed class AutoFishingService : IAutoFishingService, IFishingPatrolActi
         ILogger<AutoFishingService> logger,
         AutomationSceneCoordinator? sceneCoordinator = null,
         StaminaGuardController? stamina = null,
-        INavRunCoordinator? navigation = null)
+        INavRunCoordinator? navigation = null, IIslandCacheSessionService? cache = null)
     {
         _configService = configService;
         _processDetector = processDetector;
         _yoloModels = yoloModels;
         _navigation = navigation;
+        _cache = cache;
         _logger = logger;
         _sceneCoordinator = sceneCoordinator;
         _patrolGate = new AutomationPriorityGate(sceneCoordinator, Descriptor.ModuleId);
@@ -309,42 +300,13 @@ public sealed class AutoFishingService : IAutoFishingService, IFishingPatrolActi
             return _previewSnapshot;
     }
 
-    private const string MissingAtlasMessage = "已读取地形，请完成地图扫描后重新读取缓存。";
-    public string IslandCacheStatus => _island?.Label ?? "未读取本地缓存";
-
     internal bool OwnsPatrol(Guid runId) => _patrolRequest?.RunId == runId;
-
-    public async Task ReadIslandCacheAsync(CancellationToken cancellationToken = default)
-    {
-        await _lifecycleLock.WaitAsync(cancellationToken).ConfigureAwait(false);
-        try
-        {
-            if (_isRunning || Volatile.Read(ref _closing) != 0) return;
-            _island = null;
-            _statusText = "正在读取岛屿地形…";
-            NotifyStateChanged();
-            _island = await FishingPatrolMap.ReadAsync(_configService.Config.General.GameExecutablePath,
-                cancellationToken).ConfigureAwait(false);
-            _statusText = _island.HasAtlas ? "已读取本地缓存" : MissingAtlasMessage;
-        }
-        catch (OperationCanceledException) { _statusText = "已取消读取"; }
-        catch (Exception ex)
-        {
-            _logger.LogWarning(ex, "读取钓鱼巡视缓存失败");
-            _statusText = ex is IOException ? ex.Message : "读取失败，请进入自己的岛屿后重试。";
-        }
-        finally
-        {
-            _lifecycleLock.Release();
-            NotifyStateChanged();
-        }
-    }
 
     internal static string? PatrolBlockReason(FishingPatrolMode mode, bool hasCache, bool hasModel)
     {
         if (mode == FishingPatrolMode.Stationary) return null;
         if (!hasCache) return "请先读取本地缓存，再开始巡视。";
-        if (!hasModel) return "缺少鱼影模型 fishing_v2.onnx，请安装模型后重试。";
+        if (!hasModel) return "请先安装鱼影模型";
         return null;
     }
 
@@ -365,17 +327,18 @@ public sealed class AutoFishingService : IAutoFishingService, IFishingPatrolActi
             NavRunRequest? request = null;
             if (patrolMode != FishingPatrolMode.Stationary)
             {
-                var island = _island;
+                var state = _cache?.State;
+                var island = state?.Map;
                 var reason = PatrolBlockReason(patrolMode, island is not null,
                     _yoloModels.IsModelFilePresent(YoloModelKind.Fishing));
-                if (island is { HasAtlas: false }) reason ??= MissingAtlasMessage;
+                if (state is { Ready: false }) reason = state.Hint ?? reason;
                 if (reason is not null || _navigation is null)
                 {
                     _statusText = reason ?? "导航服务未就绪。";
                     NotifyStateChanged();
                     return _statusText;
                 }
-                request = island!.CreateRun(patrolMode);
+                request = island!.CreateRun(patrolMode.NavigationCase());
             }
 
             if (_sceneCoordinator is not null)
@@ -389,6 +352,8 @@ public sealed class AutoFishingService : IAutoFishingService, IFishingPatrolActi
                 }
             }
 
+            if (PatrolMode != patrolMode || request is not null && request.PreparedSource != _cache?.State.Map)
+                return "模式或缓存已变化，请重试";
             _cts?.Dispose();
             _cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             _patrolRequest = request;
@@ -506,7 +471,7 @@ public sealed class AutoFishingService : IAutoFishingService, IFishingPatrolActi
         {
             ct.ThrowIfCancellationRequested();
             if (!_yoloModels.GetOrLoad(YoloModelKind.Fishing).IsAvailable)
-                throw new InvalidOperationException("无法加载鱼影模型 fishing_v2.onnx，请检查模型和运行日志。");
+                throw new InvalidOperationException("鱼影模型加载失败");
             _stateMachineStage = PatrolMode.DisplayName();
             _statusText = $"{_stateMachineStage} · 请切回游戏，F12 停止";
             NotifyStateChanged();
@@ -690,6 +655,28 @@ public sealed class AutoFishingService : IAutoFishingService, IFishingPatrolActi
         string pendingCastBackend = string.Empty;
         AimRingState pendingCastAimRing = AimRingState.None;
         bool pendingCastHooked = false;
+        long? reelStart = null, firstRed = null, firstRelease = null, firstReleaseAfterRed = null;
+        int reelFrames = 0, validFrames = 0, missingFrames = 0, maxMissing = 0;
+        bool reelPressSent = false;
+
+        void RecordRelease(long nowMs)
+        {
+            reelPressSent = false;
+            if (reelStart is not { } start) return;
+            firstRelease ??= nowMs - start;
+            if (firstRed.HasValue) firstReleaseAfterRed ??= nowMs - start;
+        }
+
+        void FinishReelStatistics()
+        {
+            if (reelStart is null) return;
+            _logger.LogInformation(
+                "[AutoFishing] 收线汇总 Frames={Frames} Valid={Valid} MaxMissingFrames={Missing} FirstRedMs={Red} FirstReleaseMs={Release} FirstReleaseAfterRedMs={AfterRed}",
+                reelFrames, validFrames, maxMissing, firstRed, firstRelease, firstReleaseAfterRed);
+            reelStart = firstRed = firstRelease = firstReleaseAfterRed = null;
+            reelFrames = validFrames = missingFrames = maxMissing = 0;
+        }
+
         void ClearPendingCast()
         {
             pendingCastFrame?.Dispose();
@@ -708,6 +695,23 @@ public sealed class AutoFishingService : IAutoFishingService, IFishingPatrolActi
             var engine = new FishingReelAssistEngine(BuildCurrentOptions(finishAtStop, send is not null));
 
             var clock = Stopwatch.StartNew();
+            async Task HandleMissingFrameAsync(long nowMs)
+            {
+                if (engine.Stage == FishingAssistStage.Reeling)
+                {
+                    pipeline.ResetRound();
+                    reelFrames++;
+                    maxMissing = Math.Max(maxMissing, ++missingFrames);
+                }
+                foreach (var cmd in engine.StepMissingFrame(nowMs))
+                {
+                    if (!reelPressSent || cmd is not FishingMouseButtonCommand { ReelOnly: true, Pressed: false }) continue;
+                    if (send is null) ReleaseLeftMouseSafe();
+                    else await send(cmd, ct).ConfigureAwait(false);
+                    RecordRelease(clock.ElapsedMilliseconds);
+                }
+            }
+
             _roundBaseCount = _caughtCount;
             int prevCompletedRounds = 0;
             bool scanObserved = false;
@@ -750,11 +754,13 @@ public sealed class AutoFishingService : IAutoFishingService, IFishingPatrolActi
                     if (!_patrolActive) _sceneCoordinator?.ReleaseTriggerLease(Descriptor.ModuleId);
                     if (_mouseLeftHeld)
                         ReleaseLeftMouseSafe();
+                    if (reelPressSent) RecordRelease(clock.ElapsedMilliseconds);
                     var resetCmds = engine.Reset();
                     foreach (var c in resetCmds)
                     {
                         if (c is FishingSetIntervalCommand si) pollIntervalMs = si.IntervalMs;
                     }
+                    FinishReelStatistics();
                     pipeline.ResetRound();
 
                     if (clock.ElapsedMilliseconds - lastUiNotifyMs >= 250)
@@ -778,6 +784,7 @@ public sealed class AutoFishingService : IAutoFishingService, IFishingPatrolActi
                 using Mat? frame = CaptureClientFrame(hwnd, out var clientRect);
                 if (frame is null || frame.Empty())
                 {
+                    await HandleMissingFrameAsync(frameStartMs).ConfigureAwait(false);
                     Thread.Sleep(50);
                     continue;
                 }
@@ -815,6 +822,7 @@ public sealed class AutoFishingService : IAutoFishingService, IFishingPatrolActi
                 }
                 if (finishAtStop && IsBlockingScene(frame))
                 {
+                    await HandleMissingFrameAsync(frameStartMs).ConfigureAwait(false);
                     bool isLoading = FeasibilityEvidence.HasLoadingSpinner(frame);
                     bool isDialog = FeasibilityEvidence.HasBlockingDialog(frame);
                     hudAbsentSinceMs ??= frameStartMs;
@@ -1002,12 +1010,27 @@ public sealed class AutoFishingService : IAutoFishingService, IFishingPatrolActi
                         sampleContext);
                 }
 
+                if (engine.Stage == FishingAssistStage.Reeling)
+                {
+                    reelStart ??= frameStartMs;
+                    reelFrames++;
+                    if (obs.Tension.HasLineEvidence)
+                    {
+                        validFrames++;
+                        missingFrames = 0;
+                        if (obs.Tension.Level == TensionLevel.RedDanger)
+                            firstRed ??= frameStartMs - reelStart.Value;
+                    }
+                    else
+                        maxMissing = Math.Max(maxMissing, ++missingFrames);
+                }
+
                 if (engine.Stage != lastLoggedStage)
                 {
                     var fromStage = lastLoggedStage;
                     var toStage = engine.Stage;
                     _logger.LogInformation(
-                        "[AutoFishing] 阶段切换: {From} -> {To} | Tool={Tool}(Tab={Tab},ActionUi={ActionUi}) Shadows={Shadows} AimRing={AimRing} ManualBusy={ManualBusy} Bite={Bite} Tension={Tension}",
+                        "[AutoFishing] 阶段切换: {From} -> {To} | Tool={Tool}(Tab={Tab},ActionUi={ActionUi}) Shadows={Shadows} AimRing={AimRing} ManualBusy={ManualBusy} Bite={Bite} Tension={Tension} Raw={Raw} WheelPx={WheelPx} Evidence={Evidence} Stations={Stations} Path={Path} Failure={Failure}",
                         fromStage,
                         toStage,
                         obs.CurrentTool.Tool,
@@ -1017,7 +1040,9 @@ public sealed class AutoFishingService : IAutoFishingService, IFishingPatrolActi
                         obs.AimRing.State,
                         obs.IsManualInputBusy,
                         obs.Bite.IsBiting,
-                        obs.Tension.Level);
+                        obs.Tension.Level, obs.Tension.RawLevel, obs.Tension.WheelWhitePx1080p,
+                        obs.Tension.HasLineEvidence, obs.Tension.SupportStations,
+                        obs.Tension.DetectionPath, obs.Tension.Failure);
 
                     if (toStage == FishingAssistStage.Aiming)
                     {
@@ -1127,14 +1152,23 @@ public sealed class AutoFishingService : IAutoFishingService, IFishingPatrolActi
                     {
                         pollIntervalMs = Math.Clamp(si.IntervalMs, 8, 100);
                     }
-                    else if (canExecuteAction)
+                    // Lease loss must never suppress the release of our own earlier reel press.
+                    else if (canExecuteAction || (reelPressSent && cmd is FishingMouseButtonCommand { ReelOnly: true, Pressed: false }))
                     {
                         if (send is null) ExecuteActionCommand(cmd, clientRect);
                         else await send(cmd, ct).ConfigureAwait(false);
+                        if (cmd is FishingMouseButtonCommand { ReelOnly: true } reel)
+                        {
+                            if (reel.Pressed) reelPressSent = send is not null || _mouseLeftHeld;
+                            else if (reelPressSent) RecordRelease(clock.ElapsedMilliseconds);
+                        }
                         if (finishAtStop && engine.Stage == FishingAssistStage.Aiming && cmd is FishingMouseMoveRelativeCommand)
                             await Task.Delay(send is null ? 140 : 20, ct).ConfigureAwait(false);
                     }
                 }
+
+                if (engine.Stage != FishingAssistStage.Reeling)
+                    FinishReelStatistics();
 
                 double frameMs = clock.ElapsedMilliseconds - frameStartMs;
                 emaLatency = emaLatency <= 0.01 ? frameMs : (emaLatency * 0.85 + frameMs * 0.15);
@@ -1158,6 +1192,7 @@ public sealed class AutoFishingService : IAutoFishingService, IFishingPatrolActi
         }
         finally
         {
+            FinishReelStatistics();
             if (pendingCastFrame is not null && pendingCastHooked)
             {
                 FishingSampleCollector.Shared.TryEnqueue(
@@ -1642,6 +1677,9 @@ public sealed class AutoFishingService : IAutoFishingService, IFishingPatrolActi
         if (engine.Stage != FishingAssistStage.Reeling && !tension.IsReelIconPresent)
             return "未进入收杆";
 
+        if (!tension.HasLineEvidence || tension.Level == TensionLevel.None)
+            return "收线失线 · 等待重新识别";
+
         string levelLabel = tension.Level switch
         {
             TensionLevel.RedDanger => "红线危险",
@@ -1658,7 +1696,7 @@ public sealed class AutoFishingService : IAutoFishingService, IFishingPatrolActi
             TensionPhase.PulseTap => "点放收线(轻点)",
             _ => "待机"
         };
-        string motionTag = tension.IsFishStalled ? $"停滞({tension.FishVel1080PerSec:0})" : $"拉近({tension.FishVel1080PerSec:0})";
+        string motionTag = !tension.HasMotionEvidence ? "运动未知" : tension.IsFishStalled ? $"停滞({tension.FishVel1080PerSec:0})" : $"拉近({tension.FishVel1080PerSec:0})";
         return $"{levelLabel} · {phaseLabel} · {motionTag}";
     }
 

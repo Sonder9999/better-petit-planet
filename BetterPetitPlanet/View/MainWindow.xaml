@@ -250,6 +250,19 @@
                             </StackPanel>
                         </RadioButton>
 
+                        <RadioButton x:Name="NavMinimap"
+                                     Style="{StaticResource PetitNavButtonStyle}"
+                                     Tag="MinimapNavigation"
+                                     ToolTip="岛屿缓存"
+                                     Visibility="{Binding ShowMinimapNavigation, Converter={StaticResource BooleanToVisibilityConverter}}"
+                                     Click="NavButton_Click">
+                            <StackPanel Orientation="Horizontal">
+                                <ui:SymbolIcon FontSize="16" Symbol="CompassNorthwest24" />
+                                <TextBlock Margin="10,0,0,0" VerticalAlignment="Center" Text="岛屿缓存"
+                                           Visibility="{Binding IsSidebarCollapsed, Converter={StaticResource BooleanToVisibilityRevertConverter}}" />
+                            </StackPanel>
+                        </RadioButton>
+
                         <RadioButton x:Name="NavFishing"
                                      Style="{StaticResource PetitNavButtonStyle}"
                                      Tag="AutoFishing"
@@ -276,6 +289,19 @@
                             </StackPanel>
                         </RadioButton>
 
+                        <RadioButton x:Name="NavTree"
+                                     Style="{StaticResource PetitNavButtonStyle}"
+                                     Tag="AutoTree"
+                                     ToolTip="自动伐木"
+                                     Visibility="{Binding ShowAutoTree, Converter={StaticResource BooleanToVisibilityConverter}}"
+                                     Click="NavButton_Click">
+                            <StackPanel Orientation="Horizontal">
+                                <ui:SymbolIcon FontSize="16" Symbol="LeafTwo24" />
+                                <TextBlock Margin="10,0,0,0" VerticalAlignment="Center" Text="自动伐木"
+                                           Visibility="{Binding IsSidebarCollapsed, Converter={StaticResource BooleanToVisibilityRevertConverter}}" />
+                            </StackPanel>
+                        </RadioButton>
+
                         <RadioButton x:Name="NavBug"
                                      Style="{StaticResource PetitNavButtonStyle}"
                                      Tag="BugCatching"
@@ -285,19 +311,6 @@
                             <StackPanel Orientation="Horizontal">
                                 <ui:SymbolIcon FontSize="16" Symbol="Bug24" />
                                 <TextBlock Margin="10,0,0,0" VerticalAlignment="Center" Text="捉虫辅助"
-                                           Visibility="{Binding IsSidebarCollapsed, Converter={StaticResource BooleanToVisibilityRevertConverter}}" />
-                            </StackPanel>
-                        </RadioButton>
-
-                        <RadioButton x:Name="NavTree"
-                                     Style="{StaticResource PetitNavButtonStyle}"
-                                     Tag="AutoTree"
-                                     ToolTip="树木识别"
-                                     Visibility="{Binding ShowAutoTree, Converter={StaticResource BooleanToVisibilityConverter}}"
-                                     Click="NavButton_Click">
-                            <StackPanel Orientation="Horizontal">
-                                <ui:SymbolIcon FontSize="16" Symbol="LeafTwo24" />
-                                <TextBlock Margin="10,0,0,0" VerticalAlignment="Center" Text="树木识别"
                                            Visibility="{Binding IsSidebarCollapsed, Converter={StaticResource BooleanToVisibilityRevertConverter}}" />
                             </StackPanel>
                         </RadioButton>
@@ -375,19 +388,6 @@
                             <StackPanel Orientation="Horizontal">
                                 <ui:SymbolIcon FontSize="16" Symbol="Cube24" />
                                 <TextBlock Margin="10,0,0,0" VerticalAlignment="Center" Text="建模预览"
-                                           Visibility="{Binding IsSidebarCollapsed, Converter={StaticResource BooleanToVisibilityRevertConverter}}" />
-                            </StackPanel>
-                        </RadioButton>
-
-                        <RadioButton x:Name="NavMinimap"
-                                     Style="{StaticResource PetitNavButtonStyle}"
-                                     Tag="MinimapNavigation"
-                                     ToolTip="小地图寻路"
-                                     Visibility="{Binding ShowMinimapNavigation, Converter={StaticResource BooleanToVisibilityConverter}}"
-                                     Click="NavButton_Click">
-                            <StackPanel Orientation="Horizontal">
-                                <ui:SymbolIcon FontSize="16" Symbol="CompassNorthwest24" />
-                                <TextBlock Margin="10,0,0,0" VerticalAlignment="Center" Text="小地图寻路"
                                            Visibility="{Binding IsSidebarCollapsed, Converter={StaticResource BooleanToVisibilityRevertConverter}}" />
                             </StackPanel>
                         </RadioButton>

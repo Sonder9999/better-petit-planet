@@ -13,18 +13,16 @@ public sealed class OpticalFlowGateAlgorithm : FishingTensionAlgorithmBase
     private const int MaxRedHoldMs = 300;
     private const int PulseReleaseMs = 48;
     private const int PulseTapMs = 72;
-    private const int WhiteConfirmFrames = 2;
 
     private long? _redSinceMs;
     private bool _inRedRecovery;
     private long? _recoveryStartedMs;
-    private int _safeConfirmStreak;
 
     public override FishingReelAlgorithm Id => FishingReelAlgorithm.OpticalFlowGate;
     public override string DisplayName => FishingReelAlgorithmRegistry.GetDescriptor(Id).DisplayName;
     public override bool InRedRecovery => _inRedRecovery;
 
-    public override IReadOnlyList<FishingActionCommand> Step(in FishingTensionStepInput input, FishingControlOptions options)
+    protected override IReadOnlyList<FishingActionCommand> StepWithEvidence(in FishingTensionStepInput input, FishingControlOptions options)
     {
         if (TryHandleStartupHold(input.NowMs, options, out var startupCmds))
             return startupCmds;
@@ -32,7 +30,6 @@ public sealed class OpticalFlowGateAlgorithm : FishingTensionAlgorithmBase
         long nowMs = input.NowMs;
         if (input.Level == TensionLevel.RedDanger)
         {
-            _safeConfirmStreak = 0;
             if (!_inRedRecovery)
             {
                 _redSinceMs ??= nowMs;
@@ -52,22 +49,10 @@ public sealed class OpticalFlowGateAlgorithm : FishingTensionAlgorithmBase
         else
         {
             _redSinceMs = null;
-            if (_inRedRecovery)
+            if (_inRedRecovery && ConfirmedWhite)
             {
-                if (input.Level == TensionLevel.WhiteSafe)
-                {
-                    _safeConfirmStreak++;
-                    if (_safeConfirmStreak >= WhiteConfirmFrames)
-                    {
-                        _inRedRecovery = false;
-                        _recoveryStartedMs = null;
-                        _safeConfirmStreak = 0;
-                    }
-                }
-                else
-                {
-                    _safeConfirmStreak = 0;
-                }
+                _inRedRecovery = false;
+                _recoveryStartedMs = null;
             }
         }
 
@@ -83,6 +68,5 @@ public sealed class OpticalFlowGateAlgorithm : FishingTensionAlgorithmBase
         _redSinceMs = null;
         _inRedRecovery = false;
         _recoveryStartedMs = null;
-        _safeConfirmStreak = 0;
     }
 }

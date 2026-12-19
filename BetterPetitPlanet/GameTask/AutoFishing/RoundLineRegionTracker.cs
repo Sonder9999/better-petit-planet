@@ -3,9 +3,8 @@ using System;
 namespace BetterPetitPlanet.GameTask.AutoFishing;
 
 /// <summary>
-/// Single-round fishing line ROI lock tracker (blue-box anti-interference).
-/// Locks an expanded bounding box around the verified fishing line once tracked consistently
-/// for >= 4 frames and >= 500ms, and resets only after the reeling HUD icon has been absent for >= 500ms.
+/// Owns the short-lived prediction and a separate debug/legacy ROI. The detector clears
+/// both on wheel loss. Update retains its absence grace for standalone ROI callers.
 /// </summary>
 public sealed class RoundLineRegionTracker
 {
@@ -25,6 +24,37 @@ public sealed class RoundLineRegionTracker
     private long? _iconAbsentSinceMs;
 
     public FishingPixelRect? LockedRoi => _lockedRoi;
+    public LineSegmentGeometry? LastReliableLine { get; private set; }
+    public long? LastReliableMs { get; private set; }
+    public int FailureCount { get; private set; }
+    internal TensionLevel PreviousLevel { get; private set; }
+    private int _trackedFrames;
+    private int _frameWidth, _frameHeight;
+
+    internal LineSegmentGeometry? BeginFrame(int width, int height, long nowMs)
+    {
+        if (width != _frameWidth || height != _frameHeight ||
+            (LastReliableMs is { } last && (nowMs < last || nowMs - last > 250)))
+            Reset();
+
+        _frameWidth = width;
+        _frameHeight = height;
+        return _trackedFrames < 14 && FailureCount == 0 ? LastReliableLine : null;
+    }
+
+    internal void Observe(long nowMs, LineSegmentGeometry? line, TensionLevel level, LineDetectionPath path)
+    {
+        PreviousLevel = level;
+        _trackedFrames = path == LineDetectionPath.Track ? _trackedFrames + 1 : 0;
+        if (line is null)
+        {
+            FailureCount++;
+            return;
+        }
+        FailureCount = 0;
+        LastReliableMs = nowMs;
+        LastReliableLine = line;
+    }
 
     public RoundLineRegionTracker(
         int minConsistentFrames = 4,
@@ -42,6 +72,10 @@ public sealed class RoundLineRegionTracker
 
     public void Reset()
     {
+        LastReliableLine = null;
+        LastReliableMs = null;
+        FailureCount = _trackedFrames = 0;
+        PreviousLevel = TensionLevel.None;
         _lockedRoi = null;
         _lastSeg = null;
         _consistentCount = 0;

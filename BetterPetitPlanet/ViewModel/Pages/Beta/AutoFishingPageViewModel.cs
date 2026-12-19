@@ -1,6 +1,8 @@
+using BetterPetitPlanet.GameTask.Navigation.V2.Sources.Island;
 using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
+using System.Linq;
 using System.Windows;
 using BetterPetitPlanet.Core.Beta;
 using BetterPetitPlanet.GameTask.AutoFishing;
@@ -10,29 +12,26 @@ using CommunityToolkit.Mvvm.Input;
 
 namespace BetterPetitPlanet.ViewModel.Pages.Beta;
 
-public partial class AutoFishingPageViewModel : ObservableObject
+public partial class AutoFishingPageViewModel : IslandAwareViewModel
 {
     private readonly IAutoFishingService _service;
 
-    public IReadOnlyList<string> FishingModes { get; } = FishingReelAlgorithmRegistry.DisplayNames;
+    public sealed record ReelOption(string Label, string Value);
+    public IReadOnlyList<ReelOption> FishingModes { get; } = FishingReelAlgorithmRegistry.All
+        .Select(d => new ReelOption(d.Id switch
+        {
+            FishingReelAlgorithm.AdaptiveRound => "轮次自适应",
+            FishingReelAlgorithm.LongGraceYellowResume => "黄线复按",
+            _ => d.DisplayName.Split('·')[0]
+        }, d.DisplayName)).ToArray();
     public IReadOnlyList<string> ShadowFilters { get; } = ["金色优先 + 全钓", "仅金色鱼影", "五条小鱼群优先"];
     private static readonly FishingPatrolMode[] Modes =
         [FishingPatrolMode.Stationary, FishingPatrolMode.Coastal, FishingPatrolMode.Inland];
 
     public IReadOnlyList<string> PatrolModes { get; } = Array.ConvertAll(Modes, mode => mode.DisplayName());
-    public bool RequiresIsland => SelectedPatrolModeIndex > 0;
-    public bool CanChangePatrol => !IsRunning && !IsReadingCache && !IsStarting;
-    public bool CanStart => CanChangePatrol && !ShowReadNotice;
-    public string IslandCacheStatus => IsReadingCache ? "正在读取…" : _service.IslandCacheStatus;
-
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(RequiresIsland))]
-    private int _selectedPatrolModeIndex;
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(CanStart))]
-    private bool _showReadNotice;
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(CanChangePatrol), nameof(CanStart), nameof(IslandCacheStatus))]
-    private bool _isReadingCache;
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(CanChangePatrol), nameof(CanStart))]
-    private bool _isStarting;
+    public override bool RequiresIsland => SelectedPatrolModeIndex > 0;
+    public override bool CanChangePatrol => !IsRunning && !IsStarting;
+    [ObservableProperty] private int _selectedPatrolModeIndex;
 
     [ObservableProperty] private string _fishingMode;
     [ObservableProperty] private string _targetShadowFilter;
@@ -41,20 +40,20 @@ public partial class AutoFishingPageViewModel : ObservableObject
     [ObservableProperty] private bool _enableLineRegionLock;
     [ObservableProperty] private bool _enableShadowDetection;
     [ObservableProperty] private bool _showRoiOverlay;
-    [ObservableProperty] private string _statusMessage;
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(CanChangePatrol), nameof(CanStart))]
+    public string Activity => DisplayStatus(StatusMessage, IsRunning, "钓鱼中");
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(Activity))] private string _statusMessage;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(CanChangePatrol), nameof(CanStart), nameof(CanReadCache), nameof(Activity))]
     private bool _isRunning;
 
-    public string StateMachineStage => _service.StateMachineStage;
-    public string TensionStatusText => _service.TensionStatusText;
-    public string DetectedToolText => _service.DetectedToolText;
-    public string ShadowStatusText => _service.ShadowStatusText;
+    public string StateMachineStage => IsRunning ? _service.StateMachineStage.Split('·')[0].Trim() : Activity;
+    public string TensionStatusText => IsRunning ? _service.TensionStatusText.Split('·')[0].Trim() : "—";
+    public string DetectedToolText => IsRunning ? _service.DetectedToolText.Split('(')[0].Trim() : "—";
+    public string ShadowStatusText => IsRunning ? _service.ShadowStatusText.Split('(')[0].Trim() : "—";
     public int CaughtCount => _service.CaughtCount;
     public int GoldenShadowCount => _service.GoldenShadowCount;
-    public string AvgLatencyText => $"{_service.AvgFrameLatencyMs:0.0}ms";
     public VisionPreviewSnapshot Preview => _service.GetPreviewSnapshot();
 
-    public AutoFishingPageViewModel(IAutoFishingService service)
+    public AutoFishingPageViewModel(IAutoFishingService service, IIslandCacheSessionService cache) : base(cache)
     {
         _service = service;
         _selectedPatrolModeIndex = Array.IndexOf(Modes, service.PatrolMode);
@@ -85,7 +84,7 @@ public partial class AutoFishingPageViewModel : ObservableObject
     private void RefreshFromService()
     {
         IsRunning = _service.IsRunning;
-        OnPropertyChanged(nameof(IslandCacheStatus));
+        SelectedPatrolModeIndex = Array.IndexOf(Modes, _service.PatrolMode);
         StatusMessage = _service.StatusText;
         OnPropertyChanged(nameof(StateMachineStage));
         OnPropertyChanged(nameof(TensionStatusText));
@@ -93,7 +92,6 @@ public partial class AutoFishingPageViewModel : ObservableObject
         OnPropertyChanged(nameof(ShadowStatusText));
         OnPropertyChanged(nameof(CaughtCount));
         OnPropertyChanged(nameof(GoldenShadowCount));
-        OnPropertyChanged(nameof(AvgLatencyText));
         OnPropertyChanged(nameof(Preview));
     }
 
@@ -107,36 +105,17 @@ public partial class AutoFishingPageViewModel : ObservableObject
 
     partial void OnSelectedPatrolModeIndexChanged(int value)
     {
-        ShowReadNotice = false;
+        RefreshGate();
         if (value < 0 || value >= Modes.Length || !CanChangePatrol) return;
+        if (_service.PatrolMode == Modes[value]) return;
         _service.PatrolMode = Modes[value];
-        StatusMessage = RequiresIsland ? "巡视时请保持游戏在前台" : "原地钓鱼无需读取缓存";
-    }
-
-    [RelayCommand]
-    private void RequestCacheRead() => ShowReadNotice = RequiresIsland && CanChangePatrol;
-
-    [RelayCommand]
-    private void CancelCacheRead() => ShowReadNotice = false;
-
-    [RelayCommand]
-    private async Task ConfirmCacheReadAsync()
-    {
-        if (!ShowReadNotice || !RequiresIsland || !CanChangePatrol) return;
-        IsReadingCache = true;
-        ShowReadNotice = false;
-        try { await _service.ReadIslandCacheAsync(); }
-        finally
-        {
-            IsReadingCache = false;
-            RefreshFromService();
-        }
+        StatusMessage = _service.StatusText;
     }
 
     [RelayCommand]
     private async Task StartFishingAsync()
     {
-        if (!CanStart) return;
+        if (!CanStart) { if (NeedsCache) StatusMessage = "请先读取本地缓存"; return; }
         IsStarting = true;
         try
         {

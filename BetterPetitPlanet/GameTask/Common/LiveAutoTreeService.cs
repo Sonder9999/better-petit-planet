@@ -1,3 +1,5 @@
+using BetterPetitPlanet.GameTask.Navigation.V2.Sources.Island;
+using BetterPetitPlanet.GameTask.Navigation.V2.Runtime;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -17,6 +19,23 @@ namespace BetterPetitPlanet.GameTask.Common;
 /// </summary>
 public sealed class LiveAutoTreeService : IAutoTreeService, IDisposable
 {
+    private readonly IIslandCacheSessionService? _cache;
+    private readonly INavRunCoordinator? _navigation;
+    private readonly AutomationPriorityGate _patrolGate;
+    private bool _autoHarvest;
+    public bool AutoHarvest
+    {
+        get => _autoHarvest;
+        set
+        {
+            if (_isRunning || value == _autoHarvest) return;
+            _autoHarvest = value;
+            _detectedTreeCount = 0;
+            lock (_stateLock) _previewSnapshot = BuildIdlePreview();
+            NotifyStateChanged();
+        }
+    }
+
     private readonly GameProcessDetector _processDetector;
     private readonly YoloModelManager _yoloModels;
     private readonly ILogger<LiveAutoTreeService> _logger;
@@ -66,12 +85,16 @@ public sealed class LiveAutoTreeService : IAutoTreeService, IDisposable
         GameProcessDetector processDetector,
         YoloModelManager yoloModels,
         ILogger<LiveAutoTreeService> logger,
-        AutomationSceneCoordinator? sceneCoordinator = null)
+        AutomationSceneCoordinator? sceneCoordinator = null,
+        IIslandCacheSessionService? cache = null, INavRunCoordinator? navigation = null)
     {
         _processDetector = processDetector;
         _yoloModels = yoloModels;
         _logger = logger;
         _sceneCoordinator = sceneCoordinator;
+        _patrolGate = new AutomationPriorityGate(sceneCoordinator, Descriptor.ModuleId);
+        _cache = cache;
+        _navigation = navigation;
         _previewSnapshot = BuildIdlePreview();
         _sceneCoordinator?.RegisterScene(Descriptor.ModuleId, this);
     }
@@ -90,6 +113,13 @@ public sealed class LiveAutoTreeService : IAutoTreeService, IDisposable
         if (_isRunning)
             return StatusText;
 
+        var harvest = AutoHarvest;
+        var state = _cache?.State;
+        if (harvest && (state?.Ready != true || _navigation is null))
+            return state?.Hint ?? "请先读取岛屿缓存";
+        if (harvest && !_yoloModels.IsModelFilePresent(YoloModelKind.Tree))
+            return "请先安装树木识别模型";
+
         if (_sceneCoordinator is not null)
         {
             var (ok, error) = await _sceneCoordinator.PrepareSceneStartAsync(Descriptor.ModuleId, this, cancellationToken).ConfigureAwait(false);
@@ -107,13 +137,18 @@ public sealed class LiveAutoTreeService : IAutoTreeService, IDisposable
             if (_isRunning)
                 return StatusText;
 
-            _cts = new CancellationTokenSource();
+            if (harvest != AutoHarvest || harvest && !ReferenceEquals(state, _cache?.State))
+                return "模式或缓存已变化，请重试";
+            var request = harvest ? state!.Map!.CreateRun(NavCase.HarvestTrees) : null;
+            _cts?.Dispose();
+            _cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             _isRunning = true;
-            _statusText = "树木识别预览运行中（仅识别标注，不执行操作）";
+            _statusText = harvest ? "伐木巡逻中" : "识别预览中";
             NotifyStateChanged();
 
             var token = _cts.Token;
-            _loopTask = Task.Run(() => RunLoop(token), CancellationToken.None);
+            _loopTask = request is null ? Task.Run(() => RunLoop(token))
+                : Task.Run(() => HarvestAsync(request, token));
             _completion = _loopTask;
             return _statusText;
         }
@@ -139,7 +174,7 @@ public sealed class LiveAutoTreeService : IAutoTreeService, IDisposable
             if (_loopTask is { } task)
             {
                 try { await task.WaitAsync(TimeSpan.FromSeconds(2), cancellationToken).ConfigureAwait(false); }
-                catch { /* best effort */ }
+                catch (TimeoutException) { return "正在停止"; }
             }
 
             _cts?.Dispose();
@@ -147,14 +182,13 @@ public sealed class LiveAutoTreeService : IAutoTreeService, IDisposable
             _loopTask = null;
             _isRunning = false;
             _detectedTreeCount = 0;
-            _statusText = "已停止 · 树木检测预览已关闭";
+            _statusText = "已停止";
             NotifyStateChanged();
             return _statusText;
         }
         finally
         {
             _lifecycleLock.Release();
-            _sceneCoordinator?.NotifySceneStopped(Descriptor.ModuleId);
         }
     }
 
@@ -203,6 +237,38 @@ public sealed class LiveAutoTreeService : IAutoTreeService, IDisposable
         {
             _logger.LogWarning(ex, "[AutoTree] 保存快照失败");
             return Task.FromResult($"截图失败：{ex.Message}");
+        }
+    }
+
+    private async Task HarvestAsync(NavRunRequest request, CancellationToken ct)
+    {
+        try
+        {
+            await _patrolGate.RunAsync(async token =>
+            {
+                var result = await _navigation!.RunAsync(request, token).ConfigureAwait(false);
+                _statusText = result.Outcome switch
+                {
+                    "Completed" => $"巡逻完成 · 处理 {result.CompletedGoals} 棵",
+                    "Cancelled" => "已停止",
+                    "Busy" => "其他导航任务运行中",
+                    _ => "伐木中止，请检查地图与工具"
+                };
+                if (result.FailureCode is not null)
+                    _logger.LogWarning("Tree patrol stopped: {Reason}", result.FailureCode);
+            }, ct).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) { _statusText = "已停止"; }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Tree patrol failed");
+            _statusText = "伐木巡逻失败";
+        }
+        finally
+        {
+            _isRunning = false;
+            _sceneCoordinator?.NotifySceneStopped(Descriptor.ModuleId);
+            NotifyStateChanged();
         }
     }
 
@@ -309,6 +375,7 @@ public sealed class LiveAutoTreeService : IAutoTreeService, IDisposable
         finally
         {
             _isRunning = false;
+            _sceneCoordinator?.NotifySceneStopped(Descriptor.ModuleId);
             NotifyStateChanged();
         }
     }

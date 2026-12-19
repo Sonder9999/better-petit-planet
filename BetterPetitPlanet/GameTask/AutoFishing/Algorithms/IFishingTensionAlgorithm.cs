@@ -30,7 +30,13 @@ public interface IFishingTensionAlgorithm
 /// </summary>
 public abstract class FishingTensionAlgorithmBase : IFishingTensionAlgorithm
 {
-    protected long? StartedMs;
+    private long? _startedMs;
+    private long? _lastEvidenceMs;
+    private bool _missed;
+    private bool _startupEnded;
+    private bool _redLatched;
+    private int _whiteFrames;
+    protected bool ConfirmedWhite => _whiteFrames >= 2;
     protected bool HoldingState;
     protected TensionPhase CurrentPhase = TensionPhase.Idle;
 
@@ -41,9 +47,45 @@ public abstract class FishingTensionAlgorithmBase : IFishingTensionAlgorithm
     public TensionPhase Phase => CurrentPhase;
 
     public bool InStartupHold(long nowMs, FishingControlOptions options) =>
-        StartedMs is { } started && (nowMs - started) < options.StartupHoldMs;
+        !_startupEnded && _startedMs is { } started && (nowMs - started) < options.StartupHoldMs;
 
-    public abstract IReadOnlyList<FishingActionCommand> Step(in FishingTensionStepInput input, FishingControlOptions options);
+    public IReadOnlyList<FishingActionCommand> Step(in FishingTensionStepInput input, FishingControlOptions options)
+    {
+        if (!input.HasLineEvidence || input.Level == TensionLevel.None)
+        {
+            _whiteFrames = 0;
+            bool release = _missed || InRedRecovery || _redLatched ||
+                Id == FishingReelAlgorithm.StrictMotionGate || _lastEvidenceMs is null ||
+                input.NowMs - _lastEvidenceMs.Value >= 80;
+            _missed = true;
+            OnMissingLine();
+            if (!release)
+                return Array.Empty<FishingActionCommand>();
+
+            _startupEnded = true;
+            CurrentPhase = TensionPhase.PulseRelease;
+            return ApplyDesired(false);
+        }
+
+        _missed = false;
+        _lastEvidenceMs = input.NowMs;
+        _whiteFrames = input.Level == TensionLevel.WhiteSafe ? _whiteFrames + 1 : 0;
+        if (input.Level == TensionLevel.RedDanger)
+            _startupEnded = _redLatched = true;
+        else if (ConfirmedWhite)
+            _redLatched = false;
+        // A one-frame colour dropout must not restart red grace or restore a full hold.
+        if (_redLatched && !InRedRecovery && input.Level != TensionLevel.RedDanger)
+        {
+            CurrentPhase = TensionPhase.PulseRelease;
+            return ApplyDesired(false);
+        }
+        return StepWithEvidence(in input, options);
+    }
+
+    protected virtual void OnMissingLine() { }
+    protected abstract IReadOnlyList<FishingActionCommand> StepWithEvidence(
+        in FishingTensionStepInput input, FishingControlOptions options);
 
     public IReadOnlyList<FishingActionCommand> Reset()
     {
@@ -54,7 +96,10 @@ public abstract class FishingTensionAlgorithmBase : IFishingTensionAlgorithm
             cmds.Add(new FishingMouseButtonCommand(Pressed: false, ReelOnly: true));
         }
 
-        StartedMs = null;
+        _startedMs = null;
+        _lastEvidenceMs = null;
+        _whiteFrames = 0;
+        _redLatched = _startupEnded = _missed = false;
         CurrentPhase = TensionPhase.Idle;
         ResetAlgorithmState();
         return cmds;
@@ -64,8 +109,8 @@ public abstract class FishingTensionAlgorithmBase : IFishingTensionAlgorithm
 
     protected bool TryHandleStartupHold(long nowMs, FishingControlOptions options, out IReadOnlyList<FishingActionCommand> cmds)
     {
-        StartedMs ??= nowMs;
-        if ((nowMs - StartedMs.Value) < options.StartupHoldMs)
+        _startedMs ??= nowMs;
+        if (InStartupHold(nowMs, options))
         {
             CurrentPhase = TensionPhase.StartupHold;
             cmds = ApplyDesired(true);
@@ -132,8 +177,8 @@ public static class FishingReelAlgorithmRegistry
         new(
             FishingReelAlgorithm.RedGraceFast,
             "RedGraceFast",
-            "红线固定宽限·单帧复按",
-            "固定150ms红线强冲宽限，60/90ms点按，首帧回白立即恢复长按",
+            "红线固定宽限·双白复按",
+            "固定150ms红线强冲宽限，60/90ms点按，连续双白恢复长按",
             () => new RedGraceFastAlgorithm()),
         new(
             FishingReelAlgorithm.AdaptiveRound,
@@ -144,8 +189,8 @@ public static class FishingReelAlgorithmRegistry
         new(
             FishingReelAlgorithm.LongGraceYellowResume,
             "LongGraceYellowResume",
-            "长宽限黄线复按",
-            "220ms红线强冲宽限，50/80ms点按，回白1帧或连续2帧黄线提前复按",
+            "长宽限双白复按",
+            "220ms红线强冲宽限，50/80ms点按，连续双白恢复长按",
             () => new LongGraceYellowResumeAlgorithm())
     ];
 
@@ -163,6 +208,9 @@ public static class FishingReelAlgorithmRegistry
             return DefaultAlgorithm;
 
         var trimmed = key.Trim();
+        // Older profiles may have stored a display name instead of the stable config key.
+        if (trimmed == "红线固定宽限·单帧复按") return FishingReelAlgorithm.RedGraceFast;
+        if (trimmed == "长宽限黄线复按") return FishingReelAlgorithm.LongGraceYellowResume;
         var match = All.FirstOrDefault(a =>
             string.Equals(a.ConfigKey, trimmed, StringComparison.OrdinalIgnoreCase) ||
             string.Equals(a.DisplayName, trimmed, StringComparison.OrdinalIgnoreCase));

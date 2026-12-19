@@ -1005,6 +1005,17 @@ public sealed class FishingReelAssistEngine
         }
     }
 
+    // An unavailable capture is not evidence that the round ended or a fish was caught.
+    internal IReadOnlyList<FishingActionCommand> StepMissingFrame(long nowMs)
+    {
+        _reelingConfirmStreak = 0;
+        if (_stage != FishingAssistStage.Reeling)
+            return Array.Empty<FishingActionCommand>();
+
+        _noLineSinceMs ??= nowMs;
+        return _tensionController.Step(TensionLevel.None, nowMs, hasLineEvidence: false);
+    }
+
     private void StepReeling(FishingFrameObservation obs, long nowMs, List<FishingActionCommand> cmds)
     {
         bool iconGone = !obs.Tension.IsReelIconPresent;
@@ -1015,7 +1026,7 @@ public sealed class FishingReelAssistEngine
         else
             _reelIconAbsentSinceMs = null;
 
-        if (!obs.Tension.HasLineEvidence)
+        if (iconGone || !obs.Tension.HasLineEvidence)
             _noLineSinceMs ??= nowMs;
         else
             _noLineSinceMs = null;
@@ -1051,7 +1062,7 @@ public sealed class FishingReelAssistEngine
             nowMs,
             obs.Tension.IsFishStalled,
             obs.Tension.FishVel1080PerSec,
-            obs.Tension.HasLineEvidence));
+            !iconGone && obs.Tension.HasLineEvidence));
     }
 
     private void StepSettling(FishingFrameObservation obs, long nowMs, List<FishingActionCommand> cmds)

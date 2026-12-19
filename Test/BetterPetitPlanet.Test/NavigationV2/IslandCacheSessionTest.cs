@@ -1,0 +1,174 @@
+using BetterPetitPlanet.Core.Beta;
+using BetterPetitPlanet.Core.Config;
+using BetterPetitPlanet.Core.Process;
+using BetterPetitPlanet.GameTask.Common.Yolo;
+using Microsoft.Extensions.Logging.Abstractions;
+using BetterPetitPlanet.GameTask.Common;
+using BetterPetitPlanet.GameTask.Navigation.V2.Contracts;
+using BetterPetitPlanet.GameTask.Navigation.V2.Runtime;
+using BetterPetitPlanet.GameTask.Navigation.V2.Sources.Island;
+using BetterPetitPlanet.ViewModel.Pages.Beta;
+using OpenCvSharp;
+
+namespace BetterPetitPlanet.Test.NavigationV2;
+
+public class IslandCacheSessionTest
+{
+    internal static IslandCacheSessionService Session() => new(_ => Map(), new());
+
+    internal static IslandMap Map()
+    {
+        var metadata = Fixture.Metadata(6, 4) with { Atlas = new("test", new string('a', 64), 1, new(0, 0), 0) };
+        var grid = IslandGridAdapter.Build(metadata, [
+            new(new(0, 1, 0), 0, 0, 1, 1, Region.Water | Region.Ocean),
+            new(new(1, 1, 0), 0, 0, 1, 1, Region.Beach),
+            new(new(2, 1, 1), .6, 0, 1, 1, Region.OpenArea),
+            new(new(3, 1, 2), 1.2, 0, 1, 1, Region.OpenArea)
+        ], []);
+        return new(grid, DateTime.UnixEpoch, [new("tree", new(2, 1), 1, [], 1, "stub")]);
+    }
+
+    [Fact]
+    public async Task TreePreviewNeedsNoMapButHarvestDoes()
+    {
+        var cache = Session();
+        using var models = new YoloModelManager();
+        using var tree = new LiveAutoTreeService(new GameProcessDetector(new ConfigService()), models,
+            NullLogger<LiveAutoTreeService>.Instance, cache: cache);
+        var page = new AutoTreePageViewModel(tree, cache);
+        Assert.True(page.CanStart);
+        page.AutoHarvest = true;
+        Assert.False(page.CanStart);
+        Assert.Contains("读取岛屿缓存", await tree.StartAsync());
+        Assert.False(tree.IsRunning);
+        await cache.ReadAsync(true);
+        Assert.True(page.CanStart);
+    }
+
+    [Fact]
+    public async Task CancellationClearsLoadingAndAllowsRetry()
+    {
+        using var cancellation = new CancellationTokenSource();
+        var cache = new IslandCacheSessionService(ct =>
+        {
+            if (ct.CanBeCanceled) cancellation.Cancel();
+            ct.ThrowIfCancellationRequested();
+            return Map();
+        }, new());
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => cache.ReadAsync(true, cancellation.Token));
+        Assert.False(cache.State.Loading || cache.State.Ready);
+        await cache.ReadAsync();
+        Assert.True(cache.State.Ready);
+    }
+
+    [Fact]
+    public async Task OnlyOneConfirmedReadWhileLoading()
+    {
+        int reads = 0;
+        using var resume = new ManualResetEventSlim();
+        var session = new IslandCacheSessionService(ct =>
+        {
+            Interlocked.Increment(ref reads);
+            Assert.True(resume.Wait(TimeSpan.FromSeconds(5), ct));
+            return Map();
+        }, new());
+        await session.ReadAsync();
+        Assert.False(session.State.Consented);
+        Assert.Equal(0, reads);
+        var pending = session.ReadAsync(true);
+        Assert.True(session.State.Loading);
+        Assert.False(session.State.Ready);
+        await session.ReadAsync();
+        resume.Set();
+        await pending;
+        Assert.True(session.State.Ready);
+        Assert.Equal(1, reads);
+    }
+
+    [Fact]
+    public async Task FailedRefreshLocksAllPatrolPagesAndKeepsConsent()
+    {
+        int count = 0;
+        var cache = new IslandCacheSessionService(_ => ++count == 2 ? throw new IOException() : Map(), new());
+        var fishing = new AutoFishingPageViewModel(new StubAutoFishingService(), cache);
+        var beach = new BeachcombingPageViewModel(new StubBeachcombingService(), cache);
+        Assert.True(fishing.CanStart && beach.CanStart);
+        fishing.SelectedPatrolModeIndex = 2;
+        beach.PatrolRoute = BeachcombingPatrolRoutes.CoastalLoopRouteLabel;
+        Assert.False(fishing.CanStart || beach.CanStart);
+        await beach.RequestCacheReadCommand.ExecuteAsync(null);
+        await fishing.RequestCacheReadCommand.ExecuteAsync(null);
+        await fishing.ConfirmCacheReadCommand.ExecuteAsync(null);
+        Assert.False(beach.ShowReadNotice);
+        Assert.True(fishing.CanStart && beach.CanStart);
+        await cache.ReadAsync();
+        Assert.False(fishing.CanStart || beach.CanStart);
+        Assert.NotNull(cache.State.Error);
+        Assert.Null(cache.Render(new()));
+        await beach.RequestCacheReadCommand.ExecuteAsync(null);
+        Assert.True(fishing.CanStart && beach.CanStart);
+    }
+
+    [Fact]
+    public async Task AtlasMissingStillAllowsPreview()
+    {
+        var cache = new IslandCacheSessionService(_ => new(Fixture.Terrace().Island, DateTime.UtcNow, []), new());
+        await cache.ReadAsync(true);
+        Assert.False(cache.State.Ready);
+        using var image = cache.Render(new());
+        Assert.NotNull(image);
+        Assert.NotNull(cache.State.Hint);
+    }
+
+    [Fact]
+    public async Task AnchorsAndSummaryMatchPreparedRevision()
+    {
+        var cache = Session();
+        await cache.ReadAsync(true);
+        var map = cache.State.Map!;
+        Assert.Equal(new[] { 0, 1, 2 }, map.Summary.Layers.ToArray());
+        Assert.Equal(DateTime.UnixEpoch, map.Summary.UpdatedUtc);
+        Assert.Equal(1, map.Summary.TreeAnchors);
+        Assert.Equal(1, map.Summary.CoastalSpots);
+        var run = map.CreateRun(NavCase.HarvestTrees);
+        Assert.Same(map, run.PreparedSource);
+        Assert.Single(map.FindCandidates(map.Summary.Key, default));
+        Assert.Throws<InvalidDataException>(() => map.FindCandidates(new("test", "other"), default));
+    }
+
+    [Fact]
+    public async Task LayerAndOverlaySelectionsChangeRenderedPixels()
+    {
+        var cache = Session();
+        await cache.ReadAsync(true);
+        using var all = cache.Render(new())!;
+        using var level = cache.Render(new(0))!;
+        using var dry = cache.Render(new(Fishing: false))!;
+        using var bare = cache.Render(new(Trees: false))!;
+        Assert.NotNull(all);
+        foreach (var view in new[] { level, dry, bare })
+        {
+            Assert.NotNull(view);
+            Assert.True(Cv2.Norm(all, view) > 0);
+        }
+    }
+
+    [Fact]
+    public async Task TrailBelongsOnlyToItsPreparedMap()
+    {
+        var cache = Session();
+        await cache.ReadAsync(true);
+        var request = cache.State.Map!.CreateRun(NavCase.CoastV2);
+        cache.Observe(request, Fixture.Frame(new(1, 1, 0)));
+        using var first = cache.Render(new())!;
+        using var hidden = cache.Render(new(Trail: false))!;
+        Assert.NotNull(first);
+        Assert.NotNull(hidden);
+        Assert.True(Cv2.Norm(first, hidden) > 0);
+        await cache.ReadAsync();
+        cache.Observe(request, Fixture.Frame(new(1, 1, 0)));
+        using var fresh = cache.Render(new())!;
+        Assert.NotNull(fresh);
+        Assert.Equal(0, Cv2.Norm(fresh, hidden));
+    }
+}

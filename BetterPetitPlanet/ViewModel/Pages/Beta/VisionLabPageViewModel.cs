@@ -3,6 +3,7 @@ using System.Collections.ObjectModel;
 using System.Threading.Tasks;
 using System.Windows;
 using BetterPetitPlanet.Core.Beta;
+using BetterPetitPlanet.GameTask.Navigation.V2.Sources.Island;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 
@@ -108,8 +109,14 @@ public partial class VisionLabPageViewModel : ObservableObject
 
     public NavRunViewModel? NavRun { get; }
 
-    public VisionLabPageViewModel(IVisionLabService service, NavRunViewModel? navRun = null)
+    private readonly IIslandCacheSessionService? _cache;
+    public bool CanPatrol => _cache?.State.Ready == true;
+
+    public VisionLabPageViewModel(IVisionLabService service, NavRunViewModel? navRun = null,
+        IIslandCacheSessionService? cache = null)
     {
+        _cache = cache;
+        if (cache is not null) cache.Changed += NotifyPatrolGate;
         _service = service;
         NavRun = navRun;
         _showRoiOverlay = service.ShowRoiOverlay;
@@ -137,6 +144,18 @@ public partial class VisionLabPageViewModel : ObservableObject
         }
 
         _service.StateChanged += OnServiceStateChanged;
+    }
+
+    private void NotifyPatrolGate()
+    {
+        if (Application.Current?.Dispatcher is { } dispatcher && !dispatcher.CheckAccess())
+        {
+            dispatcher.BeginInvoke(NotifyPatrolGate);
+            return;
+        }
+        OnPropertyChanged(nameof(CanPatrol));
+        NavPreviewCoastalPatrolCommand.NotifyCanExecuteChanged();
+        NavRunCoastalPatrolCommand.NotifyCanExecuteChanged();
     }
 
     private void OnServiceStateChanged(object? sender, EventArgs e)
@@ -311,17 +330,19 @@ public partial class VisionLabPageViewModel : ObservableObject
         RefreshFromService();
     }
 
-    [RelayCommand]
+    [RelayCommand(CanExecute = nameof(CanPatrol))]
     private async Task NavPreviewCoastalPatrolAsync()
     {
+        if (!CanPatrol) return;
         int total = double.IsFinite(NavCoastTotalStops) ? Math.Clamp((int)Math.Round(NavCoastTotalStops), 4, 48) : 28;
         NavLabStatusText = await _service.RunNavPreviewCoastalPatrolAsync(total, clockwise: false);
         RefreshFromService();
     }
 
-    [RelayCommand]
+    [RelayCommand(CanExecute = nameof(CanPatrol))]
     private async Task NavRunCoastalPatrolAsync()
     {
+        if (!CanPatrol) return;
         int total = double.IsFinite(NavCoastTotalStops) ? Math.Clamp((int)Math.Round(NavCoastTotalStops), 4, 48) : 28;
         int maxRun = double.IsFinite(NavCoastMaxRunStops) ? Math.Clamp((int)Math.Round(NavCoastMaxRunStops), 0, 48) : 6;
         NavLabStatusText = await _service.RunNavCoastalPatrolDryRunAsync(total, maxRun, SelectedNavMoveMode, clockwise: false, TargetPlayerName);

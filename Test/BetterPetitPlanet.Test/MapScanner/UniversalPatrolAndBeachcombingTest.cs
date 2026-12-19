@@ -126,15 +126,14 @@ public sealed class UniversalPatrolAndBeachcombingTest
     }
 
     [Fact]
-    public void BeachcombingDefaultsRemainManualAndCnCompatibleAndViewModelBindsBothRoutes()
+    public void BeachcombingDefaultsRemainManualAndViewModelBindsBothRoutes()
     {
         var config = new BeachcombingConfig();
         Assert.Equal(BeachcombingPatrolRoutes.ManualRouteLabel, config.PatrolRoute);
-        Assert.False(config.RequireBlueLocalNameplate);
         Assert.False(config.AutoSwitchClampEnabled);
 
         var stub = new StubBeachcombingService();
-        var vm = new BeachcombingPageViewModel(stub);
+        var vm = new BeachcombingPageViewModel(stub, NavigationV2.IslandCacheSessionTest.Session());
         Assert.Equal(new[] { BeachcombingPatrolRoutes.ManualRouteLabel, BeachcombingPatrolRoutes.CoastalLoopRouteLabel }, vm.PatrolRoutes);
         Assert.True(vm.CanChangePatrol);
 
@@ -142,8 +141,6 @@ public sealed class UniversalPatrolAndBeachcombingTest
         Assert.Equal(BeachcombingPatrolRoutes.CoastalLoopRouteLabel, stub.PatrolRoute);
         Assert.True(vm.IsCoastalPatrolSelected);
 
-        vm.RequireBlueLocalNameplate = true;
-        Assert.True(stub.RequireBlueLocalNameplate);
 
         vm.AutoSwitchClampEnabled = true;
         Assert.True(stub.AutoSwitchClampEnabled);

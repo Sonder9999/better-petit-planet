@@ -18,20 +18,18 @@ public sealed class YellowPreemptAlgorithm : FishingTensionAlgorithmBase
     private const int YellowPreemptMs = 280;
     private const int PulseReleaseMs = 50;
     private const int PulseTapMs = 70;
-    private const int WhiteConfirmFrames = 2;
 
     private long? _redSinceMs;
     private long? _yellowSinceMs;
     private bool _inRedRecovery;
     private long? _recoveryStartedMs;
-    private int _safeConfirmStreak;
     private int _roundCount = 1;
 
     public override FishingReelAlgorithm Id => FishingReelAlgorithm.YellowPreempt;
     public override string DisplayName => FishingReelAlgorithmRegistry.GetDescriptor(Id).DisplayName;
     public override bool InRedRecovery => _inRedRecovery;
 
-    public override IReadOnlyList<FishingActionCommand> Step(in FishingTensionStepInput input, FishingControlOptions options)
+    protected override IReadOnlyList<FishingActionCommand> StepWithEvidence(in FishingTensionStepInput input, FishingControlOptions options)
     {
         if (TryHandleStartupHold(input.NowMs, options, out var startupCmds))
             return startupCmds;
@@ -47,7 +45,6 @@ public sealed class YellowPreemptAlgorithm : FishingTensionAlgorithmBase
 
         if (level == TensionLevel.RedDanger)
         {
-            _safeConfirmStreak = 0;
             if (!_inRedRecovery)
             {
                 _redSinceMs ??= nowMs;
@@ -80,23 +77,11 @@ public sealed class YellowPreemptAlgorithm : FishingTensionAlgorithmBase
         else
         {
             _redSinceMs = null;
-            if (_inRedRecovery)
+            if (_inRedRecovery && ConfirmedWhite)
             {
-                if (level == TensionLevel.WhiteSafe)
-                {
-                    _safeConfirmStreak++;
-                    if (_safeConfirmStreak >= WhiteConfirmFrames)
-                    {
-                        _inRedRecovery = false;
-                        _recoveryStartedMs = null;
-                        _safeConfirmStreak = 0;
-                        _roundCount++;
-                    }
-                }
-                else
-                {
-                    _safeConfirmStreak = 0;
-                }
+                _inRedRecovery = false;
+                _recoveryStartedMs = null;
+                _roundCount++;
             }
         }
 
@@ -107,13 +92,14 @@ public sealed class YellowPreemptAlgorithm : FishingTensionAlgorithmBase
         return ApplyDesired(true);
     }
 
+    protected override void OnMissingLine() => _yellowSinceMs = null;
+
     protected override void ResetAlgorithmState()
     {
         _redSinceMs = null;
         _yellowSinceMs = null;
         _inRedRecovery = false;
         _recoveryStartedMs = null;
-        _safeConfirmStreak = 0;
         _roundCount = 1;
     }
 }

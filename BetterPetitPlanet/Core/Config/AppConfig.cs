@@ -24,6 +24,8 @@ public sealed class AppConfig
         General ??= new();
         AutoFishing ??= new();
         Beachcombing ??= new();
+        if (AutoFishing.UsedBlue || Beachcombing.UsedBlue)
+            General.SelectedColor ??= NameplateColor.Blue;
         General.StaminaSetting ??= AutoFishing.LegacyStaminaSetting;
     }
 }
@@ -31,14 +33,18 @@ public sealed class AppConfig
 public sealed class BeachcombingConfig
 {
     public string PatrolRoute { get; set; } = "手动跑图 + 高亮标瞬发";
-    public bool RequireBlueLocalNameplate { get; set; } = false;
+    [JsonProperty("RequireBlueLocalNameplate")]
+    private bool LegacyBlue { set => UsedBlue = value; }
+    internal bool UsedBlue { get; private set; }
     public bool AutoSwitchClampEnabled { get; set; } = false;
 }
 
 public sealed class AutoFishingConfig
 {
     public string PatrolMode { get; set; } = "Stationary";
-    public bool RequireBlueLocalNameplate { get; set; } = false;
+    [JsonProperty("RequireBlueLocalNameplate")]
+    private bool LegacyBlue { set => UsedBlue = value; }
+    internal bool UsedBlue { get; private set; }
     public int PatrolNoFishTimeoutSeconds { get; set; } = 10;
     public int PatrolStopTimeoutSeconds { get; set; } = 180;
     /// <summary>收杆算法标识（YellowPreempt / StrictMotionGate / OpticalFlowGate / RedGraceFast / AdaptiveRound / LongGraceYellowResume）。</summary>
@@ -96,8 +102,18 @@ public sealed class RhythmGameConfig
     public double SceneThreshold { get; set; } = 0.80;
 }
 
+[JsonConverter(typeof(Newtonsoft.Json.Converters.StringEnumConverter))]
+public enum NameplateColor { White, Blue }
+
 public sealed class GeneralConfig
 {
+    internal NameplateColor? SelectedColor { get; set; }
+    public NameplateColor NameplateColor
+    {
+        get => SelectedColor ?? NameplateColor.White;
+        set => SelectedColor = value;
+    }
+
     public string ProcessName { get; set; } = "PetitPlanet.exe";
     public string GameExecutablePath { get; set; } = string.Empty;
     public bool AutoStartGame { get; set; } = false;

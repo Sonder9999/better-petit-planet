@@ -1,3 +1,5 @@
+using BetterPetitPlanet.GameTask.Navigation.V2.Sources.Island;
+using BetterPetitPlanet.GameTask.Navigation.V2.Runtime;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -7,8 +9,6 @@ using BetterPetitPlanet.Core.Beta;
 using BetterPetitPlanet.Core.Config;
 using BetterPetitPlanet.Core.Process;
 using BetterPetitPlanet.GameTask.AutoFishing;
-using BetterPetitPlanet.GameTask.AutoPick.Ocr;
-using BetterPetitPlanet.GameTask.Navigation;
 using Microsoft.Extensions.Logging;
 using OpenCvSharp;
 
@@ -73,6 +73,7 @@ public abstract class HighlightQuickCatchServiceBase : IBetaModuleService, IVisi
     protected GameProcessDetector ProcessDetector => _processDetector;
     protected ILogger Logger => _logger;
     protected AutomationSceneCoordinator? SceneCoordinator => _sceneCoordinator;
+    protected virtual string? StartBlockReason => null;
     protected virtual bool IsNavigationBlockingTriggers => false;
     protected virtual string? PatrolStatusSuffix => null;
     protected virtual int StopWaitTimeoutSeconds => 2;
@@ -151,6 +152,7 @@ public abstract class HighlightQuickCatchServiceBase : IBetaModuleService, IVisi
         if (_isRunning)
             return StatusText;
 
+        if (StartBlockReason is { } reason) return reason;
         if (_sceneCoordinator is not null)
         {
             var (ok, error) = await _sceneCoordinator.PrepareSceneStartAsync(Descriptor.ModuleId, this, cancellationToken).ConfigureAwait(false);
@@ -168,7 +170,9 @@ public abstract class HighlightQuickCatchServiceBase : IBetaModuleService, IVisi
             if (_isRunning)
                 return StatusText;
 
-            _cts = new CancellationTokenSource();
+            if (StartBlockReason is { } blocked) return blocked;
+            _cts?.Dispose();
+            _cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             _isRunning = true;
             _triggerCount = 0;
             Volatile.Write(ref _overrideExitStatus, null);
@@ -204,7 +208,7 @@ public abstract class HighlightQuickCatchServiceBase : IBetaModuleService, IVisi
             if (_loopTask is { } task)
             {
                 try { await task.WaitAsync(TimeSpan.FromSeconds(Math.Max(2, StopWaitTimeoutSeconds)), cancellationToken).ConfigureAwait(false); }
-                catch { /* best effort */ }
+                catch (TimeoutException) { return "正在停止"; }
             }
 
             HardwareInputSimulator.ReleaseOwnedKeys(_inputOwner);
@@ -220,7 +224,6 @@ public abstract class HighlightQuickCatchServiceBase : IBetaModuleService, IVisi
         finally
         {
             _lifecycleLock.Release();
-            _sceneCoordinator?.NotifySceneStopped(Descriptor.ModuleId);
         }
     }
 
@@ -605,20 +608,21 @@ public sealed class BugCatchingService : HighlightQuickCatchServiceBase, IBugCat
 
 /// <summary>
 /// Beachcombing service: supports manual quick-catch (default) and universal full-beach coastal
-/// patrol powered by UniversalPatrolSession + PatrolActionCooperationGate + AutomationPriorityGate.
+/// patrol with exclusive catch windows at coastal stops.
 /// </summary>
 public sealed class BeachcombingService : HighlightQuickCatchServiceBase, IBeachcombingService
 {
     private readonly IConfigService? _configService;
-    private readonly IOcrEngine? _ocrEngine;
+    private readonly IIslandCacheSessionService? _cache;
+    private readonly INavRunCoordinator? _navigation;
+    protected override string? StartBlockReason => PatrolMode == BeachcombingPatrolMode.CoastalLoop &&
+        (_cache?.State.Ready != true || _navigation is null) ? _cache?.State.Hint ?? "请先读取岛屿缓存" : null;
     private readonly AutomationPriorityGate _patrolGate;
     private readonly PatrolActionCooperationGate _cooperationGate = new();
     private string _patrolRoute;
     private string _targetFilter = "全部赶海生物高亮标";
-    private bool _requireBlueLocalNameplate;
     private volatile bool _coastalPatrolActive;
     private string? _patrolStatusText;
-    private IUniversalPatrolSession? _activeSession;
     private Task? _patrolTask;
 
     public override BetaModuleDescriptor Descriptor { get; } = new(
@@ -642,7 +646,7 @@ public sealed class BeachcombingService : HighlightQuickCatchServiceBase, IBeach
         ILogger<BeachcombingService> logger,
         IConfigService? configService = null,
         AutomationSceneCoordinator? sceneCoordinator = null,
-        IOcrEngine? ocrEngine = null,
+        IIslandCacheSessionService? cache = null, INavRunCoordinator? navigation = null,
         StaminaGuardController? stamina = null)
         : base(
             processDetector,
@@ -658,11 +662,11 @@ public sealed class BeachcombingService : HighlightQuickCatchServiceBase, IBeach
             stamina: stamina)
     {
         _configService = configService;
-        _ocrEngine = ocrEngine;
+        _cache = cache;
+        _navigation = navigation;
         _patrolGate = new AutomationPriorityGate(sceneCoordinator, Descriptor.ModuleId);
         var cfg = configService?.Config.Beachcombing;
         _patrolRoute = BeachcombingPatrolRoutes.NormalizeLabel(cfg?.PatrolRoute);
-        _requireBlueLocalNameplate = cfg?.RequireBlueLocalNameplate ?? false;
         AutoSwitchToolInternal = cfg?.AutoSwitchClampEnabled ?? false;
     }
 
@@ -677,22 +681,6 @@ public sealed class BeachcombingService : HighlightQuickCatchServiceBase, IBeach
                 _configService.Config.Beachcombing.AutoSwitchClampEnabled = value;
                 _configService.Save();
             }
-        }
-    }
-
-    public bool RequireBlueLocalNameplate
-    {
-        get => _requireBlueLocalNameplate;
-        set
-        {
-            if (IsRunning || _requireBlueLocalNameplate == value) return;
-            _requireBlueLocalNameplate = value;
-            if (_configService is not null)
-            {
-                _configService.Config.Beachcombing.RequireBlueLocalNameplate = value;
-                _configService.Save();
-            }
-            NotifyStateChanged();
         }
     }
 
@@ -740,27 +728,14 @@ public sealed class BeachcombingService : HighlightQuickCatchServiceBase, IBeach
 
         _coastalPatrolActive = true;
         Volatile.Write(ref _patrolStatusText, "全海滩循环巡逻准备中...");
-        Logger.LogInformation("[BeachcombingPatrol] 启动全海滩循环巡逻 | RequireBlueLocalNameplate={Blue} AutoSwitchClamp={AutoSwitch}",
-            _requireBlueLocalNameplate, AutoSwitchClampEnabled);
-        ProcessDetector.ActivateGameWindow();
-        _patrolTask = Task.Run(() => RunCoastalPatrolAsync(ct), CancellationToken.None);
+        Logger.LogInformation("[BeachcombingPatrol] 启动全海滩循环巡逻 | AutoSwitchClamp={AutoSwitch}",
+            AutoSwitchClampEnabled);
+
+        _patrolTask = RunCoastalPatrolAsync(ct);
     }
 
-    protected override bool TryBeginRecovery() => TryBeginTriggerAction(requireWalkStop: true);
-
-    protected override bool TryBeginTriggerAction() => TryBeginTriggerAction(requireWalkStop: false);
-
-    private bool TryBeginTriggerAction(bool requireWalkStop)
-    {
-        if (!_coastalPatrolActive)
-            return true;
-        if (!_cooperationGate.TryEnterCatchAction())
-            return false;
-        bool stopped = BeachcombingPatrolCoordinator.WaitForWalkStop(Volatile.Read(ref _activeSession), timeoutMs: 120);
-        if (stopped || !requireWalkStop) return true;
-        _cooperationGate.ExitCatchAction();
-        return false;
-    }
+    protected override bool TryBeginTriggerAction() =>
+        !_coastalPatrolActive || _cooperationGate.TryEnterCatchAction();
 
     protected override void EndTriggerAction(int holdAfterMs = 0)
     {
@@ -768,19 +743,12 @@ public sealed class BeachcombingService : HighlightQuickCatchServiceBase, IBeach
             _cooperationGate.ExitCatchAction(holdAfterMs);
     }
 
-    protected override void OnRequestStopImmediate()
-    {
-        Volatile.Read(ref _activeSession)?.ReleaseInputs();
-        _cooperationGate.Reset();
-    }
-
     protected override void OnLoopFinishing()
     {
         var task = Interlocked.Exchange(ref _patrolTask, null);
         if (task is not null)
         {
-            try { task.Wait(TimeSpan.FromSeconds(7)); }
-            catch { /* best effort cleanup */ }
+            task.GetAwaiter().GetResult();
         }
         _coastalPatrolActive = false;
         Volatile.Write(ref _patrolStatusText, null);
@@ -789,41 +757,37 @@ public sealed class BeachcombingService : HighlightQuickCatchServiceBase, IBeach
 
     private async Task RunCoastalPatrolAsync(CancellationToken ct)
     {
-        using var session = new UniversalPatrolSession(
-            ProcessDetector,
-            Logger,
-            ownerName: "BeachcombingPatrol",
-            requireBlueLocalNameplate: _requireBlueLocalNameplate,
-            ocrEngine: _ocrEngine);
-        Volatile.Write(ref _activeSession, session);
         try
         {
-            await Task.Delay(250, ct).ConfigureAwait(false);
-            var coordinator = new BeachcombingPatrolCoordinator(session, _cooperationGate, Logger);
-            await _patrolGate.RunAsync(
-                token => coordinator.RunAsync(token, repeat: true, onStatus: msg =>
-                {
-                    Volatile.Write(ref _patrolStatusText, msg);
-                    NotifyStateChanged();
-                }),
-                ct).ConfigureAwait(false);
+            await _cooperationGate.EnterNavNonWalkAsync(ct).ConfigureAwait(false);
+            if (_cache?.State is not { Ready: true, Map: { } map })
+            {
+                AbortRunFromExtension("请先读取岛屿缓存");
+                return;
+            }
+            var request = map.CreateRun(NavCase.CoastV2) with { CoastStop = ObserveStopAsync };
+            await _patrolGate.RunAsync(async token =>
+            {
+                var result = await _navigation!.RunAsync(request, token).ConfigureAwait(false);
+                if (result.FailureCode is not null)
+                    Logger.LogWarning("Coastal patrol stopped: {Reason}", result.FailureCode);
+                AbortRunFromExtension(result.Outcome == "Completed" ? "巡逻完成" : "巡逻已停止");
+            }, ct).ConfigureAwait(false);
         }
-        catch (OperationCanceledException)
-        {
-            Logger.LogInformation("[BeachcombingPatrol] 全海滩循环巡逻已停止 OWNED_KEYS={Count}",
-                HardwareInputSimulator.GetOwnedKeys().Count);
-            if (!ct.IsCancellationRequested)
-                AbortRunFromExtension("全海滩巡逻已停止 · 已安全释放键鼠");
-        }
+        catch (OperationCanceledException) { AbortRunFromExtension("巡逻已停止"); }
         catch (Exception ex)
         {
-            Logger.LogError(ex, "[BeachcombingPatrol] 全海滩循环巡逻中止");
-            AbortRunFromExtension($"全海滩巡逻中止：{ex.Message}");
+            Logger.LogError(ex, "Coastal patrol failed");
+            AbortRunFromExtension("巡逻中止，请检查地图");
         }
-        finally
-        {
-            Interlocked.CompareExchange(ref _activeSession, null, session);
-            session.ReleaseInputs();
-        }
+    }
+
+    private async Task ObserveStopAsync(CancellationToken ct)
+    {
+        Volatile.Write(ref _patrolStatusText, "观察高亮标");
+        _cooperationGate.ExitNavNonWalk();
+        await Task.Delay(450, ct).ConfigureAwait(false);
+        await _cooperationGate.EnterNavNonWalkAsync(ct).ConfigureAwait(false);
+        Volatile.Write(ref _patrolStatusText, "沿岸巡逻中");
     }
 }

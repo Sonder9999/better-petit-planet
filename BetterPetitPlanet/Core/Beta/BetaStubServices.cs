@@ -61,33 +61,9 @@ public sealed class StubModelingPreviewService : BetaModuleStubBase, IModelingPr
         Task.FromResult("已触发 PetitMaker v3 存档 JSON 导出接口（预留）");
 }
 
-public sealed class StubMinimapNavigationService : BetaModuleStubBase, IMinimapNavigationService
-{
-    public StubMinimapNavigationService() : base(new BetaModuleDescriptor(
-        "minimap-nav", "小地图与分层寻路", "Beta · 玩法与地图", "Beta · T06 预留", "T06 Minimap + A*", false))
-    { }
-
-    public bool MinimapOverlayEnabled { get; set; }
-    public bool LayeredAStarEnabled { get; set; } = true;
-    public int MinimapSizePx { get; set; } = 220;
-    public int MinimapOpacityPercent { get; set; } = 85;
-    public int FishingSpotsCount => 12;
-    public int BeachZonesCount => 4;
-    public int TreesAndOresCount => 28;
-    public int FarmAndFlowerTilesCount => 75;
-}
-
 public sealed class StubAutoFishingService : BetaModuleStubBase, IAutoFishingService
 {
-    public string IslandCacheStatus { get; private set; } = "未读取本地缓存";
-    public Task ReadIslandCacheAsync(CancellationToken cancellationToken = default)
-    {
-        IslandCacheStatus = "预览岛屿";
-        return Task.CompletedTask;
-    }
-
     public BetterPetitPlanet.GameTask.AutoFishing.FishingPatrolMode PatrolMode { get; set; }
-    public bool RequireBlueLocalNameplate { get; set; }
     public StubAutoFishingService() : base(new BetaModuleDescriptor(
         "auto-fishing", "自动钓鱼", "Beta · 日常自动化", "Beta · M1 14/14", "petit_fishing", false))
     { }
@@ -135,7 +111,7 @@ public sealed class StubBeachcombingService : BetaModuleStubBase, IBeachcombingS
 
     public bool ForceWalkApproachEnabled { get; set; } = true;
     public bool AlertExclamationStopEnabled { get; set; } = true;
-    public string PatrolRoute { get; set; } = "全海滩循环巡逻";
+    public string PatrolRoute { get; set; } = GameTask.Common.BeachcombingPatrolRoutes.ManualRouteLabel;
     public string TargetFilter { get; set; } = "全部赶海生物";
     public int HarvestedCount => 16;
     public int AlertStopCount => 5;
@@ -156,7 +132,6 @@ public sealed class StubBeachcombingService : BetaModuleStubBase, IBeachcombingS
         Task.FromResult("已触发赶海画面快照留档接口（IBeachcombingService.CaptureSnapshotAsync 预留）");
 
     public bool AutoSwitchClampEnabled { get; set; }
-    public bool RequireBlueLocalNameplate { get; set; }
     public Task Completion => Task.CompletedTask;
     public void RequestStop(long deadlineMs) { }
 }

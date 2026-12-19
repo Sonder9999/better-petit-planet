@@ -16,6 +16,7 @@ namespace BetterPetitPlanet.GameTask.Navigation;
 public sealed class NavLabController : IDisposable
 {
     private readonly InputOwner _inputOwner = new("VisionLabNav");
+    private readonly V2.Sources.Island.IIslandCacheSessionService? _cache;
     private readonly IslandNavigationContext _islandContext;
     private readonly PoseTracker _poseTracker;
     private readonly CameraServo _cameraServo;
@@ -60,9 +61,11 @@ public sealed class NavLabController : IDisposable
         GameProcessDetector processDetector,
         IOcrEngine? ocrEngine,
         ILogger logger,
-        PoseTrackingOptions? poseTrackingOptions = null)
+        PoseTrackingOptions? poseTrackingOptions = null,
+        V2.Sources.Island.IIslandCacheSessionService? cache = null)
     {
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
+        _cache = cache;
         _islandContext = new IslandNavigationContext(logger);
         _poseTracker = new PoseTracker(
             processDetector,
@@ -262,7 +265,7 @@ public sealed class NavLabController : IDisposable
                 ct: ct);
             RecordDiagDir(res.DiagnosticDir);
             return Task.FromResult(res.Message);
-        }, onStateChanged, cancellationToken);
+        }, onStateChanged, cancellationToken, requiresIsland: true);
 
     public Task<string> RunCoastalPatrolDryRunAsync(
         int totalLoopStops,
@@ -285,7 +288,7 @@ public sealed class NavLabController : IDisposable
                 ct: ct).ConfigureAwait(false);
             RecordDiagDir(res.DiagnosticDir);
             return res.Message;
-        }, onStateChanged, cancellationToken);
+        }, onStateChanged, cancellationToken, requiresIsland: true);
 
     public string ClearDynamicObstacles(Action onStateChanged)
     {
@@ -300,8 +303,10 @@ public sealed class NavLabController : IDisposable
         string opName,
         Func<CancellationToken, Task<string>> action,
         Action onStateChanged,
-        CancellationToken externalCt)
+        CancellationToken externalCt, bool requiresIsland = false)
     {
+        var map = _cache?.State is { Ready: true } ready ? ready.Map : null;
+        if (requiresIsland && map?.Evidence is null) return "请先读取岛屿缓存";
         if (!await _opLock.WaitAsync(0, externalCt).ConfigureAwait(false))
             return $"已有导航实验操作正在执行中，请先等待完成或按 F12 停止。";
 
@@ -313,7 +318,11 @@ public sealed class NavLabController : IDisposable
             Volatile.Write(ref _statusText, $"执行中：{opName}（按 F12 随时急停）...");
             onStateChanged();
 
-            string result = await Task.Run(() => action(linkedCts.Token), CancellationToken.None).ConfigureAwait(false);
+            string result = await Task.Run(() =>
+            {
+                if (_islandContext.BindPreparedMap(map)) _poseTracker.Reset();
+                return action(linkedCts.Token);
+            }, linkedCts.Token).ConfigureAwait(false);
             Volatile.Write(ref _statusText, result);
             return result;
         }

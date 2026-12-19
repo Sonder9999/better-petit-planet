@@ -500,4 +500,31 @@
             </Setter.Value>
         </Setter>
     </Style>
+    <DataTemplate x:Key="IslandCachePrompt">
+        <Border Style="{StaticResource PetitSubCardStyle}" Margin="0,10,0,4">
+            <StackPanel>
+                <TextBlock Text="{Binding IslandCacheStatus}" FontSize="12" Margin="0,0,0,6" />
+                <UniformGrid Columns="2">
+                    <ui:Button Style="{StaticResource PetitPrimaryPillButtonStyle}" Content="读取缓存" Margin="0,0,4,0"
+                               IsEnabled="{Binding CanReadCache}" Command="{Binding RequestCacheReadCommand}" />
+                    <ui:Button Style="{StaticResource PetitSecondaryPillButtonStyle}" Content="查看预览" Margin="4,0,0,0"
+                               Command="{Binding DataContext.NavigateByKeyCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                               CommandParameter="MinimapNavigation" />
+                </UniformGrid>
+                <StackPanel x:Name="Notice" Visibility="Collapsed" Margin="0,10,0,0">
+                    <TextBlock Text="仅读取本地缓存，不修改游戏文件" FontSize="12" />
+                    <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
+                        <ui:Button Style="{StaticResource PetitPrimaryPillButtonStyle}" Command="{Binding ConfirmCacheReadCommand}"
+                                   Content="确认读取" Margin="0,0,8,0" />
+                        <ui:Button Style="{StaticResource PetitSecondaryPillButtonStyle}" Command="{Binding CancelCacheReadCommand}" Content="取消" />
+                    </StackPanel>
+                </StackPanel>
+            </StackPanel>
+        </Border>
+        <DataTemplate.Triggers>
+            <DataTrigger Binding="{Binding ShowReadNotice}" Value="True">
+                <Setter TargetName="Notice" Property="Visibility" Value="Visible" />
+            </DataTrigger>
+        </DataTemplate.Triggers>
+    </DataTemplate>
 </ResourceDictionary>

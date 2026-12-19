@@ -31,7 +31,7 @@ public sealed class StrictMotionGateAlgorithm : FishingTensionAlgorithmBase
     public override string DisplayName => FishingReelAlgorithmRegistry.GetDescriptor(Id).DisplayName;
     public override bool InRedRecovery => _recoveryStartedMs is not null;
 
-    public override IReadOnlyList<FishingActionCommand> Step(in FishingTensionStepInput input, FishingControlOptions options)
+    protected override IReadOnlyList<FishingActionCommand> StepWithEvidence(in FishingTensionStepInput input, FishingControlOptions options)
     {
         long nowMs = input.NowMs;
         if (TryHandleStartupHold(nowMs, options, out var startupCmds))
@@ -44,7 +44,6 @@ public sealed class StrictMotionGateAlgorithm : FishingTensionAlgorithmBase
         {
             _redSinceMs = null;
             _stallSinceMs = null;
-            _recoveryStartedMs = null;
             _safeSinceMs = null;
             _safeConfirmStreak = 0;
             _lastMs = nowMs;
@@ -52,16 +51,6 @@ public sealed class StrictMotionGateAlgorithm : FishingTensionAlgorithmBase
             return ApplyDesired(false);
         }
         _lastMs = nowMs;
-
-        if (!input.HasLineEvidence || input.Level == TensionLevel.None)
-        {
-            _safeSinceMs = null;
-            _safeConfirmStreak = 0;
-            if (_redSinceMs is not null && _recoveryStartedMs is null)
-                _recoveryStartedMs = nowMs;
-            CurrentPhase = TensionPhase.PulseRelease;
-            return ApplyDesired(false);
-        }
 
         // Convert 1080p velocity (negative = approaching rod) to 540p progress speed (positive = approaching rod)
         double progressPx540 = -input.FishVel1080PerSec * 0.5;
@@ -127,6 +116,14 @@ public sealed class StrictMotionGateAlgorithm : FishingTensionAlgorithmBase
 
         CurrentPhase = HoldingState ? TensionPhase.Holding : TensionPhase.PulseRelease;
         return ApplyDesired(HoldingState);
+    }
+
+    protected override void OnMissingLine()
+    {
+        _safeSinceMs = null;
+        _safeConfirmStreak = 0;
+        _stallSinceMs = null;
+        _lastMs = null;
     }
 
     protected override void ResetAlgorithmState()

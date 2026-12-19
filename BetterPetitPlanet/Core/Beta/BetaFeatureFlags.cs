@@ -11,7 +11,7 @@ public static class BetaFeatureFlags
     public static bool MapScanner => true;
     public static bool BlueprintGuide => true;
     public static bool ModelingPreview => false;
-    public static bool MinimapNavigation => false;
+    public static bool MinimapNavigation => true;
 
     // Beta · 日常自动化
     public static bool AutoFishing => true;
@@ -27,10 +27,10 @@ public static class BetaFeatureFlags
     public static bool VisionLab => true;
 
     public static bool AnyPlayAndMapEnabled =>
-        RhythmGame || MapScanner || BlueprintGuide || ModelingPreview || MinimapNavigation;
+        RhythmGame || MapScanner || BlueprintGuide || ModelingPreview;
 
     public static bool AnyDailyAutomationEnabled =>
-        AutoFishing || Beachcombing || BugCatching || AutoTree || AutoFlower || TreeFlowerFarm || DailyRoutine;
+        MinimapNavigation || AutoFishing || Beachcombing || BugCatching || AutoTree || AutoFlower || TreeFlowerFarm || DailyRoutine;
 
     public static bool AnyEncyclopediaAndLabEnabled =>
         Recipes || VisionLab;
