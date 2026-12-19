@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="../BetterPetitPlanet.Core/BetterPetitPlanet.Core.csproj" />
+    <PackageReference Include="Microsoft.Extensions.Http" Version="8.0.1" />
+    <InternalsVisibleTo Include="BetterPetitPlanet.Integrations.Tests" />
+    <Content Include="../../Assets/Data/flower_breeding_rules.json;../../Assets/Data/gameta-wiki-rules.json"
+             Link="Assets/Data/%(Filename)%(Extension)"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

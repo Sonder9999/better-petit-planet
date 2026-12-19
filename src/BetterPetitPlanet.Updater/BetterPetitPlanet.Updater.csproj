@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <UseWPF>true</UseWPF>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="WPF-UI" Version="4.3.0" />
+    <InternalsVisibleTo Include="BetterPetitPlanet.Integrations.Tests" />
+    <ProjectReference Include="../BetterPetitPlanet.Core/BetterPetitPlanet.Core.csproj" />
+    <ProjectReference Include="../BetterPetitPlanet.Integrations/BetterPetitPlanet.Integrations.csproj" />
+    <Content Include="../../Assets/Locales/*.json" Link="Assets/Locales/%(Filename)%(Extension)"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>
