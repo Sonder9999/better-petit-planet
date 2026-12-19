@@ -422,7 +422,8 @@ public sealed class NavRunCoordinator : INavRunCoordinator
             {
                 PublishState(request, NavCoordinatorState.Travelling, status, null, writer.EvidenceDir, opens);
                 UpdateMinimap(grid, plan, pose, overlay.Snapshot(_clockMs()), [], [], opens, "Policy", status);
-            });
+            },
+            relockPitchAsync: async token => (await pitchLock.LockAsync(token).ConfigureAwait(false)).Verified);
 
         if (request.Case is NavCase.DiscoverTrees or NavCase.HarvestTrees)
             return await TreeRunHelper.ExecuteLiveAsync(request, grid, ctx, twin, ground, executor, camera,

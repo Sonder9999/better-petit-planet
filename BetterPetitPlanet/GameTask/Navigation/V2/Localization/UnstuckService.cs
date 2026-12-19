@@ -26,6 +26,7 @@ public sealed record UnstuckTimingOptions
     public TimeSpan DialogTypingWait { get; init; } = TimeSpan.FromMilliseconds(1940);
     public TimeSpan OptionAppearWait { get; init; } = TimeSpan.FromMilliseconds(570);
     public TimeSpan DialogueAdvanceWait { get; init; } = TimeSpan.FromMilliseconds(1400);
+    public TimeSpan PostRescueSettle { get; init; } = TimeSpan.FromMilliseconds(1200);
     public TimeSpan StageTimeout { get; init; } = TimeSpan.FromSeconds(12);
     public int MaxProbes { get; init; } = 3;
     // Observed upper bound from Phase 0.1 cooling transition window (22.263, 57.975] s.
@@ -149,7 +150,8 @@ public sealed class UnstuckService : IUnstuckService
             }
 
             bool shouldConfirm = (intent == RescueIntent.NorthOnly && optObs.Text == RescueText.Nearby) ||
-                                 (intent == RescueIntent.ReturnToEntrance && optObs.Text == RescueText.Entrance);
+                                 (intent == RescueIntent.ReturnToEntrance && optObs.Text == RescueText.Entrance) ||
+                                 (intent == RescueIntent.Any && optObs.Text is RescueText.Nearby or RescueText.Entrance);
 
             if (!shouldConfirm)
             {
@@ -170,6 +172,7 @@ public sealed class UnstuckService : IUnstuckService
             if (optObs.Text == RescueText.Nearby)
             {
                 bool hudBack = await CompleteNearbyRescueAsync(ct).ConfigureAwait(false);
+                if (hudBack) await _delayAsync(_timing.PostRescueSettle, ct).ConfigureAwait(false);
                 long hudAt = _clockMs();
                 SaveState(intent, confirmedAt, hudBack ? hudAt : null, RescueText.Nearby, null, 0);
                 return new RescueResult(RescueText.Nearby, true, hudBack, true, null, null, lastEvidence);
@@ -177,6 +180,7 @@ public sealed class UnstuckService : IUnstuckService
 
             // Entrance return goes directly through loading into 3D HUD without reopening or pressing Esc.
             bool entranceHud = await WaitForTwoConsecutiveHudFramesAsync(ct).ConfigureAwait(false);
+            if (entranceHud) await _delayAsync(_timing.PostRescueSettle, ct).ConfigureAwait(false);
             long readyTime = _clockMs();
             long? nextCoolingProbe = entranceHud ? readyTime + _timing.ObservedCoolingProbeHintMs : null;
             SaveState(intent, confirmedAt, entranceHud ? readyTime : null, RescueText.Entrance, nextCoolingProbe, 0);

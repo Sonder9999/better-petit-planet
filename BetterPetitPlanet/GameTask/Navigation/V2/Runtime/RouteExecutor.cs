@@ -45,6 +45,7 @@ public sealed class RouteExecutor
     private readonly NavEventWriter? _events;
     private readonly Func<long> _clockMs;
     private readonly Action<TwinFrame, RoutePlan?, PositionFix?, int, string>? _onProgress;
+    private readonly Func<CancellationToken, Task<bool>>? _relockPitchAsync;
     private bool _longDistanceFixDeferred;
     private double _nextLongDistanceRetryAtM;
     private int _stepReplans;
@@ -71,7 +72,8 @@ public sealed class RouteExecutor
         IUnstuckService? unstuck = null,
         NavEventWriter? events = null,
         Func<long>? clockMs = null,
-        Action<TwinFrame, RoutePlan?, PositionFix?, int, string>? onProgress = null)
+        Action<TwinFrame, RoutePlan?, PositionFix?, int, string>? onProgress = null,
+        Func<CancellationToken, Task<bool>>? relockPitchAsync = null)
     {
         _grid = grid ?? throw new ArgumentNullException(nameof(grid));
         _planner = planner ?? throw new ArgumentNullException(nameof(planner));
@@ -87,6 +89,7 @@ public sealed class RouteExecutor
         _events = events;
         _clockMs = clockMs ?? (() => Environment.TickCount64);
         _onProgress = onProgress;
+        _relockPitchAsync = relockPitchAsync;
     }
 
     public async Task<RouteExecutionResult> ExecuteAsync(
@@ -368,11 +371,16 @@ public sealed class RouteExecutor
                                 {
                                     if (_unstuck is null)
                                         return Fail("RecoveryUnstuckUnavailable");
-                                    var rescue = await _unstuck.UnstuckAsync(RescueIntent.NorthOnly, ct).ConfigureAwait(false);
-                                    if (!rescue.Confirmed && rescue.HudReady && rescue.Text == RescueText.Entrance)
-                                        rescue = await _unstuck.UnstuckAsync(RescueIntent.ReturnToEntrance, ct).ConfigureAwait(false);
+                                    var rescue = await _unstuck.UnstuckAsync(RescueIntent.Any, ct).ConfigureAwait(false);
                                     if (!rescue.Confirmed || !rescue.HudReady)
                                         return Fail($"UnstuckFailed:{rescue.Text}");
+                                    if (_relockPitchAsync is not null)
+                                    {
+                                        bool pitchOk = await _relockPitchAsync(ct).ConfigureAwait(false);
+                                        Serilog.Log.Information("Post-unstuck PitchLock verified={Verified} rescue={Text}", pitchOk, rescue.Text);
+                                        if (!pitchOk)
+                                            return Fail("PostUnstuckPitchUnverified");
+                                    }
                                     rescued = true;
                                     verifiedRecent.Clear();
                                 }
