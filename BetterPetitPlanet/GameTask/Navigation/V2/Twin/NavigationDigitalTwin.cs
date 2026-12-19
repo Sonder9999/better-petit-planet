@@ -218,10 +218,9 @@ public sealed class NavigationDigitalTwin : INavigationDigitalTwin
                 {
                     landedCell = ValidateSite(new(s.Col, s.Row), target.Layer, null);
                 }
-                catch (InvalidOperationException)
+                catch (Exception ex) when (ex is InvalidOperationException or ArgumentOutOfRangeException)
                 {
-                    // On narrow 1-cell intermediate terrace steps, minor pre-jump drift can place the
-                    // integrated point just past the ledge cell on target.Layer even when within tolerance.
+                    // Within tolerance, integration can drift beyond a narrow ledge or the grid boundary.
                     // The confirmed Space prompt anchors the landing onto target.
                     landedCell = ValidateSite(new(target.Col, target.Row), target.Layer, null);
                     s = s with { Col = target.Col, Row = target.Row };

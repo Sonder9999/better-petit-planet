@@ -48,7 +48,6 @@ public sealed class RouteExecutor
     private readonly Func<CancellationToken, Task<bool>>? _relockPitchAsync;
     private bool _longDistanceFixDeferred;
     private double _nextLongDistanceRetryAtM;
-    private int _stepReplans;
 
     internal void RecordCamera(CameraReceipt receipt, string scope) =>
         _events?.WriteTurn(_twin.Current.Seq, _clockMs(), receipt, _camera.YawIntervalMs, scope);
@@ -108,6 +107,7 @@ public sealed class RouteExecutor
         int goalIdx = 0;
         bool rescued = false;
         bool startRechecked = false;
+        int stepReplans = 0;
         _recoveryPolicy.BeginNewLeg();
         RouteExecutionResult Fail(string code) =>
             new(false, code, goalIdx, MapOpens, lastFix, lastArrivalError, arrivals.ToImmutable());
@@ -283,7 +283,7 @@ public sealed class RouteExecutor
                                 bool recoverableNoPrompt = code == "PromptNotAppeared" && stepRes.ExecutedSteps == 0;
                                 bool recoverableLanding = code == "UnconfirmedLanding" && _localizer is not null;
                                 if ((!recoverableNoPrompt && !recoverableLanding) ||
-                                    seg.Edges.IsDefaultOrEmpty || _stepReplans >= 5)
+                                    seg.Edges.IsDefaultOrEmpty || stepReplans >= 5)
                                 {
                                     if (stepRes.ExecutedSteps > 0) _recheckAfterView = true;
                                     return Fail(code);
@@ -301,9 +301,9 @@ public sealed class RouteExecutor
                                 var edge = seg.Edges[0];
                                 if (recoverableNoPrompt)
                                     _overlay.BlockStep(edge);
-                                _stepReplans++;
+                                stepReplans++;
                                 _events?.WriteStateChange(_twin.Current.Seq, _clockMs(), code, "Replan",
-                                    $"{edge.From}->{edge.To},attempt={_stepReplans},{stepRes.Evidence}");
+                                    $"{edge.From}->{edge.To},attempt={stepReplans},{stepRes.Evidence}");
                                 if (_localizer is not null)
                                 {
                                     var fix = await TryAnchorAsync(0, true, Suppression.None, null, true, goalIdx, segIdx, ct).ConfigureAwait(false);
@@ -557,6 +557,7 @@ public sealed class RouteExecutor
             {
                 _recoveryPolicy.BeginNewLeg();
                 rescued = false;
+                startRechecked = false;
             }
         }
     }

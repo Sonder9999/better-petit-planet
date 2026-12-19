@@ -929,7 +929,7 @@ public sealed class FishingReelAssistEngine
 
         // Two-stage adaptive wait timeout:
         // Stage 1 (>= 5s): if low-frequency shadow checks still see fish in the frame, but every detected fish
-        // is clearly away from the bobber landing point (>0.12 norm dist) for 3 consecutive checks, retract early
+        // is clearly away from the bobber landing point (>0.095 norm dist) for 3 consecutive checks, retract early
         // so missed/swum-away casts do not stall for the full timeout.
         // Stage 2 (hard timeout, 16s in patrol): gives nibbling fish enough time for 5-6 bobber bumps.
         if (_options.AutoCastEnabled &&

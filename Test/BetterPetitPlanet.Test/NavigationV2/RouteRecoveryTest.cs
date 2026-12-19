@@ -12,6 +12,21 @@ namespace BetterPetitPlanet.Test.NavigationV2;
 public class RouteRecoveryTest
 {
     [Fact]
+    public void OutOfBoundsStartRaisesRecoverablePlanningErrors()
+    {
+        var grid = GridEdgeBuilder.Build(Fixture.Metadata(3, 3), Fixture.Rectangle(3, 3), []);
+        var view = Fixture.Empty(grid);
+        var start = Fixture.Frame(new(-1, 1, 0));
+        var goal = new NavGoal(new(1, 1, 0), .2, false, null);
+        var profile = new MotionProfile();
+        var request = new RouteRequest(start, [goal], Fixture.Policy(), profile.Id);
+        var planner = new RoutePreRehearsalPlanner(profile);
+        Assert.Equal("UnsupportedStart", Assert.Throws<NavPlanException>(() => planner.Rehearse(grid, view, request)).Code);
+        var search = new TimeCostSearch(grid, view, request.Policy, new(profile, .6));
+        Assert.Equal("UnsafeEndpoint", Assert.Throws<NavPlanException>(() => search.Find(start.State, goal, default)).Code);
+    }
+
+    [Fact]
     public async Task ShoreDriftSnapsOnlyTheRehearsalAndDoesNotWalkAgain()
     {
         var bank = new CellId(4, 5, 0);

@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
 using Microsoft.ML.OnnxRuntime;
 using Microsoft.ML.OnnxRuntime.Tensors;
@@ -51,53 +50,10 @@ public sealed class DirectMlYoloDetector : IDisposable
 
         try
         {
-            var options = new SessionOptions
-            {
-                EnableMemoryPattern = false,
-                ExecutionMode = ExecutionMode.ORT_SEQUENTIAL,
-                GraphOptimizationLevel = GraphOptimizationLevel.ORT_ENABLE_ALL
-            };
-
-            bool dmlAttached = false;
-            int activeDeviceId = _deviceId;
-            foreach (int devId in new[] { _deviceId, 0, 1, 2, 3 }.Distinct())
-            {
-                try
-                {
-                    options.AppendExecutionProvider_DML(devId);
-                    dmlAttached = true;
-                    activeDeviceId = devId;
-                    if (devId != _deviceId)
-                        _logger?.LogInformation("[YOLO] DirectML fallback succeeded on adapter {DeviceId} for {ModelId}.", devId, Spec.Id);
-                    break;
-                }
-                catch (Exception ex)
-                {
-                    _logger?.LogWarning("[YOLO] DirectML provider failed on adapter {DeviceId} for {ModelId}: {Message}", devId, Spec.Id, ex.Message);
-                }
-            }
-
-            var candidate = new InferenceSession(ModelPath, options);
-            string inputName = candidate.InputMetadata.Keys.FirstOrDefault() ?? "images";
-
-            if (dmlAttached && !TryWarmup(candidate, inputName, s, TimeSpan.FromSeconds(12)))
-            {
-                _logger?.LogWarning("[YOLO] DirectML warmup timed out/failed for {ModelId}; falling back to CPU.", Spec.Id);
-                var cpuOptions = new SessionOptions
-                {
-                    GraphOptimizationLevel = GraphOptimizationLevel.ORT_ENABLE_ALL,
-                    IntraOpNumThreads = Math.Clamp(Environment.ProcessorCount / 2, 1, 4)
-                };
-                _session = new InferenceSession(ModelPath, cpuOptions);
-                _inputName = _session.InputMetadata.Keys.FirstOrDefault() ?? "images";
-                ExecutionProviderName = "CPU";
-            }
-            else
-            {
-                _session = candidate;
-                _inputName = inputName;
-                ExecutionProviderName = dmlAttached ? "DirectML" : "CPU";
-            }
+            _session = DirectMlSessionFactory.Create(ModelPath, _deviceId, _logger,
+                session => Warmup(session, s), TimeSpan.FromSeconds(12), out bool accelerated);
+            _inputName = _session.InputMetadata.Keys.FirstOrDefault() ?? "images";
+            ExecutionProviderName = accelerated ? "DirectML" : "CPU";
 
             _logger?.LogInformation(
                 "[YOLO] Loaded {ModelId} ({InputSize}px, {Classes} classes) via {Provider} from {Path}",
@@ -133,24 +89,13 @@ public sealed class DirectMlYoloDetector : IDisposable
         return null;
     }
 
-    private bool TryWarmup(InferenceSession session, string inputName, int inputSize, TimeSpan timeout)
+    private static bool Warmup(InferenceSession session, int inputSize)
     {
-        try
-        {
-            var task = Task.Run(() =>
-            {
-                var dummy = new DenseTensor<float>([1, 3, inputSize, inputSize]);
-                var inputs = new List<NamedOnnxValue> { NamedOnnxValue.CreateFromTensor(inputName, dummy) };
-                using var res = session.Run(inputs);
-                return res.Count > 0;
-            });
-            return task.Wait(timeout) && task.Result;
-        }
-        catch (Exception ex)
-        {
-            _logger?.LogWarning(ex, "[YOLO] DirectML warmup exception for {ModelId}", Spec.Id);
-            return false;
-        }
+        string inputName = session.InputMetadata.Keys.FirstOrDefault() ?? "images";
+        var dummy = new DenseTensor<float>([1, 3, inputSize, inputSize]);
+        var inputs = new List<NamedOnnxValue> { NamedOnnxValue.CreateFromTensor(inputName, dummy) };
+        using var res = session.Run(inputs);
+        return res.Count > 0;
     }
 
     public IReadOnlyList<YoloDetection> Detect(Mat bgrFrame, float? confThreshold = null, float? nmsIouThreshold = null)

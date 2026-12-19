@@ -139,6 +139,10 @@ public class TreeDiscoveryTest(ITestOutputHelper output)
         var retained = filter.FilterCanopies(grid, trees, default);
         Assert.Equal(trees.Take(4).Select(t => t.Id), retained.Select(t => t.Id));
         Assert.All(retained, t => Assert.True(t.Confidence > .6));
+        var permissive = new AtlasCanopyFilter(atlasLoader: _ => image.Clone(), retainUnrenderedFlora: true);
+        var pending = permissive.FilterCanopies(grid, trees, default);
+        Assert.Equal(trees.Select(t => t.Id), pending.Select(t => t.Id));
+        Assert.All(pending.Skip(4), t => Assert.Equal(.35, t.Confidence));
         Assert.Equal(trees, new AtlasCanopyFilter(atlasLoader: _ => null).FilterCanopies(grid, trees, default));
     }
 

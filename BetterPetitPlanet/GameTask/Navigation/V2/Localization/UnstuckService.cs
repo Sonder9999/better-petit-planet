@@ -318,31 +318,8 @@ public sealed class UnstuckService : IUnstuckService
 
     private async Task<bool> ClosePhoneToHudAsync(CancellationToken ct)
     {
-        long overallDeadline = _clockMs() + (long)_timing.StageTimeout.TotalMilliseconds;
-        for (int attempt = 0; attempt < 3 && _clockMs() <= overallDeadline; attempt++)
-        {
-            ct.ThrowIfCancellationRequested();
-            if (attempt > 0)
-                await _delayAsync(_timing.PollInterval, ct).ConfigureAwait(false);
-            await _input.HoldAsync(KeyMask.Esc, _timing.KeyHold, ct).ConfigureAwait(false);
-            long attemptDeadline = Math.Min(overallDeadline, _clockMs() + 2500);
-            int hits = 0;
-            while (_clockMs() <= attemptDeadline)
-            {
-                ct.ThrowIfCancellationRequested();
-                using var frame = await _frames.CaptureAsync(ct).ConfigureAwait(false);
-                if (frame is not null && _reader.IsHudVisible(frame.Image, out _))
-                {
-                    if (++hits >= 2) return true;
-                }
-                else
-                {
-                    hits = 0;
-                }
-                await _delayAsync(_timing.PollInterval, ct).ConfigureAwait(false);
-            }
-        }
-        return false;
+        await _input.HoldAsync(KeyMask.Esc, _timing.KeyHold, ct).ConfigureAwait(false);
+        return await WaitForTwoConsecutiveHudFramesAsync(ct, phoneRetries: 2).ConfigureAwait(false);
     }
 
     private async Task<bool> ConfirmTwoConsecutiveHudFramesAsync(CancellationToken ct)
@@ -370,9 +347,10 @@ public sealed class UnstuckService : IUnstuckService
         return false;
     }
 
-    private async Task<bool> WaitForTwoConsecutiveHudFramesAsync(CancellationToken ct)
+    private async Task<bool> WaitForTwoConsecutiveHudFramesAsync(CancellationToken ct, int phoneRetries = 0)
     {
         long deadline = _clockMs() + (long)_timing.StageTimeout.TotalMilliseconds;
+        long retryAt = _clockMs() + 2500;
         int hits = 0;
         while (_clockMs() <= deadline)
         {
@@ -383,7 +361,18 @@ public sealed class UnstuckService : IUnstuckService
                 hits++;
                 if (hits >= 2) return true;
             }
-            else hits = 0;
+            else
+            {
+                hits = 0;
+                // Esc toggles the phone. A slow HUD transition alone is not evidence it stayed open.
+                if (phoneRetries > 0 && frame is not null && _clockMs() >= retryAt &&
+                    _reader.IsPhoneVisible(frame.Image, out _) && _clockMs() < deadline)
+                {
+                    await _input.HoldAsync(KeyMask.Esc, _timing.KeyHold, ct).ConfigureAwait(false);
+                    phoneRetries--;
+                    retryAt = _clockMs() + 2500;
+                }
+            }
             await _delayAsync(_timing.PollInterval, ct).ConfigureAwait(false);
         }
         return false;

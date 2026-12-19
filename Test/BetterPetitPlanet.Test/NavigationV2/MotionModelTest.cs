@@ -62,6 +62,22 @@ public class MotionModelTest
         new(seq, time, kind, keys, 0, 0, 0, true);
 
     [Fact]
+    public void JumpDriftBeyondGridUsesValidatedEdgeLandingOnlyWithinTolerance()
+    {
+        var grid = GridEdgeBuilder.Build(Fixture.Metadata(4, 2), Fixture.Rectangle(4, 2), []);
+        var twin = new NavigationDigitalTwin(grid, new(), Fixture.Frame(new(2, 1, 0), 90));
+        twin.Apply(Event(1, 0, MotionEventKind.Down, KeyMask.D));
+        twin.Apply(Event(2, 0, MotionEventKind.JumpSeen) with { ForwardM = 1.2 });
+        twin.Apply(Event(3, 900, MotionEventKind.Up, KeyMask.D));
+        Assert.Equal(4, twin.Current.State.Col, 6);
+        var landing = Event(4, 1000, MotionEventKind.Landed);
+        Assert.Throws<InvalidOperationException>(() => twin.Apply(landing with { Landing = new CellId(0, 1, 0) }));
+        var result = twin.Apply(landing with { Landing = new CellId(3, 1, 0) });
+        Assert.Equal(MotionPhase.Landing, result.Phase);
+        Assert.Equal(3, result.State.Col);
+    }
+
+    [Fact]
     public async Task DelayedFixIntegratesOnlyRemainingTimeAndWatcherPublishesCorrectedPose()
     {
         var g = GridEdgeBuilder.Build(Fixture.Metadata(20, 2), Fixture.Rectangle(20, 2), []);

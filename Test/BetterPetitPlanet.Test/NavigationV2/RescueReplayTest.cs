@@ -55,6 +55,46 @@ public sealed class RescueReplayTest
         }
     }
 
+    private sealed class SyntheticFrames(params Mat[] frames) : ICaptureFrameSource
+    {
+        private int _index;
+
+        public ValueTask<CapturedFrame?> CaptureAsync(CancellationToken ct)
+        {
+            var frame = frames[_index++];
+            var viewport = new NormalizedViewport(0, 0, frame.Width, frame.Height, 96, 1);
+            return ValueTask.FromResult<CapturedFrame?>(new(frame.Clone(), viewport, _index, _index, $"frame-{_index}"));
+        }
+    }
+
+    [Theory]
+    [InlineData(false, 2)]
+    [InlineData(true, 3)]
+    public async Task SlowHudReturnRetriesEscOnlyOnVisiblePhone(bool stillOpen, int expectedEsc)
+    {
+        using var blank = new Mat(360, 640, MatType.CV_8UC3, Scalar.All(0));
+        using var hud = blank.Clone();
+        using var phone = blank.Clone();
+        Cv2.Circle(hud, new Point(50, 340), 8, Scalar.All(255), -1);
+        Cv2.Circle(phone, new Point(140, 308), 7, Scalar.All(255), -1);
+        using var templates = new RescueDialogTemplates
+        {
+            ReferenceWidth = hud.Width, ReferenceHeight = hud.Height,
+            HudTemplate = RescueDialogReader.CropGrayTemplate(hud, RescueDialogReader.HudRoi),
+            PhoneBarTemplate = RescueDialogReader.CropGrayTemplate(phone, RescueDialogReader.PhoneTemplateRoi)
+        };
+        var input = new RecordingInput();
+        // Missing icon closes the phone. Simulate a slow transition after the first Esc.
+        var frames = new SyntheticFrames(hud, hud, phone, phone, blank, stillOpen ? phone : blank, hud, hud);
+        long now = 0;
+        var service = new UnstuckService(input, frames, new RescueDialogReader(templates), TestMapMetadata(),
+            timing: FastTiming() with { PollInterval = TimeSpan.FromSeconds(3) }, clockMs: () => now,
+            delayAsync: (delay, _) => { now += (long)delay.TotalMilliseconds; return Task.CompletedTask; });
+        var result = await service.UnstuckAsync(RescueIntent.Inspect, default);
+        Assert.True(result.HudReady);
+        Assert.Equal(expectedEsc, input.Holds.Count(k => k == KeyMask.Esc));
+    }
+
     private static RescueDialogTemplates LoadRealTemplates()
     {
         Assert.True(Directory.Exists(Phase01Dir), $"Missing Phase 0.1 evidence directory: {Phase01Dir}");
