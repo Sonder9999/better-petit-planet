@@ -706,6 +706,7 @@ public sealed class AutoFishingService : IAutoFishingService, IFishingPatrolActi
             int pollIntervalMs = 33;
             double emaLatency = 0.0;
             long lastUiNotifyMs = 0;
+            long lastWaitShadowCheckMs = 0;
             int dialogueDismissClicks = 0;
             long lastDialogueDismissMs = long.MinValue;
             long dialogueBackoffUntilMs = long.MinValue;
@@ -777,7 +778,13 @@ public sealed class AutoFishingService : IAutoFishingService, IFishingPatrolActi
 
                 // During rod startup Tab is still visible. Keep checking input and tool guards,
                 // but wait for the aiming HUD before running another expensive inference.
+                // In WaitingBite, run low-frequency (~450ms) shadow checks so missed casts / swum-away fish
+                // can retract early without interrupting normal bobber nibbles.
+                bool waitShadowTick = finishAtStop && engine.Stage == FishingAssistStage.WaitingBite &&
+                    (frameStartMs - lastWaitShadowCheckMs) >= 450;
+                if (waitShadowTick) lastWaitShadowCheckMs = frameStartMs;
                 bool shouldDetectShadow = finishAtStop ? engine.Stage == FishingAssistStage.Aiming ||
+                    waitShadowTick ||
                     (engine.Stage == FishingAssistStage.Idle && !engine.AwaitingCastHud(frameStartMs))
                     : _enableShadowDetection || _autoCastEnabled;
                 long analyzeStartMs = clock.ElapsedMilliseconds;
@@ -1208,7 +1215,7 @@ public sealed class AutoFishingService : IAutoFishingService, IFishingPatrolActi
             AimingTimeoutMs = aimingTimeoutMs,
             OutOfRangeTimeoutMs = outOfRangeTimeoutMs,
             CancelDragTimeoutMs = cancelDragTimeoutMs,
-            WaitBiteTimeoutMs = navigationStop ? 12000 : 18000,
+            WaitBiteTimeoutMs = navigationStop ? 16000 : 18000,
             EnableLineRegionLock = _enableLineRegionLock,
             // Sea-facing top-down patrol places castable ocean shadows in BankPatrolMinNormY..BankPatrolMaxNormY;
             // shared constants keep QuickScan and FishingReelAssistEngine strictly aligned.
