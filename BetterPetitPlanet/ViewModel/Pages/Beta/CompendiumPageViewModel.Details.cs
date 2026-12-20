@@ -180,7 +180,7 @@ public sealed partial class CompendiumPageViewModel
 
         try
         {
-            var detail = await _wikiService.GetCollectionDetailAsync(kind, slug, forceRefresh, ct);
+            var detail = await Task.Run(() => _wikiService.GetCollectionDetailAsync(kind, slug, forceRefresh, ct), ct);
             if (ct.IsCancellationRequested) return;
 
             if (detail is null)

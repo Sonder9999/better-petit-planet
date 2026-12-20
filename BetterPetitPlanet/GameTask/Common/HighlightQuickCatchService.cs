@@ -174,6 +174,7 @@ public abstract class HighlightQuickCatchServiceBase : IBetaModuleService, IVisi
             _cts?.Dispose();
             _cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             _isRunning = true;
+            _staminaGuard.SuspendConfirmation(recheckFood: true);
             _triggerCount = 0;
             Volatile.Write(ref _overrideExitStatus, null);
             _statusText = $"运行中 · 等待{CommonPerceptionPipeline.FormatPinShort(_expectedPin)}高亮标（F12 急停）";
@@ -372,10 +373,11 @@ public abstract class HighlightQuickCatchServiceBase : IBetaModuleService, IVisi
                 }
 
                 // Let the shared guard pause walking only when a tap is due.
-                if (!skipTriggerThisFrame && perception.Tool.Tool == _expectedTool)
+                if (!skipTriggerThisFrame && perception.Scene.State != GameSceneState.WorldPlayable)
+                    _staminaGuard.SuspendConfirmation(perception.Scene.State != GameSceneState.Unknown);
+                else if (!skipTriggerThisFrame && perception.Tool.Tool == _expectedTool)
                 {
-                    var guard = _staminaGuard.Evaluate(Descriptor.ModuleId, sample,
-                        perception.Scene.State == GameSceneState.WorldPlayable, ct, TryBeginRecovery, EndTriggerAction);
+                    var guard = _staminaGuard.Evaluate(Descriptor.ModuleId, sample, true, ct, TryBeginRecovery, EndTriggerAction);
                     skipTriggerThisFrame = guard != StaminaGuardResult.Ready;
                     lastDecisionNote = StaminaGuardController.StatusText(guard) ?? lastDecisionNote;
                 }

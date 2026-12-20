@@ -26,6 +26,8 @@ public sealed class GametaRichWikiServiceTest
         _output.WriteLine($"Recipes: groups={recipes.Groups.Count}, total={recipes.Recipes.Count}");
         Assert.True(recipes.Groups.Count >= 5, $"Expected >= 5 recipe groups, got {recipes.Groups.Count}");
         Assert.True(recipes.Recipes.Count >= 100, $"Expected >= 100 recipes, got {recipes.Recipes.Count}");
+        Assert.True(GametaRichWikiService.HasRecipeGroups(recipes));
+        Assert.All(recipes.Groups, g => Assert.Equal(g.Count, recipes.Recipes.Count(r => r.GroupSlug == g.Slug)));
         var firstRecipe = recipes.Recipes.First();
         _output.WriteLine($"  First recipe: {firstRecipe.Name} ({firstRecipe.GroupName}/{firstRecipe.TypeName}) ings={firstRecipe.Ingredients.Count} dishImg={firstRecipe.DishImageUrl}");
         Assert.False(string.IsNullOrWhiteSpace(firstRecipe.DishImageUrl));

@@ -20,10 +20,11 @@ public sealed class WikiPerfAndPlannersTest
     {
         private readonly GametaRecipesCatalog _recipesCatalog;
 
-        public FakeGametaRichWikiService(IReadOnlyList<GametaRecipeSummary> recipes)
+        public Func<CancellationToken, Task>? BeforeLoad { get; set; }
+        public FakeGametaRichWikiService(IReadOnlyList<GametaRecipeSummary> recipes, GametaRecipeGroup[]? groups = null)
         {
             _recipesCatalog = new GametaRecipesCatalog(
-                Groups:
+                Groups: groups ??
                 [
                     new GametaRecipeGroup("soup", "汤类", recipes.Count(r => r.GroupSlug == "soup"), string.Empty),
                     new GametaRecipeGroup("main", "主菜", recipes.Count(r => r.GroupSlug == "main"), string.Empty)
@@ -33,8 +34,11 @@ public sealed class WikiPerfAndPlannersTest
                 FromCache: true);
         }
 
-        public Task<GametaRecipesCatalog> GetRecipesAsync(bool forceRefresh = false, CancellationToken ct = default) =>
-            Task.FromResult(_recipesCatalog);
+        public async Task<GametaRecipesCatalog> GetRecipesAsync(bool forceRefresh = false, CancellationToken ct = default)
+        {
+            if (BeforeLoad is not null) await BeforeLoad(ct);
+            return _recipesCatalog;
+        }
 
         public Task<GametaRecipeDetail?> GetRecipeDetailAsync(string slug, bool forceRefresh = false, CancellationToken ct = default) =>
             Task.FromResult<GametaRecipeDetail?>(null);
@@ -132,6 +136,77 @@ public sealed class WikiPerfAndPlannersTest
             EffectName: "幸运提升",
             EffectIconUrl: string.Empty)
     ];
+
+    [Fact]
+    public async Task RecipeSyncBatchesAllCategoriesAndCombinesFilters()
+    {
+        string[] names = ["简单菜", "招牌菜", "宴客菜", "秘方", "奇迹盛宴", "神秘的菜"];
+        int[] counts = [53, 43, 32, 26, 8, 4];
+        var groups = names.Select((n, i) => new GametaRecipeGroup($"group-{i}", n, counts[i], "")).ToArray();
+        var cards = groups.SelectMany(g => Enumerable.Range(0, g.Count).Select(i => new GametaRecipeSummary(
+            $"{g.Slug}-{i}", $"菜{i}", g.Slug, g.Name, "炒菜", $"rcard_{2 + i % 3}", "", [], i % 2 == 0 ? "加速" : "", ""))).ToArray();
+        var service = new FakeGametaRichWikiService(cards, groups);
+        var dir = Directory.CreateTempSubdirectory();
+        try
+        {
+            var store = new WikiUnlockStore(Path.Combine(dir.FullName, "unlocks.json"));
+            store.SetRecipeUnlocked(cards[0].Slug, true);
+            var vm = new RecipesPageViewModel(service, store, new WikiDisplaySettingsStore(Path.Combine(dir.FullName, "display.json")));
+            int resets = 0;
+            void Changed(object? sender, NotifyCollectionChangedEventArgs e)
+            {
+                Assert.Equal(NotifyCollectionChangedAction.Reset, e.Action);
+                resets++;
+            }
+            vm.GroupTabs.CollectionChanged += Changed;
+            vm.FilteredRecipes.CollectionChanged += Changed;
+            vm.RecipeRows.CollectionChanged += Changed;
+            vm.VisiblePantryIngredients.CollectionChanged += Changed;
+            await vm.EnsureInitializedAsync();
+            Assert.Equal(4, resets);
+            Assert.Equal(166, vm.ActualRecipeCount);
+            foreach (var tab in vm.GroupTabs.Skip(1))
+            {
+                vm.SelectGroupCommand.Execute(tab);
+                Assert.Equal(counts[Array.IndexOf(names, tab.Name)], vm.ActualRecipeCount);
+                Assert.Equal(tab.Count, vm.ActualRecipeCount);
+                Assert.All(vm.FilteredRecipes.Skip(1), c => Assert.Equal(tab.Slug, c.GroupSlug));
+            }
+            vm.SelectGroupCommand.Execute(vm.GroupTabs[1]);
+            vm.OnlyWithEffect = true;
+            vm.SetUnlockFilterCommand.Execute("Locked");
+            vm.CycleSortModeCommand.Execute(null);
+            Assert.Equal(26, vm.ActualRecipeCount);
+            Assert.True(vm.FilteredRecipes.Skip(1).Select(c => c.QualityRank).SequenceEqual(
+                vm.FilteredRecipes.Skip(1).Select(c => c.QualityRank).Order()));
+            vm.SetUnlockFilterCommand.Execute("Unlocked");
+            Assert.Equal(1, vm.ActualRecipeCount);
+            resets = 0;
+            var started = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            service.BeforeLoad = async ct =>
+            {
+                started.TrySetResult(SynchronizationContext.Current is null);
+                await Task.Delay(Timeout.Infinite, ct);
+            };
+            var sync = vm.SyncCommand.ExecuteAsync(null);
+            Assert.True(await started.Task.WaitAsync(TimeSpan.FromSeconds(5)));
+            Assert.True(vm.IsSyncing);
+            Assert.False(vm.SyncCommand.CanExecute(null));
+            vm.SyncCommand.Cancel();
+            await sync;
+            Assert.False(vm.IsLoading);
+            Assert.Equal(0, resets);
+            service.BeforeLoad = null;
+            await vm.SyncCommand.ExecuteAsync(null);
+            Assert.Equal(0, resets); // unchanged content keeps the same WPF visuals
+            Assert.Equal(1, vm.ActualRecipeCount);
+            vm.SetUnlockFilterCommand.Execute("All");
+            vm.OnlyWithEffect = false;
+            vm.SelectGroupCommand.Execute(vm.GroupTabs[0]);
+            Assert.Equal(166, vm.ActualRecipeCount);
+        }
+        finally { dir.Delete(true); }
+    }
 
     [Fact]
     public void RangeObservableCollection_ReplaceRange_FiresSingleResetNotification()

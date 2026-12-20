@@ -356,6 +356,7 @@ public sealed class AutoFishingService : IAutoFishingService, IFishingPatrolActi
                 return "模式或缓存已变化，请重试";
             _cts?.Dispose();
             _cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            _stamina.SuspendConfirmation(recheckFood: true);
             _patrolRequest = request;
             _isRunning = true;
             _caughtCount = 0;
@@ -823,6 +824,8 @@ public sealed class AutoFishingService : IAutoFishingService, IFishingPatrolActi
                 if (finishAtStop && IsBlockingScene(frame))
                 {
                     await HandleMissingFrameAsync(frameStartMs).ConfigureAwait(false);
+                    if (SceneStateDetector.Detect(frame, obs.ToolWheel).State == GameSceneState.WorldMap)
+                        return StopResult.Interrupted;
                     bool isLoading = FeasibilityEvidence.HasLoadingSpinner(frame);
                     bool isDialog = FeasibilityEvidence.HasBlockingDialog(frame);
                     hudAbsentSinceMs ??= frameStartMs;
@@ -860,16 +863,18 @@ public sealed class AutoFishingService : IAutoFishingService, IFishingPatrolActi
                 {
                     hudAbsentSinceMs ??= frameStartMs;
                     var scene = SceneStateDetector.Detect(frame, obs.ToolWheel);
-                    bool hudAbsentLong = finishAtStop && (frameStartMs - hudAbsentSinceMs.Value) >= 1500;
-                    if (scene.State == GameSceneState.DialogueOrNewSpecies || hudAbsentLong)
+                    if (scene.State is GameSceneState.MenuOrConfig or GameSceneState.WorldMap)
+                        _stamina.SuspendConfirmation(recheckFood: true);
+                    if (finishAtStop && frameStartMs - hudAbsentSinceMs.Value >= 9000)
                     {
-                        if (finishAtStop && (frameStartMs - hudAbsentSinceMs.Value) >= 9000)
-                        {
-                            _logger.LogWarning("[AutoFishing] HUD 长时间未恢复 ({Elapsed}ms, state={State})，结束当前钓点以避免卡死",
-                                frameStartMs - hudAbsentSinceMs.Value, scene.State);
-                            _caughtCount = _roundBaseCount + engine.CompletedRounds;
-                            return engine.CompletedRounds > 0 ? StopResult.Caught : StopResult.Interrupted;
-                        }
+                        _logger.LogWarning("[AutoFishing] HUD 长时间未恢复 ({Elapsed}ms, state={State})，结束当前钓点以避免卡死",
+                            frameStartMs - hudAbsentSinceMs.Value, scene.State);
+                        _caughtCount = _roundBaseCount + engine.CompletedRounds;
+                        return engine.CompletedRounds > 0 ? StopResult.Caught : StopResult.Interrupted;
+                    }
+                    // HUD loss alone is not evidence of a dismissible dialogue.
+                    if (scene.State == GameSceneState.DialogueOrNewSpecies)
+                    {
                         if (dialogueBackoffUntilMs != long.MinValue && frameStartMs >= dialogueBackoffUntilMs)
                         {
                             dialogueBackoffUntilMs = long.MinValue;

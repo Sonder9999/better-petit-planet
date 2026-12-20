@@ -27,9 +27,10 @@ public sealed class GametaImageCacheService : IDisposable
     private readonly string _cacheDir;
     private readonly ILogger<GametaImageCacheService>? _logger;
     private readonly HttpClient _httpClient;
+    private readonly SemaphoreSlim _decodeGate = new(2, 2);
     private readonly SemaphoreSlim _downloadGate = new(6, 6);
     private readonly ConcurrentDictionary<string, BitmapSource?> _memoryCache = new(StringComparer.OrdinalIgnoreCase);
-    private readonly ConcurrentDictionary<string, Task<BitmapSource?>> _inFlight = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<string, Lazy<Task<BitmapSource?>>> _inFlight = new(StringComparer.OrdinalIgnoreCase);
 
     public static GametaImageCacheService? Current { get; private set; }
 
@@ -77,7 +78,8 @@ public sealed class GametaImageCacheService : IDisposable
             return Task.FromResult<BitmapSource?>(cached);
         }
 
-        return _inFlight.GetOrAdd(normalized, key => LoadImageInternalAsync(key, ct));
+        return _inFlight.GetOrAdd(normalized, key =>
+            new Lazy<Task<BitmapSource?>>(() => Task.Run(() => LoadImageInternalAsync(key, ct)))).Value;
     }
 
     private async Task<BitmapSource?> LoadImageInternalAsync(string url, CancellationToken ct)
@@ -127,7 +129,10 @@ public sealed class GametaImageCacheService : IDisposable
                 return null;
             }
 
-            BitmapSource? bitmap = await Task.Run(() => DecodeFrozenBitmap(bytes), ct).ConfigureAwait(false);
+            await _decodeGate.WaitAsync(ct).ConfigureAwait(false);
+            BitmapSource? bitmap;
+            try { bitmap = DecodeFrozenBitmap(bytes); }
+            finally { _decodeGate.Release(); }
             if (bitmap is not null)
             {
                 _memoryCache[url] = bitmap;
@@ -275,5 +280,6 @@ public sealed class GametaImageCacheService : IDisposable
     {
         _httpClient.Dispose();
         _downloadGate.Dispose();
+        _decodeGate.Dispose();
     }
 }

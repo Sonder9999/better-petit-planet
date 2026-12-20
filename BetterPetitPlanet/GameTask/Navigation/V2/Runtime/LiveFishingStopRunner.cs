@@ -609,7 +609,7 @@ public sealed class LiveFishingStopRunner(
         if (frames is null) return stamina is null ? null : StopResult.Interrupted;
         // Covers the guard's maximum configured trigger delay plus a bounded recovery window.
         long deadline = Environment.TickCount64 + 45_000;
-        bool submitted = false;
+        int attempts = 0;
         while (Environment.TickCount64 < deadline)
         {
             ct.ThrowIfCancellationRequested();
@@ -633,17 +633,18 @@ public sealed class LiveFishingStopRunner(
                 Func<IntPtr, bool>? tapOverride = input is null
                     ? null
                     : _ => TryTapStaminaKey(input, ct);
-                var state = stamina.Evaluate("navigation-fishing", sample, ready && !submitted, ct,
-                    tapOverride: tapOverride);
+                var state = ready
+                    ? stamina.Evaluate("navigation-fishing", sample, attempts < 2, ct, tapOverride: tapOverride)
+                    : stamina.SuspendConfirmation();
                 if (state == StaminaGuardResult.OutOfFoodAbort || warning.IsNoFoodToast)
                     return StopResult.OutOfFood;
-                if (!ready && !submitted) return StopResult.Interrupted;
+                if (!ready && attempts == 0) return StopResult.Interrupted;
                 if (ready && state == StaminaGuardResult.Ready)
                     return sample.Observation.IsPouchEmptyIcon ? StopResult.OutOfFood : null;
                 if (state == StaminaGuardResult.EatSubmitted)
                 {
-                    submitted = true;
-                    deadline = Environment.TickCount64 + 12_000;
+                    attempts++;
+                    if (attempts == 2) deadline = Math.Min(deadline, Environment.TickCount64 + 3000);
                 }
             }
             await Task.Delay(StaminaSampler.IntervalMs, ct).ConfigureAwait(false);

@@ -12,6 +12,10 @@ namespace BetterPetitPlanet.ViewModel;
 
 public partial class MainWindowViewModel : ObservableObject
 {
+    // Shared templates can live inside a Frame with a separate page data context.
+    public static IRelayCommand OpenIslandCacheCommand { get; } = new RelayCommand(() =>
+        App.GetService<MainWindowViewModel>().NavigateByKeyCommand.Execute("MinimapNavigation"));
+
     private readonly IConfigService _configService;
     private readonly IThemeService _themeService;
     private bool _isInitializing;

@@ -39,6 +39,9 @@ public sealed class StaminaGuardController
     private readonly Func<IntPtr, bool> _tap;
     private readonly Func<long> _clock;
     private long? _lastAttempt;
+    private long? _noFoodAt;
+    private bool _restockPending;
+    private long? _firstHealthy;
     private long _lastSampleTick;
     private long? _firstZero;
     private long? _lastZero;
@@ -80,10 +83,17 @@ public sealed class StaminaGuardController
     {
         if (!Enabled)
         {
-            lock (_sync) ClearZero();
+            SuspendConfirmation(recheckFood: true);
             return StaminaGuardResult.Ready;
         }
-        return Evaluate(sceneId, Observe(hwnd, frame), canAct, ct);
+        var sample = Observe(hwnd, frame);
+        if (sample.Observation.IsPouchEmptyIcon || sample.Observation.IsNoFoodToast)
+        {
+            var scene = SceneStateDetector.Detect(frame, new ToolWheelResult());
+            if (scene.State != GameSceneState.WorldPlayable)
+                return SuspendConfirmation(scene.State != GameSceneState.Unknown);
+        }
+        return Evaluate(sceneId, sample, canAct, ct);
     }
 
     internal StaminaGuardResult Evaluate(string sceneId, StaminaSample sample, bool canAct, CancellationToken ct,
@@ -92,12 +102,20 @@ public sealed class StaminaGuardController
         lock (_sync)
         {
             var now = sample.TickMs;
-            if (ct.IsCancellationRequested || now < _lastSampleTick || _clock() - now > ZeroDetectionGapResetMs)
+            long age = _clock() - now;
+            if (ct.IsCancellationRequested || age < 0 || age > ZeroDetectionGapResetMs ||
+                now < _lastSampleTick)
                 return StaminaGuardResult.Deferred;
             _lastSampleTick = now;
             if (_window != sample.Window || !Enabled)
             {
                 ClearZero();
+                if (_window != sample.Window)
+                {
+                    _lastAttempt = _noFoodAt = null;
+                    _restockPending = false;
+                }
+                if (!Enabled) _restockPending = _noFoodAt.HasValue;
                 _window = sample.Window;
                 if (!Enabled) return StaminaGuardResult.Ready;
             }
@@ -105,18 +123,42 @@ public sealed class StaminaGuardController
             if (observation.IsNoFoodToast)
             {
                 ClearZero();
-                if (_lastAttempt is null || now - _lastAttempt.Value >= EatCooldownMs)
+                _restockPending = false;
+                if (_noFoodAt is null)
                 {
-                    _lastAttempt = now;
                     _logger.LogWarning("[StaminaGuard] No food available (score={Score:P0})", observation.NoFoodMatchScore);
                 }
+                _noFoodAt = now;
                 return StaminaGuardResult.OutOfFoodAbort;
             }
 
+            // Missing frames and elapsed time never prove a restock. A restart or explicit
+            // scene transition permits a recheck on a fresh, unobstructed world sample.
+            if (_noFoodAt is long empty)
+            {
+                if (now <= empty || observation.HasTopDarkToast) return StaminaGuardResult.OutOfFoodAbort;
+                if (!_restockPending)
+                {
+                    if (observation.IsPouchEmptyIcon) _firstHealthy = null;
+                    else _firstHealthy ??= now;
+                    if (_firstHealthy is null || now - _firstHealthy.Value < StaminaSampler.IntervalMs)
+                        return StaminaGuardResult.OutOfFoodAbort;
+                }
+                _noFoodAt = null;
+                _restockPending = false;
+                ClearZero();
+            }
             if (_lastZero is long last && now - last > ZeroDetectionGapResetMs) ClearZero();
             if (!observation.IsPouchEmptyIcon)
-                return _lastZero is null ? StaminaGuardResult.Ready : StaminaGuardResult.WaitingTriggerDelay;
+            {
+                if (_lastZero is null) return StaminaGuardResult.Ready;
+                _firstHealthy ??= now;
+                if (now - _firstHealthy < StaminaSampler.IntervalMs) return StaminaGuardResult.WaitingTriggerDelay;
+                ClearZero();
+                return StaminaGuardResult.Ready;
+            }
 
+            _firstHealthy = null;
             _lastZero = now;
             if (_lastAttempt is long attempt && now - attempt < EatCooldownMs)
                 return StaminaGuardResult.CooldownActive;
@@ -163,7 +205,17 @@ public sealed class StaminaGuardController
         finally { HardwareInputSimulator.ReleaseOwnedKeys(_owner); }
     }
 
-    private void ClearZero() => _firstZero = _lastZero = null;
+    internal StaminaGuardResult SuspendConfirmation(bool recheckFood = false)
+    {
+        lock (_sync)
+        {
+            ClearZero();
+            if (recheckFood && _noFoodAt.HasValue) _restockPending = true;
+        }
+        return StaminaGuardResult.Deferred;
+    }
+
+    private void ClearZero() => _firstZero = _lastZero = _firstHealthy = null;
 
     // Travel handoffs have no running perception loop. Never start a second worker.
     internal async Task WaitUntilReadyAsync(string sceneId, Func<Mat, bool> blocked, CancellationToken ct)
@@ -254,25 +306,42 @@ public sealed class ToolWheelSwitcher
 
     public bool SwitchTo(IntPtr hwnd, CommonPerceptionPipeline pipeline, FishingToolType target, CancellationToken ct)
     {
-        if (target is FishingToolType.Unknown or FishingToolType.Empty)
-            return false;
+        if (target is FishingToolType.Unknown or FishingToolType.Empty) return false;
+        for (int attempt = 0; attempt < 2; attempt++)
+        {
+            if (attempt > 0 && ct.WaitHandle.WaitOne(180)) return false;
+            if (!SafeToAct(hwnd, ct)) return false;
+            if (TrySwitch(hwnd, pipeline, target, ct, out bool retry)) return true;
+            if (!retry) return false;
+        }
+        return false;
+    }
+
+    private bool SafeToAct(IntPtr hwnd, CancellationToken ct) => !ct.IsCancellationRequested &&
+        !AutomationFrameHelper.IsF12Pressed() && _processDetector.IsGameForeground() &&
+        _processDetector.FindMainWindowHandleCached() == hwnd;
+
+    private bool TrySwitch(IntPtr hwnd, CommonPerceptionPipeline pipeline, FishingToolType target,
+        CancellationToken ct, out bool retry)
+    {
+        retry = false;
 
         using (Mat? preFrame = AutomationFrameHelper.CaptureClientFrame(hwnd, out _))
         {
             if (preFrame is null || preFrame.Empty())
                 return false;
-            if (pipeline.ToolDetector.Detect(preFrame).Tool == target)
-                return true;
-            if (pipeline.WheelDetector.Detect(preFrame, matchSlots: false).IsOpen)
+            var wheel = pipeline.WheelDetector.Detect(preFrame, matchSlots: false);
+            var tool = pipeline.ToolDetector.Detect(preFrame);
+            if (!tool.TabVisible || SceneStateDetector.Detect(preFrame, wheel).State != GameSceneState.WorldPlayable)
                 return false;
+            if (tool.Tool == target) return true;
         }
 
         _logger.LogInformation("[ToolWheel] 开始通过 Tab 轮盘动态切换工具 -> {Target}", target);
         bool aimed = false;
         bool sawWheel = false;
-        ClientWindowRect lastRect = default;
 
-        if (!AutomationInputHelper.TryKeyDown(_processDetector, _inputOwner, "Tab"))
+        if (!SafeToAct(hwnd, ct) || !AutomationInputHelper.TryKeyDown(_processDetector, _inputOwner, "Tab"))
             return false;
 
         try
@@ -287,11 +356,14 @@ public sealed class ToolWheelSwitcher
                 using Mat? frame = AutomationFrameHelper.CaptureClientFrame(hwnd, out var rect);
                 if (frame is null || frame.Empty())
                     continue;
-                lastRect = rect;
 
                 var wheel = pipeline.WheelDetector.Detect(frame, matchSlots: true);
                 if (!wheel.IsOpen)
-                    continue;
+                {
+                    if (!sawWheel) continue;
+                    retry = true;
+                    break;
+                }
 
                 sawWheel = true;
                 var match = wheel.SafeSlots
@@ -306,17 +378,21 @@ public sealed class ToolWheelSwitcher
                 double ny = match.NormCenter?.Y ?? (match.Center.Y / (double)frame.Height);
                 _logger.LogInformation("[ToolWheel] 命中槽位 #{Slot} ({Tool}, conf={Conf:P0})，移动光标至 ({Nx:F3}, {Ny:F3})",
                     match.SlotIndex, match.Tool, match.Confidence, nx, ny);
+                if (!SafeToAct(hwnd, ct)) return false;
                 AutomationFrameHelper.SetCursorNormalized(rect, nx, ny);
-                Thread.Sleep(55);
-                aimed = true;
+                if (ct.WaitHandle.WaitOne(55) || !SafeToAct(hwnd, ct)) return false;
+                var cursor = System.Windows.Forms.Cursor.Position;
+                aimed = Math.Abs(cursor.X - rect.Left - nx * rect.Width) <= 6 &&
+                        Math.Abs(cursor.Y - rect.Top - ny * rect.Height) <= 6;
+                retry = !aimed;
                 break;
             }
 
-            if (!aimed && sawWheel && lastRect.Width > 0)
+            if (!aimed && sawWheel && SafeToAct(hwnd, ct))
             {
-                _logger.LogWarning("[ToolWheel] 未在轮盘中匹配到目标工具 {Target}，移回中心取消选择", target);
-                AutomationFrameHelper.SetCursorNormalized(lastRect, 0.5, 0.5);
-                Thread.Sleep(35);
+                using var check = AutomationFrameHelper.CaptureClientFrame(hwnd, out var bounds);
+                if (check is not null && pipeline.WheelDetector.Detect(check, matchSlots: false).IsOpen && SafeToAct(hwnd, ct))
+                    AutomationFrameHelper.SetCursorNormalized(bounds, 0.5, 0.5);
             }
         }
         finally
@@ -334,14 +410,17 @@ public sealed class ToolWheelSwitcher
             using Mat? frame = AutomationFrameHelper.CaptureClientFrame(hwnd, out _);
             if (frame is null || frame.Empty())
                 continue;
-            if (!pipeline.WheelDetector.Detect(frame, matchSlots: false).IsOpen &&
-                pipeline.ToolDetector.Detect(frame).Tool == target)
+            if (!SafeToAct(hwnd, ct)) return false;
+            var tool = pipeline.ToolDetector.Detect(frame);
+            if (tool.TabVisible && tool.Tool == target &&
+                SceneStateDetector.Detect(frame, pipeline.WheelDetector.Detect(frame, matchSlots: false)).State == GameSceneState.WorldPlayable)
             {
                 _logger.LogInformation("[ToolWheel] 工具切换验证通过: {Target} (耗时 {Ms}ms)", target, verifySw.ElapsedMilliseconds);
                 return true;
             }
         }
 
+        retry = true;
         _logger.LogWarning("[ToolWheel] 释放 Tab 后未能确认切换至 {Target}", target);
         return false;
     }

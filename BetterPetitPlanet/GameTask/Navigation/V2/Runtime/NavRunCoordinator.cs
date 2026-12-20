@@ -404,6 +404,7 @@ public sealed class NavRunCoordinator : INavRunCoordinator
         if (startFix is null) return ("Failed", "AnchorUnavailable", 0, null, anchorPolicy.MapOpens);
         var anchored = BuildAnchoredFrame(grid, startFix, overlay.Snapshot(_clockMs()).Version);
         twin = new NavigationDigitalTwin(grid, profile, anchored);
+        _options.ObservePose?.Invoke(request, anchored);
         camera = new ReversibleCamera(ctx.Input, twin, clockMs: _clockMs);
         PublishState(request, NavCoordinatorState.Anchored, $"Anchored:({startFix.Point.Col:F1},{startFix.Point.Row:F1})", null, writer.EvidenceDir, anchorPolicy.MapOpens);
 

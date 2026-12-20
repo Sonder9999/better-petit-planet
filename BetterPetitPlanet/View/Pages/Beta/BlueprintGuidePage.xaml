@@ -141,7 +141,7 @@
                 <!-- Segmented Layer Filter -->
                 <Border Margin="0,2,12,2" Padding="3" CornerRadius="17"
                         Background="{DynamicResource PetitSubtleBrush}">
-                    <StackPanel Orientation="Horizontal">
+                    <WrapPanel Orientation="Horizontal">
                         <RadioButton GroupName="BlueprintLayerFilter" Style="{StaticResource PetitSegmentTabStyle}"
                                      IsChecked="{Binding IsDeltaOverview, Mode=OneWay}"
                                      Command="{Binding SelectLayerFilterCommand}" CommandParameter="Delta"
@@ -149,7 +149,7 @@
                         <ItemsControl ItemsSource="{Binding LayerTabs}">
                             <ItemsControl.ItemsPanel>
                                 <ItemsPanelTemplate>
-                                    <StackPanel Orientation="Horizontal" />
+                                    <WrapPanel Orientation="Horizontal" />
                                 </ItemsPanelTemplate>
                             </ItemsControl.ItemsPanel>
                             <ItemsControl.ItemTemplate>
@@ -165,7 +165,7 @@
                                      IsChecked="{Binding IsWater, Mode=OneWay}"
                                      Command="{Binding SelectLayerFilterCommand}" CommandParameter="Water"
                                      Content="水体" />
-                    </StackPanel>
+                    </WrapPanel>
                 </Border>
 
                 <!-- Cache Source Selector & Manual Override -->
@@ -763,7 +763,9 @@
                         </StackPanel>
 
                         <!-- Topographic Legend (LiveCache / BlueprintOnly) -->
-                        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                        <ScrollViewer Grid.Column="1" MaxWidth="{Binding ActualWidth, RelativeSource={RelativeSource AncestorType=Grid}}"
+                                      HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                             <StackPanel.Style>
                                 <Style TargetType="StackPanel">
                                     <Setter Property="Visibility" Value="Visible" />
@@ -774,8 +776,6 @@
                                     </Style.Triggers>
                                 </Style>
                             </StackPanel.Style>
-                            <Border Width="9" Height="9" CornerRadius="2" Background="#4A6648" Margin="6,0,3,0" />
-                            <TextBlock FontSize="10.5" Foreground="{DynamicResource PetitTextMutedBrush}" Text="0层" />
                             <ItemsControl ItemsSource="{Binding LayerTabs}">
                                 <ItemsControl.ItemsPanel>
                                     <ItemsPanelTemplate>
@@ -796,6 +796,7 @@
                             <Border Width="9" Height="9" CornerRadius="2" Background="#F4C85D" Margin="7,0,3,0" />
                             <TextBlock FontSize="10.5" Foreground="{DynamicResource PetitTextMutedBrush}" Text="广场" />
                         </StackPanel>
+                        </ScrollViewer>
                     </Grid>
                 </Grid>
             </Border>

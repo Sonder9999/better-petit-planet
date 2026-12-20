@@ -166,7 +166,6 @@ public partial class BlueprintGuidePageViewModel : ObservableObject
         _configService = configService;
         _cache = cache;
 
-        RebuildLayerTabs(MaxElevationLayer);
 
         bool accepted = cache.State.Consented || _configService.Config.General.BlueprintGuideDisclaimerAccepted;
         _isDisclaimerVisible = !accepted;
@@ -495,7 +494,7 @@ public partial class BlueprintGuidePageViewModel : ObservableObject
         if (span.Length > 1 && (span[0] == 'L' || span[0] == 'l'))
             span = span[1..];
 
-        if (int.TryParse(span, out int layerNum) && layerNum >= 1)
+        if (int.TryParse(span, out int layerNum) && layerNum >= 0)
         {
             SelectElevationLayer(layerNum);
             return;
@@ -506,28 +505,16 @@ public partial class BlueprintGuidePageViewModel : ObservableObject
 
     public void SelectElevationLayer(int layerNumber)
     {
-        int clamped = Math.Clamp(layerNumber, 1, Math.Max(1, MaxElevationLayer));
-        ActiveLayerFilter = BlueprintLayerFilter.Layer(clamped);
+        var nearest = LayerTabs.MinBy(t => Math.Abs((long)t.LayerNumber - layerNumber));
+        ActiveLayerFilter = nearest is null ? BlueprintLayerFilter.DeltaOverview : BlueprintLayerFilter.Layer(nearest.LayerNumber);
     }
 
     [RelayCommand]
     private void CycleLayerFilter()
     {
-        int maxLayer = Math.Max(1, MaxElevationLayer);
-        if (ActiveLayerFilter.IsOverview)
-        {
-            ActiveLayerFilter = BlueprintLayerFilter.Layer(1);
-        }
-        else if (ActiveLayerFilter.IsElevation)
-        {
-            ActiveLayerFilter = ActiveLayerFilter.LayerNumber < maxLayer
-                ? BlueprintLayerFilter.Layer(ActiveLayerFilter.LayerNumber + 1)
-                : BlueprintLayerFilter.Water;
-        }
-        else
-        {
-            ActiveLayerFilter = BlueprintLayerFilter.DeltaOverview;
-        }
+        var next = LayerTabs.FirstOrDefault(t => ActiveLayerFilter.IsOverview || t.LayerNumber > ActiveLayerFilter.LayerNumber);
+        ActiveLayerFilter = ActiveLayerFilter.IsWater ? BlueprintLayerFilter.DeltaOverview
+            : next is null ? BlueprintLayerFilter.Water : BlueprintLayerFilter.Layer(next.LayerNumber);
     }
 
     public string FormatOverlayHoverText(int gx, int gy)
@@ -933,43 +920,18 @@ public partial class BlueprintGuidePageViewModel : ObservableObject
 
     private void UpdateMaxElevationLayer()
     {
-        int nextMax = BlueprintDiffEngine.DetectMaxElevationLayer(
-            _liveGrid,
-            _targetBlueprint,
-            BlueprintDiffEngine.DefaultMaxElevationLayer);
-        MaxElevationLayer = nextMax;
-        RebuildLayerTabs(nextMax);
-
-        if (ActiveLayerFilter.IsElevation && ActiveLayerFilter.LayerNumber > nextMax)
+        var layers = BlueprintDiffEngine.DetectElevationLayers(_liveGrid, _targetBlueprint);
+        MaxElevationLayer = layers.LastOrDefault();
+        if (!layers.SequenceEqual(LayerTabs.Select(t => t.LayerNumber)))
         {
-            ActiveLayerFilter = BlueprintLayerFilter.Layer(nextMax);
-        }
-        else
-        {
-            SyncLayerTabSelection();
-        }
-    }
-
-    private void RebuildLayerTabs(int maxLayer)
-    {
-        int targetCount = Math.Max(1, maxLayer);
-        if (LayerTabs.Count == targetCount)
-        {
-            SyncLayerTabSelection();
-            return;
+            LayerTabs.Clear();
+            foreach (int layer in layers)
+                LayerTabs.Add(new BlueprintLayerTabItem(layer, BlueprintDiffRenderer.GetLandElevationHex(layer),
+                    new RelayCommand(() => SelectElevationLayer(layer)), false));
         }
 
-        LayerTabs.Clear();
-        for (int n = 1; n <= targetCount; n++)
-        {
-            int layer = n;
-            bool selected = ActiveLayerFilter.IsElevation && ActiveLayerFilter.LayerNumber == layer;
-            LayerTabs.Add(new BlueprintLayerTabItem(
-                layerNumber: layer,
-                swatchHex: BlueprintDiffRenderer.GetLandElevationHex(layer),
-                selectLayerCommand: new RelayCommand(() => SelectElevationLayer(layer)),
-                isSelected: selected));
-        }
+        if (ActiveLayerFilter.IsElevation) SelectElevationLayer(ActiveLayerFilter.LayerNumber);
+        SyncLayerTabSelection();
     }
 
     private void SyncLayerTabSelection()

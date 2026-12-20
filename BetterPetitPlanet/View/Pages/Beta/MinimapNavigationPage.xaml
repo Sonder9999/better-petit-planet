@@ -4,13 +4,6 @@
       xmlns:controls="clr-namespace:BetterPetitPlanet.View.Controls"
       xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
       Title="岛屿缓存" Foreground="{DynamicResource PetitTextPrimaryBrush}">
-    <Page.Resources>
-        <Style x:Key="QuickLink" TargetType="ui:Button" BasedOn="{StaticResource PetitSecondaryPillButtonStyle}">
-            <Setter Property="HorizontalAlignment" Value="Stretch" />
-            <Setter Property="Margin" Value="0,8,0,0" />
-            <Setter Property="Command" Value="{Binding DataContext.NavigateByKeyCommand, RelativeSource={RelativeSource AncestorType=Window}}" />
-        </Style>
-    </Page.Resources>
     <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
         <Grid Margin="{StaticResource CompactPagePadding}">
             <Grid.RowDefinitions>
@@ -84,6 +77,18 @@
                                         <ImageBrush ImageSource="{Binding Preview}" Stretch="Uniform" />
                                     </Border.Background>
                                 </Border>
+                                <TextBlock Text="{Binding TrailHint}" HorizontalAlignment="Left" VerticalAlignment="Bottom"
+                                           Margin="10" Padding="8,4" Background="#CE17232E" Foreground="White" IsHitTestVisible="False">
+                                    <TextBlock.Style>
+                                        <Style TargetType="TextBlock">
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding TrailHint}" Value="">
+                                                    <Setter Property="Visibility" Value="Collapsed" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </TextBlock.Style>
+                                </TextBlock>
                             </Grid>
                         </Border>
                     </Grid>
@@ -101,7 +106,7 @@
                             <Rectangle Style="{StaticResource PetitDottedDividerStyle}" />
                             <DockPanel Margin="0,6">
                                 <TextBlock Text="高程层" Style="{StaticResource PetitSubtitleStyle}" VerticalAlignment="Center" />
-                                <TextBlock Text="{Binding Elevations}" HorizontalAlignment="Right" FontWeight="SemiBold" />
+                                <TextBlock Text="{Binding Elevations}" TextWrapping="Wrap" TextAlignment="Right" HorizontalAlignment="Right" FontWeight="SemiBold" />
                             </DockPanel>
                             <DockPanel Margin="0,6" ToolTip="{Binding FishingDetail}">
                                 <TextBlock Text="钓点数" Style="{StaticResource PetitSubtitleStyle}" VerticalAlignment="Center" />
@@ -115,14 +120,6 @@
                                 <TextBlock Text="更新时间" Style="{StaticResource PetitSubtitleStyle}" VerticalAlignment="Center" />
                                 <TextBlock Text="{Binding Updated}" HorizontalAlignment="Right" FontWeight="SemiBold" />
                             </DockPanel>
-                        </StackPanel>
-                    </Border>
-                    <Border Style="{StaticResource PetitCardStyle}" Margin="0,12,0,0">
-                        <StackPanel>
-                            <TextBlock Text="快捷入口" Style="{StaticResource PetitSectionTitleStyle}" />
-                            <ui:Button Style="{StaticResource QuickLink}" Content="自动钓鱼" CommandParameter="AutoFishing" />
-                            <ui:Button Style="{StaticResource QuickLink}" Content="自动伐木" CommandParameter="AutoTree" />
-                            <ui:Button Style="{StaticResource QuickLink}" Content="赶海辅助" CommandParameter="Beachcombing" />
                         </StackPanel>
                     </Border>
                 </StackPanel>

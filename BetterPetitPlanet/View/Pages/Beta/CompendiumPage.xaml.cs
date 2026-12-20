@@ -14,6 +14,7 @@ public partial class CompendiumPage : Page
         ViewModel = viewModel;
         DataContext = viewModel;
         InitializeComponent();
+        Unloaded += (_, _) => ViewModel.SyncCommand.Cancel();
 
         ViewModel.ScrollToTopRequested += OnScrollToTopRequested;
     }

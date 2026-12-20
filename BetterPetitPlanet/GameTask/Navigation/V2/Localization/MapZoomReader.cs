@@ -1,5 +1,6 @@
 using System;
 using BetterPetitPlanet.GameTask.Navigation.V2.Input;
+using BetterPetitPlanet.GameTask.MapScanner;
 using OpenCvSharp;
 
 namespace BetterPetitPlanet.GameTask.Navigation.V2.Localization;
@@ -110,6 +111,12 @@ public sealed class MapZoomReader
 
     public bool IsMapOpen(Mat frameBgr)
     {
+        if (frameBgr is null || frameBgr.Empty()) return false;
+        using var hsv = new Mat();
+        Cv2.CvtColor(frameBgr, hsv, ColorConversionCodes.BGR2HSV);
+        var controls = MapUiInspector.InspectMapControls(frameBgr, hsv);
+        if (controls.WorldHud) return false;
+        if (controls.IsMap) return true;
         var reading = Read(frameBgr);
         return reading.Fraction.HasValue && reading.BottomBarDetected;
     }

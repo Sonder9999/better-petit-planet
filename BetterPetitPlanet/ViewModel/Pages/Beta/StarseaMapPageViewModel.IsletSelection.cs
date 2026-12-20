@@ -118,14 +118,15 @@ public partial class StarseaMapPageViewModel
         OnPropertyChanged(nameof(IsSkillsSectionVisible));
     }
 
-    private void SetSelectedIsletCore(GametaStarseaIslet? islet)
+    private void SetSelectedIsletCore(GametaStarseaIslet? islet, Badges? badges = null)
     {
         SelectedIslet = islet;
         UpdateSelectedIsletHighlight();
         _suppressDetailUnlock = true;
         IsSelectedIsletUnlocked = islet is not null && _unlockStore.IsIsletUnlocked(islet.Slug);
         _suppressDetailUnlock = false;
-        RebuildSelectedIsletBadges();
+        if (badges is null) RebuildSelectedIsletBadges();
+        else PublishBadges(badges);
         NotifyAdjacentIsletLabels();
     }
 
@@ -137,39 +138,43 @@ public partial class StarseaMapPageViewModel
         }
     }
 
-    private void RebuildSelectedIsletBadges()
+    private sealed record Badges(List<StarseaBadgeItemViewModel> Specialties,
+        List<StarseaCreatureGroupViewModel> Creatures, int Count, string Summary);
+
+    private void RebuildSelectedIsletBadges() => PublishBadges(BuildBadges(SelectedIslet,
+        DisplaySettings.HideCollectedIsletItems, DisplaySettings.HideCommonIsletItems));
+
+    private void PublishBadges(Badges badges)
     {
-        SelectedSpecialties.Clear();
-        SelectedCreatureGroups.Clear();
+        SelectedSpecialties.ReplaceRange(badges.Specialties);
+        SelectedCreatureGroups.ReplaceRange(badges.Creatures);
+        SelectedIsletVisibleSpecialtyCount = badges.Specialties.Count;
+        SelectedIsletVisibleCreatureCount = badges.Count;
+        SelectedIsletFilterSummary = badges.Summary;
+    }
 
-        if (SelectedIslet is null)
-        {
-            SelectedIsletVisibleSpecialtyCount = 0;
-            SelectedIsletVisibleCreatureCount = 0;
-            SelectedIsletFilterSummary = string.Empty;
-            return;
-        }
-
-        bool hideCollected = DisplaySettings.HideCollectedIsletItems;
-        bool hideCommon = DisplaySettings.HideCommonIsletItems;
-
+    private Badges BuildBadges(GametaStarseaIslet? islet, bool hideCollected, bool hideCommon)
+    {
+        if (islet is null) return new([], [], 0, string.Empty);
+        var specialties = new List<StarseaBadgeItemViewModel>();
+        var creatures = new List<StarseaCreatureGroupViewModel>();
         var (visibleSpecs, hiddenSpecCollected, hiddenSpecCommon) =
             StarseaCompendiumHelper.FilterAndPrioritize(
-                SelectedIslet.Specialties,
+                islet.Specialties,
                 _unlockStore.IsItemCollected,
                 hideCollected,
                 hideCommon);
 
         foreach (var spec in visibleSpecs)
         {
-            SelectedSpecialties.Add(new StarseaBadgeItemViewModel(spec, _unlockStore.IsItemCollected(spec.Name)));
+            specialties.Add(new StarseaBadgeItemViewModel(spec, _unlockStore.IsItemCollected(spec.Name)));
         }
 
         int visibleCreatures = 0;
         int hiddenCreatureCollected = 0;
         int hiddenCreatureCommon = 0;
 
-        foreach (var group in SelectedIslet.CreatureGroups)
+        foreach (var group in islet.CreatureGroups)
         {
             var (visibleItems, hCol, hCom) =
                 StarseaCompendiumHelper.FilterAndPrioritize(
@@ -195,14 +200,11 @@ public partial class StarseaMapPageViewModel
                 "Wiki.Starsea.OtherCreatures" => "其他生物",
                 _ => group.CategoryName
             };
-            SelectedCreatureGroups.Add(new StarseaCreatureGroupViewModel(categoryLabel, col));
+            creatures.Add(new StarseaCreatureGroupViewModel(categoryLabel, col));
         }
 
-        SelectedIsletVisibleSpecialtyCount = SelectedSpecialties.Count;
-        SelectedIsletVisibleCreatureCount = visibleCreatures;
-
         var (uncollected, total) = StarseaCompendiumHelper.CountIsletProgress(
-            SelectedIslet,
+            islet,
             _unlockStore.IsItemCollected,
             hideCommon);
 
@@ -222,7 +224,7 @@ public partial class StarseaMapPageViewModel
             summary += $" · 已隐藏 {totalHiddenCollected} 项已收录";
         }
 
-        SelectedIsletFilterSummary = summary;
+        return new(specialties, creatures, visibleCreatures, summary);
     }
 
     private int GetSelectedIsletIndex()

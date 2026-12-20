@@ -343,6 +343,7 @@ public sealed class CommonPerceptionPipeline : IDisposable
         GameSceneState.WorldPlayable => "世界态",
         GameSceneState.ToolWheelOpen => "工具轮盘",
         GameSceneState.DialogueOrNewSpecies => "对话/新品种弹窗",
+        GameSceneState.WorldMap => "世界地图",
         GameSceneState.MenuOrConfig => "菜单界面",
         _ => "未知"
     };

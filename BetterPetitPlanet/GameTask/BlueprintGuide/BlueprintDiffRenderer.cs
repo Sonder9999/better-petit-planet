@@ -304,7 +304,7 @@ public static class BlueprintDiffRenderer
         if (!cell.IsBuildable) return false;
         if (filter.IsOverview) return true;
         if (filter.IsWater) return cell.IsWater;
-        return cell.IsMountain && cell.Elevation == filter.LayerNumber;
+        return !cell.IsWater && cell.EffectiveLandElevation == filter.LayerNumber;
     }
 
     private static (byte B, byte G, byte R, byte A) ResolveTopoColor(

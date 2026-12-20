@@ -198,7 +198,8 @@ public sealed class FishingPerceptionPipeline : IDisposable
                     if (rawDetections[i].Confidence >= 0.25f)
                         runtimeDetections.Add(rawDetections[i]);
                 }
-                var result = BuildYoloShadowResult(runtimeDetections, yolo.ExecutionProviderName, bgr.Width, bgr.Height);
+                var result = BuildYoloShadowResult(runtimeDetections, yolo.ExecutionProviderName, bgr.Width, bgr.Height)
+                    with { SampledAtMs = nowMs };
                 _lastYoloRunMs = nowMs;
                 _cachedYoloShadow = result;
                 _yoloConfirmedValid = true;
@@ -211,7 +212,7 @@ public sealed class FishingPerceptionPipeline : IDisposable
         if (_yoloConfirmedValid || !allowCvShadowFallback)
             return new ShadowResult();
 
-        return ShadowDetector.Detect(bgr);
+        return ShadowDetector.Detect(bgr) with { SampledAtMs = nowMs };
     }
 
     private static AimRingResult DetectAimRingFromYoloOrOpenCv(Mat bgr, ShadowResult shadow)

@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.Linq;
 using BetterPetitPlanet.GameTask.AutoFishing;
+using BetterPetitPlanet.GameTask.MapScanner;
 using OpenCvSharp;
 
 namespace BetterPetitPlanet.GameTask.Common;
@@ -186,7 +187,8 @@ public enum GameSceneState
     WorldPlayable,
     ToolWheelOpen,
     DialogueOrNewSpecies,
-    MenuOrConfig
+    MenuOrConfig,
+    WorldMap
 }
 
 public readonly record struct SceneStateResult(
@@ -232,6 +234,8 @@ public static class SceneStateDetector
 
         if (wheel.IsOpen)
             return new SceneStateResult(GameSceneState.ToolWheelOpen, Math.Round(effectiveDialogueRatio, 3), hasTopHud);
+        if (!hasTopHud && MapUiInspector.InspectMapControls(scaled, hsv).IsMap)
+            return new SceneStateResult(GameSceneState.WorldMap, Math.Round(effectiveDialogueRatio, 3), false);
         // Check large menu/task panels BEFORE dialogue box: task/menu screens have a full-height cream panel
         // covering DialogueRoi (ratio=100%), whereas actual dialogue boxes have height < 65px at 480x270.
         if (!hasTopHud && HasMenuPanel(scaled))

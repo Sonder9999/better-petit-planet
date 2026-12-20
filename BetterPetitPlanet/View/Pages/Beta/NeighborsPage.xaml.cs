@@ -18,6 +18,7 @@ public partial class NeighborsPage : Page
         ViewModel = viewModel;
         DataContext = viewModel;
         InitializeComponent();
+        Unloaded += (_, _) => ViewModel.SyncCommand.Cancel();
 
         _resizeDebounceTimer = new DispatcherTimer(DispatcherPriority.Background)
         {

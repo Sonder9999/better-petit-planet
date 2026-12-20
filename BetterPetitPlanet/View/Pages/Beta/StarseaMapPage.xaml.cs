@@ -16,6 +16,7 @@ public partial class StarseaMapPage : Page
         ViewModel = viewModel;
         DataContext = viewModel;
         InitializeComponent();
+        Unloaded += (_, _) => ViewModel.SyncCommand.Cancel();
         PreviewKeyDown += OnPagePreviewKeyDown;
     }
 

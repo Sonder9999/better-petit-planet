@@ -1,3 +1,4 @@
+using System.Threading;
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
@@ -121,7 +122,7 @@ public partial class FlowerBreedingPageViewModel : ObservableObject
     private bool _initialized;
     private int _columnCount = 2;
 
-    public ObservableCollection<FlowerFilterTabViewModel> FilterTabs { get; } = [];
+    public RangeObservableCollection<FlowerFilterTabViewModel> FilterTabs { get; } = [];
     public RangeObservableCollection<GametaFlowerBreedingGroup> VisibleGroups { get; } = [];
     public RangeObservableCollection<CardRow<GametaFlowerBreedingGroup>> VisibleGroupRows { get; } = [];
 
@@ -141,6 +142,7 @@ public partial class FlowerBreedingPageViewModel : ObservableObject
     private string _subtitle = "并排种下两朵花并浇水，空格可能长出新颜色。";
 
     [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(SyncCommand))]
     private bool _isLoading;
 
     [ObservableProperty]
@@ -230,43 +232,45 @@ public partial class FlowerBreedingPageViewModel : ObservableObject
         RebuildGuideRows();
     }
 
-    private async Task LoadCatalogAsync(bool forceRefresh)
+    private async Task LoadCatalogAsync(bool forceRefresh, CancellationToken ct = default)
     {
+        if (IsLoading) return;
         IsLoading = true;
+        SyncSummary = forceRefresh ? "正在同步数据…" : "正在读取数据…";
         try
         {
-            var catalog = await _wikiService.GetFlowerBreedingAsync(forceRefresh);
-            // 按花名字数升序排列（先 2 字、再 3 字、再多字），避免长短交错
-            _allGroups = catalog.Groups
-                .OrderBy(g => g.ShortName.Length)
-                .ThenBy(g => g.ShortName, StringComparer.CurrentCulture)
-                .ToList();
-            if (!string.IsNullOrWhiteSpace(catalog.Subtitle))
+            var catalog = await Task.Run(() => _wikiService.GetFlowerBreedingAsync(forceRefresh, ct), ct);
+            SyncSummary = "正在整理花种…";
+            var groups = await Task.Run(() => catalog.Groups.OrderBy(g => g.ShortName.Length)
+                .ThenBy(g => g.ShortName, StringComparer.CurrentCulture).ToList(), ct);
+            while (true)
             {
-                Subtitle = catalog.Subtitle;
-            }
-
-            FilterTabs.Clear();
-            FilterTabs.Add(new FlowerFilterTabViewModel
-            {
-                Slug = string.Empty,
-                Label = $"全部鲜花 ({_allGroups.Count})",
-                IsSelected = string.IsNullOrEmpty(SelectedSlug)
-            });
-
-            foreach (var g in _allGroups)
-            {
-                FilterTabs.Add(new FlowerFilterTabViewModel
+                var slug = SelectedSlug;
+                var result = await Task.Run(() =>
                 {
-                    Slug = g.Slug,
-                    Label = g.ShortName,
-                    IconUrl = g.IconUrl,
-                    IsSelected = string.Equals(SelectedSlug, g.Slug, StringComparison.OrdinalIgnoreCase)
-                });
+                    var tabs = groups.Select(g => new FlowerFilterTabViewModel
+                    {
+                        Slug = g.Slug, Label = g.ShortName, IconUrl = g.IconUrl
+                    }).Prepend(new() { Slug = string.Empty, Label = $"全部鲜花 ({groups.Count})" }).ToList();
+                    var active = tabs.FirstOrDefault(t => string.Equals(slug, t.Slug, StringComparison.OrdinalIgnoreCase)) ?? tabs[0];
+                    active.IsSelected = true;
+                    return (tabs, active, visible: Match(groups, active.Slug));
+                }, ct);
+                ct.ThrowIfCancellationRequested();
+                if (slug != SelectedSlug) continue;
+                _allGroups = groups;
+                SelectedSlug = result.active.Slug;
+                FilterTabs.ReplaceRange(result.tabs);
+                VisibleGroups.ReplaceRange(result.visible);
+                RebuildGuideRows();
+                break;
             }
-
+            if (!string.IsNullOrWhiteSpace(catalog.Subtitle)) Subtitle = catalog.Subtitle;
             SyncSummary = $"{(catalog.FromCache ? "本地缓存" : "已同步")} · {catalog.Groups.Count} 种 · {catalog.UpdatedAt.ToLocalTime():HH:mm}";
-            ApplyFilter();
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            SyncSummary = "已取消同步";
         }
         catch (Exception ex)
         {
@@ -638,15 +642,16 @@ public partial class FlowerBreedingPageViewModel : ObservableObject
         }
     }
 
-    [RelayCommand]
-    private async Task SyncAsync()
+    private bool CanSync() => !IsLoading;
+
+    [RelayCommand(CanExecute = nameof(CanSync))]
+    private async Task SyncAsync(CancellationToken ct)
     {
-        if (IsSyncing) return;
+        if (IsSyncing || IsLoading) return;
         IsSyncing = true;
-        SyncSummary = "正在同步鲜花杂交...";
         try
         {
-            await LoadCatalogAsync(forceRefresh: true);
+            await LoadCatalogAsync(forceRefresh: true, ct);
         }
         finally
         {
@@ -654,13 +659,12 @@ public partial class FlowerBreedingPageViewModel : ObservableObject
         }
     }
 
+    private static IReadOnlyList<GametaFlowerBreedingGroup> Match(IReadOnlyList<GametaFlowerBreedingGroup> groups, string slug) =>
+        string.IsNullOrWhiteSpace(slug) ? groups : groups.Where(g => string.Equals(g.Slug, slug, StringComparison.OrdinalIgnoreCase)).ToList();
+
     private void ApplyFilter()
     {
-        IEnumerable<GametaFlowerBreedingGroup> query = string.IsNullOrWhiteSpace(SelectedSlug)
-            ? _allGroups
-            : _allGroups.Where(g => string.Equals(g.Slug, SelectedSlug, StringComparison.OrdinalIgnoreCase));
-
-        VisibleGroups.ReplaceRange(query.ToList());
+        VisibleGroups.ReplaceRange(Match(_allGroups, SelectedSlug));
         RebuildGuideRows();
     }
 

@@ -154,6 +154,36 @@ public class IslandCacheSessionTest
     }
 
     [Fact]
+    public async Task SparseLayersAndTrailUseActualGridIndices()
+    {
+        int[] layers = [0, 1, 3, 5, 8, 12];
+        var grid = IslandGridAdapter.Build(Fixture.Metadata(8, 4), layers.Select((layer, col) =>
+            new IslandSample(new(col, 1, layer), layer * .6, 0, 1, 1, Region.OpenArea)).ToArray(), []);
+        var map = new IslandMap(grid, DateTime.UnixEpoch, []);
+        var cache = new IslandCacheSessionService(_ => map, new());
+        await cache.ReadAsync(true);
+        var vm = new MinimapNavigationPageViewModel(cache) { LayerIndex = 5 };
+        Assert.Equal(new[] { "全部", "L0", "L1", "L3", "L5", "L8", "L12" }, vm.Layers);
+        Assert.Equal(8, vm.SelectedLayer);
+        Assert.Contains("暂无轨迹", vm.TrailHint);
+        var request = map.CreateRun(NavCase.HarvestTrees);
+        cache.Observe(request, Fixture.Frame(new(1, 1, 8)));
+        cache.Observe(request, Fixture.Frame(new(5, 1, 8)));
+        cache.Observe(request, Fixture.Frame(new(6, 1, 12)));
+        Assert.Contains("起点", vm.TrailHint);
+        using var path = cache.Render(new(8, false, false, true, 320))!;
+        using var hidden = cache.Render(new(8, false, false, false, 320))!;
+        Assert.Equal(new Vec3b(80, 235, 55), path.At<Vec3b>(60, 60));
+        Assert.Equal(new Vec3b(0, 235, 255), path.At<Vec3b>(60, 140));
+        Assert.Equal(new Vec3b(80, 70, 255), path.At<Vec3b>(60, 220));
+        Assert.NotEqual(path.At<Vec3b>(60, 140), hidden.At<Vec3b>(60, 140));
+        vm.LayerIndex = 2;
+        Assert.Contains("本层暂无轨迹", vm.TrailHint);
+        vm.ShowTrail = false;
+        Assert.Empty(vm.TrailHint);
+    }
+
+    [Fact]
     public async Task TrailBelongsOnlyToItsPreparedMap()
     {
         var cache = Session();

@@ -41,9 +41,9 @@ public sealed partial class CompendiumPageViewModel : ObservableObject
 
     public ObservableCollection<CollectionDomainTabViewModel> DomainTabs { get; } = [];
     public ObservableCollection<CollectionSubTabViewModel> SubTabs { get; } = [];
-    public ObservableCollection<CollectionFilterOptionViewModel> Filter1Options { get; } = [];
-    public ObservableCollection<CollectionFilterOptionViewModel> Filter2Options { get; } = [];
-    public ObservableCollection<CollectionFilterOptionViewModel> Filter3Options { get; } = [];
+    public RangeObservableCollection<CollectionFilterOptionViewModel> Filter1Options { get; } = [];
+    public RangeObservableCollection<CollectionFilterOptionViewModel> Filter2Options { get; } = [];
+    public RangeObservableCollection<CollectionFilterOptionViewModel> Filter3Options { get; } = [];
     public RangeObservableCollection<CollectionSectionViewModel> VisibleSections { get; } = [];
 
     public ObservableCollection<CollectionFlowerVariantViewModel> DetailFlowerVariants { get; } = [];
@@ -104,6 +104,7 @@ public sealed partial class CompendiumPageViewModel : ObservableObject
     private bool _hasActiveFilters;
 
     [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(SyncCommand))]
     private bool _isLoading;
 
     [ObservableProperty]
@@ -246,11 +247,11 @@ public sealed partial class CompendiumPageViewModel : ObservableObject
         await LoadKindAsync(SelectedKind, forceRefresh: false);
     }
 
-    private async Task LoadKindAsync(string kind, bool forceRefresh)
+    private async Task LoadKindAsync(string kind, bool forceRefresh, CancellationToken cancellation = default)
     {
         _catalogLoadCts?.Cancel();
         _catalogLoadCts?.Dispose();
-        var cts = new CancellationTokenSource();
+        var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
         _catalogLoadCts = cts;
         var ct = cts.Token;
 
@@ -259,43 +260,47 @@ public sealed partial class CompendiumPageViewModel : ObservableObject
         SearchPlaceholder = GetSearchPlaceholder(kind);
         UpdateSubTabSelection();
 
-        // 若内存中已有数据且非强制刷新，零延迟立即切换
-        if (!forceRefresh && _loadedCatalogs.TryGetValue(kind, out var memCatalog) && _loadedCards.ContainsKey(kind))
-        {
-            ApplyCatalogToUI(memCatalog, _loadedCards[kind]);
-            return;
-        }
-
         IsLoading = true;
         IsEmpty = false;
         SyncSummary = forceRefresh ? $"正在同步{CategoryTitle}数据…" : $"正在后台读取{CategoryTitle}图鉴…";
 
         try
         {
-            var catalog = await _wikiService.GetCollectionCatalogAsync(kind, forceRefresh, ct);
-            if (ct.IsCancellationRequested) return;
+            if (forceRefresh || !_loadedCatalogs.TryGetValue(kind, out var catalog) || !_loadedCards.TryGetValue(kind, out var cards))
+            {
+                catalog = await Task.Run(() => _wikiService.GetCollectionCatalogAsync(kind, forceRefresh, ct), ct);
+                ct.ThrowIfCancellationRequested();
+                SyncSummary = "正在整理图鉴…";
+                cards = await Task.Run(() =>
+                {
+                    var collected = _unlockStore.GetCollectedItemsSnapshot();
+                    return catalog.Items.Select(item => new CollectionItemCardViewModel(item, collected.Contains(item.Name))).ToList();
+                }, ct);
+            }
 
-            var collectedSnapshot = _unlockStore.GetCollectedItemsSnapshot();
-            var cards = await Task.Run(() =>
-                catalog.Items
-                    .Select(item => new CollectionItemCardViewModel(item, collectedSnapshot.Contains(item.Name)))
-                    .ToList(), ct);
-            if (ct.IsCancellationRequested) return;
+            var options = await Task.Run(() => BuildFilters(kind, cards), ct);
+            CatalogPage page;
+            while (true)
+            {
+                var filter = (SearchText, StatusFilter);
+                page = await Task.Run(() => BuildPage(cards, kind, filter.SearchText?.Trim() ?? string.Empty, filter.StatusFilter, 1), ct);
+                ct.ThrowIfCancellationRequested();
+                if (filter == (SearchText, StatusFilter)) break;
+            }
 
             _loadedCatalogs[kind] = catalog;
             _loadedCards[kind] = cards;
+            ApplyCatalogToUI(catalog, cards, options, page);
 
             // 生物三类共享同一份本地 fauna 缓存，静默补齐兄弟标签的数量（仅读缓存/极快）
             if (GametaCollectionKinds.IsCreature(kind))
             {
                 _ = HydrateSiblingCreatureTabsAsync(kind, ct);
             }
-
-            ApplyCatalogToUI(catalog, cards);
         }
         catch (OperationCanceledException)
         {
-            // 已切换到其他分类，静默忽略
+            if (ReferenceEquals(_catalogLoadCts, cts)) SyncSummary = ct.IsCancellationRequested ? "已取消同步" : "同步超时";
         }
         catch (Exception ex)
         {
@@ -322,11 +327,13 @@ public sealed partial class CompendiumPageViewModel : ObservableObject
             if (sib == currentKind || _loadedCards.ContainsKey(sib)) continue;
             try
             {
-                var cat = await _wikiService.GetCollectionCatalogAsync(sib, forceRefresh: false, ct);
+                var cat = await Task.Run(() => _wikiService.GetCollectionCatalogAsync(sib, forceRefresh: false, ct), ct);
                 if (ct.IsCancellationRequested || cat.Items.Count == 0) continue;
-                var collected = _unlockStore.GetCollectedItemsSnapshot();
                 var cards = await Task.Run(() =>
-                    cat.Items.Select(i => new CollectionItemCardViewModel(i, collected.Contains(i.Name))).ToList(), ct);
+                {
+                    var collected = _unlockStore.GetCollectedItemsSnapshot();
+                    return cat.Items.Select(i => new CollectionItemCardViewModel(i, collected.Contains(i.Name))).ToList();
+                }, ct);
                 if (ct.IsCancellationRequested) return;
 
                 _loadedCatalogs[sib] = cat;
@@ -340,17 +347,16 @@ public sealed partial class CompendiumPageViewModel : ObservableObject
         }
     }
 
-    private void ApplyCatalogToUI(GametaCollectionCatalog catalog, List<CollectionItemCardViewModel> cards)
+    private void ApplyCatalogToUI(GametaCollectionCatalog catalog, List<CollectionItemCardViewModel> cards, FilterOptions options, CatalogPage page)
     {
         CategoryTitle = string.IsNullOrWhiteSpace(catalog.Title) ? GametaCollectionKinds.GetDisplayName(catalog.Kind) : catalog.Title;
         CategoryDescription = catalog.Description;
         SyncSummary = $"{(catalog.FromCache ? "本地缓存" : "已同步")} · 共 {cards.Count} 项 · {catalog.UpdatedAt.ToLocalTime():HH:mm}";
 
-        RebuildDynamicFilters(catalog.Kind, cards);
-        CurrentPage = 1;
+        PublishFilters(options);
         UpdateProgressCounters();
         UpdateSubTabCounts();
-        ApplyFiltersAndPagination(resetPage: true);
+        PublishPage(page);
     }
 
     private void OnUnlockChanged(string kind, string key, bool collected)
@@ -518,14 +524,16 @@ public sealed partial class CompendiumPageViewModel : ObservableObject
             _unlockStore.SetItemsCollected(names, true);
     }
 
-    [RelayCommand]
-    private async Task SyncAsync()
+    private bool CanSync() => !IsLoading;
+
+    [RelayCommand(CanExecute = nameof(CanSync))]
+    private async Task SyncAsync(CancellationToken ct)
     {
-        if (IsSyncing) return;
+        if (IsSyncing || IsLoading) return;
         IsSyncing = true;
         try
         {
-            await LoadKindAsync(SelectedKind, forceRefresh: true);
+            await LoadKindAsync(SelectedKind, forceRefresh: true, ct);
         }
         finally
         {

@@ -23,6 +23,16 @@ public sealed class AutoDialogueAndCapturePolicyTest
     }
 
     [Fact]
+    public void WorldMapUsesScannerControlsAndBlocksDialogue()
+    {
+        using var frame = new Mat(540, 960, MatType.CV_8UC3, new Scalar(65, 65, 65));
+        Cv2.Rectangle(frame, new Rect(830, 17, 55, 27), new Scalar(0, 200, 255), -1);
+        Assert.True(GameTask.MapScanner.MapUiInspector.InspectMapUi(frame, new()).IsMapScreen);
+        Assert.Equal(GameSceneState.WorldMap, SceneStateDetector.Detect(frame, new()).State);
+        Assert.True(new GameTask.Navigation.V2.Localization.MapZoomReader().IsMapOpen(frame));
+    }
+
+    [Fact]
     public void Defaults_AutoDialogueAndAutoStartCapture_AreDisabled()
     {
         var cfg = new AppConfig();

@@ -261,6 +261,7 @@ internal sealed class LiveNavigationRuntimeFactory(
         var treeWheelDetector = treeToolTemplates is not null ? new ToolWheelDetector(treeToolTemplates) : null;
         Func<Mat, bool> hudReady = frame => dialogReader.IsHudVisible(frame, out _) &&
             !FeasibilityEvidence.HasLoadingSpinner(frame) && !FeasibilityEvidence.HasBlockingDialog(frame);
+        stamina?.SuspendConfirmation(recheckFood: true);
         var treeActions = treeTask
             ? new LiveTreeActions(inputSession, captureSource, stamina, hwnd, hudReady, ocrFunc, profile,
                 treeToolDetector, treeWheelDetector)

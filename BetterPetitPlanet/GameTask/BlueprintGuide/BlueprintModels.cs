@@ -23,7 +23,7 @@ public readonly record struct BlueprintLayerFilter(BlueprintLayerFilterKind Kind
     public static BlueprintLayerFilter DeltaOverview => new(BlueprintLayerFilterKind.DeltaOverview, 0);
     public static BlueprintLayerFilter Water => new(BlueprintLayerFilterKind.Water, 0);
     public static BlueprintLayerFilter Layer(int layerNumber) =>
-        new(BlueprintLayerFilterKind.Elevation, Math.Max(1, layerNumber));
+        new(BlueprintLayerFilterKind.Elevation, Math.Max(0, layerNumber));
 
     public static BlueprintLayerFilter Layer1 => Layer(1);
     public static BlueprintLayerFilter Layer2 => Layer(2);
@@ -31,7 +31,7 @@ public readonly record struct BlueprintLayerFilter(BlueprintLayerFilterKind Kind
     public static BlueprintLayerFilter Layer4 => Layer(4);
 
     public bool IsOverview => Kind == BlueprintLayerFilterKind.DeltaOverview;
-    public bool IsElevation => Kind == BlueprintLayerFilterKind.Elevation && LayerNumber >= 1;
+    public bool IsElevation => Kind == BlueprintLayerFilterKind.Elevation && LayerNumber >= 0;
     public bool IsWater => Kind == BlueprintLayerFilterKind.Water;
 
     public string Label => Kind switch
@@ -99,9 +99,10 @@ public sealed record BlueprintGrid(
     int ObjectCount = 0,
     string? SourcePath = null)
 {
-    public int GetMaxElevationLayer()
+    public int GetMaxElevationLayer() => BlueprintDiffEngine.DetectMaxElevationLayer(this, null);
+
+    internal void CollectLayers(SortedSet<int> layers)
     {
-        int max = 0;
         for (int y = 0; y < Height; y++)
         {
             for (int x = 0; x < Width; x++)
@@ -111,11 +112,9 @@ public sealed record BlueprintGrid(
                 var cell = Cells[y, x];
                 if (!cell.IsBuildable)
                     continue;
-                if (cell.IsMountain && cell.Elevation > max)
-                    max = cell.Elevation;
+                if (!cell.IsWater) layers.Add(cell.EffectiveLandElevation);
             }
         }
-        return max;
     }
 }
 
