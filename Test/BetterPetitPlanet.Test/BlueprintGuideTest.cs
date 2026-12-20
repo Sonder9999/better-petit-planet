@@ -737,8 +737,8 @@ public sealed class BlueprintGuideTest
     [Fact]
     public void DynamicMaxLayerDetection_HandlesCacheOnlyJsonOnlyAndCombinedMax()
     {
-        // Nothing loaded falls back to default (4)
-        Assert.Equal(4, BlueprintDiffEngine.DetectMaxElevationLayer(null, null));
+        // No layers until data is loaded
+        Assert.Equal(0, BlueprintDiffEngine.DetectMaxElevationLayer(null, null));
 
         // Cache-only: 2 layers
         var cache2 = MakeElevationGrid(8, 8, maxElev: 2);
@@ -769,9 +769,9 @@ public sealed class BlueprintGuideTest
         Assert.Equal(5, BlueprintDiffEngine.DetectMaxElevationLayer(cache2, bp5));
         Assert.Equal(6, BlueprintDiffEngine.DetectMaxElevationLayer(liveGrid6, bp5));
 
-        // Flat terrain (all 0) falls back to minimum 1 layer
+        // Flat terrain (all 0) contains only ground
         var flat = MakeElevationGrid(6, 6, maxElev: 0);
-        Assert.Equal(1, BlueprintDiffEngine.DetectMaxElevationLayer(flat, null));
+        Assert.Equal(0, BlueprintDiffEngine.DetectMaxElevationLayer(flat, null));
     }
 
     [Fact]
@@ -782,40 +782,38 @@ public sealed class BlueprintGuideTest
         var spyService = new SpyBlueprintGuideService();
         var vm = new BlueprintGuidePageViewModel(spyService, configService, IslandCacheSessionTest.Session());
 
-        // Before anything is loaded: default 1..4
-        Assert.Equal(4, vm.MaxElevationLayer);
-        Assert.Equal(new[] { "1层", "2层", "3层", "4层" }, vm.LayerTabs.Select(t => t.Label).ToArray());
+        Assert.Equal(0, vm.MaxElevationLayer);
+        Assert.Empty(vm.LayerTabs);
 
-        // Load 6-layer blueprint -> tabs expand to 1..6
         var bp6 = MakeElevationGrid(10, 10, maxElev: 6);
         vm.LoadBlueprintGrid(bp6);
         Assert.Equal(6, vm.MaxElevationLayer);
-        Assert.Equal(new[] { "1层", "2层", "3层", "4层", "5层", "6层" }, vm.LayerTabs.Select(t => t.Label).ToArray());
+        Assert.Equal(new[] { "0层", "1层", "2层", "3层", "4层", "5层", "6层" }, vm.LayerTabs.Select(t => t.Label).ToArray());
 
-        // CycleLayerFilter walks DeltaOverview -> 1层..6层 -> 水体 -> DeltaOverview
+        // CycleLayerFilter walks DeltaOverview -> 0层..6层 -> 水体 -> DeltaOverview
         var visitedLabels = new List<string> { vm.ActiveLayerLabel };
-        for (int i = 0; i < 8; i++)
+        for (int i = 0; i < 9; i++)
         {
             vm.CycleLayerFilterCommand.Execute(null);
             visitedLabels.Add(vm.ActiveLayerLabel);
         }
         Assert.Equal(
-            new[] { "总览差值", "1层", "2层", "3层", "4层", "5层", "6层", "水体", "总览差值" },
+            new[] { "总览差值", "0层", "1层", "2层", "3层", "4层", "5层", "6层", "水体", "总览差值" },
             visitedLabels);
 
         // Select 6层 via dynamic tab command
-        vm.LayerTabs[5].SelectLayerCommand.Execute(null);
+        vm.LayerTabs[6].SelectLayerCommand.Execute(null);
         Assert.Equal(BlueprintLayerFilter.Layer(6), vm.ActiveLayerFilter);
-        Assert.True(vm.LayerTabs[5].IsSelected);
+        Assert.True(vm.LayerTabs[6].IsSelected);
 
         // Switch to 2-layer blueprint -> MaxElevationLayer shrinks to 2 and selection clamps from 6层 to 2层
         var bp2 = MakeElevationGrid(10, 10, maxElev: 2);
         vm.LoadBlueprintGrid(bp2);
         Assert.Equal(2, vm.MaxElevationLayer);
-        Assert.Equal(new[] { "1层", "2层" }, vm.LayerTabs.Select(t => t.Label).ToArray());
+        Assert.Equal(new[] { "0层", "1层", "2层" }, vm.LayerTabs.Select(t => t.Label).ToArray());
         Assert.Equal(BlueprintLayerFilter.Layer(2), vm.ActiveLayerFilter);
         Assert.Equal("2层", vm.ActiveLayerLabel);
-        Assert.True(vm.LayerTabs[1].IsSelected);
+        Assert.True(vm.LayerTabs[2].IsSelected);
         Assert.False(vm.LayerTabs[0].IsSelected);
 
         // Combine with 7-layer live cache -> takes max(2, 7) = 7
@@ -824,8 +822,7 @@ public sealed class BlueprintGuideTest
         var live7 = PetitMakerBlueprintParser.FromLiveCache(fused7, diag7, preferHexiaFrame: false);
         vm.ApplyLiveCacheResult(new LiveCacheLoadResult(live7, fused7, diag7, DateTime.Now));
         Assert.Equal(7, vm.MaxElevationLayer);
-        Assert.Equal(7, vm.LayerTabs.Count);
-        Assert.Equal("7层", vm.LayerTabs[6].Label);
+        Assert.Equal(new[] { 0, 1, 2, 7 }, vm.LayerTabs.Select(t => t.LayerNumber));
     }
 
     [Fact]
@@ -956,11 +953,11 @@ public sealed class BlueprintGuideTest
         service.Elevation = 7;
         await session.ReadAsync();
         Assert.Same(session.State.Snapshot, service.LoadedSnapshot);
-        Assert.Equal(7, vm.LayerTabs.Count);
+        Assert.Equal(new[] { 0, 7 }, vm.LayerTabs.Select(t => t.LayerNumber));
         service.Elevation = 6;
         await vm.SyncLiveCacheCommand.ExecuteAsync(null);
         Assert.Equal(source, requested);
-        Assert.Equal(6, vm.LayerTabs.Count);
+        Assert.Equal(new[] { 0, 6 }, vm.LayerTabs.Select(t => t.LayerNumber));
         Assert.Single(vm.AvailableCacheSets);
 
         vm.LoadBlueprintGrid(MakeElevationGrid(10, 10, maxElev: 3));

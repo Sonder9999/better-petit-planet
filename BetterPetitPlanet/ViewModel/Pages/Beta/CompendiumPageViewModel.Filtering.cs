@@ -14,202 +14,205 @@ namespace BetterPetitPlanet.ViewModel.Pages.Beta;
 
 public sealed partial class CompendiumPageViewModel
 {
-    private void RebuildDynamicFilters(string kind, List<CollectionItemCardViewModel> cards)
+    private sealed record FilterOptions(List<CollectionFilterOptionViewModel> First,
+        List<CollectionFilterOptionViewModel> Second, List<CollectionFilterOptionViewModel> Third,
+        bool ShowFirst, bool ShowSecond, bool ShowThird, int Wearable);
+
+    private static FilterOptions BuildFilters(string kind, List<CollectionItemCardViewModel> cards)
+    {
+        List<CollectionFilterOptionViewModel> first = [], second = [], third = [];
+        bool showFirst, showSecond, showThird;
+        int wearable = 0;
+        switch (kind)
+        {
+            case GametaCollectionKinds.Fish:
+            case GametaCollectionKinds.Bugs:
+            case GametaCollectionKinds.ShoreCreatures:
+            {
+                // 筛选 1：时间
+                first.Add(new(FilterAnyKey, "任意时间", cards.Count));
+                foreach (var g in cards.Where(c => !string.IsNullOrWhiteSpace(c.TimeLabel))
+                    .GroupBy(c => c.TimeLabel).OrderByDescending(g => g.Count()))
+                {
+                    first.Add(new(g.Key, g.Key, g.Count()));
+                }
+                showFirst = first.Count > 1;
+
+                // 筛选 2：季节
+                second.Add(new(FilterAnyKey, "任意季节", cards.Count));
+                second.Add(new("spring", "春季", cards.Count(c => c.SpringOn)));
+                second.Add(new("summer", "夏季", cards.Count(c => c.SummerOn)));
+                second.Add(new("autumn", "秋季", cards.Count(c => c.AutumnOn)));
+                second.Add(new("winter", "冬季", cards.Count(c => c.WinterOn)));
+                showSecond = true;
+
+                // 筛选 3：栖息地点
+                third.Add(new(FilterAnyKey, "任意地点", cards.Count));
+                foreach (var g in cards.GroupBy(c => c.GroupName))
+                {
+                    third.Add(new(g.Key, g.Key, g.Count()));
+                }
+                showThird = third.Count > 2;
+                break;
+            }
+
+            case GametaCollectionKinds.Crops:
+            {
+                first.Add(new(FilterAnyKey, "任意采摘次数", cards.Count));
+                foreach (var g in cards.GroupBy(c => c.Entry.HarvestCount).OrderBy(g => g.Key))
+                {
+                    first.Add(new(g.Key.ToString(), $"{g.Key}次采摘", g.Count()));
+                }
+                showFirst = first.Count > 1;
+                showSecond = false;
+                showThird = false;
+                break;
+            }
+
+            case GametaCollectionKinds.Flowers:
+            {
+                first.Add(new(FilterAnyKey, "任意花种", cards.Count));
+                foreach (var g in cards.GroupBy(c => c.Entry.SearchKeywords).Where(g => !string.IsNullOrWhiteSpace(g.Key)))
+                {
+                    first.Add(new(g.Key, g.Key, g.Count()));
+                }
+                showFirst = first.Count > 1;
+
+                second.Add(new(FilterAnyKey, "任意色系", cards.Count));
+                var colorMap = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+                foreach (var card in cards)
+                {
+                    if (card.Entry.ColorTags is null) continue;
+                    foreach (string col in card.Entry.ColorTags)
+                    {
+                        colorMap[col] = colorMap.GetValueOrDefault(col) + 1;
+                    }
+                }
+                foreach (var kv in colorMap.OrderByDescending(k => k.Value))
+                {
+                    second.Add(new(kv.Key, kv.Key, kv.Value));
+                }
+                showSecond = second.Count > 1;
+                showThird = false;
+                break;
+            }
+
+            case GametaCollectionKinds.Trees:
+            {
+                first.Add(new(FilterAnyKey, "任意类型", cards.Count));
+                foreach (var g in cards.GroupBy(c => c.GroupName))
+                {
+                    first.Add(new(g.Key, g.Key, g.Count()));
+                }
+                showFirst = first.Count > 2;
+                showSecond = false;
+                showThird = false;
+                break;
+            }
+
+            case GametaCollectionKinds.Furniture:
+            {
+                first.Add(new(FilterAnyKey, "全部家具", cards.Count));
+                foreach (var g in cards.GroupBy(c => c.GroupName))
+                {
+                    first.Add(new(g.Key, g.Key, g.Count()));
+                }
+                showFirst = first.Count > 1;
+
+                second.Add(new(FilterAnyKey, "任意获取方式", cards.Count));
+                second.Add(new("craft", "手工制作", cards.Count(c => c.Entry.AcquireWay == "craft")));
+                second.Add(new("buy", "商店购买", cards.Count(c => c.Entry.AcquireWay == "buy")));
+                second.Add(new("other", "其他途径", cards.Count(c => c.Entry.AcquireWay == "other")));
+                showSecond = true;
+
+                third.Add(new(FilterAnyKey, "任意颜色", cards.Count));
+                var colorMap = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+                foreach (var card in cards)
+                {
+                    if (card.Entry.ColorTags is null) continue;
+                    foreach (string col in card.Entry.ColorTags)
+                        colorMap[col] = colorMap.GetValueOrDefault(col) + 1;
+                }
+                foreach (var kv in colorMap.OrderByDescending(k => k.Value))
+                {
+                    third.Add(new(kv.Key, kv.Key, kv.Value));
+                }
+                showThird = third.Count > 1;
+                break;
+            }
+
+            case GametaCollectionKinds.Clothes:
+            {
+                first.Add(new(FilterAnyKey, "全部服装", cards.Count));
+                foreach (var g in cards.GroupBy(c => c.GroupName))
+                {
+                    first.Add(new(g.Key, g.Key, g.Count()));
+                }
+                showFirst = first.Count > 1;
+
+                second.Add(new(FilterAnyKey, "任意品质", cards.Count));
+                string[] qOrder = ["prismatic", "gold", "purple", "blue", "grey"];
+                foreach (string qt in qOrder)
+                {
+                    int cnt = cards.Count(c => c.QualityTag == qt);
+                    if (cnt > 0)
+                    {
+                        string qName = cards.First(c => c.QualityTag == qt).QualityLabel;
+                        second.Add(new(qt, qName, cnt));
+                    }
+                }
+                showSecond = second.Count > 1;
+                showThird = false;
+
+                wearable = cards.Count(c => c.NeighborWearable);
+                break;
+            }
+
+            case GametaCollectionKinds.Outfits:
+            {
+                first.Add(new(FilterAnyKey, "任意品质", cards.Count));
+                string[] qOrder = ["prismatic", "gold", "purple", "blue", "grey"];
+                foreach (string qt in qOrder)
+                {
+                    int cnt = cards.Count(c => c.QualityTag == qt);
+                    if (cnt > 0)
+                    {
+                        string qName = cards.First(c => c.QualityTag == qt).QualityLabel;
+                        first.Add(new(qt, qName, cnt));
+                    }
+                }
+                showFirst = first.Count > 1;
+                showSecond = false;
+                showThird = false;
+                break;
+            }
+
+            default:
+                showFirst = false;
+                showSecond = false;
+                showThird = false;
+                break;
+        }
+        return new(first, second, third, showFirst, showSecond, showThird, wearable);
+    }
+
+    private void PublishFilters(FilterOptions options)
     {
         _suppressFilterEvents = true;
         try
         {
-            Filter1Options.Clear();
-            Filter2Options.Clear();
-            Filter3Options.Clear();
+            Filter1Options.ReplaceRange(options.First);
+            Filter2Options.ReplaceRange(options.Second);
+            Filter3Options.ReplaceRange(options.Third);
+            SelectedFilter1 = options.First.FirstOrDefault();
+            SelectedFilter2 = options.Second.FirstOrDefault();
+            SelectedFilter3 = options.Third.FirstOrDefault();
+            HasFilter1 = options.ShowFirst;
+            HasFilter2 = options.ShowSecond;
+            HasFilter3 = options.ShowThird;
             OnlyNeighborWearable = false;
-            ShowNeighborWearableToggle = false;
-
-            switch (kind)
-            {
-                case GametaCollectionKinds.Fish:
-                case GametaCollectionKinds.Bugs:
-                case GametaCollectionKinds.ShoreCreatures:
-                {
-                    // 筛选 1：时间
-                    Filter1Options.Add(new(FilterAnyKey, "任意时间", cards.Count));
-                    foreach (var g in cards.Where(c => !string.IsNullOrWhiteSpace(c.TimeLabel))
-                        .GroupBy(c => c.TimeLabel).OrderByDescending(g => g.Count()))
-                    {
-                        Filter1Options.Add(new(g.Key, g.Key, g.Count()));
-                    }
-                    SelectedFilter1 = Filter1Options[0];
-                    HasFilter1 = Filter1Options.Count > 1;
-
-                    // 筛选 2：季节
-                    Filter2Options.Add(new(FilterAnyKey, "任意季节", cards.Count));
-                    Filter2Options.Add(new("spring", "春季", cards.Count(c => c.SpringOn)));
-                    Filter2Options.Add(new("summer", "夏季", cards.Count(c => c.SummerOn)));
-                    Filter2Options.Add(new("autumn", "秋季", cards.Count(c => c.AutumnOn)));
-                    Filter2Options.Add(new("winter", "冬季", cards.Count(c => c.WinterOn)));
-                    SelectedFilter2 = Filter2Options[0];
-                    HasFilter2 = true;
-
-                    // 筛选 3：栖息地点
-                    Filter3Options.Add(new(FilterAnyKey, "任意地点", cards.Count));
-                    foreach (var g in cards.GroupBy(c => c.GroupName))
-                    {
-                        Filter3Options.Add(new(g.Key, g.Key, g.Count()));
-                    }
-                    SelectedFilter3 = Filter3Options[0];
-                    HasFilter3 = Filter3Options.Count > 2;
-                    break;
-                }
-
-                case GametaCollectionKinds.Crops:
-                {
-                    Filter1Options.Add(new(FilterAnyKey, "任意采摘次数", cards.Count));
-                    foreach (var g in cards.GroupBy(c => c.Entry.HarvestCount).OrderBy(g => g.Key))
-                    {
-                        Filter1Options.Add(new(g.Key.ToString(), $"{g.Key}次采摘", g.Count()));
-                    }
-                    SelectedFilter1 = Filter1Options[0];
-                    HasFilter1 = Filter1Options.Count > 1;
-                    HasFilter2 = false;
-                    HasFilter3 = false;
-                    break;
-                }
-
-                case GametaCollectionKinds.Flowers:
-                {
-                    Filter1Options.Add(new(FilterAnyKey, "任意花种", cards.Count));
-                    foreach (var g in cards.GroupBy(c => c.Entry.SearchKeywords).Where(g => !string.IsNullOrWhiteSpace(g.Key)))
-                    {
-                        Filter1Options.Add(new(g.Key, g.Key, g.Count()));
-                    }
-                    SelectedFilter1 = Filter1Options[0];
-                    HasFilter1 = Filter1Options.Count > 1;
-
-                    Filter2Options.Add(new(FilterAnyKey, "任意色系", cards.Count));
-                    var colorMap = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
-                    foreach (var card in cards)
-                    {
-                        if (card.Entry.ColorTags is null) continue;
-                        foreach (string col in card.Entry.ColorTags)
-                        {
-                            colorMap[col] = colorMap.GetValueOrDefault(col) + 1;
-                        }
-                    }
-                    foreach (var kv in colorMap.OrderByDescending(k => k.Value))
-                    {
-                        Filter2Options.Add(new(kv.Key, kv.Key, kv.Value));
-                    }
-                    SelectedFilter2 = Filter2Options[0];
-                    HasFilter2 = Filter2Options.Count > 1;
-                    HasFilter3 = false;
-                    break;
-                }
-
-                case GametaCollectionKinds.Trees:
-                {
-                    Filter1Options.Add(new(FilterAnyKey, "任意类型", cards.Count));
-                    foreach (var g in cards.GroupBy(c => c.GroupName))
-                    {
-                        Filter1Options.Add(new(g.Key, g.Key, g.Count()));
-                    }
-                    SelectedFilter1 = Filter1Options[0];
-                    HasFilter1 = Filter1Options.Count > 2;
-                    HasFilter2 = false;
-                    HasFilter3 = false;
-                    break;
-                }
-
-                case GametaCollectionKinds.Furniture:
-                {
-                    Filter1Options.Add(new(FilterAnyKey, "全部家具", cards.Count));
-                    foreach (var g in cards.GroupBy(c => c.GroupName))
-                    {
-                        Filter1Options.Add(new(g.Key, g.Key, g.Count()));
-                    }
-                    SelectedFilter1 = Filter1Options[0];
-                    HasFilter1 = Filter1Options.Count > 1;
-
-                    Filter2Options.Add(new(FilterAnyKey, "任意获取方式", cards.Count));
-                    Filter2Options.Add(new("craft", "手工制作", cards.Count(c => c.Entry.AcquireWay == "craft")));
-                    Filter2Options.Add(new("buy", "商店购买", cards.Count(c => c.Entry.AcquireWay == "buy")));
-                    Filter2Options.Add(new("other", "其他途径", cards.Count(c => c.Entry.AcquireWay == "other")));
-                    SelectedFilter2 = Filter2Options[0];
-                    HasFilter2 = true;
-
-                    Filter3Options.Add(new(FilterAnyKey, "任意颜色", cards.Count));
-                    var colorMap = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
-                    foreach (var card in cards)
-                    {
-                        if (card.Entry.ColorTags is null) continue;
-                        foreach (string col in card.Entry.ColorTags)
-                            colorMap[col] = colorMap.GetValueOrDefault(col) + 1;
-                    }
-                    foreach (var kv in colorMap.OrderByDescending(k => k.Value))
-                    {
-                        Filter3Options.Add(new(kv.Key, kv.Key, kv.Value));
-                    }
-                    SelectedFilter3 = Filter3Options[0];
-                    HasFilter3 = Filter3Options.Count > 1;
-                    break;
-                }
-
-                case GametaCollectionKinds.Clothes:
-                {
-                    Filter1Options.Add(new(FilterAnyKey, "全部服装", cards.Count));
-                    foreach (var g in cards.GroupBy(c => c.GroupName))
-                    {
-                        Filter1Options.Add(new(g.Key, g.Key, g.Count()));
-                    }
-                    SelectedFilter1 = Filter1Options[0];
-                    HasFilter1 = Filter1Options.Count > 1;
-
-                    Filter2Options.Add(new(FilterAnyKey, "任意品质", cards.Count));
-                    string[] qOrder = ["prismatic", "gold", "purple", "blue", "grey"];
-                    foreach (string qt in qOrder)
-                    {
-                        int cnt = cards.Count(c => c.QualityTag == qt);
-                        if (cnt > 0)
-                        {
-                            string qName = cards.First(c => c.QualityTag == qt).QualityLabel;
-                            Filter2Options.Add(new(qt, qName, cnt));
-                        }
-                    }
-                    SelectedFilter2 = Filter2Options[0];
-                    HasFilter2 = Filter2Options.Count > 1;
-                    HasFilter3 = false;
-
-                    int nbCount = cards.Count(c => c.NeighborWearable);
-                    ShowNeighborWearableToggle = nbCount > 0;
-                    NeighborWearableLabel = $"友邻也能穿 ({nbCount})";
-                    break;
-                }
-
-                case GametaCollectionKinds.Outfits:
-                {
-                    Filter1Options.Add(new(FilterAnyKey, "任意品质", cards.Count));
-                    string[] qOrder = ["prismatic", "gold", "purple", "blue", "grey"];
-                    foreach (string qt in qOrder)
-                    {
-                        int cnt = cards.Count(c => c.QualityTag == qt);
-                        if (cnt > 0)
-                        {
-                            string qName = cards.First(c => c.QualityTag == qt).QualityLabel;
-                            Filter1Options.Add(new(qt, qName, cnt));
-                        }
-                    }
-                    SelectedFilter1 = Filter1Options[0];
-                    HasFilter1 = Filter1Options.Count > 1;
-                    HasFilter2 = false;
-                    HasFilter3 = false;
-                    break;
-                }
-
-                default:
-                    HasFilter1 = false;
-                    HasFilter2 = false;
-                    HasFilter3 = false;
-                    break;
-            }
+            ShowNeighborWearableToggle = options.Wearable > 0;
+            NeighborWearableLabel = $"友邻也能穿 ({options.Wearable})";
         }
         finally
         {
@@ -227,28 +230,27 @@ public sealed partial class CompendiumPageViewModel
             return;
         }
 
-        if (resetPage) CurrentPage = 1;
+        PublishPage(BuildPage(cards, SelectedKind, SearchText?.Trim() ?? string.Empty, StatusFilter, resetPage ? 1 : CurrentPage,
+            SelectedFilter1?.Key ?? FilterAnyKey, SelectedFilter2?.Key ?? FilterAnyKey,
+            SelectedFilter3?.Key ?? FilterAnyKey, OnlyNeighborWearable));
+    }
 
-        string query = SearchText?.Trim() ?? string.Empty;
-        string f1 = SelectedFilter1?.Key ?? FilterAnyKey;
-        string f2 = SelectedFilter2?.Key ?? FilterAnyKey;
-        string f3 = SelectedFilter3?.Key ?? FilterAnyKey;
+    private sealed record CatalogPage(int Count, int Page, int Pages, bool Active, List<CollectionSectionViewModel> Sections);
 
-        HasActiveFilters = !string.IsNullOrEmpty(query)
-            || StatusFilter != StatusAll
-            || f1 != FilterAnyKey
-            || f2 != FilterAnyKey
-            || f3 != FilterAnyKey
-            || OnlyNeighborWearable;
+    private static CatalogPage BuildPage(List<CollectionItemCardViewModel> cards, string kind, string query, string status,
+        int page, string f1 = FilterAnyKey, string f2 = FilterAnyKey, string f3 = FilterAnyKey, bool wearable = false)
+    {
+        bool active = query.Length > 0 || status != StatusAll || f1 != FilterAnyKey
+            || f2 != FilterAnyKey || f3 != FilterAnyKey || wearable;
 
         IEnumerable<CollectionItemCardViewModel> seq = cards;
 
-        if (StatusFilter == StatusUncollected)
+        if (status == StatusUncollected)
             seq = seq.Where(c => !c.IsCollected);
-        else if (StatusFilter == StatusCollected)
+        else if (status == StatusCollected)
             seq = seq.Where(c => c.IsCollected);
 
-        switch (SelectedKind)
+        switch (kind)
         {
             case GametaCollectionKinds.Fish:
             case GametaCollectionKinds.Bugs:
@@ -294,7 +296,7 @@ public sealed partial class CompendiumPageViewModel
                     seq = seq.Where(c => string.Equals(c.GroupName, f1, StringComparison.OrdinalIgnoreCase));
                 if (f2 != FilterAnyKey)
                     seq = seq.Where(c => string.Equals(c.QualityTag, f2, StringComparison.OrdinalIgnoreCase));
-                if (OnlyNeighborWearable)
+                if (wearable)
                     seq = seq.Where(c => c.NeighborWearable);
                 break;
 
@@ -315,22 +317,14 @@ public sealed partial class CompendiumPageViewModel
         }
 
         var filtered = seq.ToList();
-        TotalFilteredCount = filtered.Count;
-        TotalPages = Math.Max(1, (int)Math.Ceiling(filtered.Count / (double)PageSize));
-        if (CurrentPage > TotalPages) CurrentPage = TotalPages;
-        if (CurrentPage < 1) CurrentPage = 1;
-
-        HasPagination = TotalPages > 1;
-        CanPrevPage = CurrentPage > 1;
-        CanNextPage = CurrentPage < TotalPages;
-        PageSummary = $"第 {CurrentPage} / {TotalPages} 页（共 {TotalFilteredCount} 项）";
-
-        var pageSlice = filtered.Skip((CurrentPage - 1) * PageSize).Take(PageSize).ToList();
+        int pages = Math.Max(1, (int)Math.Ceiling(filtered.Count / (double)PageSize));
+        page = Math.Clamp(page, 1, pages);
+        var pageSlice = filtered.Skip((page - 1) * PageSize).Take(PageSize).ToList();
 
         // 按原始分组顺序折叠成 Section（与 Gameta.gg 页面结构一致）
         var sections = new List<CollectionSectionViewModel>();
         var groupStats = cards
-            .GroupBy(c => c.GroupName)
+            .GroupBy(c => c.GroupName, StringComparer.OrdinalIgnoreCase)
             .ToDictionary(g => g.Key, g => (Total: g.Count(), Collected: g.Count(x => x.IsCollected)), StringComparer.OrdinalIgnoreCase);
 
         foreach (var grp in pageSlice.GroupBy(c => c.GroupName))
@@ -350,8 +344,22 @@ public sealed partial class CompendiumPageViewModel
             });
         }
 
-        VisibleSections.ReplaceRange(sections);
-        IsEmpty = !IsLoading && sections.Count == 0;
+        return new(filtered.Count, page, pages, active, sections);
+    }
+
+    private void PublishPage(CatalogPage result)
+    {
+        HasActiveFilters = result.Active;
+        TotalFilteredCount = result.Count;
+        TotalPages = result.Pages;
+        CurrentPage = result.Page;
+        HasPagination = TotalPages > 1;
+        CanPrevPage = CurrentPage > 1;
+        CanNextPage = CurrentPage < TotalPages;
+        PageSummary = $"第 {CurrentPage} / {TotalPages} 页（共 {TotalFilteredCount} 项）";
+
+        VisibleSections.ReplaceRange(result.Sections);
+        IsEmpty = result.Sections.Count == 0;
     }
 
     private void UpdateProgressCounters()

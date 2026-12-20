@@ -135,6 +135,23 @@ public sealed class StaminaGuardTest
     }
 
     [Fact]
+    public void HealthySamplesClearDelayedPressAndNoFoodBlocksRepeatedTaps()
+    {
+        using var h = new Harness();
+        h.Config.General.AutoEatDelayMs = 600;
+        Assert.Equal(StaminaGuardResult.WaitingTriggerDelay, h.Step(0));
+        h.Step(150, zero: false);
+        Assert.Equal(StaminaGuardResult.Ready, h.Step(300, zero: false));
+        Assert.Equal(StaminaGuardResult.WaitingTriggerDelay, h.Step(650));
+        Assert.Equal(StaminaGuardResult.OutOfFoodAbort, h.Step(800, noFood: true));
+        Assert.Equal(StaminaGuardResult.OutOfFoodAbort, h.Step(1800));
+        Assert.Equal(StaminaGuardResult.OutOfFoodAbort, h.Step(12000));
+        h.Restart();
+        Assert.Equal(StaminaGuardResult.WaitingTriggerDelay, h.Step(12200));
+        Assert.Equal(0, h.Taps);
+    }
+
+    [Fact]
     public void DisabledCancelledAndNoFoodNeverSendInput()
     {
         using var h = new Harness();
@@ -190,6 +207,8 @@ public sealed class StaminaGuardTest
                 return Accept;
             }, () => _now);
         }
+
+        public void Restart() => _guard.SuspendConfirmation(recheckFood: true);
 
         public StaminaGuardResult Step(long ms, string scene = "patrol", bool zero = true,
             bool canAct = true, bool noFood = false, CancellationToken ct = default,

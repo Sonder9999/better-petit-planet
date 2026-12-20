@@ -21,7 +21,12 @@ public partial class MinimapNavigationPageViewModel : ObservableObject
 
     public MinimapNavigationPageViewModel(IIslandCacheSessionService cache) => _cache = cache;
 
-    public string[] Layers { get; } = ["全部", "L0", "L1", "L2"];
+    public string[] Layers => ["全部", .. State.Summary?.Layers.Select(l => $"L{l}") ?? []];
+    internal int? SelectedLayer => State.Summary is { } s && LayerIndex > 0 && LayerIndex <= s.Layers.Length
+        ? s.Layers[LayerIndex - 1] : null;
+    public string TrailHint => !ShowTrail || !HasMap ? string.Empty
+        : _cache.HasTrail(SelectedLayer) ? "绿圈起点 · 红点当前位置或终点"
+        : _cache.HasTrail(null) ? "本层暂无轨迹，请切换至全部" : "暂无轨迹，开始巡逻或导航后显示";
     public IslandCacheState State => _cache.State;
     public bool HasMap => State.Summary is not null;
     public bool CanRead => !HasMap && !State.Loading;
@@ -35,10 +40,10 @@ public partial class MinimapNavigationPageViewModel : ObservableObject
         ? $"地图编号：{summary.Key.Id}。刷新缓存可更新高程层、钓点和树木统计。"
         : "读取岛屿缓存后可查看地图编号、高程层、钓点和树木数量。";
 
-    [ObservableProperty] private int _layerIndex;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(TrailHint))] private int _layerIndex;
     [ObservableProperty] private bool _showFishing = true;
     [ObservableProperty] private bool _showTrees = true;
-    [ObservableProperty] private bool _showTrail = true;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(TrailHint))] private bool _showTrail = true;
     [ObservableProperty] private bool _confirming;
     [ObservableProperty] private BitmapSource? _preview;
     [ObservableProperty] private string _emptyText = "尚未读取岛屿缓存";
@@ -94,13 +99,16 @@ public partial class MinimapNavigationPageViewModel : ObservableObject
         if (State.Consented) Confirming = false;
         EmptyText = State.Loading ? "正在读取岛屿缓存" : HasMap ? "正在绘制" : "尚未读取岛屿缓存";
         Preview = null;
+        LayerIndex = 0;
         OnPropertyChanged(string.Empty);
+        OnPropertyChanged(nameof(LayerIndex));
         RequestRender();
     });
 
     private void TrailChanged() => Dispatch(() =>
     {
-        if (!ShowTrail) return;
+        if (!_active || !ShowTrail) return;
+        OnPropertyChanged(nameof(TrailHint));
         if (_rendering) _pendingTrail = true;
         else RequestRender();
     });
@@ -128,7 +136,7 @@ public partial class MinimapNavigationPageViewModel : ObservableObject
             {
                 _pendingTrail = false;
                 int version = _version;
-                var options = new IslandPreview(LayerIndex > 0 ? LayerIndex - 1 : null, ShowFishing, ShowTrees, ShowTrail);
+                var options = new IslandPreview(SelectedLayer, ShowFishing, ShowTrees, ShowTrail);
                 var bitmap = await Task.Run(() =>
                 {
                     using var image = _cache.Render(options);

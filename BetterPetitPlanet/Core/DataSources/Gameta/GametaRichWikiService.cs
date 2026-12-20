@@ -91,6 +91,7 @@ public sealed partial class GametaRichWikiService : IGametaRichWikiService, IDis
     private readonly HttpClient _httpClient;
     private readonly string _cacheDir;
     private readonly TimeSpan _cacheTtl;
+    private readonly int _maxConcurrency;
     private readonly ILogger<GametaRichWikiService>? _logger;
     private readonly ConcurrentDictionary<string, string> _globalIpxMap = new(StringComparer.OrdinalIgnoreCase);
 
@@ -101,6 +102,7 @@ public sealed partial class GametaRichWikiService : IGametaRichWikiService, IDis
         var opt = options ?? new GametaWikiOptions();
         _logger = logger;
         _cacheTtl = opt.CacheTtl;
+        _maxConcurrency = Math.Max(1, opt.MaxConcurrency);
         _cacheDir = Path.Combine(AppContext.BaseDirectory, "data", "cache", "gameta-rich");
 
         var handler = new HttpClientHandler
@@ -117,10 +119,20 @@ public sealed partial class GametaRichWikiService : IGametaRichWikiService, IDis
 
     #region 1. 菜谱 (Recipes)
 
+    private static IEnumerable<string> RecipeSlugs(string categoryHtml) =>
+        RecipeCardRegex.Matches(categoryHtml).Select(m => m.Groups["slug"].Value.Trim());
+
+    internal static bool HasRecipeGroups(GametaRecipesCatalog catalog)
+    {
+        var counts = catalog.Recipes.ToLookup(r => r.GroupSlug, StringComparer.OrdinalIgnoreCase);
+        return catalog.Groups.Count > 0 && counts.Count == catalog.Groups.Count &&
+            catalog.Groups.All(g => counts.Contains(g.Slug) && (g.Count <= 0 || g.Count == counts[g.Slug].Count()));
+    }
+
     public async Task<GametaRecipesCatalog> GetRecipesAsync(bool forceRefresh = false, CancellationToken ct = default)
     {
         var cached = await TryReadCacheAsync<GametaRecipesCatalog>("recipes_catalog.json", ct).ConfigureAwait(false);
-        if (!forceRefresh && cached is not null && IsFresh(cached.UpdatedAt))
+        if (!forceRefresh && cached is not null && IsFresh(cached.UpdatedAt) && HasRecipeGroups(cached))
         {
             return cached with { FromCache = true };
         }
@@ -150,21 +162,32 @@ public sealed partial class GametaRichWikiService : IGametaRichWikiService, IDis
                 }
             }
 
-            var groupByName = groups.ToDictionary(g => g.Name, g => g, StringComparer.OrdinalIgnoreCase);
+            // The hub sections describe cooking methods/events. Only category pages list membership.
+            var memberships = new ConcurrentDictionary<string, GametaRecipeGroup>(StringComparer.OrdinalIgnoreCase);
+            await Parallel.ForEachAsync(groups, new ParallelOptions
+            {
+                MaxDegreeOfParallelism = _maxConcurrency, CancellationToken = ct
+            }, async (group, token) =>
+            {
+                string page = await FetchStringWithRetryAsync($"{BaseUrl}{LocaleBase}/recipes/{group.Slug}/", token).ConfigureAwait(false);
+                foreach (string slug in RecipeSlugs(page))
+                    if (!memberships.TryAdd(slug, group) && memberships[slug] != group)
+                        throw new InvalidDataException($"菜谱分类冲突：{slug}");
+            }).ConfigureAwait(false);
+
             var recipes = new List<GametaRecipeSummary>();
             var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
             foreach (Match sec in SectionRegex.Matches(html))
             {
                 string body = sec.Groups["body"].Value;
-                var h2m = H2Regex.Match(body);
-                string groupName = h2m.Success ? CleanText(h2m.Groups["val"].Value) : string.Empty;
-                string groupSlug = groupByName.TryGetValue(groupName, out var grp) ? grp.Slug : string.Empty;
-
+                ct.ThrowIfCancellationRequested();
                 foreach (Match cm in RecipeCardRegex.Matches(body))
                 {
                     string slug = cm.Groups["slug"].Value.Trim();
                     if (!seen.Add(slug)) continue;
+                    if (!memberships.TryGetValue(slug, out var group))
+                        throw new InvalidDataException($"缺少菜谱分类：{slug}");
 
                     string inner = cm.Groups["inner"].Value;
                     string cardBg = ExtractImgSrcByClass(inner, "art");
@@ -204,8 +227,8 @@ public sealed partial class GametaRichWikiService : IGametaRichWikiService, IDis
                     recipes.Add(new GametaRecipeSummary(
                         Slug: slug,
                         Name: string.IsNullOrWhiteSpace(name) ? slug : name,
-                        GroupSlug: groupSlug,
-                        GroupName: groupName,
+                        GroupSlug: group.Slug,
+                        GroupName: group.Name,
                         TypeName: typeName,
                         CardBgUrl: ToFullUrl(cardBg),
                         DishImageUrl: ToFullUrl(dishImg),
@@ -218,11 +241,12 @@ public sealed partial class GametaRichWikiService : IGametaRichWikiService, IDis
             if (recipes.Count > 0)
             {
                 var catalog = new GametaRecipesCatalog(groups, recipes, DateTimeOffset.UtcNow, FromCache: false);
+                if (!HasRecipeGroups(catalog)) throw new InvalidDataException("菜谱分类数量不完整");
                 await WriteCacheAsync("recipes_catalog.json", catalog, ct).ConfigureAwait(false);
                 return catalog;
             }
         }
-        catch (OperationCanceledException) { throw; }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
         catch (Exception ex)
         {
             _logger?.LogWarning(ex, "拉取 Gameta 菜谱列表失败，尝试回退缓存");
@@ -230,7 +254,7 @@ public sealed partial class GametaRichWikiService : IGametaRichWikiService, IDis
 
         return cached is not null
             ? cached with { FromCache = true }
-            : new GametaRecipesCatalog([], [], DateTimeOffset.UtcNow, FromCache: false);
+            : throw new InvalidDataException("未能获取完整菜谱，请稍后重新同步");
     }
 
     public async Task<GametaRecipeDetail?> GetRecipeDetailAsync(string slug, bool forceRefresh = false, CancellationToken ct = default)
@@ -253,13 +277,14 @@ public sealed partial class GametaRichWikiService : IGametaRichWikiService, IDis
             await Task.WhenAll((Task)payloadTask, htmlTask).ConfigureAwait(false);
 
             var pageIpx = new Dictionary<string, string>(_globalIpxMap, StringComparer.OrdinalIgnoreCase);
-            if (!string.IsNullOrWhiteSpace(htmlTask.Result))
+            var pageHtml = await htmlTask.ConfigureAwait(false);
+            if (!string.IsNullOrWhiteSpace(pageHtml))
             {
-                CollectIpxMap(htmlTask.Result!, pageIpx);
-                CollectIpxMap(htmlTask.Result!, _globalIpxMap);
+                CollectIpxMap(pageHtml, pageIpx);
+                CollectIpxMap(pageHtml, _globalIpxMap);
             }
 
-            var root = NuxtPayloadDecoder.Decode(payloadTask.Result);
+            var root = NuxtPayloadDecoder.Decode(await payloadTask.ConfigureAwait(false));
             var obj = FindPrimaryDataObject(root);
             if (obj is null) return cached;
 
@@ -488,13 +513,14 @@ public sealed partial class GametaRichWikiService : IGametaRichWikiService, IDis
             await Task.WhenAll((Task)payloadTask, htmlTask).ConfigureAwait(false);
 
             var pageIpx = new Dictionary<string, string>(_globalIpxMap, StringComparer.OrdinalIgnoreCase);
-            if (!string.IsNullOrWhiteSpace(htmlTask.Result))
+            var pageHtml = await htmlTask.ConfigureAwait(false);
+            if (!string.IsNullOrWhiteSpace(pageHtml))
             {
-                CollectIpxMap(htmlTask.Result!, pageIpx);
-                CollectIpxMap(htmlTask.Result!, _globalIpxMap);
+                CollectIpxMap(pageHtml, pageIpx);
+                CollectIpxMap(pageHtml, _globalIpxMap);
             }
 
-            var root = NuxtPayloadDecoder.Decode(payloadTask.Result);
+            var root = NuxtPayloadDecoder.Decode(await payloadTask.ConfigureAwait(false));
             var obj = FindPrimaryDataObject(root);
             if (obj is null) return cached;
 
@@ -716,13 +742,14 @@ public sealed partial class GametaRichWikiService : IGametaRichWikiService, IDis
                 var zHtmlTask = FetchStringOrNullAsync($"{BaseUrl}{LocaleBase}/starsea-map/{zSlug}/", ct);
                 await Task.WhenAll((Task)payloadTask, zHtmlTask).ConfigureAwait(false);
 
-                if (!string.IsNullOrWhiteSpace(zHtmlTask.Result))
+                var pageHtml = await zHtmlTask.ConfigureAwait(false);
+                if (!string.IsNullOrWhiteSpace(pageHtml))
                 {
-                    CollectIpxMap(zHtmlTask.Result!, ipxMap);
-                    CollectIpxMap(zHtmlTask.Result!, _globalIpxMap);
+                    CollectIpxMap(pageHtml, ipxMap);
+                    CollectIpxMap(pageHtml, _globalIpxMap);
                 }
 
-                var root = NuxtPayloadDecoder.Decode(payloadTask.Result);
+                var root = NuxtPayloadDecoder.Decode(await payloadTask.ConfigureAwait(false));
                 var zObj = FindPrimaryDataObject(root);
                 if (zObj is null) continue;
 
@@ -1039,6 +1066,7 @@ public sealed partial class GametaRichWikiService : IGametaRichWikiService, IDis
             string json = await File.ReadAllTextAsync(path, ct).ConfigureAwait(false);
             return JsonSerializer.Deserialize<T>(json, CacheJsonOptions);
         }
+        catch (OperationCanceledException) { throw; }
         catch
         {
             return null;
@@ -1053,9 +1081,17 @@ public sealed partial class GametaRichWikiService : IGametaRichWikiService, IDis
             string path = Path.Combine(_cacheDir, fileName);
             string tempPath = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
             string json = JsonSerializer.Serialize(data, CacheJsonOptions);
-            await File.WriteAllTextAsync(tempPath, json, ct).ConfigureAwait(false);
-            File.Move(tempPath, path, overwrite: true);
+            try
+            {
+                await File.WriteAllTextAsync(tempPath, json, ct).ConfigureAwait(false);
+                File.Move(tempPath, path, overwrite: true);
+            }
+            finally
+            {
+                if (File.Exists(tempPath)) File.Delete(tempPath);
+            }
         }
+        catch (OperationCanceledException) { throw; }
         catch (Exception ex)
         {
             _logger?.LogDebug(ex, "写入 Gameta 缓存失败: {File}", fileName);

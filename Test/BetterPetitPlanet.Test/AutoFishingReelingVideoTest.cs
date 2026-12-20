@@ -12,6 +12,40 @@ namespace BetterPetitPlanet.Test;
 
 public sealed class AutoFishingReelingVideoTest
 {
+    [Fact]
+    public void DriftRequiresThreeFreshDistantSamplesAfterConfirmedAutoCast()
+    {
+        var engine = new FishingReelAssistEngine(new FishingControlOptions
+            { AutoCastEnabled = true, ShadowConfirmFrames = 1, CastFlightGraceMs = 300, WaitBiteTimeoutMs = 16000 });
+        var idle = new FishingFrameObservation(100, 1920, 1080,
+            new CurrentToolResult(FishingToolType.FishingRod, .92, TabVisible: true), new ToolWheelResult(),
+            new BiteResult(), new TensionResult(), new ShadowResult(ShadowType.SingleShadow, new FishingPoint2f(960, 500)));
+        engine.Step(idle);
+        var aim = idle with { TimestampMs = 200, CurrentTool = new CurrentToolResult(),
+            AimRing = new AimRingResult(AimRingState.SolidLocked, 420, 0, default, new FishingPoint2f(.5f, .47f)) };
+        engine.Step(aim);
+        engine.Step(aim with { TimestampMs = 260 });
+        var wait = aim with { TimestampMs = 570, AimRing = default,
+            CurrentTool = new CurrentToolResult(FishingToolType.FishingRod, HasFishingActionUi: true) };
+        engine.Step(wait);
+        Assert.Equal(FishingAssistStage.WaitingBite, engine.Stage);
+        void Sample(long now, long sampled, bool empty = false) => engine.Step(wait with
+        {
+            TimestampMs = now, Shadow = new ShadowResult(Center: empty ? null : new FishingPoint2f(1400, 500))
+                { SampledAtMs = sampled }
+        });
+        Sample(6000, 6000);
+        Sample(6010, 6000);
+        Sample(6020, 6000);
+        Assert.Equal(FishingAssistStage.WaitingBite, engine.Stage);
+        Sample(6200, 6200, empty: true);
+        Sample(6400, 6400);
+        Sample(6600, 6600);
+        Assert.Equal(FishingAssistStage.WaitingBite, engine.Stage);
+        Sample(6800, 6800);
+        Assert.Equal(FishingAssistStage.Settling, engine.Stage);
+    }
+
     [Theory]
     [InlineData(4583, 1)]
     [InlineData(4570, 1)]
@@ -532,7 +566,8 @@ public sealed class AutoFishingReelingVideoTest
                 Candidates: [new ShadowCandidate(ShadowType.GoldenShadow, new FishingPoint2f(1200f, 500f), 100_000, 400)]),
             AimRing = new AimRingResult(AimRingState.DashedNotLocked, 0, 16, new Rect(900, 500, 120, 80), new FishingPoint2f(0.50f, 0.50f))
         };
-        var steerCmds = engine.Step(dashedObs);
+        Assert.Empty(engine.Step(dashedObs).OfType<FishingMouseMoveRelativeCommand>());
+        var steerCmds = engine.Step(dashedObs with { TimestampMs = 280 });
         Assert.Equal(FishingAssistStage.Aiming, engine.Stage);
         Assert.True(engine.IsHoldingAim);
         Assert.Contains(steerCmds.OfType<FishingMouseMoveRelativeCommand>(), m => m.Dx > 0);
@@ -593,7 +628,8 @@ public sealed class AutoFishingReelingVideoTest
         Assert.Empty(enterCancelCmds.OfType<FishingMouseButtonCommand>());
 
         // Dragging emits downward shore-cancel movement while still holding LMB
-        var dragCancelCmds = engine3.Step(dashedObs with { TimestampMs = 600 });
+        Assert.Empty(engine3.Step(dashedObs with { TimestampMs = 600 }).OfType<FishingMouseMoveRelativeCommand>());
+        var dragCancelCmds = engine3.Step(dashedObs with { TimestampMs = 640 });
         Assert.Contains(dragCancelCmds.OfType<FishingMouseMoveRelativeCommand>(), m => m.Dy > 0);
         Assert.True(engine3.IsHoldingAim);
 
@@ -629,7 +665,10 @@ public sealed class AutoFishingReelingVideoTest
         Assert.Equal(FishingAssistStage.Retracting, engine4.Stage);
         Assert.False(engine4.IsHoldingAim);
         Assert.Contains(fallbackCmds.OfType<FishingMouseButtonCommand>(), c => !c.Pressed);
-        var retractCmds = engine4.Step(dashedObs with { TimestampMs = 2050, AimRing = default });
+        var hidden = dashedObs with { TimestampMs = 2050, AimRing = default };
+        Assert.Empty(engine4.Step(hidden).OfType<FishingMouseClickCommand>());
+        var retractCmds = engine4.Step(hidden with { TimestampMs = 2150,
+            CurrentTool = new CurrentToolResult(FishingToolType.FishingRod, HasFishingActionUi: true) });
         Assert.Contains(retractCmds.OfType<FishingMouseClickCommand>(), c => c.HoldMs > 0);
 
         // 9. Manual movement guard: walking / settle window defers auto-cast in Idle, and pressing movement during Aiming hands back immediately
@@ -672,6 +711,7 @@ public sealed class AutoFishingReelingVideoTest
             var engine = new FishingReelAssistEngine(new FishingControlOptions
                 { AutoCastEnabled = true, BankPatrol = patrol, ShadowConfirmFrames = 1 });
             engine.Step(rod);
+            Assert.DoesNotContain(engine.Step(aim with { TimestampMs = 450 }), c => c is FishingMouseMoveRelativeCommand);
             Assert.Contains(engine.Step(aim), c => c is FishingMouseMoveRelativeCommand);
             engine.Step(followUp with { TimestampMs = 850 });
             return engine.Stage;

@@ -42,7 +42,7 @@ public class IslandPageTest
     public void PreviewDefaultsToAllOverlays()
     {
         var page = new MinimapNavigationPageViewModel(IslandCacheSessionTest.Session());
-        Assert.Equal(new[] { "全部", "L0", "L1", "L2" }, page.Layers);
+        Assert.Equal(new[] { "全部" }, page.Layers);
         Assert.Equal(0, page.LayerIndex);
         Assert.True(page.ShowFishing && page.ShowTrees && page.ShowTrail);
         Assert.Null(page.Preview);

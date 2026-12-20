@@ -1,3 +1,4 @@
+using BetterPetitPlanet.Core.Helper;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -142,10 +143,10 @@ public partial class StarseaMapPageViewModel : ObservableObject
     private bool _suppressDetailUnlock;
 
     public WikiDisplaySettingsStore DisplaySettings { get; }
-    public ObservableCollection<StarseaZoneTabViewModel> ZoneTabs { get; } = [];
-    public ObservableCollection<StarseaIsletItemViewModel> CurrentIslets { get; } = [];
-    public ObservableCollection<StarseaBadgeItemViewModel> SelectedSpecialties { get; } = [];
-    public ObservableCollection<StarseaCreatureGroupViewModel> SelectedCreatureGroups { get; } = [];
+    public RangeObservableCollection<StarseaZoneTabViewModel> ZoneTabs { get; } = [];
+    public RangeObservableCollection<StarseaIsletItemViewModel> CurrentIslets { get; } = [];
+    public RangeObservableCollection<StarseaBadgeItemViewModel> SelectedSpecialties { get; } = [];
+    public RangeObservableCollection<StarseaCreatureGroupViewModel> SelectedCreatureGroups { get; } = [];
 
     [ObservableProperty]
     private GametaStarseaZone? _selectedZone;
@@ -176,6 +177,7 @@ public partial class StarseaMapPageViewModel : ObservableObject
     private bool _isSelectedIsletUnlocked;
 
     [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(SyncCommand))]
     private bool _isLoading;
 
     [ObservableProperty]
@@ -285,24 +287,31 @@ public partial class StarseaMapPageViewModel : ObservableObject
         await LoadCatalogAsync(forceRefresh: false);
     }
 
-    private async Task LoadCatalogAsync(bool forceRefresh)
+    private async Task LoadCatalogAsync(bool forceRefresh, CancellationToken ct = default)
     {
+        if (IsLoading) return;
         IsLoading = true;
+        SyncSummary = forceRefresh ? "正在同步数据…" : "正在读取数据…";
         try
         {
-            var catalog = await _wikiService.GetStarseaZonesAsync(forceRefresh);
-            ZoneTabs.Clear();
-            foreach (var z in catalog.Zones)
+            var catalog = await Task.Run(() => _wikiService.GetStarseaZonesAsync(forceRefresh, ct), ct);
+            SyncSummary = "正在整理星域…";
+            var hideCommon = DisplaySettings.HideCommonIsletItems;
+            var hideCollected = DisplaySettings.HideCollectedIsletItems;
+            var (tabs, items, badges) = await Task.Run(() =>
             {
-                ZoneTabs.Add(new StarseaZoneTabViewModel { Zone = z });
-            }
-
+                var zones = catalog.Zones.Select(z => new StarseaZoneTabViewModel { Zone = z }).ToList();
+                var islets = BuildIslets(zones.FirstOrDefault()?.Zone, hideCommon);
+                return (zones, islets, BuildBadges(islets.FirstOrDefault()?.Islet, hideCollected, hideCommon));
+            }, ct);
+            ct.ThrowIfCancellationRequested();
+            ZoneTabs.ReplaceRange(tabs);
+            PublishZone(tabs.FirstOrDefault(), items, badges);
             SyncSummary = $"{(catalog.FromCache ? "本地缓存" : "已同步")} · {catalog.Zones.Count} 星域 · {catalog.UpdatedAt.ToLocalTime():HH:mm}";
-
-            if (ZoneTabs.Count > 0)
-            {
-                SelectZone(ZoneTabs[0]);
-            }
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            SyncSummary = "已取消同步";
         }
         catch (Exception ex)
         {
@@ -340,26 +349,25 @@ public partial class StarseaMapPageViewModel : ObservableObject
     private void SelectZone(StarseaZoneTabViewModel? tab)
     {
         if (tab is null) return;
-        foreach (var z in ZoneTabs)
-        {
-            z.IsSelected = ReferenceEquals(z, tab);
-        }
+        PublishZone(tab, BuildIslets(tab.Zone, DisplaySettings.HideCommonIsletItems));
+    }
 
-        SelectedZone = tab.Zone;
-        CurrentIslets.Clear();
-        foreach (var islet in tab.Zone.Islets)
+    private List<StarseaIsletItemViewModel> BuildIslets(GametaStarseaZone? zone, bool hideCommon) =>
+        zone?.Islets.Select(islet =>
         {
-            var item = new StarseaIsletItemViewModel(
-                islet,
-                _unlockStore.IsIsletUnlocked(islet.Slug),
-                OnIsletUnlockToggled);
-            item.RefreshProgress(_unlockStore.IsItemCollected, DisplaySettings.HideCommonIsletItems);
-            CurrentIslets.Add(item);
-        }
+            var item = new StarseaIsletItemViewModel(islet, _unlockStore.IsIsletUnlocked(islet.Slug), OnIsletUnlockToggled);
+            item.RefreshProgress(_unlockStore.IsItemCollected, hideCommon);
+            return item;
+        }).ToList() ?? [];
 
+    private void PublishZone(StarseaZoneTabViewModel? tab, List<StarseaIsletItemViewModel> items, Badges? badges = null)
+    {
+        foreach (var z in ZoneTabs) z.IsSelected = ReferenceEquals(z, tab);
+        SelectedZone = tab?.Zone;
+        CurrentIslets.ReplaceRange(items);
         IsDetailOpen = false;
         IsRightPanelPreviewOpen = false;
-        SetSelectedIsletCore(CurrentIslets.FirstOrDefault()?.Islet);
+        SetSelectedIsletCore(CurrentIslets.FirstOrDefault()?.Islet, badges);
         OnPropertyChanged(nameof(ZoneUnlockedLabel));
         OnPropertyChanged(nameof(HasMultipleIslets));
     }
@@ -387,15 +395,16 @@ public partial class StarseaMapPageViewModel : ObservableObject
         }
     }
 
-    [RelayCommand]
-    private async Task SyncAsync()
+    private bool CanSync() => !IsLoading;
+
+    [RelayCommand(CanExecute = nameof(CanSync))]
+    private async Task SyncAsync(CancellationToken ct)
     {
-        if (IsSyncing) return;
+        if (IsSyncing || IsLoading) return;
         IsSyncing = true;
-        SyncSummary = "正在同步星海地图...";
         try
         {
-            await LoadCatalogAsync(forceRefresh: true);
+            await LoadCatalogAsync(forceRefresh: true, ct);
         }
         finally
         {

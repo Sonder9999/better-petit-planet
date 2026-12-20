@@ -59,6 +59,8 @@ public sealed record ShadowResult(
     IReadOnlyList<YoloDetection>? YoloDetections = null,
     string DetectorBackend = "OpenCV")
 {
+    // Null means this tick did not sample shadows. Cached inference keeps its original timestamp.
+    public long? SampledAtMs { get; init; }
     public IReadOnlyList<ShadowCandidate> SafeCandidates => Candidates ?? Array.Empty<ShadowCandidate>();
     public IReadOnlyList<YoloDetection> SafeYoloDetections => YoloDetections ?? Array.Empty<YoloDetection>();
 }

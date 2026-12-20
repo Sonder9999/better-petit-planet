@@ -151,25 +151,18 @@ public sealed class LiveTreeActions(
     private async Task<bool> EnsureAxeEquippedAsync(CancellationToken ct)
     {
         if (frames is null || toolDetector is null || wheelDetector is null) return true;
-        using (var frame = await frames.CaptureAsync(ct).ConfigureAwait(false))
-        {
-            if (frame is null || frame.Image.Empty()) return false;
-            var cur = toolDetector.Detect(frame.Image);
-            if (cur.Tool == FishingToolType.Axe && !wheelDetector.Detect(frame.Image, matchSlots: false).IsOpen)
-                return true;
-            Log.Information("NavV2 TreeEquipAxe: current={Current}, switching via Tab wheel", cur.Tool);
-        }
-
         for (int attempt = 0; attempt < 2; attempt++)
         {
-            bool open = false;
             using (var check = await frames.CaptureAsync(ct).ConfigureAwait(false))
-                open = check is not null && !check.Image.Empty() && wheelDetector.Detect(check.Image, matchSlots: false).IsOpen;
-            if (!open)
             {
-                await input.HoldAsync(KeyMask.Tab, TimeSpan.FromMilliseconds(45), ct).ConfigureAwait(false);
-                await Task.Delay(260, ct).ConfigureAwait(false);
+                if (check is null || check.Image.Empty()) return false;
+                var wheel = wheelDetector.Detect(check.Image, matchSlots: false);
+                var tool = toolDetector.Detect(check.Image);
+                if (wheel.IsOpen || !tool.TabVisible || hudReady?.Invoke(check.Image) == false) return false;
+                if (tool.Tool == FishingToolType.Axe) return true;
             }
+            await input.HoldAsync(KeyMask.Tab, TimeSpan.FromMilliseconds(45), ct).ConfigureAwait(false);
+            await Task.Delay(260, ct).ConfigureAwait(false);
 
             Uv? target = null;
             for (int poll = 0; poll < 8; poll++)
@@ -195,29 +188,34 @@ public sealed class LiveTreeActions(
                 await Task.Delay(80, ct).ConfigureAwait(false);
             }
 
-            if (target is { } uv)
+            // Recheck immediately before dispatch. A closed wheel turns a slot click into a swing.
+            using (var check = await frames.CaptureAsync(ct).ConfigureAwait(false))
             {
-                await input.ClickAsync(uv, ct).ConfigureAwait(false);
-                for (int confirm = 0; confirm < 14; confirm++)
+                if (check is null || check.Image.Empty()) return false;
+                if (wheelDetector.Detect(check.Image, matchSlots: false).IsOpen)
                 {
-                    await Task.Delay(90, ct).ConfigureAwait(false);
-                    using var cf = await frames.CaptureAsync(ct).ConfigureAwait(false);
-                    if (cf is null || cf.Image.Empty()) continue;
-                    var det = toolDetector.Detect(cf.Image);
-                    if (det.TabVisible && det.Tool == FishingToolType.Axe &&
-                        !wheelDetector.Detect(cf.Image, matchSlots: false).IsOpen)
+                    try
                     {
-                        Log.Information("NavV2 TreeEquipAxe: Axe confirmed");
-                        return true;
+                        await input.ClickAsync(target ?? new Uv(0.5, 0.5), ct).ConfigureAwait(false);
+                    }
+                    catch (InvalidOperationException ex) when (ex.Message.StartsWith("CursorMismatch", StringComparison.Ordinal))
+                    {
+                        Log.Warning(ex, "Tree tool wheel lost cursor control; verifying HUD before retry");
                     }
                 }
             }
-            else
+            bool closed = false;
+            for (int confirm = 0; confirm < 14; confirm++)
             {
-                // Close wheel if still open before retrying or aborting.
-                await input.ClickAsync(new Uv(0.5, 0.5), ct).ConfigureAwait(false);
-                await Task.Delay(180, ct).ConfigureAwait(false);
+                await Task.Delay(90, ct).ConfigureAwait(false);
+                using var cf = await frames.CaptureAsync(ct).ConfigureAwait(false);
+                if (cf is null || cf.Image.Empty() || wheelDetector.Detect(cf.Image, matchSlots: false).IsOpen) continue;
+                var det = toolDetector.Detect(cf.Image);
+                if (!det.TabVisible || hudReady?.Invoke(cf.Image) == false) continue;
+                if (det.Tool == FishingToolType.Axe) return true;
+                closed = true;
             }
+            if (!closed) return false;
         }
         Log.Warning("NavV2 TreeEquipAxe failed to confirm Axe");
         return false;
@@ -338,8 +336,8 @@ public sealed class LiveTreeActions(
     public async Task<bool> RecoverStaminaAsync(CancellationToken ct)
     {
         if (stamina is null || frames is null) return false;
-        long deadline = Environment.TickCount64 + 30_000;
-        bool submitted = false;
+        long deadline = Environment.TickCount64 + 45_000;
+        int attempts = 0;
         Func<IntPtr, bool> tapOverride = _ => TryTapStaminaKey(input, ct);
         while (Environment.TickCount64 < deadline)
         {
@@ -348,16 +346,17 @@ public sealed class LiveTreeActions(
                 if (frame is null || frame.Image.Empty()) return false;
                 bool ready = hudReady?.Invoke(frame.Image) != false;
                 var sample = ObserveStamina(stamina, frame.Image);
-                var state = stamina.Evaluate("navigation-tree", sample, ready && !submitted, ct,
-                    tapOverride: tapOverride);
+                var state = ready
+                    ? stamina.Evaluate("navigation-tree", sample, attempts < 2, ct, tapOverride: tapOverride)
+                    : stamina.SuspendConfirmation();
                 if (state == StaminaGuardResult.OutOfFoodAbort || sample.Observation.IsNoFoodToast) return false;
-                if (!ready && !submitted) return false;
+                if (!ready && attempts == 0) return false;
                 if (ready && state == StaminaGuardResult.Ready) return !sample.Observation.IsPouchEmptyIcon;
                 if (state == StaminaGuardResult.EatSubmitted)
                 {
                     Log.Information("NavV2 TreeStamina: Z submitted via owned input session");
-                    submitted = true;
-                    deadline = Environment.TickCount64 + 12_000;
+                    attempts++;
+                    if (attempts == 2) deadline = Math.Min(deadline, Environment.TickCount64 + 3000);
                 }
             }
             await Task.Delay(StaminaSampler.IntervalMs, ct).ConfigureAwait(false);

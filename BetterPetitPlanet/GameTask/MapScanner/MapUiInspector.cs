@@ -122,19 +122,47 @@ public static class MapUiInspector
         using var fullHsv = new Mat();
         Cv2.CvtColor(frame, fullHsv, ColorConversionCodes.BGR2HSV);
 
+        var (isMapScreen, regionLoadEnabled, toggleYellowRatio, hasWorldTopHud) = InspectMapControls(frame, fullHsv, uiConfig);
+
+        var safeRect = ToPixelRect(frame.Cols, frame.Rows, uiConfig.SafeMapCrop);
+        using var safeHsv = new Mat(fullHsv, safeRect);
+
+        double oceanRatio = MaskRatio(safeHsv, new Scalar(88, 55, 35), new Scalar(128, 255, 255));
+        double grassRatio = MaskRatio(safeHsv, new Scalar(38, 50, 45), new Scalar(86, 255, 255));
+        double sandRatio = MaskRatio(safeHsv, new Scalar(10, 25, 140), new Scalar(28, 150, 255));
+        double plazaRatio = MaskRatio(safeHsv, new Scalar(0, 0, 145), new Scalar(179, 35, 255));
+        double cliffRatio = MaskRatio(safeHsv, new Scalar(6, 45, 30), new Scalar(26, 255, 135));
+
+        return new MapUiState(
+            isMapScreen,
+            regionLoadEnabled,
+            Math.Round(toggleYellowRatio, 4),
+            Math.Round(oceanRatio, 4),
+            Math.Round(grassRatio, 4),
+            Math.Round(sandRatio, 4),
+            Math.Round(plazaRatio, 4),
+            Math.Round(cliffRatio, 4)) { HasWorldHud = hasWorldTopHud };
+    }
+
+    private static readonly MapUiConfig DefaultControls = new();
+
+    internal static (bool IsMap, bool HasGrid, double ToggleRatio, bool WorldHud) InspectMapControls(
+        Mat frame, Mat hsv, MapUiConfig? config = null)
+    {
+        var uiConfig = config ?? DefaultControls;
         var toggleRect = ToPixelRect(frame.Cols, frame.Rows, uiConfig.RegionLoadToggleRoi);
-        using var toggleHsv = new Mat(fullHsv, toggleRect);
+        using var toggleHsv = new Mat(hsv, toggleRect);
         using var toggleMask = new Mat();
         Cv2.InRange(toggleHsv, new Scalar(15, 100, 150), new Scalar(35, 255, 255), toggleMask);
         double toggleYellowRatio = Cv2.CountNonZero(toggleMask) / (double)Math.Max(1, toggleMask.Rows * toggleMask.Cols);
         bool regionLoadEnabled = toggleYellowRatio >= uiConfig.RegionLoadYellowThreshold;
 
         // Reject 3D WorldPlayable frames: gold top-left + >=3 gold top-right HUD icons
-        double tlGold = MaskRatio(fullHsv, ToPixelRect(frame.Cols, frame.Rows, WorldTopLeftHud), GoldLo, GoldHi);
+        double tlGold = MaskRatio(hsv, ToPixelRect(frame.Cols, frame.Rows, WorldTopLeftHud), GoldLo, GoldHi);
         int trHits = 0;
         foreach (var roi in WorldTopRightHud)
         {
-            if (MaskRatio(fullHsv, ToPixelRect(frame.Cols, frame.Rows, roi), GoldLo, GoldHi) >= 0.12)
+            if (MaskRatio(hsv, ToPixelRect(frame.Cols, frame.Rows, roi), GoldLo, GoldHi) >= 0.12)
                 trHits++;
         }
         bool hasWorldTopHud = (tlGold >= 0.12 && trHits >= 3) || trHits >= 4;
@@ -144,7 +172,7 @@ public static class MapUiInspector
         // Requiring either the active map tab pill or the yellow region-load toggle prevents nighttime gray stone floors
         // in the 3D world from ever triggering a false-positive IsMapScreen.
         double mapTabYellowRatio = MaskRatio(
-            fullHsv,
+            hsv,
             ToPixelRect(frame.Cols, frame.Rows, uiConfig.MapTabBarRoi),
             new Scalar(14, 95, 165),
             new Scalar(38, 255, 255));
@@ -166,24 +194,7 @@ public static class MapUiInspector
         bool isMapScreen = !hasWorldTopHud &&
             (regionLoadEnabled || (hasMapTabPill && dockStd < 60.0 && dockMean >= 45.0 && dockMean <= 115.0));
 
-        var safeRect = ToPixelRect(frame.Cols, frame.Rows, uiConfig.SafeMapCrop);
-        using var safeHsv = new Mat(fullHsv, safeRect);
-
-        double oceanRatio = MaskRatio(safeHsv, new Scalar(88, 55, 35), new Scalar(128, 255, 255));
-        double grassRatio = MaskRatio(safeHsv, new Scalar(38, 50, 45), new Scalar(86, 255, 255));
-        double sandRatio = MaskRatio(safeHsv, new Scalar(10, 25, 140), new Scalar(28, 150, 255));
-        double plazaRatio = MaskRatio(safeHsv, new Scalar(0, 0, 145), new Scalar(179, 35, 255));
-        double cliffRatio = MaskRatio(safeHsv, new Scalar(6, 45, 30), new Scalar(26, 255, 135));
-
-        return new MapUiState(
-            isMapScreen,
-            regionLoadEnabled,
-            Math.Round(toggleYellowRatio, 4),
-            Math.Round(oceanRatio, 4),
-            Math.Round(grassRatio, 4),
-            Math.Round(sandRatio, 4),
-            Math.Round(plazaRatio, 4),
-            Math.Round(cliffRatio, 4)) { HasWorldHud = hasWorldTopHud };
+        return (isMapScreen, regionLoadEnabled, toggleYellowRatio, hasWorldTopHud);
     }
 
     public static (bool IsConfirmedMap, string Evidence) VerifyMapScreenWithOcr(

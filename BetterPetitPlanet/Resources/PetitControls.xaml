@@ -1,6 +1,7 @@
 <ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
                     xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
+                    xmlns:vm="clr-namespace:BetterPetitPlanet.ViewModel"
                     xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml">
     <!-- 字体与间距常量 -->
     <FontFamily x:Key="PetitFontFamily">Microsoft YaHei UI</FontFamily>
@@ -534,8 +535,7 @@
                     <ui:Button Style="{StaticResource PetitPrimaryPillButtonStyle}" Content="读取缓存" Margin="0,0,4,0"
                                IsEnabled="{Binding CanReadCache}" Command="{Binding RequestCacheReadCommand}" />
                     <ui:Button Style="{StaticResource PetitSecondaryPillButtonStyle}" Content="查看预览" Margin="4,0,0,0"
-                               Command="{Binding DataContext.NavigateByKeyCommand, RelativeSource={RelativeSource AncestorType=Window}}"
-                               CommandParameter="MinimapNavigation" />
+                               Command="{x:Static vm:MainWindowViewModel.OpenIslandCacheCommand}" />
                 </UniformGrid>
                 <StackPanel x:Name="Notice" Visibility="Collapsed" Margin="0,10,0,0">
                     <TextBlock Text="仅读取本地缓存，不修改游戏文件" FontSize="12" />

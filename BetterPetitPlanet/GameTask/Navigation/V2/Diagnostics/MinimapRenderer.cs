@@ -80,15 +80,27 @@ public sealed class MinimapRenderer
         if (options.Trees)
             foreach (var t in map.Trees)
                 if (Visible(t.Layer)) Cv2.Circle(image, Pixel(t.Trunk.Col, t.Trunk.Row), radius, PredictedColor, -1);
-        Point? previous = null;
+        if (!options.Trail) return image;
+        Point? first = null, previous = null, last = null;
         foreach (var sample in trail)
         {
             if (!Visible(sample.Layer)) { previous = null; continue; }
             var point = Pixel(sample.Point.Col, sample.Point.Row);
-            if (previous is { } start) Cv2.Line(image, start, point, StepColor, 3, LineTypes.AntiAlias);
-            previous = point;
+            first ??= point;
+            if (previous is { } start)
+            {
+                Cv2.Line(image, start, point, Scalar.Black, 7, LineTypes.AntiAlias);
+                Cv2.Line(image, start, point, new Scalar(0, 235, 255), 4, LineTypes.AntiAlias);
+            }
+            last = previous = point;
         }
-        if (previous is { } end) Cv2.Circle(image, end, radius + 2, PlayerColor, -1);
+        if (first is { } origin && last is { } end)
+        {
+            Cv2.Circle(image, origin, 11, Scalar.Black, -1, LineTypes.AntiAlias);
+            Cv2.Circle(image, origin, 9, new Scalar(80, 235, 55), -1, LineTypes.AntiAlias);
+            Cv2.Circle(image, end, 7, Scalar.Black, -1, LineTypes.AntiAlias);
+            Cv2.Circle(image, end, 5, new Scalar(80, 70, 255), -1, LineTypes.AntiAlias);
+        }
         return image;
     }
 

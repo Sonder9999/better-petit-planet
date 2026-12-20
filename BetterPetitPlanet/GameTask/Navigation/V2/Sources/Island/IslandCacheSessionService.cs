@@ -40,6 +40,7 @@ public interface IIslandCacheSessionService
     event Action? TrailChanged;
     Task ReadAsync(bool confirm = false, CancellationToken ct = default, DiscoveredCacheSet? target = null);
     Mat? Render(IslandPreview options);
+    bool HasTrail(int? layer) => false;
 }
 
 // The grid, fishing positions and tree evidence always refer to one immutable revision.
@@ -63,7 +64,7 @@ public sealed class IslandMap : INavMapSource, IObjectAnchorSource
             .Select(p => p.Cell).Distinct().ToImmutableArray();
         Inland = new LakeStandGenerator(grid, obstacles, ct).Lakes()
             .SelectMany(lake => lake.Banks).Distinct().ToImmutableArray();
-        Summary = new(grid.Metadata.Key, updated, grid.Cells.Where(GridEdgeBuilder.Walkable)
+        Summary = new(grid.Metadata.Key, updated, grid.Cells
             .Select(c => c.Id.Layer).Distinct().Order().ToImmutableArray(), Coast.Length, Inland.Length, trees.Length);
     }
 
@@ -238,14 +239,19 @@ internal sealed class IslandCacheSessionService(
         lock (_gate)
         {
             if (_state.Map is null || request.PreparedSource != _state.Map) return;
-            if (_run != request.RunId) _trail.Clear();
-            _run = request.RunId;
             var s = pose.State;
             if (!double.IsFinite(s.Col) || !double.IsFinite(s.Row)) return;
+            if (_run != request.RunId) _trail.Clear();
+            _run = request.RunId;
             if (_trail.Count >= 1024) _trail.Dequeue();
             _trail.Enqueue(new(new(s.Col, s.Row), s.Layer));
         }
         TrailChanged?.Invoke();
+    }
+
+    public bool HasTrail(int? layer)
+    {
+        lock (_gate) return layer is null ? _trail.Count > 0 : _trail.Any(p => p.Layer == layer);
     }
 
     public Mat? Render(IslandPreview options)

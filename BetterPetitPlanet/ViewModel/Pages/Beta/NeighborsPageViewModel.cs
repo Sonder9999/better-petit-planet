@@ -57,7 +57,7 @@ public partial class NeighborsPageViewModel : ObservableObject
 
     private readonly IGametaRichWikiService _wikiService;
     private readonly WikiUnlockStore _unlockStore;
-    private readonly List<NeighborCardItemViewModel> _allCards = [];
+    private List<NeighborCardItemViewModel> _allCards = [];
     private readonly NeighborCardItemViewModel _settingsCard = NeighborCardItemViewModel.CreateSettingsCard();
     private CancellationTokenSource? _searchDebounceCts;
     private bool _initialized;
@@ -78,6 +78,7 @@ public partial class NeighborsPageViewModel : ObservableObject
     private string _settledFilter = "All";
 
     [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(SyncCommand))]
     private bool _isLoading;
 
     [ObservableProperty]
@@ -159,28 +160,38 @@ public partial class NeighborsPageViewModel : ObservableObject
         RebuildRows();
     }
 
-    private async Task LoadCatalogAsync(bool forceRefresh)
+    private async Task LoadCatalogAsync(bool forceRefresh, CancellationToken ct = default)
     {
+        if (IsLoading) return;
         IsLoading = true;
+        SyncSummary = forceRefresh ? "正在同步数据…" : "正在读取数据…";
         OnPropertyChanged(nameof(IsEmpty));
         try
         {
-            var catalog = await _wikiService.GetNeighborsAsync(forceRefresh);
-            _allCards.Clear();
-            foreach (var n in catalog.Neighbors)
+            var catalog = await Task.Run(() => _wikiService.GetNeighborsAsync(forceRefresh, ct), ct);
+            SyncSummary = "正在整理友邻…";
+            var cards = await Task.Run(() => catalog.Neighbors.Select(n =>
             {
+                ct.ThrowIfCancellationRequested();
                 bool settled = _unlockStore.IsNeighborSettled(n.Slug);
-                if (settled)
-                {
-                    _unlockStore.UpdateSettledNeighborProfile(n.Slug, n.Name, n.Nickname, n.ArtUrl);
-                }
-
-                _allCards.Add(new NeighborCardItemViewModel(n, settled));
+                if (settled) _unlockStore.UpdateSettledNeighborProfile(n.Slug, n.Name, n.Nickname, n.ArtUrl);
+                return new NeighborCardItemViewModel(n, settled);
+            }).ToList(), ct);
+            while (true)
+            {
+                var filter = (SettledFilter, SearchKeyword);
+                var items = await Task.Run(() => Match(cards, filter.SettledFilter, filter.SearchKeyword), ct);
+                ct.ThrowIfCancellationRequested();
+                if (filter != (SettledFilter, SearchKeyword)) continue;
+                _allCards = cards;
+                Publish(items);
+                break;
             }
-
             SyncSummary = $"{(catalog.FromCache ? "本地缓存" : "已同步")} · {catalog.UpdatedAt.ToLocalTime():HH:mm}";
-            OnPropertyChanged(nameof(SettledSummaryLabel));
-            ApplyFilter();
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            SyncSummary = "已取消同步";
         }
         catch (Exception ex)
         {
@@ -275,7 +286,7 @@ public partial class NeighborsPageViewModel : ObservableObject
     private async Task OpenDetailBySlugAsync(string? slug)
     {
         if (string.IsNullOrWhiteSpace(slug)) return;
-        var detail = await _wikiService.GetNeighborDetailAsync(slug);
+        var detail = await Task.Run(() => _wikiService.GetNeighborDetailAsync(slug));
         if (detail is not null)
         {
             SelectedDetail = detail;
@@ -292,15 +303,16 @@ public partial class NeighborsPageViewModel : ObservableObject
         SelectedDetail = null;
     }
 
-    [RelayCommand]
-    private async Task SyncAsync()
+    private bool CanSync() => !IsLoading;
+
+    [RelayCommand(CanExecute = nameof(CanSync))]
+    private async Task SyncAsync(CancellationToken ct)
     {
-        if (IsSyncing) return;
+        if (IsSyncing || IsLoading) return;
         IsSyncing = true;
-        SyncSummary = "正在同步友邻...";
         try
         {
-            await LoadCatalogAsync(forceRefresh: true);
+            await LoadCatalogAsync(forceRefresh: true, ct);
         }
         finally
         {
@@ -340,22 +352,22 @@ public partial class NeighborsPageViewModel : ObservableObject
         }
     }
 
-    public void ApplyFilter()
-    {
-        IEnumerable<NeighborCardItemViewModel> query = _allCards;
+    public void ApplyFilter() => Publish(Match(_allCards, SettledFilter, SearchKeyword));
 
-        if (SettledFilter == "Settled")
+    private List<NeighborCardItemViewModel> Match(IEnumerable<NeighborCardItemViewModel> query, string filter, string keyword)
+    {
+        if (filter == "Settled")
         {
             query = query.Where(n => n.IsSettled);
         }
-        else if (SettledFilter == "Unsettled")
+        else if (filter == "Unsettled")
         {
             query = query.Where(n => !n.IsSettled);
         }
 
-        if (!string.IsNullOrWhiteSpace(SearchKeyword))
+        if (!string.IsNullOrWhiteSpace(keyword))
         {
-            string kw = SearchKeyword.Trim();
+            string kw = keyword.Trim();
             query = query.Where(n =>
                 n.Name.Contains(kw, StringComparison.OrdinalIgnoreCase)
                 || n.Nickname.Contains(kw, StringComparison.OrdinalIgnoreCase)
@@ -366,6 +378,11 @@ public partial class NeighborsPageViewModel : ObservableObject
         var nextItems = new List<NeighborCardItemViewModel> { _settingsCard };
         nextItems.AddRange(query);
 
+        return nextItems;
+    }
+
+    private void Publish(List<NeighborCardItemViewModel> nextItems)
+    {
         FilteredNeighbors.ReplaceRange(nextItems);
         RebuildRows();
 
