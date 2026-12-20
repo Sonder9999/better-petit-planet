@@ -27,6 +27,21 @@
                             Visibility="{Binding Confirming, Converter={StaticResource BooleanToVisibilityConverter}}">
                         <StackPanel Orientation="Horizontal">
                             <TextBlock Text="仅读取本地缓存，不修改游戏文件" VerticalAlignment="Center" />
+                            <Border Style="{StaticResource PetitHelpDotStyle}" Margin="6,0,0,0">
+                                <Border.ToolTip>
+                                    <ToolTip MaxWidth="360">
+                                        <StackPanel>
+                                            <TextBlock FontWeight="SemiBold" Text="本地缓存与游戏内存的区别" />
+                                            <TextBlock Margin="0,6,0,0" TextWrapping="Wrap"
+                                                       Text="缓存不是内存：本程序不注入进程、不读取游戏内存，也不修改任何游戏文件，仅以只读方式解析游戏保存在本地硬盘上的静态地形缓存文件。" />
+                                            <TextBlock Margin="0,6,0,0" TextWrapping="Wrap"
+                                                       Text="自证方式：你可以先退出游戏，会发现硬盘目录里依然保留着这些文件；即使将它们复制到另一台未安装游戏的电脑上，本程序也同样可以离线读取。" />
+                                        </StackPanel>
+                                    </ToolTip>
+                                </Border.ToolTip>
+                                <TextBlock IsHitTestVisible="False" Text="?" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                           Foreground="{DynamicResource PetitDarkPillTextBrush}" />
+                            </Border>
                             <ui:Button Content="确认读取" Command="{Binding ConfirmCommand}" Margin="16,0,8,0"
                                        Style="{StaticResource PetitPrimaryPillButtonStyle}" />
                             <ui:Button Content="取消" Command="{Binding CancelCommand}" Style="{StaticResource PetitSecondaryPillButtonStyle}" />
