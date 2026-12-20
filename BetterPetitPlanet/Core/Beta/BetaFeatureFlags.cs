@@ -19,13 +19,13 @@ public static class BetaFeatureFlags
     public static bool Beachcombing => true;
     public static bool BugCatching => true;
     public static bool AutoTree => true;
-    public static bool AutoFlower => true;
+    public static bool AutoFlower => false;
     public static bool TreeFlowerFarm => false;
     public static bool DailyRoutine => true;
 
     // Beta · 百科与实验室
     public static bool Recipes => true;
-    public static bool VisionLab => true;
+    public static bool VisionLab => false;
 
     public static bool AnyPlayAndMapEnabled =>
         RhythmGame || MapScanner || BlueprintGuide || ModelingPreview;
