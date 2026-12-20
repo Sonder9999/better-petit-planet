@@ -238,6 +238,7 @@
                                      Style="{StaticResource PetitNavButtonStyle}"
                                      Tag="BackpackScanner"
                                      ToolTip="背包扫描"
+                                     Visibility="{Binding ShowBackpackScanner, Converter={StaticResource BooleanToVisibilityConverter}}"
                                      Click="NavButton_Click">
                             <StackPanel Orientation="Horizontal">
                                 <ui:SymbolIcon FontSize="16" Symbol="Box24" />

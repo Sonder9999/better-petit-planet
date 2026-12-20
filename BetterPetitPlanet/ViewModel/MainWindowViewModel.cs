@@ -71,6 +71,7 @@ public partial class MainWindowViewModel : ObservableObject
     public bool ShowMinimapNavigation => ShowBetaFeatures && BetaFeatureFlags.MinimapNavigation;
 
     public bool ShowBetaDailyHeader => ShowBetaFeatures && BetaFeatureFlags.AnyDailyAutomationEnabled;
+    public bool ShowBackpackScanner => ShowBetaFeatures && BetaFeatureFlags.BackpackScanner;
     public bool ShowAutoFishing => ShowBetaFeatures && BetaFeatureFlags.AutoFishing;
     public bool ShowBeachcombing => ShowBetaFeatures && BetaFeatureFlags.Beachcombing;
     public bool ShowBugCatching => ShowBetaFeatures && BetaFeatureFlags.BugCatching;
@@ -161,6 +162,7 @@ public partial class MainWindowViewModel : ObservableObject
         OnPropertyChanged(nameof(ShowModelingPreview));
         OnPropertyChanged(nameof(ShowMinimapNavigation));
         OnPropertyChanged(nameof(ShowBetaDailyHeader));
+        OnPropertyChanged(nameof(ShowBackpackScanner));
         OnPropertyChanged(nameof(ShowAutoFishing));
         OnPropertyChanged(nameof(ShowBeachcombing));
         OnPropertyChanged(nameof(ShowBugCatching));

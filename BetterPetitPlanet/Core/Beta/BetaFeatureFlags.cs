@@ -14,6 +14,7 @@ public static class BetaFeatureFlags
     public static bool MinimapNavigation => true;
 
     // Beta · 日常自动化
+    public static bool BackpackScanner => false;
     public static bool AutoFishing => true;
     public static bool Beachcombing => true;
     public static bool BugCatching => true;
