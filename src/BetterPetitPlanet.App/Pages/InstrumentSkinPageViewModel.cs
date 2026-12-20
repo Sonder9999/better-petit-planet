@@ -2,10 +2,12 @@ using System.IO;
 using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using BetterPetitPlanet.App.Windows;
+using BetterPetitPlanet.AutoInstrument.Playback;
 using BetterPetitPlanet.AutoInstrument.Rendering;
 using BetterPetitPlanet.AutoInstrument.Skins;
 using BetterPetitPlanet.Core.Config;
-using Microsoft.Win32;
+using BetterPetitPlanet.Core.Process;
 
 namespace BetterPetitPlanet.App.Pages;
 
@@ -14,7 +16,8 @@ public sealed partial class InstrumentSkinPageViewModel(
     AppLifetime lifetime,
     IConfigService config,
     InstrumentSkinRepository repository,
-    InstrumentSkinPackageImporter importer,
+    AutoInstrumentSessionCoordinator session,
+    IGameWindowMonitor windowMonitor,
     MainWindowViewModel shell) : PageViewModel(text, lifetime)
 {
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, ImageSource> _thumbnailCache =
@@ -30,8 +33,55 @@ public sealed partial class InstrumentSkinPageViewModel(
     [ObservableProperty] private bool _isDemoPlaying = true;
     [ObservableProperty] private bool _isLoadingSkin;
     [ObservableProperty] private string _loadDiagnostic = "";
+    [ObservableProperty] private bool _isOverlaySettingsTab;
 
-    private InstrumentOverlayEffectsConfig Effects => config.Config.AutoInstrument.Effects;
+    public bool IsVisualSettingsTab
+    {
+        get => !IsOverlaySettingsTab;
+        set => IsOverlaySettingsTab = !value;
+    }
+
+    partial void OnIsOverlaySettingsTabChanged(bool value) =>
+        OnPropertyChanged(nameof(IsVisualSettingsTab));
+
+    private AutoInstrumentConfig InstrumentSettings => config.Config.AutoInstrument;
+    private InstrumentOverlayEffectsConfig Effects => InstrumentSettings.Effects;
+
+    public string OverlayText => session.OverlayFailure is not null
+        ? Text.Get("AutoInstrument.Overlay.DeviceFailed")
+        : session.SkinLoadCode is { } code
+            ? Text.Get($"AutoInstrument.Skin.{code}")
+            : OverlayEnabled
+                ? (GPUOverlayEnabled ? Text.Get("UI.Instrument.Overlay.AccelerationReady") : Text.Get("UI.Instrument.Overlay.GPUDisabled"))
+                : Text.Get("UI.Instrument.Overlay.Disabled");
+
+    public bool OverlayEnabled
+    {
+        get => InstrumentSettings.OverlayEnabled;
+        set => UpdateInstrumentConfig(c => c with { OverlayEnabled = value }, nameof(OverlayEnabled), nameof(OverlayText));
+    }
+
+    public bool GPUOverlayEnabled
+    {
+        get => InstrumentSettings.GPUOverlayEnabled;
+        set => UpdateInstrumentConfig(c => c with { GPUOverlayEnabled = value }, nameof(GPUOverlayEnabled), nameof(OverlayText));
+    }
+
+    public double NoteTravelTimeMs
+    {
+        get => InstrumentSettings.NoteTravelTimeMs;
+        set
+        {
+            if (UpdateInstrumentConfig(c => c with { NoteTravelTimeMs = Math.Clamp(value, 500, 8000) }, nameof(NoteTravelTimeMs)))
+                RefreshRenderStyle();
+        }
+    }
+
+    public int VisualOffsetMs
+    {
+        get => InstrumentSettings.VisualOffsetMs;
+        set => UpdateInstrumentConfig(c => c with { VisualOffsetMs = Math.Clamp(value, -1000, 1000) }, nameof(VisualOffsetMs));
+    }
 
     public string ActiveSkinId => config.Config.AutoInstrument.SkinId;
 
@@ -119,7 +169,7 @@ public sealed partial class InstrumentSkinPageViewModel(
     protected override void RefreshText()
     {
         base.RefreshText();
-        OnPropertiesChanged(nameof(SkinCountText), nameof(ApplyButtonText), nameof(DemoPlayButtonText));
+        OnPropertiesChanged(nameof(SkinCountText), nameof(ApplyButtonText), nameof(DemoPlayButtonText), nameof(OverlayText));
     }
 
     protected override async Task OnVisitAsync(CancellationToken token)
@@ -144,7 +194,17 @@ public sealed partial class InstrumentSkinPageViewModel(
         };
         OnPropertiesChanged(
             nameof(ShowBackgroundDeco), nameof(BackgroundOpacity), nameof(EffectIntensity),
-            nameof(ShowKeyLabels), nameof(SyncLines), nameof(HoldGlow), nameof(HitBursts), nameof(LaneGuides));
+            nameof(ShowKeyLabels), nameof(SyncLines), nameof(HoldGlow), nameof(HitBursts), nameof(LaneGuides),
+            nameof(OverlayEnabled), nameof(GPUOverlayEnabled), nameof(OverlayText),
+            nameof(NoteTravelTimeMs), nameof(VisualOffsetMs));
+    }
+
+    private bool UpdateInstrumentConfig(Func<AutoInstrumentConfig, AutoInstrumentConfig> edit, params string[] properties)
+    {
+        if (!TryChange(() => config.Update(current => current with { AutoInstrument = edit(current.AutoInstrument) })))
+            return false;
+        OnPropertiesChanged(properties);
+        return true;
     }
 
     private void UpdateEffects(Func<InstrumentOverlayEffectsConfig, InstrumentOverlayEffectsConfig> edit, string property)
@@ -175,6 +235,40 @@ public sealed partial class InstrumentSkinPageViewModel(
         {
             RefreshRenderStyle();
             SetStatus("UI.Instrument.VisualReset");
+        }
+    }
+
+    [RelayCommand]
+    private void ResetLayout()
+    {
+        if (UpdateInstrumentConfig(c => c with { Layout = new InstrumentOverlayLayoutConfig() }))
+            SetStatus("UI.Instrument.LayoutReset");
+    }
+
+    [RelayCommand]
+    private void OpenLayoutAdjuster()
+    {
+        var original = InstrumentSettings.Layout;
+        var adjuster = new InstrumentLayoutAdjustWindow(Text, original, windowMonitor.GetSnapshot(), previewLayout =>
+        {
+            TryChange(() => config.Update(current => current with
+            {
+                AutoInstrument = current.AutoInstrument with { Layout = previewLayout }
+            }));
+        });
+
+        if (Application.Current?.MainWindow is { IsVisible: true } owner)
+            adjuster.Owner = owner;
+
+        bool? saved = adjuster.ShowDialog();
+        if (saved == true)
+        {
+            UpdateInstrumentConfig(c => c with { Layout = adjuster.ResultLayout });
+            SetStatus("UI.Instrument.LayoutSaved");
+        }
+        else
+        {
+            UpdateInstrumentConfig(c => c with { Layout = original });
         }
     }
 
@@ -301,32 +395,6 @@ public sealed partial class InstrumentSkinPageViewModel(
     [RelayCommand]
     private Task RefreshSkinsAsync(CancellationToken token) =>
         RunAsync(LoadSkinsAsync, "UI.Instrument.LibraryFailed", token);
-
-    [RelayCommand]
-    private Task ImportSkinAsync(CancellationToken token)
-    {
-        var dialog = new OpenFileDialog
-        {
-            Filter = Text.Get("UI.Instrument.SkinFilter"),
-            CheckFileExists = true
-        };
-        if (dialog.ShowDialog() != true)
-            return Task.CompletedTask;
-
-        return RunAsync(async stop =>
-        {
-            var imported = await importer.ImportAsync(dialog.FileName, stop);
-            TryChange(() => config.Update(current => current with
-            {
-                AutoInstrument = current.AutoInstrument with { SkinId = imported.Id }
-            }));
-            _thumbnailCache.Clear();
-            await LoadSkinsAsync(stop);
-            SelectedSkin = FilteredSkins.FirstOrDefault(s => string.Equals(s.Info.Id, imported.Id, StringComparison.OrdinalIgnoreCase))
-                           ?? SelectedSkin;
-            SetStatus(imported.HasCleanupFailure ? "UI.Instrument.SkinImportedCleanup" : "UI.Instrument.SkinImported");
-        }, "UI.Instrument.SkinImportFailed", token);
-    }
 
     [RelayCommand]
     private void OpenSkinsDirectory() => TryChange(() =>

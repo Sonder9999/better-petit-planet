@@ -1,5 +1,6 @@
 using BetterPetitPlanet.App.Controls;
 using BetterPetitPlanet.Automation;
+using BetterPetitPlanet.Automation.IslandCache;
 using BetterPetitPlanet.Automation.Modules.AutoFishing;
 using BetterPetitPlanet.Automation.Modules.AutoFishing.Algorithms;
 using BetterPetitPlanet.Capture;
@@ -10,9 +11,11 @@ using BetterPetitPlanet.Perception.Fishing;
 namespace BetterPetitPlanet.App.Pages;
 
 public sealed partial class AutoFishingPageViewModel(UILocalization text, AppLifetime lifetime, ICaptureHub capture,
-    IAutomationHost host, ShellAutomation automation, IConfigService config)
+    IAutomationHost host, ShellAutomation automation, IConfigService config, IIslandCacheSession cache)
     : ModulePageViewModel(text, lifetime, capture, host, AutoFishingModule.Id)
 {
+    private readonly System.Windows.Threading.Dispatcher _dispatcher = System.Windows.Threading.Dispatcher.CurrentDispatcher;
+    private bool _cacheSubscribed;
     private FishingTelemetry? _fishing;
     public IReadOnlyList<LocalizedChoice<FishingReelAlgorithmDescriptor>> Algorithms { get; } =
         FishingReelAlgorithmRegistry.All.Select(algorithm => text.Choice(algorithm, algorithm.LocalizationKey)).ToArray();
@@ -29,8 +32,125 @@ public sealed partial class AutoFishingPageViewModel(UILocalization text, AppLif
                 AutoFishing = current.AutoFishing with { ReelMode = value.Value.ConfigKey }
             }));
             OnPropertyChanged();
+            NotifyReelParameterProperties();
         }
     }
+
+    private FishingReelParametersConfig EffectiveReelParameters => config.Config.AutoFishing.UseCustomReelParameters
+        ? config.Config.AutoFishing.CustomReelParameters.Sanitize()
+        : FishingReelAlgorithmRegistry.GetDefaultParameters(SelectedAlgorithm.Value.Id);
+
+    public bool UseCustomReelParameters
+    {
+        get => config.Config.AutoFishing.UseCustomReelParameters;
+        set
+        {
+            if (value == UseCustomReelParameters)
+                return;
+            TryChange(() => config.Update(current =>
+            {
+                var nextParams = value && !current.AutoFishing.UseCustomReelParameters
+                    ? FishingReelAlgorithmRegistry.GetDefaultParameters(
+                        FishingReelAlgorithmRegistry.ParseConfigKey(current.AutoFishing.ReelMode))
+                    : current.AutoFishing.CustomReelParameters;
+                return current with
+                {
+                    AutoFishing = current.AutoFishing with
+                    {
+                        UseCustomReelParameters = value,
+                        CustomReelParameters = nextParams
+                    }
+                };
+            }));
+            OnPropertyChanged();
+            NotifyReelParameterProperties();
+        }
+    }
+
+    public int StartupHoldMs
+    {
+        get => EffectiveReelParameters.StartupHoldMs;
+        set => UpdateCustomReelParameters(p => p with { StartupHoldMs = value });
+    }
+
+    public int Round1MinRedMs
+    {
+        get => EffectiveReelParameters.Round1MinRedMs;
+        set => UpdateCustomReelParameters(p => p with { Round1MinRedMs = value, Round1MaxRedMs = Math.Max(value, p.Round1MaxRedMs) });
+    }
+
+    public int Round1MaxRedMs
+    {
+        get => EffectiveReelParameters.Round1MaxRedMs;
+        set => UpdateCustomReelParameters(p => p with { Round1MaxRedMs = value, Round1MinRedMs = Math.Min(value, p.Round1MinRedMs) });
+    }
+
+    public int LateMinRedMs
+    {
+        get => EffectiveReelParameters.LateMinRedMs;
+        set => UpdateCustomReelParameters(p => p with { LateMinRedMs = value, LateMaxRedMs = Math.Max(value, p.LateMaxRedMs) });
+    }
+
+    public int LateMaxRedMs
+    {
+        get => EffectiveReelParameters.LateMaxRedMs;
+        set => UpdateCustomReelParameters(p => p with { LateMaxRedMs = value, LateMinRedMs = Math.Min(value, p.LateMinRedMs) });
+    }
+
+    public int YellowPreemptMs
+    {
+        get => EffectiveReelParameters.YellowPreemptMs;
+        set => UpdateCustomReelParameters(p => p with { YellowPreemptMs = value });
+    }
+
+    public int PulseReleaseMs
+    {
+        get => EffectiveReelParameters.PulseReleaseMs;
+        set => UpdateCustomReelParameters(p => p with { PulseReleaseMs = value });
+    }
+
+    public int PulseTapMs
+    {
+        get => EffectiveReelParameters.PulseTapMs;
+        set => UpdateCustomReelParameters(p => p with { PulseTapMs = value });
+    }
+
+    public bool UseStallGate
+    {
+        get => EffectiveReelParameters.UseStallGate;
+        set => UpdateCustomReelParameters(p => p with { UseStallGate = value });
+    }
+
+    [RelayCommand]
+    private void ResetReelParameters()
+    {
+        var defaults = FishingReelAlgorithmRegistry.GetDefaultParameters(SelectedAlgorithm.Value.Id);
+        TryChange(() => config.Update(current => current with
+        {
+            AutoFishing = current.AutoFishing with { CustomReelParameters = defaults }
+        }));
+        NotifyReelParameterProperties();
+    }
+
+    private void UpdateCustomReelParameters(Func<FishingReelParametersConfig, FishingReelParametersConfig> edit)
+    {
+        if (!UseCustomReelParameters)
+            return;
+        TryChange(() => config.Update(current => current with
+        {
+            AutoFishing = current.AutoFishing with
+            {
+                CustomReelParameters = edit(current.AutoFishing.CustomReelParameters.Sanitize()).Sanitize()
+            }
+        }));
+        NotifyReelParameterProperties();
+    }
+
+    private void NotifyReelParameterProperties() => OnPropertiesChanged(
+        nameof(UseCustomReelParameters),
+        nameof(StartupHoldMs), nameof(Round1MinRedMs), nameof(Round1MaxRedMs),
+        nameof(LateMinRedMs), nameof(LateMaxRedMs), nameof(YellowPreemptMs),
+        nameof(PulseReleaseMs), nameof(PulseTapMs), nameof(UseStallGate));
 
     public bool AutoCast
     {
@@ -110,10 +230,20 @@ public sealed partial class AutoFishingPageViewModel(UILocalization text, AppLif
 
     public string StageText => Text.Get($"UI.Fishing.Stage.{_fishing?.Stage ?? FishingStage.Idle}");
     public string StaminaText => automation.DescribeStamina(Text);
+    public string IslandCacheSummaryText => cache.Current?.Diagnostics is { } d
+        ? (d.HasFishingLayer
+            ? Text.Get("UI.Map.CacheWater", ("valid", d.ValidFishingBodies), ("total", d.TotalWaterBodies), ("fish", d.TotalFishingSpawnCells))
+            : Text.Get("UI.Map.CacheMissingFishing"))
+        : Text.Get("UI.IslandCache.NotLoaded");
 
     protected override Task OnVisitAsync(CancellationToken token)
     {
-        OnPropertyChanged(nameof(StaminaText));
+        if (!_cacheSubscribed)
+        {
+            _cacheSubscribed = true;
+            cache.Changed += _ => _dispatcher.InvokeAsync(() => OnPropertyChanged(nameof(IslandCacheSummaryText)));
+        }
+        OnPropertiesChanged(nameof(StaminaText), nameof(IslandCacheSummaryText));
         return base.OnVisitAsync(token);
     }
 
@@ -183,6 +313,6 @@ public sealed partial class AutoFishingPageViewModel(UILocalization text, AppLif
     protected override void RefreshText()
     {
         base.RefreshText();
-        OnPropertiesChanged(nameof(StageText), nameof(StaminaText), nameof(TensionStatusText), nameof(ShadowStatusText));
+        OnPropertiesChanged(nameof(StageText), nameof(StaminaText), nameof(TensionStatusText), nameof(ShadowStatusText), nameof(IslandCacheSummaryText));
     }
 }

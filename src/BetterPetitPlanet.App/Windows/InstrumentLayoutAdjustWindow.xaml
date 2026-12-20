@@ -90,35 +90,101 @@
             </Border>
         </Canvas>
 
-        <!-- 顶部浮动工具栏 -->
+        <!-- 顶部浮动工具栏（含精细数值微调） -->
         <Border HorizontalAlignment="Center"
                 VerticalAlignment="Top"
-                Margin="0,18,0,0"
+                Margin="16,14,16,0"
                 Padding="14,10"
+                MaxWidth="900"
                 Style="{StaticResource PetitCardStyle}">
-            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                <StackPanel VerticalAlignment="Center" Margin="0,0,14,0">
-                    <TextBlock FontSize="13" FontWeight="Bold" Text="{DynamicResource UI.Instrument.Layout.Heading}" />
-                    <TextBlock x:Name="CoordsText"
-                               Margin="0,2,0,0"
-                               Style="{StaticResource PetitMutedLabelStyle}"
-                               Text="X 0% · Y 0% · W 100% · H 100%" />
-                </StackPanel>
+            <StackPanel>
+                <DockPanel>
+                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="14,0,0,0">
+                        <ui:Button Margin="0,0,8,0"
+                                   Height="30"
+                                   FontSize="12"
+                                   Content="{DynamicResource UI.ResetDefaults}"
+                                   Click="OnResetClick"
+                                   Style="{StaticResource PetitSecondaryPillButtonStyle}" />
+                        <ui:Button Margin="0,0,8,0"
+                                   Height="30"
+                                   FontSize="12"
+                                   Content="{DynamicResource UI.Cancel}"
+                                   Click="OnCancelClick"
+                                   Style="{StaticResource PetitSecondaryPillButtonStyle}" />
+                        <ui:Button Height="30"
+                                   FontSize="12"
+                                   Content="{DynamicResource UI.Instrument.Layout.Save}"
+                                   Click="OnSaveClick"
+                                   Style="{StaticResource PetitPrimaryPillButtonStyle}" />
+                    </StackPanel>
 
-                <ui:Button Margin="0,0,8,0"
-                           Height="32"
-                           Content="{DynamicResource UI.ResetDefaults}"
-                           Click="OnResetClick"
-                           Style="{StaticResource PetitSecondaryPillButtonStyle}" />
-                <ui:Button Margin="0,0,8,0"
-                           Height="32"
-                           Content="{DynamicResource UI.Cancel}"
-                           Click="OnCancelClick"
-                           Style="{StaticResource PetitSecondaryPillButtonStyle}" />
-                <ui:Button Height="32"
-                           Content="{DynamicResource UI.Instrument.Layout.Save}"
-                           Click="OnSaveClick"
-                           Style="{StaticResource PetitPrimaryPillButtonStyle}" />
+                    <StackPanel VerticalAlignment="Center">
+                        <TextBlock FontSize="13" FontWeight="Bold" Text="{DynamicResource UI.Instrument.Layout.Heading}" />
+                        <TextBlock x:Name="CoordsText"
+                                   Margin="0,2,0,0"
+                                   Style="{StaticResource PetitMutedLabelStyle}"
+                                   Text="X 0% · Y 0% · W 100% · H 100%" />
+                    </StackPanel>
+                </DockPanel>
+
+                <Rectangle Margin="0,8,0,8" Style="{StaticResource PetitDottedDividerStyle}" />
+
+                <UniformGrid Columns="6">
+                    <StackPanel Margin="0,0,10,0">
+                        <DockPanel>
+                            <TextBlock x:Name="ScaleValueText" DockPanel.Dock="Right" FontSize="11.5" FontWeight="SemiBold" Text="1.00x" />
+                            <TextBlock FontSize="11.5" Foreground="{DynamicResource PetitTextSecondaryBrush}" Text="{DynamicResource UI.Instrument.Overlay.Scale}" />
+                        </DockPanel>
+                        <Slider x:Name="ScaleSlider" Margin="0,2,0,0" Minimum="0.5" Maximum="2.0" SmallChange="0.05" TickFrequency="0.05"
+                                IsSnapToTickEnabled="True" ValueChanged="OnNumericSliderValueChanged" />
+                    </StackPanel>
+
+                    <StackPanel Margin="0,0,10,0">
+                        <DockPanel>
+                            <TextBlock x:Name="XValueText" DockPanel.Dock="Right" FontSize="11.5" FontWeight="SemiBold" Text="0%" />
+                            <TextBlock FontSize="11.5" Foreground="{DynamicResource PetitTextSecondaryBrush}" Text="{DynamicResource UI.Instrument.Overlay.X}" />
+                        </DockPanel>
+                        <Slider x:Name="XSlider" Margin="0,2,0,0" Minimum="0" Maximum="0.9" SmallChange="0.01" TickFrequency="0.01"
+                                IsSnapToTickEnabled="True" ValueChanged="OnNumericSliderValueChanged" />
+                    </StackPanel>
+
+                    <StackPanel Margin="0,0,10,0">
+                        <DockPanel>
+                            <TextBlock x:Name="YValueText" DockPanel.Dock="Right" FontSize="11.5" FontWeight="SemiBold" Text="0%" />
+                            <TextBlock FontSize="11.5" Foreground="{DynamicResource PetitTextSecondaryBrush}" Text="{DynamicResource UI.Instrument.Overlay.Y}" />
+                        </DockPanel>
+                        <Slider x:Name="YSlider" Margin="0,2,0,0" Minimum="0" Maximum="0.9" SmallChange="0.01" TickFrequency="0.01"
+                                IsSnapToTickEnabled="True" ValueChanged="OnNumericSliderValueChanged" />
+                    </StackPanel>
+
+                    <StackPanel Margin="0,0,10,0">
+                        <DockPanel>
+                            <TextBlock x:Name="WidthValueText" DockPanel.Dock="Right" FontSize="11.5" FontWeight="SemiBold" Text="100%" />
+                            <TextBlock FontSize="11.5" Foreground="{DynamicResource PetitTextSecondaryBrush}" Text="{DynamicResource UI.Instrument.Overlay.Width}" />
+                        </DockPanel>
+                        <Slider x:Name="WidthSlider" Margin="0,2,0,0" Minimum="0.1" Maximum="1.0" SmallChange="0.01" TickFrequency="0.01"
+                                IsSnapToTickEnabled="True" ValueChanged="OnNumericSliderValueChanged" />
+                    </StackPanel>
+
+                    <StackPanel Margin="0,0,10,0">
+                        <DockPanel>
+                            <TextBlock x:Name="HeightValueText" DockPanel.Dock="Right" FontSize="11.5" FontWeight="SemiBold" Text="100%" />
+                            <TextBlock FontSize="11.5" Foreground="{DynamicResource PetitTextSecondaryBrush}" Text="{DynamicResource UI.Instrument.Overlay.Height}" />
+                        </DockPanel>
+                        <Slider x:Name="HeightSlider" Margin="0,2,0,0" Minimum="0.1" Maximum="1.0" SmallChange="0.01" TickFrequency="0.01"
+                                IsSnapToTickEnabled="True" ValueChanged="OnNumericSliderValueChanged" />
+                    </StackPanel>
+
+                    <StackPanel>
+                        <DockPanel>
+                            <TextBlock x:Name="JudgeValueText" DockPanel.Dock="Right" FontSize="11.5" FontWeight="SemiBold" Text="84%" />
+                            <TextBlock FontSize="11.5" Foreground="{DynamicResource PetitTextSecondaryBrush}" Text="{DynamicResource UI.Instrument.Overlay.HitLineHeight}" />
+                        </DockPanel>
+                        <Slider x:Name="JudgeSlider" Margin="0,2,0,0" Minimum="0.15" Maximum="0.98" SmallChange="0.01" TickFrequency="0.01"
+                                IsSnapToTickEnabled="True" ValueChanged="OnNumericSliderValueChanged" />
+                    </StackPanel>
+                </UniformGrid>
             </StackPanel>
         </Border>
     </Grid>

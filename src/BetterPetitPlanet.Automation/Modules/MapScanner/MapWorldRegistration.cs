@@ -1,4 +1,4 @@
-using BetterPetitPlanet.Automation.Modules.MapScanner.Reconstruct;
+using BetterPetitPlanet.Automation.IslandCache;
 using BetterPetitPlanet.Perception;
 using OpenCvSharp;
 

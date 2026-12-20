@@ -185,46 +185,69 @@ public partial class RecipesPageViewModel : ObservableObject
         RebuildRows();
     }
 
-    private async Task LoadCatalogAsync(bool forceRefresh)
+    private async Task LoadCatalogAsync(bool forceRefresh, CancellationToken ct = default)
     {
         IsLoading = true;
         OnPropertyChanged(nameof(IsEmpty));
         try
         {
-            var catalog = await _wikiService.GetRecipesAsync(forceRefresh);
-            _allCards.Clear();
-            foreach (var r in catalog.Recipes)
+            var filter = CaptureFilter();
+            var selectedPantry = new HashSet<string>(_selectedPantryIngredients, StringComparer.OrdinalIgnoreCase);
+            var (catalog, cards, pantryCatalog, tabs, filtered) = await Task.Run(async () =>
             {
-                _allCards.Add(new RecipeCardViewModel(r, _unlockStore.IsRecipeUnlocked(r.Slug), OnCardUnlockToggled, _text));
-            }
+                var cat = await _wikiService.GetRecipesAsync(forceRefresh, ct).ConfigureAwait(false);
+                var builtCards = new List<RecipeCardViewModel>(cat.Recipes.Count);
+                foreach (var r in cat.Recipes)
+                    builtCards.Add(new RecipeCardViewModel(r, _unlockStore.IsRecipeUnlocked(r.Slug), OnCardUnlockToggled, _text));
 
-            RebuildPantryIngredientCatalog();
+                var builtPantry = BuildPantryIngredientCatalog(builtCards, selectedPantry);
+                var builtTabs = new List<RecipeGroupTabViewModel>(cat.Groups.Count + 1)
+                {
+                    new()
+                    {
+                        Slug = string.Empty,
+                        Name = _text.Get("UI.Recipes.AllRecipes"),
+                        Count = cat.Recipes.Count,
+                        IsSelected = string.IsNullOrEmpty(filter.Group)
+                    }
+                };
+                foreach (var g in cat.Groups)
+                {
+                    builtTabs.Add(new RecipeGroupTabViewModel
+                    {
+                        Slug = g.Slug,
+                        Name = g.Name,
+                        Count = g.Count > 0 ? g.Count : cat.Recipes.Count(r => string.Equals(r.GroupSlug, g.Slug, StringComparison.OrdinalIgnoreCase)),
+                        IconURL = g.IconURL,
+                        IsSelected = string.Equals(filter.Group, g.Slug, StringComparison.OrdinalIgnoreCase)
+                    });
+                }
+
+                var matchResult = Match(builtCards, filter, selectedPantry);
+                return (cat, builtCards, builtPantry, builtTabs, matchResult);
+            }, ct);
+
+            _allCards.Clear();
+            _allCards.AddRange(cards);
+
+            _allPantryIngredients.Clear();
+            _allPantryIngredients.AddRange(pantryCatalog);
+            RefreshVisiblePantryIngredients();
+            OnPropertyChanged(nameof(CanExpandPantry));
+            OnPropertyChanged(nameof(PantryStatusSummary));
 
             GroupTabs.Clear();
-            GroupTabs.Add(new RecipeGroupTabViewModel
-            {
-                Slug = string.Empty,
-                Name = _text.Get("UI.Recipes.AllRecipes"),
-                Count = catalog.Recipes.Count,
-                IsSelected = string.IsNullOrEmpty(SelectedGroupSlug)
-            });
-
-            foreach (var g in catalog.Groups)
-            {
-                GroupTabs.Add(new RecipeGroupTabViewModel
-                {
-                    Slug = g.Slug,
-                    Name = g.Name,
-                    Count = g.Count > 0 ? g.Count : catalog.Recipes.Count(r => string.Equals(r.GroupSlug, g.Slug, StringComparison.OrdinalIgnoreCase)),
-                    IconURL = g.IconURL,
-                    IsSelected = string.Equals(SelectedGroupSlug, g.Slug, StringComparison.OrdinalIgnoreCase)
-                });
-            }
+            foreach (var tab in tabs)
+                GroupTabs.Add(tab);
 
             SetSyncSummary(catalog.FromCache ? "UI.Wiki.SyncSummary.Cached" : "UI.Wiki.SyncSummary.Synced",
                 ("time", catalog.UpdatedAt.ToLocalTime().ToString("HH:mm", _text.Culture)));
             OnPropertyChanged(nameof(UnlockedSummaryLabel));
-            ApplyFilter();
+            PublishFilterResult(filtered);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            // Cancelled cleanly.
         }
         catch (Exception ex)
         {
@@ -337,14 +360,14 @@ public partial class RecipesPageViewModel : ObservableObject
     }
 
     [RelayCommand]
-    private async Task SyncAsync()
+    private async Task SyncAsync(CancellationToken ct)
     {
-        if (IsSyncing) return;
+        if (IsSyncing || IsLoading) return;
         IsSyncing = true;
         SetSyncSummary("UI.Recipes.Syncing");
         try
         {
-            await LoadCatalogAsync(forceRefresh: true);
+            await LoadCatalogAsync(forceRefresh: true, ct);
         }
         finally
         {

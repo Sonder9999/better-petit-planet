@@ -1,3 +1,5 @@
+using BetterPetitPlanet.Core.Config;
+
 namespace BetterPetitPlanet.Automation.Modules.AutoFishing.Algorithms;
 
 public enum FishingReelAlgorithm
@@ -42,6 +44,58 @@ public static class FishingReelAlgorithmRegistry
         All.FirstOrDefault(item => string.Equals(item.ConfigKey, key?.Trim(), StringComparison.OrdinalIgnoreCase))?.Id
         ?? DefaultAlgorithm;
 
-    public static IFishingTensionAlgorithm Create(FishingReelAlgorithm id) =>
-        (All.FirstOrDefault(item => item.Id == id) ?? All[0]).Factory();
+    public static FishingReelParametersConfig GetDefaultParameters(FishingReelAlgorithm id) => id switch
+    {
+        FishingReelAlgorithm.StrictMotionGate => new FishingReelParametersConfig
+        {
+            StartupHoldMs = 350,
+            Round1MinRedMs = 50,
+            Round1MaxRedMs = 180,
+            LateMinRedMs = 50,
+            LateMaxRedMs = 180,
+            UseStallGate = true,
+            YellowPreemptMs = 0,
+            PulseReleaseMs = 67,
+            PulseTapMs = 60
+        },
+        FishingReelAlgorithm.OpticalFlowGate => ToParameters(OpticalFlowGateProfile),
+        FishingReelAlgorithm.RedGraceFast => ToParameters(RedGraceFastProfile),
+        FishingReelAlgorithm.AdaptiveRound => ToParameters(AdaptiveRoundProfile),
+        FishingReelAlgorithm.LongGraceYellowResume => ToParameters(LongGraceYellowResumeProfile),
+        _ => ToParameters(YellowPreemptProfile)
+    };
+
+    public static IFishingTensionAlgorithm Create(FishingReelAlgorithm id, FishingReelParametersConfig? customParameters = null)
+    {
+        if (customParameters is not null)
+        {
+            var sanitized = customParameters.Sanitize();
+            var profile = new TensionAlgorithmProfile(
+                id,
+                sanitized.Round1MinRedMs,
+                sanitized.Round1MaxRedMs,
+                sanitized.LateMinRedMs,
+                sanitized.LateMaxRedMs,
+                sanitized.UseStallGate,
+                sanitized.YellowPreemptMs > 0 ? sanitized.YellowPreemptMs : null,
+                sanitized.PulseReleaseMs,
+                sanitized.PulseTapMs);
+            return new ParameterizedTensionAlgorithm(profile);
+        }
+
+        return (All.FirstOrDefault(item => item.Id == id) ?? All[0]).Factory();
+    }
+
+    private static FishingReelParametersConfig ToParameters(TensionAlgorithmProfile profile) => new()
+    {
+        StartupHoldMs = 350,
+        Round1MinRedMs = profile.Round1MinRedMs,
+        Round1MaxRedMs = profile.Round1MaxRedMs,
+        LateMinRedMs = profile.LateMinRedMs,
+        LateMaxRedMs = profile.LateMaxRedMs,
+        UseStallGate = profile.UseStallGate,
+        YellowPreemptMs = profile.YellowPreemptMs ?? 0,
+        PulseReleaseMs = profile.PulseReleaseMs,
+        PulseTapMs = profile.PulseTapMs
+    };
 }

@@ -223,6 +223,25 @@ public sealed partial class SettingsPageViewModel(UILocalization text, AppLifeti
     [RelayCommand]
     private void OpenDiagnostics() => TryChange(() => ShellLinks.OpenFolder(paths.DataPath("diagnostics")));
 
+    [RelayCommand]
+    private void UninstallApplication()
+    {
+        var confirmation = MessageBox.Show(
+            Text.Get("UI.Settings.UninstallConfirmBody"),
+            Text.Get("UI.Settings.UninstallApp"),
+            MessageBoxButton.YesNo,
+            MessageBoxImage.Warning);
+        if (confirmation != MessageBoxResult.Yes)
+            return;
+
+        if (!TryChange(() =>
+        {
+            if (!Updates.LaunchUninstaller())
+                SetStatus("UI.Settings.UninstallMissing");
+        }, "UI.Settings.UninstallFailed"))
+            return;
+    }
+
     protected override void RefreshText()
     {
         base.RefreshText();

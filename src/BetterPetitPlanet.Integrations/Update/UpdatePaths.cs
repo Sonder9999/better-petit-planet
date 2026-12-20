@@ -38,5 +38,6 @@ internal static class UpdatePaths
 
     public static bool IsUpdaterFile(string relative) =>
         Under(relative, "Updater") ||
+        relative.Equals("Uninstall.exe", StringComparison.OrdinalIgnoreCase) ||
         (relative.IndexOf('/') < 0 && relative.StartsWith("BetterPetitPlanet.Updater.", StringComparison.OrdinalIgnoreCase));
 }

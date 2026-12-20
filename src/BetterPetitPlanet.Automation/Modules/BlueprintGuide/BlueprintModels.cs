@@ -1,6 +1,6 @@
 using System;
 using System.Collections.Generic;
-using BetterPetitPlanet.Automation.Modules.MapScanner.Reconstruct;
+using BetterPetitPlanet.Automation.IslandCache;
 
 namespace BetterPetitPlanet.Automation.Modules.BlueprintGuide;
 

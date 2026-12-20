@@ -1,3 +1,4 @@
+using BetterPetitPlanet.Automation.IslandCache;
 using BetterPetitPlanet.Perception;
 using OpenCvSharp;
 
@@ -9,7 +10,7 @@ namespace BetterPetitPlanet.Automation.Modules.MapScanner;
 /// </summary>
 public static class MapChunkGridDetector
 {
-    public const int ChunkSize = 16;
+    public const int ChunkSize = WorldGrid.ChunkSize;
 
     public static Mat DetectGreenGridMask(Mat bgr, VisionThresholds? thresholds = null)
     {

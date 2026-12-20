@@ -1,6 +1,6 @@
 using OpenCvSharp;
 
-namespace BetterPetitPlanet.Automation.Modules.MapScanner.Reconstruct;
+namespace BetterPetitPlanet.Automation.IslandCache;
 
 public enum WaterBodyKind
 {
@@ -71,7 +71,8 @@ public sealed record IslandDiagnosticsReport(
     IReadOnlyList<string> AvailableLayers,
     bool HasUBLKTerrain = false,
     int RoadCells = 0,
-    int PhysicalColliderCells = 0)
+    int PhysicalColliderCells = 0,
+    IslandFeatureMap? Features = null)
 {
     // Keep component membership for the exporter without changing the diagnostics JSON.
     internal bool[,]? InvalidFishingMask { get; init; }
@@ -126,6 +127,7 @@ public static partial class IslandTerrainDiagnostics
         bool hasUBLK = fused.UBLK is not null && fused.UBLK.ChunkCount > 0;
         var availableLayers = fused.Snapshot.LayerPaths.Keys.OrderBy(k => k, StringComparer.Ordinal).ToList();
         if (hasUBLK) availableLayers.Add("UBLK(SceneUgcCache)");
+        var features = IslandFeatureAnalyzer.Analyze(fused, waterBodies);
 
         return new IslandDiagnosticsReport(
             MapKeyPrefix: fused.Snapshot.MapKey.Prefix,
@@ -144,7 +146,8 @@ public static partial class IslandTerrainDiagnostics
             AvailableLayers: availableLayers,
             HasUBLKTerrain: hasUBLK,
             RoadCells: fused.RoadCells,
-            PhysicalColliderCells: bugHabitat.PhysicalColliderCells)
+            PhysicalColliderCells: bugHabitat.PhysicalColliderCells,
+            Features: features)
         {
             InvalidFishingMask = invalidFishingMask,
         };

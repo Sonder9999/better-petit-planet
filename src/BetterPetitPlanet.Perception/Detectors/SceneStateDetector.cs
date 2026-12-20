@@ -5,7 +5,26 @@ using static BetterPetitPlanet.Perception.VisionPixels;
 
 namespace BetterPetitPlanet.Perception;
 
-internal static class SceneStateDetector
+public readonly record struct SceneEvidence(
+    ToolWheelState WheelState,
+    bool TopLeftHudVisible,
+    int TopRightHudCount,
+    bool InventoryEntryHudVisible,
+    bool DialogueCreamDetected,
+    bool DialogueContourDetected,
+    double DialogueBoxRatio,
+    bool MapCloseVisible,
+    bool IsWorldMap,
+    bool HasMapGrid,
+    bool ChatPanelVisible,
+    bool ChatInputVisible,
+    bool InventoryPanelVisible,
+    bool InventoryCloseVisible,
+    bool CenterPanelVisible,
+    bool SettingsVisible,
+    bool HasRequiredTemplates = true);
+
+public static class SceneStateDetector
 {
     private static readonly AnchoredRect TopLeft = At1080p(45, 12, 91, 92, AnchorMode.TopLeft);
     private static readonly AnchoredRect[] TopRight =
@@ -15,6 +34,7 @@ internal static class SceneStateDetector
         At1080p(1696, 8, 1747, 75, AnchorMode.TopRight),
         At1080p(1801, 8, 1854, 75, AnchorMode.TopRight)
     ];
+    private static readonly AnchoredRect InventoryEntryBadge = At1080p(1485, 8, 1865, 92, AnchorMode.TopRight);
     private static readonly AnchoredRect Chat = At1080p(0, 540, 800, 1080, AnchorMode.BottomLeft);
     private static readonly AnchoredRect Inventory = At1080p(1260, 0, 1920, 1080, AnchorMode.TopRight);
     private static readonly AnchoredRect MapClose = At1080p(1760, 0, 1920, 116, AnchorMode.TopRight);
@@ -22,7 +42,61 @@ internal static class SceneStateDetector
     private static readonly AnchoredRect DialoguePanel = At1080p(440, 670, 1480, 1080, AnchorMode.Center16x9);
     private static readonly AnchoredRect Dialogue = At1080p(600, 820, 1320, 1015, AnchorMode.Center16x9);
 
-    public static Signal<SceneObservation> Detect(DetectorFrame frame, ToolWheelObservation wheel)
+    public static readonly AnchoredRect GridToggle = new(.078, .032, .057, .048, AnchorMode.TopRight);
+    private static readonly AnchoredRect Dock = new(.20, .89, .60, .08, AnchorMode.Stretch);
+
+    public static SceneObservation Classify(in SceneEvidence evidence)
+    {
+        bool hasTopHUD = evidence.TopLeftHudVisible && evidence.TopRightHudCount >= 3;
+        if (!evidence.HasRequiredTemplates)
+        {
+            return new(SceneState.Unknown, hasTopHUD, evidence.DialogueBoxRatio)
+            {
+                HasInventoryEntry = false,
+                TopRightHudCount = evidence.TopRightHudCount
+            };
+        }
+
+        if (evidence.MapCloseVisible && !hasTopHUD && !evidence.DialogueContourDetected &&
+            evidence.WheelState != ToolWheelState.Open && evidence.IsWorldMap)
+        {
+            return new(SceneState.WorldMap, false, evidence.DialogueBoxRatio)
+            {
+                HasMapGrid = evidence.HasMapGrid,
+                HasInventoryEntry = false,
+                TopRightHudCount = evidence.TopRightHudCount
+            };
+        }
+
+        bool chatMenu = evidence.ChatPanelVisible && evidence.ChatInputVisible;
+        bool settingsOrModal = evidence.CenterPanelVisible && (!hasTopHUD || evidence.SettingsVisible);
+        bool isInventory = evidence.InventoryPanelVisible && evidence.InventoryCloseVisible &&
+            !evidence.IsWorldMap && !chatMenu && !evidence.SettingsVisible && !evidence.DialogueContourDetected;
+        bool genericMenu = (!isInventory && evidence.MapCloseVisible) || chatMenu || settingsOrModal;
+
+        bool ambiguous = evidence.ChatPanelVisible || evidence.InventoryPanelVisible ||
+            evidence.DialogueCreamDetected || evidence.CenterPanelVisible;
+        bool hasInventoryEntry = hasTopHUD && evidence.InventoryEntryHudVisible &&
+            !evidence.InventoryPanelVisible && !evidence.MapCloseVisible && !evidence.CenterPanelVisible;
+
+        SceneState state = (evidence.WheelState, isInventory, genericMenu, evidence.DialogueContourDetected, ambiguous, hasTopHUD, hasInventoryEntry) switch
+        {
+            (ToolWheelState.Open, false, false, false, _, _, _) => SceneState.ToolWheelOpen,
+            (ToolWheelState.Closed or ToolWheelState.Unknown, true, false, false, _, _, _) => SceneState.Inventory,
+            (ToolWheelState.Closed or ToolWheelState.Unknown, false, true, false, _, _, _) => SceneState.MenuOrConfig,
+            (ToolWheelState.Closed, false, false, true, _, false, _) => SceneState.DialogueOrNewSpecies,
+            (ToolWheelState.Closed, false, false, false, false, true, true) => SceneState.WorldPlayable,
+            _ => SceneState.Unknown
+        };
+
+        return new(state, hasTopHUD, evidence.DialogueBoxRatio)
+        {
+            HasInventoryEntry = state == SceneState.WorldPlayable && hasInventoryEntry,
+            TopRightHudCount = evidence.TopRightHudCount
+        };
+    }
+
+    internal static Signal<SceneObservation> Detect(DetectorFrame frame, ToolWheelObservation wheel)
     {
         var thresholds = frame.Thresholds;
         double? left = GoldRatio(frame, TopLeft);
@@ -37,8 +111,21 @@ internal static class SceneStateDetector
             return Signal<SceneObservation>.Unavailable;
         }
 
-        bool hasHUD = left >= thresholds.Number("scene.topLeftGold", 0.18) &&
-            right.Count(ratio => ratio >= thresholds.Number("scene.topRightGold", 0.12)) >= 3;
+        double topRightThreshold = thresholds.Number("scene.topRightGold", 0.12);
+        bool topLeftHud = left >= thresholds.Number("scene.topLeftGold", 0.18);
+        int topRightHudCount = right.Count(ratio => ratio >= topRightThreshold);
+        bool hasHUD = topLeftHud && topRightHudCount >= 3;
+        bool inventoryEntryHud = topRightHudCount >= 3 && right[0] >= topRightThreshold;
+        var inventoryEntryTemplate = frame.Profile.Templates?.Get("scene/InventoryEntry");
+        if (inventoryEntryHud && inventoryEntryTemplate is not null)
+        {
+            var entryPatch = frame.Read(InventoryEntryBadge, new PixelSize(190, 42));
+            if (entryPatch is null)
+                return Signal<SceneObservation>.Unavailable;
+            if (CanMatch(entryPatch, inventoryEntryTemplate))
+                inventoryEntryHud = HasAffordance(frame, entryPatch, inventoryEntryTemplate, "scene.inventoryEntryMatch", 0.78);
+        }
+
         using var hsv = HSV(dialog);
         using var cream = new Mat();
         Mask(hsv, cream, thresholds, "scene.dialogueCream", new(14, 9, 200), new(37, 65, 255));
@@ -48,48 +135,105 @@ internal static class SceneStateDetector
         var inventoryMarker = templates?.Get("scene/InventoryClose");
         // These markers are shipped for every locale. The other panel probes also use geometry and color.
         if (!CanMatch(mapClose, mapMarker) || !CanMatch(inventory, inventoryMarker))
-            return Signal<SceneObservation>.Available(new(SceneState.Unknown, hasHUD, ratio));
+        {
+            return Signal<SceneObservation>.Available(Classify(new SceneEvidence(
+                wheel.State, topLeftHud, topRightHudCount, inventoryEntryHud, false, false, ratio,
+                false, false, false, false, false, false, false, false, false, HasRequiredTemplates: false)));
+        }
 
         double minimumDialogue = thresholds.Number("scene.dialogueMinRatio", 0.78);
+        bool dialogueCream = ratio >= minimumDialogue;
         bool dialogue = false;
-        if (ratio >= minimumDialogue && ratio < thresholds.Number("scene.dialogueMaxRatio", 0.995))
+        if (dialogueCream && ratio < thresholds.Number("scene.dialogueMaxRatio", 0.995))
         {
             var panel = frame.Read(DialoguePanel, new PixelSize(260, 102));
             if (panel is null)
                 return Signal<SceneObservation>.Unavailable;
             dialogue = HasDialogueContour(panel, thresholds);
         }
+
         bool chatPanel = HasPanel(chat, thresholds, local: true);
         bool inventoryPanel = HasPanel(inventory, thresholds, local: true);
-        bool mapOpen = HasAffordance(frame, mapClose, mapMarker, "scene.mapCloseMatch", 0.78);
-        bool menu = mapOpen ||
-            (chatPanel && HasAffordance(frame, chat, templates?.Get("scene/ChatInput"))) ||
-            (inventoryPanel && HasAffordance(frame, inventory, inventoryMarker));
+        bool closeVisible = HasAffordance(frame, mapClose, mapMarker, "scene.mapCloseMatch", 0.78);
+        bool isMap = false;
+        bool hasMapGrid = false;
+        if (closeVisible && !hasHUD && !dialogue && wheel.State != ToolWheelState.Open)
+        {
+            var grid = frame.Read(GridToggle);
+            var bar = frame.Read(Dock, new PixelSize(288, 22));
+            if (grid is null || bar is null)
+                return Signal<SceneObservation>.Unavailable;
+            using var toggle = Convert(grid, ColorConversionCodes.BGRA2BGR);
+            using var dock = Convert(bar, ColorConversionCodes.BGRA2BGR);
+            (isMap, hasMapGrid) = InspectMap(toggle, dock, thresholds);
+            if (isMap)
+            {
+                return Signal<SceneObservation>.Available(Classify(new SceneEvidence(
+                    wheel.State, topLeftHud, topRightHudCount, inventoryEntryHud, dialogueCream, dialogue, ratio,
+                    closeVisible, isMap, hasMapGrid, chatPanel, false, inventoryPanel, false, false, false)));
+            }
+        }
+
+        bool chatInput = chatPanel && HasAffordance(frame, chat, templates?.Get("scene/ChatInput"));
+        bool inventoryClose = inventoryPanel && HasAffordance(frame, inventory, inventoryMarker);
+        bool localMenu = (!inventoryClose && closeVisible) || chatInput || inventoryClose;
 
         // Classify broad menus after the cheap local probes. A full-span, flat region is
         // only a blocker when its contour or a localized affordance corroborates it.
-        bool ambiguous = chatPanel || inventoryPanel || ratio >= minimumDialogue;
-        if (!hasHUD || (wheel.State == ToolWheelState.Closed && !dialogue && !menu && ambiguous))
+        bool ambiguous = chatPanel || inventoryPanel || dialogueCream;
+        bool centerPanel = false;
+        bool settingsVisible = false;
+        if (!hasHUD || (wheel.State == ToolWheelState.Closed && !dialogue && !localMenu && ambiguous))
         {
             var center = frame.Read(Centered, new PixelSize(480, 270));
             if (center is null)
                 return Signal<SceneObservation>.Unavailable;
-            bool centerPanel = HasPanel(center, thresholds, local: false, excludeDialogue: dialogue);
-            menu |= centerPanel && (!hasHUD || HasAffordance(frame, center, templates?.Get("scene/Settings")));
+            centerPanel = HasPanel(center, thresholds, local: false, excludeDialogue: dialogue);
+            if (centerPanel)
+                settingsVisible = HasAffordance(frame, center, templates?.Get("scene/Settings"));
         }
 
-        SceneState state = (wheel.State, menu, dialogue, ambiguous, hasHUD) switch
+        var evidence = new SceneEvidence(
+            wheel.State, topLeftHud, topRightHudCount, inventoryEntryHud, dialogueCream, dialogue, ratio,
+            closeVisible, isMap, hasMapGrid, chatPanel, chatInput, inventoryPanel, inventoryClose,
+            centerPanel, settingsVisible);
+        return Signal<SceneObservation>.Available(Classify(evidence));
+    }
+
+    public static (bool IsMap, bool HasGrid) InspectMap(Mat frame, VisionThresholds thresholds)
+    {
+        if (frame.Empty() || frame.Type() != MatType.CV_8UC3)
+            return default;
+        var size = new PixelSize(frame.Width, frame.Height);
+        var grid = CoordinateMapper.ToClientPixels(GridToggle, size);
+        var bar = CoordinateMapper.ToClientPixels(Dock, size);
+        if (grid.IsEmpty || bar.IsEmpty)
+            return default;
+        using var toggle = new Mat(frame, new Rect(grid.X, grid.Y, grid.Width, grid.Height));
+        using var dock = new Mat(frame, new Rect(bar.X, bar.Y, bar.Width, bar.Height));
+        return InspectMap(toggle, dock, thresholds);
+    }
+
+    private static (bool IsMap, bool HasGrid) InspectMap(Mat toggle, Mat dock, VisionThresholds thresholds)
+    {
+        using var hsv = new Mat();
+        using var mask = new Mat();
+        Cv2.CvtColor(toggle, hsv, ColorConversionCodes.BGR2HSV);
+        var (lower, upper) = thresholds.Color("map.gridToggle", new(15, 100, 150), new(35, 255, 255));
+        Cv2.InRange(hsv, lower, upper, mask);
+        bool hasGrid = Cv2.CountNonZero(mask) / (double)mask.Total() >= thresholds.Number("map.gridToggleRatio", .22);
+        if (hasGrid)
+            return (true, true);
+
+        Cv2.MeanStdDev(dock, out var means, out var spread);
+        double mean = (means.Val0 + means.Val1 + means.Val2) / 3;
+        double variance = 0;
+        for (int channel = 0; channel < 3; channel++)
         {
-            (ToolWheelState.Open, false, false, _, _) => SceneState.ToolWheelOpen,
-            (ToolWheelState.Closed or ToolWheelState.Unknown, true, false, _, _) => SceneState.MenuOrConfig,
-            (ToolWheelState.Closed, false, true, _, false) => SceneState.DialogueOrNewSpecies,
-            (ToolWheelState.Closed, false, false, false, true) => SceneState.WorldPlayable,
-            _ => SceneState.Unknown
-        };
-        return Signal<SceneObservation>.Available(new(state, hasHUD, ratio)
-        {
-            IsMapOpen = mapOpen && state == SceneState.MenuOrConfig && !hasHUD
-        });
+            double deviation = means[channel] - mean;
+            variance += spread[channel] * spread[channel] + deviation * deviation;
+        }
+        return (mean is >= 45 and <= 110 && variance / 3 < 60 * 60, false);
     }
 
     private static double? GoldRatio(DetectorFrame frame, AnchoredRect roi)

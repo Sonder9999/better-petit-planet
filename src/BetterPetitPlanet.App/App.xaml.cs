@@ -42,6 +42,7 @@ public partial class App : Application
 
             var lifetime = _services.GetRequiredService<AppLifetime>();
             var updates = _services.GetRequiredService<ShellUpdates>();
+            updates.ExitForUpdateRequested += (_, _) => _ = CloseAsync();
             await lifetime.TrackAsync(CompleteStartupAsync(paths, e.Args, updates, lifetime.Token));
         }
         catch (Exception error)

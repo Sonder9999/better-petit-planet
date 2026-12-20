@@ -116,7 +116,8 @@
                                AllowsTransparency="True"
                                Focusable="False"
                                PopupAnimation="Slide">
-                            <Border MinWidth="{TemplateBinding ActualWidth}"
+                            <Border x:Name="DropDownBorder"
+                                    MinWidth="{TemplateBinding ActualWidth}"
                                     MaxHeight="{TemplateBinding MaxDropDownHeight}"
                                     Padding="4"
                                     Background="{DynamicResource PetitCardBrush}"
@@ -130,6 +131,12 @@
                         </Popup>
                     </Grid>
                     <ControlTemplate.Triggers>
+                        <Trigger Property="HasItems" Value="False">
+                            <Setter TargetName="ToggleButton" Property="IsHitTestVisible" Value="False" />
+                            <Setter TargetName="Popup" Property="IsOpen" Value="False" />
+                            <Setter TargetName="DropDownBorder" Property="Visibility" Value="Collapsed" />
+                            <Setter Property="Cursor" Value="Arrow" />
+                        </Trigger>
                         <Trigger Property="IsEnabled" Value="False">
                             <Setter TargetName="RootGrid" Property="Opacity" Value="0.45" />
                             <Setter Property="Cursor" Value="Arrow" />

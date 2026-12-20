@@ -15,6 +15,7 @@ public partial class InstrumentLayoutAdjustWindow : Window
     private readonly UILocalization _text;
     private InstrumentOverlayLayoutConfig _layout;
     private readonly Action<InstrumentOverlayLayoutConfig>? _onPreviewChanged;
+    private bool _syncingControls;
 
     public InstrumentOverlayLayoutConfig ResultLayout => _layout;
 
@@ -70,12 +71,65 @@ public partial class InstrumentLayoutAdjustWindow : Window
         JudgementThumb.Margin = new Thickness(0, judgeY, 0, 0);
 
         RedrawLaneGuides(width, height);
+        SyncNumericControls();
         var culture = _text.Culture;
         CoordsText.Text = _text.Get("UI.Instrument.Layout.Coordinates",
             ("x", _layout.X.ToString("P0", culture)), ("y", _layout.Y.ToString("P0", culture)),
             ("width", _layout.Width.ToString("P0", culture)), ("height", _layout.Height.ToString("P0", culture)),
             ("hitLine", _layout.JudgementLine.ToString("P0", culture)));
         _onPreviewChanged?.Invoke(_layout);
+    }
+
+    private void SyncNumericControls()
+    {
+        if (ScaleSlider is null)
+            return;
+        _syncingControls = true;
+        try
+        {
+            var culture = _text.Culture;
+            ScaleSlider.Value = _layout.Scale;
+            XSlider.Value = _layout.X;
+            YSlider.Value = _layout.Y;
+            WidthSlider.Value = _layout.Width;
+            HeightSlider.Value = _layout.Height;
+            JudgeSlider.Value = _layout.JudgementLine;
+
+            ScaleValueText.Text = _layout.Scale.ToString("F2", culture) + "x";
+            XValueText.Text = _layout.X.ToString("P0", culture);
+            YValueText.Text = _layout.Y.ToString("P0", culture);
+            WidthValueText.Text = _layout.Width.ToString("P0", culture);
+            HeightValueText.Text = _layout.Height.ToString("P0", culture);
+            JudgeValueText.Text = _layout.JudgementLine.ToString("P0", culture);
+        }
+        finally
+        {
+            _syncingControls = false;
+        }
+    }
+
+    private void OnNumericSliderValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (_syncingControls || !IsLoaded)
+            return;
+
+        double scale = Math.Clamp(ScaleSlider.Value, 0.5, 2.0);
+        double width = Math.Clamp(WidthSlider.Value, 0.1, 1.0);
+        double height = Math.Clamp(HeightSlider.Value, 0.1, 1.0);
+        double x = Math.Clamp(XSlider.Value, 0.0, Math.Max(0.0, 1.0 - width));
+        double y = Math.Clamp(YSlider.Value, 0.0, Math.Max(0.0, 1.0 - height));
+        double judge = Math.Clamp(JudgeSlider.Value, 0.15, 0.98);
+
+        _layout = (_layout with
+        {
+            Scale = scale,
+            X = x,
+            Y = y,
+            Width = width,
+            Height = height,
+            JudgementLine = judge
+        }).Sanitize();
+        ApplyVisualLayout();
     }
 
     private void RedrawLaneGuides(double width, double height)

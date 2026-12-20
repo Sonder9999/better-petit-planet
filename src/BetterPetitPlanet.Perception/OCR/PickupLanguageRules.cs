@@ -6,6 +6,16 @@ namespace BetterPetitPlanet.Perception;
 
 internal sealed class PickupLanguageRules(AppPathResolver paths)
 {
+    private static readonly string[] DefaultZhWhitelist = ["拾取", "采摘", "拾最", "抢取", "招取", "合取"];
+    private static readonly string[] DefaultZhBlacklist = ["拾取雪球"];
+    private static readonly KeyValuePair<string, string>[] DefaultZhCorrections =
+    [
+        new("拾最", "拾取"),
+        new("抢取", "拾取"),
+        new("招取", "拾取"),
+        new("合取", "拾取")
+    ];
+
     private readonly AppDataCache<Rules> _locales = new();
 
     public Rules ForLocale(string locale) => _locales.Get(locale, paths.GetDataSnapshot(), Load);
@@ -29,6 +39,13 @@ internal sealed class PickupLanguageRules(AppPathResolver paths)
                 if (source.Length > 0 && target.Length > 0)
                     corrections.TryAdd(source, target);
             }
+        }
+        if (whitelist is null && locale.StartsWith("zh", StringComparison.OrdinalIgnoreCase))
+        {
+            whitelist = DefaultZhWhitelist;
+            blacklist ??= DefaultZhBlacklist;
+            foreach (var (from, to) in DefaultZhCorrections)
+                corrections.TryAdd(from, to);
         }
         return new(Words(whitelist), Words(blacklist), corrections.OrderByDescending(pair => pair.Key.Length)
             .ThenBy(pair => pair.Key, StringComparer.Ordinal).ToImmutableArray());

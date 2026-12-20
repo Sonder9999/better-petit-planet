@@ -22,12 +22,16 @@ public enum GameAction
     InstrumentLane4,
     InstrumentLane5,
     InstrumentLane6,
-    InstrumentLane7
+    InstrumentLane7,
+    ToggleMap,
+    Inventory
 }
 
 /// <summary>In-game Windows virtual keys. Use zero for an unbound action.</summary>
 public sealed record GameKeyBindings
 {
+    public ushort ToggleMap { get; init; } = 0x4D;
+    public ushort Inventory { get; init; } = 0x45;
     public ushort EatFood { get; init; } = 0x5A;
     public ushort ToolWheel { get; init; } = 0x09;
     public ushort Interact { get; init; } = 0x46;
@@ -52,6 +56,8 @@ public sealed record GameKeyBindings
 
     public GameKeyBindings WithBinding(GameAction action, ushort key) => action switch
     {
+        GameAction.ToggleMap => this with { ToggleMap = key },
+        GameAction.Inventory => this with { Inventory = key },
         GameAction.EatFood => this with { EatFood = key },
         GameAction.ToolWheel => this with { ToolWheel = key },
         GameAction.Interact => this with { Interact = key },
@@ -78,6 +84,8 @@ public sealed record GameKeyBindings
 
     public ushort Resolve(GameAction action) => action switch
     {
+        GameAction.ToggleMap => ToggleMap,
+        GameAction.Inventory => Inventory,
         GameAction.EatFood => EatFood,
         GameAction.ToolWheel => ToolWheel,
         GameAction.Interact => Interact,

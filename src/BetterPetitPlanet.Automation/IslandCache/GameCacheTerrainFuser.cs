@@ -1,6 +1,6 @@
 using OpenCvSharp;
 
-namespace BetterPetitPlanet.Automation.Modules.MapScanner.Reconstruct;
+namespace BetterPetitPlanet.Automation.IslandCache;
 
 public sealed record GameCacheFusionResult(
     TerrainModel Model,
@@ -36,7 +36,7 @@ public sealed record GameCacheFusionResult(
 /// preserving all inland water bodies (RiverBank enclosed holes + waterfall drop beds + Fishing spawns)
 /// and exact multi-tier land &amp; water elevations (0..9, 0.6m per tier).
 /// </summary>
-public static partial class GameCacheTerrainFuser
+internal static partial class GameCacheTerrainFuser
 {
     public const byte ZoneSea = 0;
     public const byte ZoneBeach = 1;
@@ -50,7 +50,7 @@ public static partial class GameCacheTerrainFuser
         ublkUTC is { } saved && (navmeshUTC > latestBTIDUTC ? navmeshUTC : latestBTIDUTC) - saved <= TimeSpan.FromSeconds(5);
 
     internal static GameCacheFusionResult Reconstruct(
-        GameCacheSnapshot snapshot, int cellPx, CancellationToken stop, bool liveGuide = false)
+        GameCacheSnapshot snapshot, int cellPx, CancellationToken stop)
     {
         var layers = BTIDNVDBParser.ReadLayers(snapshot, snapshot.MapKey);
         byte[] data = File.ReadAllBytes(snapshot.NavmeshPath);
@@ -58,10 +58,10 @@ public static partial class GameCacheTerrainFuser
         var grid = BTIDNVDBParser.InferGrid(layers.Values.SelectMany(cells => cells), polygons);
         var masks = BTIDNVDBParser.BuildMasks(layers, grid);
         stop.ThrowIfCancellationRequested();
-        var ublk = !liveGuide || ShouldUseUBLK(snapshot.NavmeshUTC, snapshot.LatestBTIDUTC, snapshot.UBLKUTC)
+        var ublk = ShouldUseUBLK(snapshot.NavmeshUTC, snapshot.LatestBTIDUTC, snapshot.UBLKUTC)
             ? UBLKTerrainParser.TryParseFile(snapshot.UBLKCachePath, grid)
             : null;
-        bool vertexAligned = liveGuide && ublk is null;
+        bool vertexAligned = ublk is null;
         var nav = BTIDNVDBParser.RasterizeSurfaces(data, grid, snapshot.MapKey, polygons, vertexAligned: vertexAligned);
         stop.ThrowIfCancellationRequested();
         return GameCacheTerrainFuser.FuseToTerrainModel(snapshot, nav, masks, cellPx, grid, ublk, vertexAligned);
@@ -397,7 +397,7 @@ public static partial class GameCacheTerrainFuser
         var walkable = new int[rows, cols];
 
         var classCounts = new Dictionary<string, int>();
-        foreach (var kv in MapTerrainModeler.ClassLegend) classCounts[kv.Value] = 0;
+        foreach (var kv in TerrainModel.DefaultClassLegend) classCounts[kv.Value] = 0;
         var elevCounts = new Dictionary<string, int>
         {
             ["layer_0"] = 0, ["layer_1"] = 0, ["layer_2"] = 0, ["layer_3"] = 0
@@ -454,7 +454,7 @@ public static partial class GameCacheTerrainFuser
                 }
 
                 int cls = terrain[r, c];
-                if (MapTerrainModeler.ClassLegend.TryGetValue(cls, out var name)) classCounts[name]++;
+                if (TerrainModel.DefaultClassLegend.TryGetValue(cls, out var name)) classCounts[name]++;
                 int eClamped = Math.Clamp(elevation[r, c], 0, 3);
                 elevCounts[$"layer_{eClamped}"]++;
             }
@@ -478,7 +478,7 @@ public static partial class GameCacheTerrainFuser
 
         var model = new TerrainModel(
             cellPx, rows, cols,
-            MapTerrainModeler.ClassLegend,
+            TerrainModel.DefaultClassLegend,
             terrain, elevation, cliffMask, walkable, stats);
 
         return new GameCacheFusionResult(

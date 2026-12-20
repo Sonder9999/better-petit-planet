@@ -28,6 +28,7 @@
             <converters:InverseBooleanConverter x:Key="InverseBooleanConverter" />
             <converters:MillisecondsToTimeConverter x:Key="MillisecondsToTimeConverter" />
             <converters:ProgressToMarginConverter x:Key="ProgressToMarginConverter" />
+            <converters:CompactPathConverter x:Key="CompactPathConverter" />
         </ResourceDictionary>
     </Application.Resources>
 </Application>

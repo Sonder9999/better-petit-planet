@@ -1,5 +1,5 @@
 {
-  "whitelist": ["拾取", "采摘"],
+  "whitelist": ["拾取", "采摘", "拾最", "抢取", "招取", "合取"],
   "blacklist": ["拾取雪球"],
   "typoCorrections": {
     "拾最": "拾取",

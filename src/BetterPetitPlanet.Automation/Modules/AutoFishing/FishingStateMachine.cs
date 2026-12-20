@@ -30,6 +30,10 @@ internal sealed partial class FishingStateMachine(TimeProvider clock, FishingCon
     private long? _outOfRangeAt;
     private long? _lastAimMoveAt;
     private long? _lastCancelMoveAt;
+    private int _hiddenAimFrames;
+    private ClientPoint? _castPoint;
+    private int _awayStreak;
+    private long _lastShadowFrame;
     private long? _missingWaitHUDAt;
     private long _lastPromptLossFrame;
     private long? _missingLineAt;
@@ -141,9 +145,17 @@ internal sealed partial class FishingStateMachine(TimeProvider clock, FishingCon
             case Intent.StartReeling:
                 if (_round is null)
                     StartRound(pending.Frame, FishingCastOrigin.Manual);
-                _tension.Options = (reelOptions ?? new FishingControlOptions()) with
+                var baseOptions = reelOptions ?? new FishingControlOptions();
+                var customParameters = _roundOptions.UseCustomReelParameters
+                    ? _roundOptions.CustomReelParameters.Sanitize()
+                    : null;
+                _tension.Options = baseOptions with
                 {
-                    Algorithm = FishingReelAlgorithmRegistry.ParseConfigKey(_roundOptions.ReelMode)
+                    Algorithm = FishingReelAlgorithmRegistry.ParseConfigKey(_roundOptions.ReelMode),
+                    StartupHoldMs = customParameters?.StartupHoldMs ?? baseOptions.StartupHoldMs,
+                    PulseReleaseMs = customParameters?.PulseReleaseMs ?? baseOptions.PulseReleaseMs,
+                    PulseTapMs = customParameters?.PulseTapMs ?? baseOptions.PulseTapMs,
+                    CustomParameters = customParameters
                 };
                 Enter(FishingStage.Reeling, now);
                 break;
@@ -237,6 +249,9 @@ internal sealed partial class FishingStateMachine(TimeProvider clock, FishingCon
     private void EndRound()
     {
         _round = null;
+        _castPoint = null;
+        _hiddenAimFrames = _awayStreak = 0;
+        _lastShadowFrame = 0;
         _targetShadow = ShadowType.None;
         _firstSolidAt = _outOfRangeAt = _lastAimMoveAt = _lastCancelMoveAt = _missingWaitHUDAt = _missingLineAt = null;
         _reelFrames = 0;

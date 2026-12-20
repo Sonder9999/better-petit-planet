@@ -8,7 +8,19 @@ public static class UpdateStartup
     public const string HealthArgument = "--update-health";
     public const string HealthParentArgument = "--update-parent-pid";
 
-    private static string CurrentApplicationPath(AppPathResolver paths) => paths.AppPath("BetterPetitPlanet.App.exe");
+    private static string CurrentApplicationPath(AppPathResolver paths)
+    {
+        string nested = Path.Combine(paths.BaseDirectory, "app", "BetterPetitPlanet.App.exe");
+        if (File.Exists(nested)) return nested;
+        return paths.AppPath("BetterPetitPlanet.App.exe");
+    }
+
+    public static string ResolveUpdaterPath(AppPathResolver paths)
+    {
+        string uninstallExe = paths.AppPath(UninstallPlan.UninstallExe);
+        if (File.Exists(uninstallExe)) return uninstallExe;
+        return paths.AppPath(UninstallPlan.LegacyUpdaterExe);
+    }
 
     /// <summary>
     /// Call from BetterPetitPlanet.App after startup checks pass and the UI is ready.
@@ -42,8 +54,11 @@ public static class UpdateStartup
 
     public static string ResolveApplicationPath(AppPathResolver paths)
     {
+        string launcher = paths.AppPath(UninstallPlan.RootLauncherExe);
+        if (File.Exists(launcher) && Directory.Exists(Path.Combine(paths.BaseDirectory, "app")))
+            return launcher;
         string current = CurrentApplicationPath(paths);
-        return File.Exists(current) ? current : paths.AppPath("BetterPetitPlanet.exe");
+        return File.Exists(current) ? current : launcher;
     }
 
     public static bool SupportsHealthHandshake(AppPathResolver paths) => File.Exists(CurrentApplicationPath(paths));

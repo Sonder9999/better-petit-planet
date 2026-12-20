@@ -27,7 +27,8 @@ public sealed partial class ShellUpdates(UILocalization text, AppLifetime lifeti
     public string SettingsStatus => IsBusy ? Text.Get("Updater.Checking")
         : !string.IsNullOrWhiteSpace(StatusMessage) ? StatusMessage
         : HasAppUpdate ? UpdateTitle : Text.Get("UI.Update.NotChecked");
-    public bool HasNotification => ShowUpdate || Notice is not null;
+    public bool IsUpdatesEnabled => config.Config.Update.Enabled;
+    public bool HasNotification => IsUpdatesEnabled && (ShowUpdate || Notice is not null);
     public bool CanSkipUpdate => ShowUpdate && _notification?.Manifest?.Mandatory == false;
     public bool HasNotice => Notice is not null;
     public bool HasNoticeURL => Uri.TryCreate(Notice?.URL, UriKind.Absolute, out var uri) &&
@@ -49,6 +50,11 @@ public sealed partial class ShellUpdates(UILocalization text, AppLifetime lifeti
 
     internal void Start()
     {
+        if (!config.Config.Update.Enabled)
+        {
+            Ready = false;
+            return;
+        }
         Ready = true;
         RestartBackground();
     }
@@ -59,7 +65,7 @@ public sealed partial class ShellUpdates(UILocalization text, AppLifetime lifeti
     {
         _background?.Cancel();
         _background = null;
-        if (!Ready || Lifetime.Token.IsCancellationRequested || !config.Config.Update.BackgroundChecksEnabled)
+        if (!config.Config.Update.Enabled || !Ready || Lifetime.Token.IsCancellationRequested || !config.Config.Update.BackgroundChecksEnabled)
             return;
         var source = CancellationTokenSource.CreateLinkedTokenSource(Lifetime.Token);
         _background = source;
@@ -104,7 +110,7 @@ public sealed partial class ShellUpdates(UILocalization text, AppLifetime lifeti
     }
 
     [RelayCommand(CanExecute = nameof(Ready))]
-    private Task CheckAsync() => RunAsync(async token =>
+    private Task CheckAsync() => !config.Config.Update.Enabled ? Task.CompletedTask : RunAsync(async token =>
     {
         string channel = config.Config.Update.Channel;
         var result = await monitor.CheckAsync(CurrentVersion, token);
@@ -121,7 +127,7 @@ public sealed partial class ShellUpdates(UILocalization text, AppLifetime lifeti
             return;
         if (!TryChange(() =>
         {
-            var request = new ProcessStartInfo(paths.AppPath("BetterPetitPlanet.Updater.exe"))
+            var request = new ProcessStartInfo(UpdateStartup.ResolveUpdaterPath(paths))
             {
                 WorkingDirectory = paths.BaseDirectory,
                 UseShellExecute = false
@@ -136,6 +142,31 @@ public sealed partial class ShellUpdates(UILocalization text, AppLifetime lifeti
 
         Ready = false;
         ExitForUpdateRequested?.Invoke(this, EventArgs.Empty);
+    }
+
+    public bool LaunchUninstaller()
+    {
+        if (Lifetime.Token.IsCancellationRequested)
+            return false;
+        string updaterPath = UpdateStartup.ResolveUpdaterPath(paths);
+        if (!File.Exists(updaterPath))
+            return false;
+
+        var request = new ProcessStartInfo(updaterPath)
+        {
+            WorkingDirectory = paths.BaseDirectory,
+            UseShellExecute = false
+        };
+        request.ArgumentList.Add("--uninstall");
+        request.ArgumentList.Add("--target");
+        request.ArgumentList.Add(paths.BaseDirectory);
+        request.ArgumentList.Add("--pid");
+        request.ArgumentList.Add(Environment.ProcessId.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        using var process = Process.Start(request) ?? throw new IOException("Update.LaunchFailed");
+
+        Ready = false;
+        ExitForUpdateRequested?.Invoke(this, EventArgs.Empty);
+        return true;
     }
 
     [RelayCommand]

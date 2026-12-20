@@ -1,4 +1,5 @@
 using BetterPetitPlanet.Automation.Modules.AutoFishing.Algorithms;
+using BetterPetitPlanet.Core.Config;
 using BetterPetitPlanet.Perception;
 
 namespace BetterPetitPlanet.Automation.Modules.AutoFishing;
@@ -8,6 +9,7 @@ public enum TensionPhase { Idle, StartupHold, Holding, RedPush, YellowPreempt, P
 public sealed record FishingControlOptions
 {
     public FishingReelAlgorithm Algorithm { get; init; } = FishingReelAlgorithmRegistry.DefaultAlgorithm;
+    public FishingReelParametersConfig? CustomParameters { get; init; }
     public int StartupHoldMs { get; init; } = 350;
     public int PulseReleaseMs { get; init; } = 50;
     public int PulseTapMs { get; init; } = 72;

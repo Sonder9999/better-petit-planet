@@ -73,7 +73,7 @@ public sealed class FishingPerception(VisionOverrides overrides, YOLOModelManage
         }
 
         var button = ReadButton(frame, settings, checkGlow: false);
-        if (!button.IsValid || !button.Value.HasReelIcon)
+        if (!FishingTensionDetector.HasReelIcon(button))
         {
             ResetReeling();
             return button.IsValid
@@ -106,7 +106,7 @@ public sealed class FishingPerception(VisionOverrides overrides, YOLOModelManage
     public bool HasVerifiedReelLine(CaptureFrameRef frame)
     {
         var settings = overrides.Current;
-        return ReadButton(frame, settings, checkGlow: false) is { IsValid: true, Value.HasReelIcon: true } &&
+        return FishingTensionDetector.HasReelIcon(ReadButton(frame, settings, checkGlow: false)) &&
             frame.CaptureROI(FishingRegions.LineBase) is { } sample &&
             _tension.Detect(sample, settings, null, TensionLevel.None, Rectangle.Empty, false).HasLineEvidence;
     }

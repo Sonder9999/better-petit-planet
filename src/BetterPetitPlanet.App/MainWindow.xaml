@@ -225,12 +225,37 @@
                             </StackPanel>
                         </RadioButton>
 
-                        <!-- 日常自动化 (含 V3 新增功能) -->
+                        <!-- 日常辅助 -->
                         <TextBlock Margin="18,10,12,4"
                                    FontSize="11"
                                    Foreground="{DynamicResource PetitSidebarMutedBrush}"
                                    Text="{DynamicResource UI.Page.DailyRoutine}"
                                    Visibility="{Binding IsSidebarCollapsed, Converter={StaticResource BooleanToVisibilityRevertConverter}}" />
+
+                        <RadioButton x:Name="NavIslandCache"
+                                     Style="{StaticResource PetitNavButtonStyle}"
+                                     Tag="IslandCache"
+                                     ToolTip="{DynamicResource UI.Page.IslandCache}"
+                                     Click="NavButton_Click">
+                            <StackPanel Orientation="Horizontal">
+                                <ui:SymbolIcon FontSize="16" Symbol="CompassNorthwest24" />
+                                <TextBlock Margin="10,0,0,0" VerticalAlignment="Center" Text="{DynamicResource UI.Page.IslandCache}"
+                                           Visibility="{Binding IsSidebarCollapsed, Converter={StaticResource BooleanToVisibilityRevertConverter}}" />
+                            </StackPanel>
+                        </RadioButton>
+
+                        <RadioButton x:Name="NavBlueprintGuide"
+                                     Style="{StaticResource PetitNavButtonStyle}"
+                                     Tag="BlueprintGuide"
+                                     Visibility="{Binding BlueprintGuideEnabled, Converter={StaticResource BooleanToVisibilityConverter}}"
+                                     ToolTip="{DynamicResource UI.Page.BlueprintGuide}"
+                                     Click="NavButton_Click">
+                            <StackPanel Orientation="Horizontal">
+                                <ui:SymbolIcon FontSize="16" Symbol="Layer24" />
+                                <TextBlock Margin="10,0,0,0" VerticalAlignment="Center" Text="{DynamicResource UI.Page.BlueprintGuide}"
+                                           Visibility="{Binding IsSidebarCollapsed, Converter={StaticResource BooleanToVisibilityRevertConverter}}" />
+                            </StackPanel>
+                        </RadioButton>
 
                         <RadioButton x:Name="NavFishing"
                                      Style="{StaticResource PetitNavButtonStyle}"
@@ -244,14 +269,38 @@
                             </StackPanel>
                         </RadioButton>
 
-                        <RadioButton x:Name="NavBugDetection"
+                        <RadioButton x:Name="NavBeachcombing"
                                      Style="{StaticResource PetitNavButtonStyle}"
-                                     Tag="BugDetection"
-                                     ToolTip="{DynamicResource UI.Page.BugDetection}"
+                                     Tag="Beachcombing"
+                                     ToolTip="{DynamicResource UI.Page.Beachcombing}"
+                                     Click="NavButton_Click">
+                            <StackPanel Orientation="Horizontal">
+                                <ui:SymbolIcon FontSize="16" Symbol="Sparkle24" />
+                                <TextBlock Margin="10,0,0,0" VerticalAlignment="Center" Text="{DynamicResource UI.Page.Beachcombing}"
+                                           Visibility="{Binding IsSidebarCollapsed, Converter={StaticResource BooleanToVisibilityRevertConverter}}" />
+                            </StackPanel>
+                        </RadioButton>
+
+                        <RadioButton x:Name="NavBugCatching"
+                                     Style="{StaticResource PetitNavButtonStyle}"
+                                     Tag="BugCatching"
+                                     ToolTip="{DynamicResource UI.Page.BugCatching}"
                                      Click="NavButton_Click">
                             <StackPanel Orientation="Horizontal">
                                 <ui:SymbolIcon FontSize="16" Symbol="Bug24" />
-                                <TextBlock Margin="10,0,0,0" VerticalAlignment="Center" Text="{DynamicResource UI.Page.BugDetection}"
+                                <TextBlock Margin="10,0,0,0" VerticalAlignment="Center" Text="{DynamicResource UI.Page.BugCatching}"
+                                           Visibility="{Binding IsSidebarCollapsed, Converter={StaticResource BooleanToVisibilityRevertConverter}}" />
+                            </StackPanel>
+                        </RadioButton>
+
+                        <RadioButton x:Name="NavDaily"
+                                     Style="{StaticResource PetitNavButtonStyle}"
+                                     Tag="DailyRoutine"
+                                     ToolTip="{DynamicResource UI.Page.DailyTodo}"
+                                     Click="NavButton_Click">
+                            <StackPanel Orientation="Horizontal">
+                                <ui:SymbolIcon FontSize="16" Symbol="TaskListSquareLtr24" />
+                                <TextBlock Margin="10,0,0,0" VerticalAlignment="Center" Text="{DynamicResource UI.Page.DailyTodo}"
                                            Visibility="{Binding IsSidebarCollapsed, Converter={StaticResource BooleanToVisibilityRevertConverter}}" />
                             </StackPanel>
                         </RadioButton>
@@ -267,37 +316,11 @@
                                            Visibility="{Binding IsSidebarCollapsed, Converter={StaticResource BooleanToVisibilityRevertConverter}}" />
                             </StackPanel>
                         </RadioButton>
-                        <RadioButton x:Name="NavBlueprintGuide"
-                                     Style="{StaticResource PetitNavButtonStyle}"
-                                     Tag="BlueprintGuide"
-                                     Visibility="{Binding BlueprintGuideEnabled, Converter={StaticResource BooleanToVisibilityConverter}}"
-                                     ToolTip="{DynamicResource UI.Page.BlueprintGuide}"
-                                     Click="NavButton_Click">
-                            <StackPanel Orientation="Horizontal">
-                                <ui:SymbolIcon FontSize="16" Symbol="Layer24" />
-                                <TextBlock Margin="10,0,0,0" VerticalAlignment="Center" Text="{DynamicResource UI.Page.BlueprintGuide}"
-                                           Visibility="{Binding IsSidebarCollapsed, Converter={StaticResource BooleanToVisibilityRevertConverter}}" />
-                            </StackPanel>
-                        </RadioButton>
-
-
-                        <RadioButton x:Name="NavDaily"
-                                     Style="{StaticResource PetitNavButtonStyle}"
-                                     Tag="DailyRoutine"
-                                     ToolTip="{DynamicResource UI.Page.DailyTodo}"
-                                     Click="NavButton_Click">
-                            <StackPanel Orientation="Horizontal">
-                                <ui:SymbolIcon FontSize="16" Symbol="TaskListSquareLtr24" />
-                                <TextBlock Margin="10,0,0,0" VerticalAlignment="Center" Text="{DynamicResource UI.Page.DailyTodo}"
-                                           Visibility="{Binding IsSidebarCollapsed, Converter={StaticResource BooleanToVisibilityRevertConverter}}" />
-                            </StackPanel>
-                        </RadioButton>
-
-
 
                         <RadioButton x:Name="NavVisionLab"
                                      Style="{StaticResource PetitNavButtonStyle}"
                                      Tag="VisionLab"
+                                     Visibility="Collapsed"
                                      ToolTip="{DynamicResource UI.Page.VisionLab}"
                                      Click="NavButton_Click">
                             <StackPanel Orientation="Horizontal">
@@ -380,17 +403,27 @@
                         </Grid>
                     </ui:TitleBar.Header>
                     <ui:TitleBar.TrailingContent>
-                        <Button Width="32"
-                                Height="32"
-                                Margin="0,0,8,0"
+                        <Button Width="28"
+                                Height="28"
+                                Margin="0,0,6,0"
                                 VerticalAlignment="Center"
+                                Click="ThemeToggleButton_Click"
                                 Command="{Binding CycleThemeCommand}"
                                 ToolTip="{Binding ThemeTooltip}"
                                 Style="{StaticResource PetitChromeIconButtonStyle}"
                                 shell:WindowChrome.IsHitTestVisibleInChrome="True">
-                            <ui:SymbolIcon FontSize="16"
+                            <ui:SymbolIcon x:Name="ThemeToggleIcon"
+                                           FontSize="14"
                                            IsHitTestVisible="False"
-                                           Symbol="{Binding ThemeIcon}" />
+                                           RenderTransformOrigin="0.5,0.5"
+                                           Symbol="{Binding ThemeIcon}">
+                                <ui:SymbolIcon.RenderTransform>
+                                    <TransformGroup>
+                                        <ScaleTransform x:Name="ThemeIconScale" ScaleX="1" ScaleY="1" />
+                                        <RotateTransform x:Name="ThemeIconRotate" Angle="0" />
+                                    </TransformGroup>
+                                </ui:SymbolIcon.RenderTransform>
+                            </ui:SymbolIcon>
                         </Button>
                     </ui:TitleBar.TrailingContent>
                 </ui:TitleBar>

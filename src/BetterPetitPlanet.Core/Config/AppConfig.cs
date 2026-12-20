@@ -54,9 +54,44 @@ public sealed record GeneralConfig
     public bool EnableHomeDynamicBackground { get; init; } = true;
 }
 
+public sealed record FishingReelParametersConfig
+{
+    public int StartupHoldMs { get; init; } = 350;
+    public int Round1MinRedMs { get; init; } = 60;
+    public int Round1MaxRedMs { get; init; } = 220;
+    public int LateMinRedMs { get; init; } = 20;
+    public int LateMaxRedMs { get; init; } = 65;
+    public bool UseStallGate { get; init; } = true;
+    public int YellowPreemptMs { get; init; } = 280;
+    public int PulseReleaseMs { get; init; } = 50;
+    public int PulseTapMs { get; init; } = 70;
+
+    public FishingReelParametersConfig Sanitize()
+    {
+        int r1Min = Math.Clamp(Round1MinRedMs, 0, 500);
+        int r1Max = Math.Clamp(Round1MaxRedMs, r1Min, 600);
+        int lateMin = Math.Clamp(LateMinRedMs, 0, 500);
+        int lateMax = Math.Clamp(LateMaxRedMs, lateMin, 600);
+        return new()
+        {
+            StartupHoldMs = Math.Clamp(StartupHoldMs, 100, 1000),
+            Round1MinRedMs = r1Min,
+            Round1MaxRedMs = r1Max,
+            LateMinRedMs = lateMin,
+            LateMaxRedMs = lateMax,
+            UseStallGate = UseStallGate,
+            YellowPreemptMs = Math.Clamp(YellowPreemptMs, 0, 800),
+            PulseReleaseMs = Math.Clamp(PulseReleaseMs, 20, 200),
+            PulseTapMs = Math.Clamp(PulseTapMs, 20, 200)
+        };
+    }
+}
+
 public sealed record AutoFishingConfig
 {
     public string ReelMode { get; init; } = "YellowPreempt";
+    public bool UseCustomReelParameters { get; init; }
+    public FishingReelParametersConfig CustomReelParameters { get; init; } = new();
     public bool AutoCastEnabled { get; init; } = true;
     public bool AutoHookOnBiteEnabled { get; init; } = true;
     public bool EnableLineRegionLock { get; init; } = true;
@@ -122,8 +157,11 @@ public sealed record RhythmGameConfig
     public bool AutoToolSwitch { get; init; }
 }
 
+public enum NameplateColor { White, Blue }
+
 public sealed record MapScannerConfig
 {
+    public NameplateColor NameplateColor { get; init; } = NameplateColor.White;
     public int HorizontalHoldMs { get; init; } = 55;
     public int VerticalHoldMs { get; init; } = 50;
     public int PostMoveSettleMs { get; init; } = 400;
@@ -138,7 +176,6 @@ public sealed record MapScannerConfig
     public double PhaseResponseMin { get; init; } = 0.55;
     public int GridCellPx { get; init; } = 24;
     public bool EnableChunkGridRectification { get; init; } = true;
-    public bool ExposeDevCacheFusion { get; init; }
 }
 
 public sealed record MarketConfig
@@ -157,8 +194,9 @@ public sealed record MarketConfig
 
 public sealed record UpdateConfig
 {
+    public bool Enabled { get; init; } = false;
     public string Channel { get; init; } = "stable";
-    public bool BackgroundChecksEnabled { get; init; } = true;
+    public bool BackgroundChecksEnabled { get; init; } = false;
     public double CheckIntervalHours { get; init; } = 6;
     public bool AutoApplyDataPack { get; init; }
     public bool UseMirrors { get; init; } = true;

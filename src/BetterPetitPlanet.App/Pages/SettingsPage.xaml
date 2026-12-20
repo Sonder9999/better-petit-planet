@@ -35,11 +35,7 @@
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
-                        <StackPanel VerticalAlignment="Center">
-                            <TextBlock FontWeight="SemiBold" Text="{DynamicResource UI.Settings.DisplayLanguage}" />
-                            <TextBlock Margin="0,2,0,0" Style="{StaticResource PetitSubtitleStyle}"
-                                       Text="{DynamicResource UI.Settings.AvailableLanguages}" />
-                        </StackPanel>
+                        <TextBlock VerticalAlignment="Center" FontWeight="SemiBold" Text="{DynamicResource UI.Settings.DisplayLanguage}" />
                         <ComboBox Grid.Column="1" Width="168"
                                   ItemsSource="{Binding Languages}" DisplayMemberPath="Label"
                                   SelectedValuePath="Value" SelectedValue="{Binding Language, Mode=TwoWay}" />
@@ -51,23 +47,6 @@
             <Border Margin="0,0,0,12" Style="{StaticResource PetitCardStyle}">
                 <StackPanel>
                     <TextBlock Margin="0,0,0,10" Style="{StaticResource PetitSectionTitleStyle}" Text="{DynamicResource UI.Settings.Environment}" />
-
-                    <Grid Margin="0,6">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-                        <StackPanel VerticalAlignment="Center">
-                            <TextBlock FontWeight="SemiBold" Text="{DynamicResource UI.Settings.GameRegion}" />
-                            <TextBlock Margin="0,2,0,0" Style="{StaticResource PetitSubtitleStyle}"
-                                       Text="{DynamicResource UI.Settings.GameRegionHint}" />
-                        </StackPanel>
-                        <ComboBox Grid.Column="1" Width="168"
-                                  ItemsSource="{Binding ClientProfiles}" DisplayMemberPath="Label"
-                                  SelectedValuePath="Value" SelectedValue="{Binding ClientRegion, Mode=TwoWay}" />
-                    </Grid>
-
-                    <Rectangle Style="{StaticResource PetitDottedDividerStyle}" />
 
                     <Grid Margin="0,6">
                         <Grid.ColumnDefinitions>
@@ -106,10 +85,9 @@
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
-                        <StackPanel VerticalAlignment="Center" ToolTip="{DynamicResource UI.Settings.DiagnosticsTooltip}">
-                            <TextBlock FontWeight="SemiBold" Text="{DynamicResource UI.Settings.DiagnosticLogs}" />
-                            <TextBlock Margin="0,2,0,0" Style="{StaticResource PetitSubtitleStyle}" Text="{DynamicResource UI.Settings.DiagnosticLogsHint}" />
-                        </StackPanel>
+                        <TextBlock VerticalAlignment="Center" FontWeight="SemiBold"
+                                   Text="{DynamicResource UI.Settings.DiagnosticLogs}"
+                                   ToolTip="{DynamicResource UI.Settings.DiagnosticsTooltip}" />
                         <StackPanel Grid.Column="1" Orientation="Horizontal">
                             <ui:Button Margin="0,0,8,0" Command="{Binding ExportDiagnosticsCommand}"
                                        Content="{DynamicResource UI.Settings.ExportLogs}" Style="{StaticResource PetitSecondaryPillButtonStyle}" />
@@ -120,7 +98,7 @@
                 </StackPanel>
             </Border>
 
-            <!-- 区块 3：应用更新 -->
+            <!-- 区块 3：应用管理（更新通道默认隐藏，后端 Update.Enabled=false 时不启用） -->
             <Border Style="{StaticResource PetitCardStyle}">
                 <StackPanel>
                     <DockPanel Margin="0,0,0,10">
@@ -131,90 +109,96 @@
                         <TextBlock Style="{StaticResource PetitSectionTitleStyle}" Text="{DynamicResource UI.Settings.AppUpdates}" />
                     </DockPanel>
 
+                    <StackPanel Visibility="{Binding Updates.IsUpdatesEnabled, Converter={StaticResource BooleanToVisibilityConverter}}">
+                        <Grid Margin="0,6">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel VerticalAlignment="Center">
+                                <TextBlock FontWeight="SemiBold" Text="{DynamicResource UI.Settings.VersionStatus}" />
+                                <TextBlock Margin="0,2,12,0"
+                                           Style="{StaticResource PetitSubtitleStyle}"
+                                           Text="{Binding Updates.SettingsStatus}"
+                                           ToolTip="{Binding Updates.SettingsStatus}" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                <ui:Button Margin="0,0,8,0"
+                                           Command="{Binding Updates.CheckCommand}"
+                                           Content="{DynamicResource UI.Update.CheckNow}"
+                                           Style="{StaticResource PetitSecondaryPillButtonStyle}" />
+                                <ui:Button Command="{Binding Updates.InstallCommand}"
+                                           Content="{DynamicResource UI.Settings.UpdateNow}"
+                                           IsEnabled="{Binding Updates.HasAppUpdate}"
+                                           Style="{StaticResource PetitPrimaryPillButtonStyle}" />
+                            </StackPanel>
+                        </Grid>
+
+                        <Rectangle Style="{StaticResource PetitDottedDividerStyle}" />
+
+                        <Grid Margin="0,6">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel VerticalAlignment="Center" ToolTip="{DynamicResource UI.Settings.AutoCheckTooltip}">
+                                <TextBlock FontWeight="SemiBold" Text="{DynamicResource UI.Settings.AutoCheck}" />
+                                <TextBlock Margin="0,2,0,0" Style="{StaticResource PetitSubtitleStyle}" Text="{DynamicResource UI.Settings.AutoCheckHint}" />
+                            </StackPanel>
+                            <ui:ToggleSwitch Grid.Column="1" IsChecked="{Binding BackgroundChecks, Mode=TwoWay}" />
+                        </Grid>
+
+                        <Rectangle Style="{StaticResource PetitDottedDividerStyle}" />
+
+                        <Grid Margin="0,6">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel VerticalAlignment="Center" ToolTip="{DynamicResource UI.Settings.MirrorTooltip}">
+                                <TextBlock FontWeight="SemiBold" Text="{DynamicResource UI.Settings.MirrorAcceleration}" />
+                                <TextBlock Margin="0,2,0,0" Style="{StaticResource PetitSubtitleStyle}" Text="{DynamicResource UI.Settings.MirrorHint}" />
+                            </StackPanel>
+                            <ui:ToggleSwitch Grid.Column="1" IsChecked="{Binding UseMirrors, Mode=TwoWay}" />
+                        </Grid>
+
+                        <Rectangle Style="{StaticResource PetitDottedDividerStyle}" />
+
+                        <Grid Margin="0,6">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel VerticalAlignment="Center" ToolTip="{DynamicResource UI.Settings.ManifestTooltip}">
+                                <TextBlock FontWeight="SemiBold" Text="{DynamicResource UI.Settings.ManifestAddress}" />
+                                <TextBlock Margin="0,2,0,0" Style="{StaticResource PetitSubtitleStyle}" Text="{DynamicResource UI.Settings.ManifestHint}" />
+                            </StackPanel>
+                            <ui:TextBox Grid.Column="1"
+                                        Width="220"
+                                        PlaceholderText="{DynamicResource UI.Settings.ManifestPlaceholder}"
+                                        Text="{Binding ManifestSource, Mode=TwoWay}" />
+                        </Grid>
+
+                        <Rectangle Style="{StaticResource PetitDottedDividerStyle}" />
+                    </StackPanel>
+
                     <Grid Margin="0,6">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
                         <StackPanel VerticalAlignment="Center">
-                            <TextBlock FontWeight="SemiBold" Text="{DynamicResource UI.Settings.VersionStatus}" />
+                            <TextBlock FontWeight="SemiBold" Text="{DynamicResource UI.Settings.UninstallApp}" />
                             <TextBlock Margin="0,2,12,0"
                                        Style="{StaticResource PetitSubtitleStyle}"
-                                       Text="{Binding Updates.SettingsStatus}"
-                                       ToolTip="{Binding Updates.SettingsStatus}" />
+                                       Text="{DynamicResource UI.Settings.UninstallAppHint}"
+                                       TextWrapping="Wrap" />
                         </StackPanel>
-                        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-                            <ui:Button Margin="0,0,8,0"
-                                       Command="{Binding Updates.CheckCommand}"
-                                       Content="{DynamicResource UI.Update.CheckNow}"
-                                       Style="{StaticResource PetitSecondaryPillButtonStyle}" />
-                            <ui:Button Command="{Binding Updates.InstallCommand}"
-                                       Content="{DynamicResource UI.Settings.UpdateNow}"
-                                       IsEnabled="{Binding Updates.HasAppUpdate}"
-                                       Style="{StaticResource PetitPrimaryPillButtonStyle}" />
-                        </StackPanel>
-                    </Grid>
-
-                    <Rectangle Style="{StaticResource PetitDottedDividerStyle}" />
-
-                    <Grid Margin="0,6">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-                        <StackPanel VerticalAlignment="Center">
-                            <TextBlock FontWeight="SemiBold" Text="{DynamicResource UI.Settings.UpdateChannel}" />
-                            <TextBlock Margin="0,2,0,0" Style="{StaticResource PetitSubtitleStyle}"
-                                       Text="{DynamicResource UI.Settings.UpdateChannelHint}" />
-                        </StackPanel>
-                        <ComboBox Grid.Column="1" Width="168"
-                                  ItemsSource="{Binding Channels}" DisplayMemberPath="Label"
-                                  SelectedValuePath="Value" SelectedValue="{Binding UpdateChannel, Mode=TwoWay}" />
-                    </Grid>
-
-                    <Rectangle Style="{StaticResource PetitDottedDividerStyle}" />
-
-                    <Grid Margin="0,6">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-                        <StackPanel VerticalAlignment="Center" ToolTip="{DynamicResource UI.Settings.AutoCheckTooltip}">
-                            <TextBlock FontWeight="SemiBold" Text="{DynamicResource UI.Settings.AutoCheck}" />
-                            <TextBlock Margin="0,2,0,0" Style="{StaticResource PetitSubtitleStyle}" Text="{DynamicResource UI.Settings.AutoCheckHint}" />
-                        </StackPanel>
-                        <ui:ToggleSwitch Grid.Column="1" IsChecked="{Binding BackgroundChecks, Mode=TwoWay}" />
-                    </Grid>
-
-                    <Rectangle Style="{StaticResource PetitDottedDividerStyle}" />
-
-                    <Grid Margin="0,6">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-                        <StackPanel VerticalAlignment="Center" ToolTip="{DynamicResource UI.Settings.MirrorTooltip}">
-                            <TextBlock FontWeight="SemiBold" Text="{DynamicResource UI.Settings.MirrorAcceleration}" />
-                            <TextBlock Margin="0,2,0,0" Style="{StaticResource PetitSubtitleStyle}" Text="{DynamicResource UI.Settings.MirrorHint}" />
-                        </StackPanel>
-                        <ui:ToggleSwitch Grid.Column="1" IsChecked="{Binding UseMirrors, Mode=TwoWay}" />
-                    </Grid>
-
-                    <Rectangle Style="{StaticResource PetitDottedDividerStyle}" />
-
-                    <Grid Margin="0,6">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-                        <StackPanel VerticalAlignment="Center" ToolTip="{DynamicResource UI.Settings.ManifestTooltip}">
-                            <TextBlock FontWeight="SemiBold" Text="{DynamicResource UI.Settings.ManifestAddress}" />
-                            <TextBlock Margin="0,2,0,0" Style="{StaticResource PetitSubtitleStyle}" Text="{DynamicResource UI.Settings.ManifestHint}" />
-                        </StackPanel>
-                        <ui:TextBox Grid.Column="1"
-                                    Width="220"
-                                    PlaceholderText="{DynamicResource UI.Settings.ManifestPlaceholder}"
-                                    Text="{Binding ManifestSource, Mode=TwoWay}" />
+                        <ui:Button Grid.Column="1"
+                                   VerticalAlignment="Center"
+                                   Command="{Binding UninstallApplicationCommand}"
+                                   Content="{DynamicResource UI.Settings.UninstallApp}"
+                                   Style="{StaticResource PetitDangerPillButtonStyle}" />
                     </Grid>
                 </StackPanel>
             </Border>

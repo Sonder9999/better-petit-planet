@@ -267,12 +267,12 @@ internal sealed partial class GPUInstrumentDrawing : IDisposable
                 float left = center.X - w / 2f;
                 float top = centerY - h / 2f;
                 float corner = 8f * scale;
-                var pill = new RoundedRectangle(new(left, top, left + w, top + h), corner, corner);
+                var pill = new RoundedRectangle(new System.Drawing.RectangleF(left, top, w, h), corner, corner);
 
                 if (isActive)
                 {
                     float inflate = 3f * scale;
-                    var halo = new RoundedRectangle(new(left - inflate, top - inflate, left + w + inflate, top + h + inflate),
+                    var halo = new RoundedRectangle(new System.Drawing.RectangleF(left - inflate, top - inflate, w + 2f * inflate, h + 2f * inflate),
                         corner + 2f * scale, corner + 2f * scale);
                     _context.FillRoundedRectangle(halo, Brush(glowColor, 0.55f));
                     _context.FillRoundedRectangle(pill, Brush(Color.FromArgb(245, 255, 255, 255)));

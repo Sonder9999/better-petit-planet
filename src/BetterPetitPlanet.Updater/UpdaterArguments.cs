@@ -1,19 +1,20 @@
 using System.Globalization;
+using System.IO;
 using BetterPetitPlanet.Core;
 
 namespace BetterPetitPlanet.Updater;
 
 public sealed record UpdaterArguments(
-    bool IsUpdateMode, string TargetDirectory, int WaitPID, string? ManifestSource, bool? UseMirrors,
-    string? CustomMirror, bool LaunchAfterComplete, bool HotDataOnly, string? Channel)
+    bool IsUpdateMode, bool IsUninstallMode, string TargetDirectory, int WaitPID, string? ManifestSource,
+    bool? UseMirrors, string? CustomMirror, bool LaunchAfterComplete, bool HotDataOnly, string? Channel)
 {
-    public static UpdaterArguments Parse(string[] args, AppPathResolver? paths = null)
+    public static UpdaterArguments Parse(string[] args, AppPathResolver? paths = null, string? processName = null)
     {
         paths ??= new();
         string target = paths.BaseDirectory;
         int PID = 0;
         string? manifest = null, mirror = null, channel = null;
-        bool updating = false, hotData = false;
+        bool updating = false, uninstalling = false, hotData = false;
         bool? mirrors = null, launch = null;
 
         for (int i = 0; i < args.Length; i++)
@@ -21,6 +22,7 @@ public sealed record UpdaterArguments(
             switch (args[i].ToLowerInvariant())
             {
                 case "--update": updating = true; break;
+                case "--uninstall": uninstalling = true; break;
                 case "--hot-data": hotData = true; break;
                 case "--target": target = new AppPathResolver(paths.ResolveConfiguredPath(ReadValue(ref i))).BaseDirectory; break;
                 case "--manifest": manifest = ReadValue(ref i); break;
@@ -40,7 +42,19 @@ public sealed record UpdaterArguments(
                 default: throw new ArgumentException("Updater.InvalidArguments");
             }
         }
-        return new(updating, target, PID, manifest, mirrors, mirror, launch ?? (updating && !hotData), hotData, channel);
+
+        if (!updating && !hotData && !uninstalling)
+        {
+            string exeName = processName ?? Path.GetFileNameWithoutExtension(Environment.ProcessPath ?? "");
+            if (string.Equals(exeName, "Uninstall", StringComparison.OrdinalIgnoreCase))
+                uninstalling = true;
+        }
+
+        if (uninstalling && (updating || hotData))
+            throw new ArgumentException("Updater.InvalidArguments");
+
+        return new(updating, uninstalling, target, PID, manifest, mirrors, mirror,
+            launch ?? (updating && !hotData), hotData, channel);
 
         string ReadValue(ref int index)
         {

@@ -33,13 +33,13 @@ public sealed class AutoFishingModule(IConfigService config, ISceneGuard scene,
     }
 
     public bool ConfirmsSafePhase(PerceptionSnapshot snapshot) =>
-        snapshot is { Status: PerceptionFrameStatus.Valid, Scene: { IsValid: true, Value: { State: SceneState.WorldPlayable, HasTopHUD: true } } } &&
+        SceneGuard.IsPlayable(snapshot) &&
         CheckToolAndWheel(snapshot) == GuardStopReason.None && FishingObservation.IsRodIdle(snapshot.CurrentTool.Value);
 
     public PerceptionMask GetOptionalPerception(AutomationTickContext context)
     {
         if (context.Interruption != GuardStopReason.None ||
-            context.Perception is not { Scene.IsValid: true, Scene.Value: { State: SceneState.WorldPlayable, HasTopHUD: true } } scene ||
+            !SceneGuard.IsPlayable(context.Perception) || context.Perception is not { } scene ||
             CheckToolAndWheel(scene) != GuardStopReason.None || scene.CurrentTool.Value.TabVisible)
             return PerceptionMask.None;
 
@@ -66,7 +66,7 @@ public sealed class AutoFishingModule(IConfigService config, ISceneGuard scene,
             AutomationCommandKind.HoldLeft when command.LeftHoldMs.HasValue =>
                 !tool.TabVisible && tool.HasFishingActionUI && (critical ? settings.AutoHookOnBiteEnabled :
                     settings.AutoCastEnabled && _run?.State.Round is { Origin: FishingCastOrigin.Auto, RetractAllowed: true }),
-            AutomationCommandKind.MoveCursorRelative or AutomationCommandKind.CommitLeftRelease => settings.AutoCastEnabled,
+            AutomationCommandKind.MoveCursorRelative or AutomationCommandKind.CommitLeftRelease => settings.AutoCastEnabled && !tool.TabVisible,
             AutomationCommandKind.RenewLease when !critical => settings.AutoCastEnabled,
             _ => !critical || !tool.TabVisible
         };
@@ -117,7 +117,7 @@ public sealed class AutoFishingModule(IConfigService config, ISceneGuard scene,
                 : command.Kind switch
                 {
                     AutomationCommandKind.CommitLeftRelease => ring == AimRingState.SolidLocked,
-                    AutomationCommandKind.MoveCursorRelative => ring is not (AimRingState.None or AimRingState.SolidLocked),
+                    AutomationCommandKind.MoveCursorRelative => ring == AimRingState.DashedNotLocked,
                     AutomationCommandKind.RenewLease => tool.HasFishingActionUI || ring != AimRingState.None,
                     _ => false
                 };
@@ -185,11 +185,16 @@ public sealed class AutoFishingModule(IConfigService config, ISceneGuard scene,
         return reason != GuardStopReason.None ? reason : CheckToolAndWheel(snapshot);
     }
 
-    private static GuardStopReason CheckToolAndWheel(PerceptionSnapshot snapshot)
+    private GuardStopReason CheckToolAndWheel(PerceptionSnapshot snapshot)
     {
         if (snapshot.ToolWheel is not { IsValid: true, Value.State: ToolWheelState.Closed })
             return GuardStopReason.SceneBlocked;
-        if (!snapshot.CurrentTool.IsValid || snapshot.CurrentTool.Value.Tool is not (GameTool.Unknown or GameTool.FishingRod))
+        if (!snapshot.CurrentTool.IsValid)
+            return GuardStopReason.InvalidEvidence;
+        var tool = snapshot.CurrentTool.Value;
+        bool activeFishing = _run?.State.Stage is FishingStage.Aiming or FishingStage.Cancelling or FishingStage.Casting
+            or FishingStage.WaitingBite or FishingStage.Hooking or FishingStage.Reeling or FishingStage.Settling;
+        if ((tool.TabVisible || !activeFishing) && tool.Tool is not (GameTool.Unknown or GameTool.FishingRod))
             return GuardStopReason.InvalidEvidence;
         return GuardStopReason.None;
     }

@@ -1,3 +1,4 @@
+using BetterPetitPlanet.Automation.IslandCache;
 using BetterPetitPlanet.Automation.Modules.AutoDialogue;
 using BetterPetitPlanet.Automation.Modules.AutoFishing;
 using BetterPetitPlanet.Automation.Modules.AutoPick;
@@ -41,9 +42,11 @@ public static class AutomationServices
         services.TryAddSingleton<IPerceptionBus, PerceptionBus>();
         services.TryAddSingleton<ISceneGuard, SceneGuard>();
         services.TryAddSingleton<IStaminaGuardService, StaminaGuardService>();
-        services.TryAddSingleton<IToolWheelService, ToolWheelService>();
         services.TryAddSingleton<IDialogSkipGuard, DialogSkipGuard>();
+        services.TryAddSingleton<ISceneTransitionService, SceneTransitionService>();
+        services.TryAddSingleton<IToolWheelService, ToolWheelService>();
         services.TryAddSingleton<VisionLabSnapshots>();
+        services.TryAddSingleton<IIslandCacheSession, IslandCacheSession>();
         services.TryAddSingleton<MapScannerPipeline>();
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IAutomationModule, AutoFishingModule>());
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IAutomationModule, AutoPickModule>());

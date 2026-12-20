@@ -1,7 +1,7 @@
 using System.Windows.Media.Imaging;
 using BetterPetitPlanet.Automation;
 using BetterPetitPlanet.Automation.Modules.MapScanner;
-using BetterPetitPlanet.Automation.Modules.MapScanner.Reconstruct;
+using BetterPetitPlanet.Automation.IslandCache;
 using BetterPetitPlanet.Capture;
 using BetterPetitPlanet.Core.Config;
 using BetterPetitPlanet.Core.Process;
@@ -9,10 +9,13 @@ using BetterPetitPlanet.Core.Process;
 namespace BetterPetitPlanet.App.Pages;
 
 public sealed partial class MapScannerPageViewModel(UILocalization text, AppLifetime lifetime, ICaptureHub capture,
-    IAutomationHost host, MapScannerPipeline pipeline, IConfigService config, IGameWindowMonitor windows)
+    IAutomationHost host, MapScannerPipeline pipeline, IConfigService config, IGameWindowMonitor windows,
+    IIslandCacheSession cache)
     : ModulePageViewModel(text, lifetime, capture, host, "map-scanner")
 {
     private MapScannerTelemetry? _scan;
+    private readonly System.Windows.Threading.Dispatcher _dispatcher = System.Windows.Threading.Dispatcher.CurrentDispatcher;
+    private bool _cacheSubscribed;
     [ObservableProperty] private IReadOnlyList<string> _captures = [];
     [ObservableProperty] private string? _selectedCapture;
     [ObservableProperty] private BitmapSource? _resultImage;
@@ -20,6 +23,17 @@ public sealed partial class MapScannerPageViewModel(UILocalization text, AppLife
 
     [ObservableProperty] private bool _includeObjects = true;
     [ObservableProperty] private CacheExportReport? _cacheReport;
+
+    [ObservableProperty] private bool _cacheConsentConfirmed;
+    public bool CacheAccepted => cache.HasConsent;
+
+    [RelayCommand]
+    private void AcceptCache() => TryChange(() =>
+    {
+        if (!CacheConsentConfirmed) return;
+        cache.AcceptDisclaimer();
+        OnPropertyChanged(nameof(CacheAccepted));
+    });
 
     public bool UseCacheDuringScan
     {
@@ -32,12 +46,13 @@ public sealed partial class MapScannerPageViewModel(UILocalization text, AppLife
         }
     }
 
-    public bool HasCacheReport => CacheReport is not null;
+    public bool HasCacheReport => CacheReport is not null || cache.Current is not null;
+    public IslandDiagnosticsReport? ActiveCacheDiagnostics => CacheReport?.Diagnostics ?? cache.Current?.Diagnostics;
     public string CacheSummary
     {
         get
         {
-            if (CacheReport?.Diagnostics is not { } d) return "";
+            if (ActiveCacheDiagnostics is not { } d) return "";
             var habitat = d.BugHabitat;
             return string.Join(Environment.NewLine,
                 d.HasFishingLayer ? Text.Get("UI.Map.CacheWater", ("valid", d.ValidFishingBodies),
@@ -49,7 +64,7 @@ public sealed partial class MapScannerPageViewModel(UILocalization text, AppLife
         }
     }
 
-    public IReadOnlyList<string> WaterBodies => CacheReport?.Diagnostics is not { } d ? [] :
+    public IReadOnlyList<string> WaterBodies => ActiveCacheDiagnostics is not { } d ? [] :
         d.WaterBodies.OrderBy(w => w.IsFishingValid).Take(24).Select(w =>
         {
             string note = !d.HasFishingLayer ? Text.Get("UI.Map.CacheMissingFishing") :
@@ -64,31 +79,33 @@ public sealed partial class MapScannerPageViewModel(UILocalization text, AppLife
     [RelayCommand]
     private Task ExportCacheAsync(CancellationToken token) => RunAsync(async stop =>
     {
-        if (IsRunning || !ShowDevCacheFusion) return;
+        if (IsRunning || !CacheAccepted) return;
         SetStatus("UI.Map.CacheWorking");
         CacheReport = null;
         ResultImage = null;
         var report = await pipeline.ExportFromGameCacheAsync(IncludeObjects, stop);
+        var image = await Task.Run(() => RemoteImageLoader.Decode(report.DiagnosticsImagePath, 1280), stop);
+        if (!cache.IsCurrent(report.RevisionId))
+            throw new InvalidOperationException("MapRevisionStale");
         CacheReport = report;
-        ResultImage = await Task.Run(() => RemoteImageLoader.Decode(report.DiagnosticsImagePath, 1280), stop);
+        ResultImage = image;
         SetStatus(null);
     }, "UI.Map.CacheError", token);
 
     [RelayCommand]
     private void OpenCacheFolder()
     {
-        if (ShowDevCacheFusion && CacheReport is { } report)
+        if (CacheReport is { } report && cache.IsCurrent(report.RevisionId))
             TryChange(() => ShellLinks.OpenFolder(report.DirectoryPath));
     }
 
-    public bool ShowDevCacheFusion => pipeline.IsDevCacheFusionEnabled;
     public string StageText => _scan is { } scan ? Text.Get($"UI.Map.Stage.{scan.Stage}") : ModuleStatusText;
     public string StatusDetailText => !string.IsNullOrWhiteSpace(StatusMessage) ? StatusMessage : ModuleReasonText;
     public string TileText => _scan is { Stage: MapScannerStage.CapturingTiles } scan
         ? Text.Get("UI.Map.TileProgress", ("count", scan.CapturedTiles), ("row", scan.CurrentRow + 1), ("column", scan.CurrentCol + 1)) : "";
     public string ReportText => Report is { } report ? Text.Get("UI.Map.Report",
         ("count", report.FramesStitched), ("width", report.CanvasWidth), ("height", report.CanvasHeight)) : "";
-    public bool HasDevExport => ShowDevCacheFusion && Report?.PetitMakerSavePath is not null;
+    public bool HasTerrainExport => Report is { PetitMakerSavePath: not null } report && IsCurrent(report);
     public bool HasReport => Report is not null;
 
     protected override void Start()
@@ -104,7 +121,7 @@ public sealed partial class MapScannerPageViewModel(UILocalization text, AppLife
     }
 
     partial void OnReportChanged(MapScanReport? value) =>
-        OnPropertiesChanged(nameof(ReportText), nameof(HasDevExport), nameof(HasReport));
+        OnPropertiesChanged(nameof(ReportText), nameof(HasTerrainExport), nameof(HasReport));
 
     public int HorizontalHoldMs
     {
@@ -183,15 +200,48 @@ public sealed partial class MapScannerPageViewModel(UILocalization text, AppLife
 
     protected override async Task OnVisitAsync(CancellationToken token)
     {
+        if (!_cacheSubscribed)
+        {
+            _cacheSubscribed = true;
+            cache.Changed += _ => _dispatcher.InvokeAsync(OnSharedCacheChanged);
+        }
         RefreshCaptures();
-        OnPropertyChanged(nameof(ShowDevCacheFusion));
+        OnSharedCacheChanged();
         await base.OnVisitAsync(token);
     }
+
+    private void OnSharedCacheChanged()
+    {
+        if (CacheReport is { } report && !cache.IsCurrent(report.RevisionId))
+        {
+            CacheReport = null;
+            ResultImage = null;
+        }
+        OnPropertiesChanged(nameof(CacheAccepted), nameof(HasCacheReport), nameof(CacheSummary), nameof(WaterBodies));
+    }
+
+    protected override void OnPreviewTick()
+    {
+        base.OnPreviewTick();
+        if (CacheReport is { } report && !cache.IsCurrent(report.RevisionId))
+        {
+            CacheReport = null;
+            ResultImage = null;
+        }
+        if (Report is { } scan && !IsCurrent(scan))
+        {
+            Report = null;
+            if (CacheReport is null) ResultImage = null;
+        }
+    }
+
+    private bool IsCurrent(MapScanReport report) =>
+        report.RevisionId is not { } revision || cache.IsCurrent(revision);
 
     protected override void OnTelemetry(AutomationTelemetry? telemetry)
     {
         _scan = telemetry as MapScannerTelemetry;
-        if (_scan?.Report is { } report && Report != report)
+        if (_scan?.Report is { } report && Report != report && IsCurrent(report))
         {
             Report = report;
             ResultImage = null;
@@ -216,25 +266,35 @@ public sealed partial class MapScannerPageViewModel(UILocalization text, AppLife
     {
         if (SelectedCapture is not { } captureId || IsRunning)
             return;
-        Report = await pipeline.StitchCapturesAsync(captureId, stop);
-        ResultImage = await Task.Run(() => RemoteImageLoader.Decode(Report.StitchedImagePath, 1024), stop);
+        var report = await pipeline.StitchCapturesAsync(captureId, stop);
+        await ShowStitchAsync(report, stop);
     }, cancellationToken: token);
 
     [RelayCommand]
     private Task PreviewResultAsync(CancellationToken token) => RunAsync(async stop =>
     {
         if (Report is { } report)
-            ResultImage = await Task.Run(() => RemoteImageLoader.Decode(report.StitchedImagePath, 1024), stop);
+            await ShowStitchAsync(report, stop);
     }, cancellationToken: token);
+
+    private async Task ShowStitchAsync(MapScanReport report, CancellationToken stop)
+    {
+        var image = await Task.Run(() => RemoteImageLoader.Decode(report.StitchedImagePath, 1024), stop);
+        if (!IsCurrent(report))
+            throw new InvalidOperationException("MapRevisionStale");
+        CacheReport = null;
+        Report = report;
+        ResultImage = image;
+    }
 
     [RelayCommand] private void OpenCaptures() => TryChange(() => ShellLinks.OpenFolder(pipeline.CapturesDirectory));
     [RelayCommand] private void OpenExports() => TryChange(() => ShellLinks.OpenFolder(pipeline.ExportDirectory));
     [RelayCommand] private void OpenPetitMaker() => TryChange(() => ShellLinks.OpenURL("https://petitmaker.com.cn/"));
 
     [RelayCommand]
-    private void OpenDevExport()
+    private void OpenTerrainExport()
     {
-        if (HasDevExport && Path.GetDirectoryName(Report?.PetitMakerSavePath) is { } directory)
+        if (HasTerrainExport && Path.GetDirectoryName(Report?.PetitMakerSavePath) is { } directory)
             TryChange(() => ShellLinks.OpenFolder(directory));
     }
 

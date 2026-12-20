@@ -55,7 +55,7 @@
                                    Foreground="{DynamicResource TextFillColorSecondaryBrush}"
                                    Text="{DynamicResource Updater.DownloadHint}" TextWrapping="Wrap" />
                     </StackPanel>
-                    <Border Grid.Column="2"
+                    <Border x:Name="VersionBadge" Grid.Column="2"
                             Padding="10,4"
                             VerticalAlignment="Center"
                             Background="{DynamicResource ControlFillColorDefaultBrush}"
@@ -119,12 +119,20 @@
 
                         <UniformGrid Columns="2" Margin="0,4,0,8">
                             <CheckBox x:Name="SongsBox"
-                                      Margin="0,0,0,6"
+                                      Margin="0,0,8,6"
                                       Content="{DynamicResource Updater.IncludeSongs}"
                                       IsChecked="True" />
                             <CheckBox x:Name="SkinsBox"
-                                      Margin="0,0,8,0"
+                                      Margin="0,0,0,6"
                                       Content="{DynamicResource Updater.IncludeMusicSkins}"
+                                      IsChecked="True" />
+                            <CheckBox x:Name="DesktopShortcutBox"
+                                      Margin="0,0,8,0"
+                                      Content="{DynamicResource Updater.CreateDesktopShortcut}"
+                                      IsChecked="True" />
+                            <CheckBox x:Name="StartMenuShortcutBox"
+                                      Margin="0,0,0,0"
+                                      Content="{DynamicResource Updater.CreateStartMenuShortcut}"
                                       IsChecked="True" />
                         </UniformGrid>
 
@@ -135,8 +143,22 @@
                     </StackPanel>
                 </ui:Card>
 
+                <!-- Uninstall Options Card -->
+                <Border x:Name="UninstallCard" Margin="0,0,0,12" Padding="14" CornerRadius="8"
+                        Background="#302E24" BorderBrush="#665036" BorderThickness="1" Visibility="Collapsed">
+                    <StackPanel>
+                        <CheckBox x:Name="RemoveUserDataBox" IsChecked="False">
+                            <TextBlock TextWrapping="Wrap" Foreground="#FFE3BD"
+                                       Text="{DynamicResource Updater.Uninstall.RemoveUserData}" />
+                        </CheckBox>
+                        <TextBlock x:Name="UninstallMessage" Margin="0,8,0,0" FontSize="12.5"
+                                   Foreground="#F2D6B5" TextWrapping="Wrap"
+                                   Text="{DynamicResource Updater.Uninstall.KeepDataHint}" />
+                    </StackPanel>
+                </Border>
+
                 <!-- Release Notes / Status Box -->
-                <ui:Card Margin="0,0,0,12" Padding="14">
+                <ui:Card x:Name="NotesCard" Margin="0,0,0,12" Padding="14">
                     <StackPanel>
                         <TextBlock FontWeight="Medium" Text="{DynamicResource Updater.ReleaseNotes}" />
                         <TextBlock x:Name="NotesBox"

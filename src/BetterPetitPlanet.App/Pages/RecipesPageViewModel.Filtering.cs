@@ -2,10 +2,11 @@ namespace BetterPetitPlanet.App.Pages;
 
 public partial class RecipesPageViewModel
 {
-    private void RebuildPantryIngredientCatalog()
+    private static List<PantryIngredientOptionViewModel> BuildPantryIngredientCatalog(
+        IReadOnlyList<RecipeCardViewModel> cards, HashSet<string> selected)
     {
         var freq = new Dictionary<string, (int Count, string IconURL)>(StringComparer.OrdinalIgnoreCase);
-        foreach (var card in _allCards)
+        foreach (var card in cards)
         {
             var seenInRecipe = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (var ing in card.Ingredients)
@@ -28,21 +29,18 @@ public partial class RecipesPageViewModel
             }
         }
 
-        _allPantryIngredients.Clear();
+        var result = new List<PantryIngredientOptionViewModel>(freq.Count);
         foreach (var kv in freq.OrderByDescending(x => x.Value.Count).ThenBy(x => x.Key, StringComparer.CurrentCulture))
         {
-            _allPantryIngredients.Add(new PantryIngredientOptionViewModel
+            result.Add(new PantryIngredientOptionViewModel
             {
                 Name = kv.Key,
                 IconURL = kv.Value.IconURL,
                 UsageCount = kv.Value.Count,
-                IsSelected = _selectedPantryIngredients.Contains(kv.Key)
+                IsSelected = selected.Contains(kv.Key)
             });
         }
-
-        RefreshVisiblePantryIngredients();
-        OnPropertyChanged(nameof(CanExpandPantry));
-        OnPropertyChanged(nameof(PantryStatusSummary));
+        return result;
     }
 
     private void RefreshVisiblePantryIngredients()
@@ -197,33 +195,38 @@ public partial class RecipesPageViewModel
         }
     }
 
-    public void ApplyFilter()
-    {
-        FilterExecutionCount++;
-        IEnumerable<RecipeCardViewModel> query = _allCards;
+    private readonly record struct RecipeFilter(string Group, string Unlock, string Keyword, string Sort, bool Pantry, bool Effects);
+    private RecipeFilter CaptureFilter() => new(SelectedGroupSlug, UnlockFilter, SearchKeyword, SortMode, IsPantryMode, OnlyWithEffect);
 
-        if (!string.IsNullOrWhiteSpace(SelectedGroupSlug))
+    public void ApplyFilter() => PublishFilterResult(Match(_allCards, CaptureFilter(), _selectedPantryIngredients));
+
+    private static (List<RecipeCardViewModel> Matched, int ReadyCount, int MissingOneCount) Match(
+        List<RecipeCardViewModel> cards, RecipeFilter filter, HashSet<string> selected)
+    {
+        IEnumerable<RecipeCardViewModel> query = cards;
+
+        if (!string.IsNullOrWhiteSpace(filter.Group))
         {
-            query = query.Where(r => string.Equals(r.GroupSlug, SelectedGroupSlug, StringComparison.OrdinalIgnoreCase));
+            query = query.Where(r => string.Equals(r.GroupSlug, filter.Group, StringComparison.OrdinalIgnoreCase));
         }
 
-        if (UnlockFilter == "Unlocked")
+        if (filter.Unlock == "Unlocked")
         {
             query = query.Where(r => r.IsUnlocked);
         }
-        else if (UnlockFilter == "Locked")
+        else if (filter.Unlock == "Locked")
         {
             query = query.Where(r => !r.IsUnlocked);
         }
 
-        if (OnlyWithEffect)
+        if (filter.Effects)
         {
             query = query.Where(r => r.HasEffect);
         }
 
-        if (!string.IsNullOrWhiteSpace(SearchKeyword))
+        if (!string.IsNullOrWhiteSpace(filter.Keyword))
         {
-            string kw = SearchKeyword.Trim();
+            string kw = filter.Keyword.Trim();
             query = query.Where(r =>
                 r.Name.Contains(kw, StringComparison.OrdinalIgnoreCase)
                 || r.TypeName.Contains(kw, StringComparison.OrdinalIgnoreCase)
@@ -232,7 +235,7 @@ public partial class RecipesPageViewModel
                 || r.Ingredients.Any(i => i.Name.Contains(kw, StringComparison.OrdinalIgnoreCase)));
         }
 
-        bool pantryActive = IsPantryMode && _selectedPantryIngredients.Count > 0;
+        bool pantryActive = filter.Pantry && selected.Count > 0;
         int readyCount = 0;
         int missingOneCount = 0;
 
@@ -252,7 +255,7 @@ public partial class RecipesPageViewModel
                 int missingCount = 0;
                 foreach (var req in card.NormalizedIngredientNames)
                 {
-                    if (!_selectedPantryIngredients.Contains(req))
+                    if (!selected.Contains(req))
                     {
                         missingCount++;
                         missingName ??= req;
@@ -279,7 +282,7 @@ public partial class RecipesPageViewModel
             }
 
             IOrderedEnumerable<(RecipeCardViewModel Card, int Tier)> ordered = candidates.OrderBy(x => x.Tier);
-            ordered = SortMode switch
+            ordered = filter.Sort switch
             {
                 "QualityAsc" => ordered.ThenBy(x => x.Card.QualityRank),
                 "QualityDesc" => ordered.ThenByDescending(x => x.Card.QualityRank),
@@ -289,16 +292,16 @@ public partial class RecipesPageViewModel
         }
         else
         {
-            foreach (var card in _allCards)
+            foreach (var card in cards)
             {
                 card.SetPantryMatch(-1, null);
             }
 
-            if (SortMode == "QualityAsc")
+            if (filter.Sort == "QualityAsc")
             {
                 query = query.OrderBy(r => r.QualityRank);
             }
-            else if (SortMode == "QualityDesc")
+            else if (filter.Sort == "QualityDesc")
             {
                 query = query.OrderByDescending(r => r.QualityRank);
             }
@@ -306,6 +309,13 @@ public partial class RecipesPageViewModel
             matched = query.ToList();
         }
 
+        return (matched, readyCount, missingOneCount);
+    }
+
+    private void PublishFilterResult((List<RecipeCardViewModel> Matched, int ReadyCount, int MissingOneCount) result)
+    {
+        FilterExecutionCount++;
+        var (matched, readyCount, missingOneCount) = result;
         PantryReadyCount = readyCount;
         PantryMissingOneCount = missingOneCount;
         OnPropertyChanged(nameof(PantryStatusSummary));

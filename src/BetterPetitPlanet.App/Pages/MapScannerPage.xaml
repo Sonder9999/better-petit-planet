@@ -5,67 +5,71 @@
       xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
       Title="{DynamicResource UI.Page.MapScanner}"
       Foreground="{DynamicResource TextFillColorPrimaryBrush}">
-    <ScrollViewer x:Name="PageScrollViewer"
-                  HorizontalScrollBarVisibility="Disabled"
-                  VerticalScrollBarVisibility="Auto">
-        <StackPanel Margin="{StaticResource PagePadding}">
-            <!-- Page Header -->
-            <Grid Margin="0,0,0,14">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="Auto" />
-                </Grid.ColumnDefinitions>
-                <TextBlock Grid.Column="0"
-                           VerticalAlignment="Center"
-                           FontSize="20"
-                           FontWeight="SemiBold"
-                           Foreground="{DynamicResource TextFillColorPrimaryBrush}"
-                           Text="{DynamicResource UI.Page.MapScanner}" />
+    <Grid Margin="{StaticResource PagePadding}">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
 
-                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-                    <ui:Button Margin="0,0,8,0" Style="{StaticResource PetitPrimaryPillButtonStyle}"
-                               IsEnabled="{Binding IsStopped}"
-                               Command="{Binding StartCommand}"
-                               Content="{DynamicResource UI.Map.StartIslandScan}" Icon="{ui:SymbolIcon Play24}" />
-                    <ui:Button Margin="0,0,8,0"
-                               IsEnabled="{Binding IsRunning}"
-                               Command="{Binding StopCommand}"
-                               Content="{DynamicResource UI.Stop}" Icon="{ui:SymbolIcon Stop24}" />
-                    <ui:Button Margin="0,0,8,0"
-                               IsEnabled="{Binding IsStopped}"
-                               Command="{Binding StitchCommand}"
-                               Content="{DynamicResource UI.Map.OfflineStitch}" Icon="{ui:SymbolIcon FolderOpen24}" />
-                    <ui:Button Command="{Binding OpenExportsCommand}"
-                               Content="{DynamicResource UI.Map.OutputFolder}" Icon="{ui:SymbolIcon Folder24}" />
+        <!-- Page Header -->
+        <Grid Grid.Row="0" Margin="0,0,0,12">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <TextBlock Grid.Column="0"
+                       VerticalAlignment="Center"
+                       FontSize="20"
+                       FontWeight="SemiBold"
+                       Foreground="{DynamicResource TextFillColorPrimaryBrush}"
+                       Text="{DynamicResource UI.Page.MapScanner}" />
+
+            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                <ui:Button Margin="0,0,8,0" Style="{StaticResource PetitPrimaryPillButtonStyle}"
+                           IsEnabled="{Binding IsStopped}"
+                           Command="{Binding StartCommand}"
+                           Content="{DynamicResource UI.Map.StartIslandScan}" Icon="{ui:SymbolIcon Play24}" />
+                <ui:Button Margin="0,0,8,0"
+                           IsEnabled="{Binding IsRunning}"
+                           Command="{Binding StopCommand}"
+                           Content="{DynamicResource UI.Stop}" Icon="{ui:SymbolIcon Stop24}" />
+                <ui:Button Margin="0,0,8,0"
+                           IsEnabled="{Binding IsStopped}"
+                           Command="{Binding StitchCommand}"
+                           Content="{DynamicResource UI.Map.OfflineStitch}" Icon="{ui:SymbolIcon FolderOpen24}" />
+                <ui:Button Command="{Binding OpenExportsCommand}"
+                           Content="{DynamicResource UI.Map.OutputFolder}" Icon="{ui:SymbolIcon Folder24}" />
+            </StackPanel>
+        </Grid>
+
+        <UniformGrid Grid.Row="1" Columns="2" Margin="0,0,0,12">
+            <Border Style="{StaticResource BppCardStyle}" Margin="0,0,6,0" Padding="12">
+                <StackPanel>
+                    <TextBlock Style="{StaticResource PetitMutedLabelStyle}" Text="{DynamicResource UI.CurrentStage}" />
+                    <TextBlock Margin="0,4,0,2" FontSize="15" FontWeight="SemiBold" Text="{Binding StageText}" />
+                    <TextBlock Style="{StaticResource PetitSubtitleStyle}" Text="{Binding StatusDetailText}" />
                 </StackPanel>
-            </Grid>
+            </Border>
+            <Border Style="{StaticResource BppCardStyle}" Margin="6,0,0,0" Padding="12">
+                <StackPanel>
+                    <TextBlock Style="{StaticResource PetitMutedLabelStyle}" Text="{DynamicResource UI.Map.SamplingAndStitching}" />
+                    <TextBlock Margin="0,4,0,2" FontSize="15" FontWeight="SemiBold" Text="{Binding TileText}" />
+                    <TextBlock Style="{StaticResource PetitSubtitleStyle}" Text="{Binding ReportText}" />
+                </StackPanel>
+            </Border>
+        </UniformGrid>
 
-            <UniformGrid Columns="2" Margin="0,0,0,14">
-                <Border Style="{StaticResource BppCardStyle}" Margin="0,0,6,0" Padding="12">
-                    <StackPanel>
-                        <TextBlock Style="{StaticResource PetitMutedLabelStyle}" Text="{DynamicResource UI.CurrentStage}" />
-                        <TextBlock Margin="0,4,0,2" FontSize="15" FontWeight="SemiBold" Text="{Binding StageText}" />
-                        <TextBlock Style="{StaticResource PetitSubtitleStyle}" Text="{Binding StatusDetailText}" />
-                    </StackPanel>
-                </Border>
-                <Border Style="{StaticResource BppCardStyle}" Margin="6,0,0,0" Padding="12">
-                    <StackPanel>
-                        <TextBlock Style="{StaticResource PetitMutedLabelStyle}" Text="{DynamicResource UI.Map.SamplingAndStitching}" />
-                        <TextBlock Margin="0,4,0,2" FontSize="15" FontWeight="SemiBold" Text="{Binding TileText}" />
-                        <TextBlock Style="{StaticResource PetitSubtitleStyle}" Text="{Binding ReportText}" />
-                    </StackPanel>
-                </Border>
-            </UniformGrid>
+        <Grid Grid.Row="2">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="1*" MinWidth="280" MaxWidth="390" />
+                <ColumnDefinition Width="14" />
+                <ColumnDefinition Width="1.4*" MinWidth="320" />
+            </Grid.ColumnDefinitions>
 
-            <Grid Margin="0,0,0,14">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="1*" MinWidth="280" MaxWidth="390" />
-                    <ColumnDefinition Width="14" />
-                    <ColumnDefinition Width="1.4*" MinWidth="320" />
-                </Grid.ColumnDefinitions>
-
-                <!-- Left: Controls & Known Limits / Roadmap -->
-                <StackPanel Grid.Column="0">
+            <!-- Left: Controls (independent scroll) -->
+            <ScrollViewer Grid.Column="0" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto" Padding="0,0,4,0">
+                <StackPanel>
                     <Border Style="{StaticResource BppCardStyle}" Margin="0,0,0,12">
                         <StackPanel>
                             <TextBlock FontSize="14" FontWeight="SemiBold" Text="{DynamicResource UI.Map.OfflineBatches}" />
@@ -90,11 +94,8 @@
                                     <ColumnDefinition Width="*" />
                                     <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
-                                <StackPanel Margin="0,0,10,0">
-                                    <TextBlock FontSize="13" FontWeight="Medium" Text="{DynamicResource UI.Map.HorizontalHold}" />
-                                    <TextBlock FontSize="11" Foreground="{DynamicResource TextFillColorTertiaryBrush}"
-                                               Text="{DynamicResource UI.Map.HorizontalHoldHint}" TextWrapping="Wrap" />
-                                </StackPanel>
+                                <TextBlock Margin="0,0,10,0" VerticalAlignment="Center" FontSize="13" FontWeight="Medium"
+                                           Text="{DynamicResource UI.Map.HorizontalHold}" />
                                 <ui:TextBox Grid.Column="1" Width="80"
                                             IsEnabled="{Binding IsStopped}"
                                             Text="{Binding HorizontalHoldMs, Mode=TwoWay}" />
@@ -105,11 +106,8 @@
                                     <ColumnDefinition Width="*" />
                                     <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
-                                <StackPanel Margin="0,0,10,0">
-                                    <TextBlock FontSize="13" FontWeight="Medium" Text="{DynamicResource UI.Map.VerticalHold}" />
-                                    <TextBlock FontSize="11" Foreground="{DynamicResource TextFillColorTertiaryBrush}"
-                                               Text="{DynamicResource UI.Map.VerticalHoldHint}" TextWrapping="Wrap" />
-                                </StackPanel>
+                                <TextBlock Margin="0,0,10,0" VerticalAlignment="Center" FontSize="13" FontWeight="Medium"
+                                           Text="{DynamicResource UI.Map.VerticalHold}" />
                                 <ui:TextBox Grid.Column="1" Width="80"
                                             IsEnabled="{Binding IsStopped}"
                                             Text="{Binding VerticalHoldMs, Mode=TwoWay}" />
@@ -120,11 +118,8 @@
                                     <ColumnDefinition Width="*" />
                                     <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
-                                <StackPanel Margin="0,0,10,0">
-                                    <TextBlock FontSize="13" FontWeight="Medium" Text="{DynamicResource UI.Map.SettleDelay}" />
-                                    <TextBlock FontSize="11" Foreground="{DynamicResource TextFillColorTertiaryBrush}"
-                                               Text="{DynamicResource UI.Map.SettleDelayHint}" TextWrapping="Wrap" />
-                                </StackPanel>
+                                <TextBlock Margin="0,0,10,0" VerticalAlignment="Center" FontSize="13" FontWeight="Medium"
+                                           Text="{DynamicResource UI.Map.SettleDelay}" />
                                 <ui:TextBox Grid.Column="1" Width="80"
                                             IsEnabled="{Binding IsStopped}"
                                             Text="{Binding PostMoveSettleMs, Mode=TwoWay}" />
@@ -135,11 +130,8 @@
                                     <ColumnDefinition Width="*" />
                                     <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
-                                <StackPanel Margin="0,0,10,0">
-                                    <TextBlock FontSize="13" FontWeight="Medium" Text="{DynamicResource UI.Map.ZoomClicks}" />
-                                    <TextBlock FontSize="11" Foreground="{DynamicResource TextFillColorTertiaryBrush}"
-                                               Text="{DynamicResource UI.Map.ZoomClicksHint}" TextWrapping="Wrap" />
-                                </StackPanel>
+                                <TextBlock Margin="0,0,10,0" VerticalAlignment="Center" FontSize="13" FontWeight="Medium"
+                                           Text="{DynamicResource UI.Map.ZoomClicks}" />
                                 <ui:TextBox Grid.Column="1" Width="80"
                                             IsEnabled="{Binding IsStopped}"
                                             Text="{Binding TargetZoomClicks, Mode=TwoWay}" />
@@ -162,34 +154,49 @@
                         </StackPanel>
                     </Border>
                 </StackPanel>
+            </ScrollViewer>
 
-                <!-- Right: Live / Output Preview & Quick Actions -->
-                <StackPanel Grid.Column="2">
+            <!-- Right: Fixed-Aspect Live / Output Preview & Cache Export (independent scroll) -->
+            <ScrollViewer Grid.Column="2" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+                <StackPanel>
                     <Border Style="{StaticResource BppCardStyle}">
                         <StackPanel>
-                            <TextBlock Margin="0,0,0,8" FontSize="13.5" FontWeight="SemiBold" Text="{DynamicResource UI.Map.LiveOrStitchedPreview}" />
-                            <Border Height="380" CornerRadius="6" ClipToBounds="True"
-                                    Background="{DynamicResource PetitPreviewCanvasBrush}">
-                                <Grid>
-                                    <controls:FramePreview Frame="{Binding LiveFrame}" />
-                                    <Image Source="{Binding ResultImage}" Stretch="Uniform" Margin="6" />
-                                    <TextBlock HorizontalAlignment="Center" VerticalAlignment="Center"
-                                               Style="{StaticResource PetitMapPlaceholderStyle}" Text="{DynamicResource UI.Map.PreviewHint}"
-                                               Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-                                </Grid>
-                            </Border>
+                            <DockPanel Margin="0,0,0,8">
+                                <Border DockPanel.Dock="Right"
+                                        Padding="6,1"
+                                        Background="{DynamicResource PetitSubtleBrush}"
+                                        CornerRadius="4"
+                                        VerticalAlignment="Center"
+                                        Visibility="{Binding LiveFrame.ResolutionLabel, Converter={StaticResource StringNotEmptyToVisibilityConverter}, FallbackValue=Collapsed}">
+                                    <TextBlock FontFamily="Consolas, Segoe UI"
+                                               FontSize="10.5"
+                                               Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                               Text="{Binding LiveFrame.ResolutionLabel}" />
+                                </Border>
+                                <TextBlock VerticalAlignment="Center" FontSize="13.5" FontWeight="SemiBold" Text="{DynamicResource UI.Map.LiveOrStitchedPreview}" />
+                            </DockPanel>
+                            <controls:AspectRatioBox AspectRatio="1.7777777777777777" MaxHeight="440">
+                                <Border CornerRadius="10" ClipToBounds="True"
+                                        Background="{DynamicResource PetitPreviewCanvasBrush}">
+                                    <Grid>
+                                        <controls:FramePreview Frame="{Binding LiveFrame}" />
+                                        <Image Source="{Binding ResultImage}" Stretch="Uniform" Margin="6" />
+                                        <TextBlock HorizontalAlignment="Center" VerticalAlignment="Center"
+                                                   Style="{StaticResource PetitMapPlaceholderStyle}" Text="{DynamicResource UI.Map.PreviewHint}"
+                                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                                    </Grid>
+                                </Border>
+                            </controls:AspectRatioBox>
                             <WrapPanel Margin="0,10,0,0" HorizontalAlignment="Right">
                                 <ui:Button Padding="10,4" FontSize="11.5"
                                            IsEnabled="{Binding HasReport}"
                                            Command="{Binding PreviewResultCommand}"
                                            Content="{DynamicResource UI.Map.PreviewStitch}" />
                                 <ui:Button Margin="6,0,0,0" Padding="10,4" FontSize="11.5"
-                                           Visibility="{Binding ShowDevCacheFusion, Converter={StaticResource BooleanToVisibilityConverter}}"
-                                           IsEnabled="{Binding HasDevExport}"
-                                           Command="{Binding OpenDevExportCommand}"
+                                           IsEnabled="{Binding HasTerrainExport}"
+                                           Command="{Binding OpenTerrainExportCommand}"
                                            Content="{DynamicResource UI.Map.WorkshopFolder}" />
                                 <ui:Button Margin="6,0,0,0" Padding="10,4" FontSize="11.5"
-                                           Visibility="{Binding ShowDevCacheFusion, Converter={StaticResource BooleanToVisibilityConverter}}"
                                            Command="{Binding OpenPetitMakerCommand}"
                                            Content="{DynamicResource UI.Map.WorkshopPreview}"
                                            Icon="{ui:SymbolIcon Open24}"
@@ -199,7 +206,34 @@
                         </StackPanel>
                     </Border>
                     <Border Style="{StaticResource BppCardStyle}" Margin="0,12,0,0"
-                            Visibility="{Binding ShowDevCacheFusion, Converter={StaticResource BooleanToVisibilityConverter}}">
+                            Visibility="{Binding CacheAccepted, Converter={StaticResource BooleanToVisibilityRevertConverter}}">
+                        <StackPanel>
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <TextBlock Text="{DynamicResource UI.Blueprint.ReadOnly}" TextWrapping="Wrap" VerticalAlignment="Center" />
+                                <Border Style="{StaticResource PetitHelpDotStyle}" Margin="6,0,0,0">
+                                    <Border.ToolTip>
+                                        <ToolTip MaxWidth="360">
+                                            <StackPanel>
+                                                <TextBlock FontWeight="SemiBold" Text="{DynamicResource UI.IslandCache.SafetyHelpTitle}" />
+                                                <TextBlock Margin="0,6,0,0" TextWrapping="Wrap" Text="{DynamicResource UI.IslandCache.SafetyHelpBody1}" />
+                                                <TextBlock Margin="0,6,0,0" TextWrapping="Wrap" Text="{DynamicResource UI.IslandCache.SafetyHelpBody2}" />
+                                            </StackPanel>
+                                        </ToolTip>
+                                    </Border.ToolTip>
+                                    <TextBlock IsHitTestVisible="False" Text="?" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                </Border>
+                            </StackPanel>
+                            <TextBlock Text="{DynamicResource UI.Blueprint.Timing}" TextWrapping="Wrap" Margin="0,6,0,0" />
+                            <TextBlock Text="{DynamicResource UI.Blueprint.Risk}" TextWrapping="Wrap" Margin="0,6,0,0" />
+                            <CheckBox IsChecked="{Binding CacheConsentConfirmed}" Margin="0,6">
+                                <TextBlock Text="{DynamicResource UI.Blueprint.Consent}" TextWrapping="Wrap" />
+                            </CheckBox>
+                            <ui:Button Command="{Binding AcceptCacheCommand}" IsEnabled="{Binding CacheConsentConfirmed}"
+                                       Content="{DynamicResource UI.Blueprint.Enter}" />
+                        </StackPanel>
+                    </Border>
+                    <Border Style="{StaticResource BppCardStyle}" Margin="0,12,0,0"
+                            Visibility="{Binding CacheAccepted, Converter={StaticResource BooleanToVisibilityConverter}}">
                         <StackPanel>
                             <WrapPanel IsEnabled="{Binding IsStopped}">
                                 <ui:Button Command="{Binding ExportCacheCommand}" Content="{DynamicResource UI.Map.ExportCache}" />
@@ -222,7 +256,7 @@
                         </StackPanel>
                     </Border>
                 </StackPanel>
-            </Grid>
-        </StackPanel>
-    </ScrollViewer>
+            </ScrollViewer>
+        </Grid>
+    </Grid>
 </Page>

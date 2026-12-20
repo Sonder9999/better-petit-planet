@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <AssemblyName>BetterPetitPlanet</AssemblyName>
+    <ApplicationIcon>..\BetterPetitPlanet.App\Assets\Brand\app.ico</ApplicationIcon>
+    <PublishAot>false</PublishAot>
+  </PropertyGroup>
+</Project>

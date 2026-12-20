@@ -7,6 +7,13 @@ using BetterPetitPlanet.Automation.Modules.BlueprintGuide;
 
 namespace BetterPetitPlanet.App.Controls;
 
+public interface IBlueprintViewportHost
+{
+    string Hover { set; }
+    (int Width, int Height) Dimensions(bool mini);
+    GridRect? HoverCell(int x, int y, bool mini);
+}
+
 /// <summary>Shared map transform for the guide and the cropped, independently pannable overlay.</summary>
 public sealed class BlueprintViewport : FrameworkElement
 {
@@ -21,7 +28,7 @@ public sealed class BlueprintViewport : FrameworkElement
     }
 
     public bool Mini { get; set; }
-    private BlueprintGuidePageViewModel Model => (BlueprintGuidePageViewModel)DataContext;
+    private IBlueprintViewportHost? Model => DataContext as IBlueprintViewportHost;
     private double _zoom = 1;
     private Vector _pan;
     private Point _last;
@@ -57,8 +64,8 @@ public sealed class BlueprintViewport : FrameworkElement
         if (Source is null) return;
         Rect rect = ImageRect();
         context.DrawImage(Source, rect);
-        if (_highlight is not { } box) return;
-        var (w, h) = Model.Dimensions(Mini);
+        if (_highlight is not { } box || Model is not { } model) return;
+        var (w, h) = model.Dimensions(Mini);
         if (w == 0 || h == 0) return;
         double dx = rect.Width / w, dy = rect.Height / h;
         context.DrawRectangle(null, new Pen(Brushes.Cyan, 2),
@@ -69,9 +76,9 @@ public sealed class BlueprintViewport : FrameworkElement
     {
         _pan = default;
         _zoom = 1;
-        if (region is { } box && Source is not null && ActualWidth > 0 && ActualHeight > 0)
+        if (region is { } box && Source is not null && ActualWidth > 0 && ActualHeight > 0 && Model is { } model)
         {
-            var (w, h) = Model.Dimensions(Mini);
+            var (w, h) = model.Dimensions(Mini);
             Rect rect = ImageRect();
             _zoom = Math.Clamp(Math.Min(ActualWidth * w / (rect.Width * (box.Width + 8)),
                 ActualHeight * h / (rect.Height * (box.Height + 8))), 1, 14);
@@ -125,9 +132,10 @@ public sealed class BlueprintViewport : FrameworkElement
             _last = point;
             ClampPan();
         }
+        if (Model is not { } model) return;
         Rect rect = ImageRect();
-        var (w, h) = Model.Dimensions(Mini);
-        var box = Model.HoverCell((int)Math.Floor((point.X - rect.X) * w / rect.Width),
+        var (w, h) = model.Dimensions(Mini);
+        var box = model.HoverCell((int)Math.Floor((point.X - rect.X) * w / rect.Width),
             (int)Math.Floor((point.Y - rect.Y) * h / rect.Height), Mini);
         if (box == _highlight) return;
         _highlight = box;
@@ -136,7 +144,7 @@ public sealed class BlueprintViewport : FrameworkElement
 
     protected override void OnMouseLeave(MouseEventArgs e)
     {
-        if (DataContext is BlueprintGuidePageViewModel model) model.Hover = "";
+        if (Model is { } model) model.Hover = "";
         _highlight = null;
         InvalidateVisual();
     }

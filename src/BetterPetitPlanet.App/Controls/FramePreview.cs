@@ -16,8 +16,40 @@ public sealed record PreviewRectangle(
     string? ColorHex = null,
     bool IsDashed = false);
 
-public sealed record PreviewFrame(BitmapSource Image, IReadOnlyList<PreviewRectangle> Rectangles)
+public sealed record PreviewFrame(
+    BitmapSource Image,
+    IReadOnlyList<PreviewRectangle> Rectangles,
+    System.Drawing.Size ClientSize = default)
 {
+    public string ResolutionLabel => FormatResolutionLabel(ClientSize.Width > 0 && ClientSize.Height > 0
+        ? ClientSize
+        : new System.Drawing.Size(Image.PixelWidth, Image.PixelHeight));
+
+    public static string FormatResolutionLabel(System.Drawing.Size size)
+    {
+        if (size.Width <= 0 || size.Height <= 0)
+            return string.Empty;
+
+        int gcd = GreatestCommonDivisor(size.Width, size.Height);
+        int rw = size.Width / gcd;
+        int rh = size.Height / gcd;
+        double ratio = (double)size.Width / size.Height;
+        string aspect = Math.Abs(ratio - 16.0 / 9.0) < 0.02 ? "16:9"
+            : Math.Abs(ratio - 16.0 / 10.0) < 0.02 ? "16:10"
+            : Math.Abs(ratio - 21.0 / 9.0) < 0.04 ? "21:9"
+            : Math.Abs(ratio - 4.0 / 3.0) < 0.02 ? "4:3"
+            : rw <= 32 && rh <= 32 ? $"{rw}:{rh}"
+            : $"{ratio:F2}:1";
+        return $"{size.Width}×{size.Height} ({aspect})";
+    }
+
+    private static int GreatestCommonDivisor(int a, int b)
+    {
+        while (b != 0)
+            (a, b) = (b, a % b);
+        return Math.Max(1, a);
+    }
+
     public static PreviewFrame FromCapture(CaptureFrame frame, IEnumerable<PreviewRectangle>? rectangles = null)
     {
         var bitmap = BitmapSource.Create(frame.Width, frame.Height, 96, 96, PixelFormats.Bgr32, null,
@@ -35,7 +67,7 @@ public sealed record PreviewFrame(BitmapSource Image, IReadOnlyList<PreviewRecta
                 box.ColorHex,
                 box.IsDashed);
         }).Where(box => box.Bounds.Width > 0 && box.Bounds.Height > 0).ToArray() ?? [];
-        return new(bitmap, mapped);
+        return new(bitmap, mapped, frame.ClientScreenRect.Size);
     }
 }
 

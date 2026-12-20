@@ -90,6 +90,7 @@ internal sealed partial class FishingStateMachine
             return Interrupt(GuardStopReason.HUDHidden);
 
         var ring = observation.Aim.Value;
+        _hiddenAimFrames = observation.Tool.TabVisible ? 0 : _hiddenAimFrames + 1;
         double heldMs = ElapsedMs(_enteredAt, now);
         if (heldMs >= 4_500 || (observation.Tool.TabVisible && ring.State == AimRingState.None && heldMs >= 750))
             return CancelAim(observation, settings, now);
@@ -97,8 +98,11 @@ internal sealed partial class FishingStateMachine
         if (capturedAt <= (_lastAimMoveAt ?? _enteredAt))
             return Submit(Intent.MaintainLease, observation, AutomationCommandKind.RenewLease);
 
+        if (observation.Tool.TabVisible)
+            return Submit(Intent.MaintainLease, observation, AutomationCommandKind.RenewLease);
         if (ring.State == AimRingState.SolidLocked)
         {
+            if (ring.Center.IsValid && ring.Center != default) _castPoint = ring.Center;
             _outOfRangeAt = null;
             _firstSolidAt ??= capturedAt;
             if (capturedAt > _firstSolidAt.Value &&
@@ -115,7 +119,7 @@ internal sealed partial class FishingStateMachine
                     _aim.UpdateCalibration(ring.Center, capturedAt, _lastAimMoveAt ?? _enteredAt))
                     return CancelAim(observation, settings, now);
 
-                if (settings.EnableShadowDetection)
+                if (settings.EnableShadowDetection && _hiddenAimFrames >= 2 && ring.State == AimRingState.DashedNotLocked)
                 {
                     var (dx, dy) = _aim.Steer(ring.Center, observation.Shadows, now);
                     if (dx != 0 || dy != 0)
@@ -132,6 +136,7 @@ internal sealed partial class FishingStateMachine
     private AutomationTickResult CancelAim(FishingObservation observation, AutoFishingConfig settings, long now)
     {
         _aim.RejectTarget(now);
+        _hiddenAimFrames = 0;
         Enter(FishingStage.Cancelling, now);
         return StepCancelling(observation, settings, now);
     }
@@ -142,7 +147,8 @@ internal sealed partial class FishingStateMachine
             observation.Aim.Value.State == AimRingState.InvalidTerrain || ElapsedMs(_enteredAt, now) >= 900)
             return Settle(now);
 
-        if (_lastCancelMoveAt is { } moved && ElapsedMs(moved, now) < 80)
+        // Confirm aiming on a second frame before moving. A late drag rotates the world camera.
+        if (++_hiddenAimFrames < 2 || (_lastCancelMoveAt is { } moved && ElapsedMs(moved, now) < 80))
             return Submit(Intent.MaintainLease, observation, AutomationCommandKind.RenewLease);
         _lastCancelMoveAt = now;
         int dx = Math.Clamp((int)Math.Round((0.50 - observation.Aim.Value.Center.X) * 220), -65, 65);
@@ -196,12 +202,32 @@ internal sealed partial class FishingStateMachine
 
         if (round is { Origin: FishingCastOrigin.Auto, RetractAllowed: true, RetractAttempted: false } &&
             observation.NegativeBite && round.WaitStartedTimestamp is { } started &&
-            ElapsedMs(started, now) >= Math.Max(0, _roundOptions.WaitBiteTimeoutMs))
+            ShouldRetract(observation, started, now))
         {
             _round = round with { RetractAttempted = true };
             return Submit(Intent.Retract, observation, AutomationCommandKind.HoldLeft, pulse: true);
         }
         return Result();
+    }
+
+    private bool ShouldRetract(FishingObservation observation, long started, long now)
+    {
+        double elapsed = ElapsedMs(started, now);
+        if (elapsed >= Math.Max(0, _roundOptions.WaitBiteTimeoutMs)) return true;
+        if (elapsed < 5_000 || _castPoint is not { } landing ||
+            observation.Shadows is not { Candidates.Count: > 0 } shadows ||
+            shadows.Source.Generation != observation.Frame.Generation || shadows.Source.CapturedTimestamp < started)
+        {
+            _awayStreak = 0;
+            return false;
+        }
+        // Several host ticks can share the same asynchronous YOLO result.
+        if (shadows.Source.FrameSeq <= _lastShadowFrame) return false;
+        _lastShadowFrame = shadows.Source.FrameSeq;
+        bool away = shadows.Candidates.All(fish =>
+            double.Hypot(fish.Center.X - landing.X, fish.Center.Y - landing.Y) > .095);
+        _awayStreak = away ? _awayStreak + 1 : 0;
+        return _awayStreak >= 3;
     }
 
     private AutomationTickResult StepHooking(FishingObservation observation, long now, long? pulseReleasedAt)

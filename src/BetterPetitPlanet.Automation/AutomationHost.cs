@@ -114,6 +114,8 @@ public sealed partial class AutomationHost : IAutomationHost
             }
             bool startTimer = _runs.Count == 0 && _autoTick;
             _runs.Add(moduleId, run);
+            if (run.Module.SupportsStaminaGuard)
+                _stamina.OnModuleStarted();
             Publish(registration, run.Id.RunId, run.NeedsFrame ? ModuleStatusCode.WaitingForCapture : ModuleStatusCode.Running);
             if (startTimer)
                 _timer.Change(TimeSpan.Zero, PollInterval);

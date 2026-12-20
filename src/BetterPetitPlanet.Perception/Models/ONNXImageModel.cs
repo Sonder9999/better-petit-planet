@@ -2,6 +2,7 @@ using System.Diagnostics;
 using Microsoft.ML.OnnxRuntime;
 using Microsoft.ML.OnnxRuntime.Tensors;
 using OpenCvSharp;
+using Vortice.DXGI;
 
 namespace BetterPetitPlanet.Perception;
 
@@ -23,24 +24,55 @@ internal sealed class ONNXImageModel : IDisposable
 
     public static ONNXImageModel? Open(ModelSpecification model, int deviceId)
     {
-        try
+        int preferred = Math.Max(0, deviceId);
+        foreach (int adapter in Adapters(preferred))
         {
-            return Create(model.Path, Math.Max(0, deviceId));
+            try
+            {
+                // A provider can attach successfully but fail when constructing the session.
+                var result = Create(model.Path, adapter);
+                if (adapter != preferred)
+                    Trace.TraceInformation("DirectMLFallback ModelKey={0} Adapter={1}", model.Key, adapter);
+                return result;
+            }
+            catch (Exception error) when (IsModelFailure(error))
+            {
+                Trace.TraceWarning("DirectMLUnavailable ModelKey={0} Adapter={1} ErrorType={2}",
+                    model.Key, adapter, error.GetType().Name);
+            }
         }
+        if (!model.AllowCPUFallback)
+            return null;
+        try { return Create(model.Path, null); }
         catch (Exception error) when (IsModelFailure(error))
         {
-            if (model.AllowCPUFallback)
-            {
-                try { return Create(model.Path, null); }
-                catch (Exception fallback) when (IsModelFailure(fallback))
-                {
-                    Trace.TraceWarning("VisionModelUnavailable ModelKey={0} ErrorType={1}", model.Key, fallback.GetType().Name);
-                    return null;
-                }
-            }
             Trace.TraceWarning("VisionModelUnavailable ModelKey={0} ErrorType={1}", model.Key, error.GetType().Name);
             return null;
         }
+    }
+
+    private static IEnumerable<int> Adapters(int preferred)
+    {
+        yield return preferred;
+        // DML device IDs follow DXGI enumeration order. Only enumerate on a failed first attempt.
+        int count = 0;
+        try
+        {
+            using var factory = DXGI.CreateDXGIFactory1<IDXGIFactory1>();
+            while (factory.EnumAdapters1((uint)count, out var adapter).Success)
+            {
+                adapter.Dispose();
+                count++;
+            }
+        }
+        catch (Exception error) when (IsModelFailure(error) || error is SharpGen.Runtime.SharpGenException)
+        {
+            Trace.TraceWarning("DXGIEnumerationFailed ErrorType={0}", error.GetType().Name);
+        }
+        // Preserve the reference probe range if DXGI enumeration itself was unavailable.
+        for (int index = 0; index < (count == 0 ? 4 : count); index++)
+            if (index != preferred)
+                yield return index;
     }
 
     private static ONNXImageModel Create(string path, int? deviceId)

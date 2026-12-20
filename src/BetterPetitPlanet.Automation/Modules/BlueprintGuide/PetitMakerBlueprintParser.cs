@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using BetterPetitPlanet.Automation.Modules.MapScanner;
-using BetterPetitPlanet.Automation.Modules.MapScanner.Reconstruct;
+using BetterPetitPlanet.Automation.IslandCache;
 using System.Text.Json.Nodes;
 
 namespace BetterPetitPlanet.Automation.Modules.BlueprintGuide;

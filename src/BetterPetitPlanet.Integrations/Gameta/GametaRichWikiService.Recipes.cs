@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Globalization;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
@@ -16,11 +17,23 @@ public sealed partial class GametaRichWikiService
         @"<a\b[^>]*href=""/petit-planet/(?:[a-z0-9-]+/)?recipes/(?<slug>[a-z0-9-]+)/""[^>]*class=""rc""[^>]*>(?<inner>.*?)</a>",
         RegexOptions.IgnoreCase | RegexOptions.Singleline | RegexOptions.Compiled);
 
+    private static IEnumerable<string> RecipeSlugs(string categoryHtml) =>
+        RecipeCardRegex.Matches(categoryHtml).Select(m => m.Groups["slug"].Value.Trim());
+
+    public static bool HasRecipeGroups(GametaRecipesCatalog catalog)
+    {
+        if (catalog.Groups.Count == 0 || catalog.Recipes.Count == 0)
+            return false;
+        var counts = catalog.Recipes.ToLookup(r => r.GroupSlug, StringComparer.OrdinalIgnoreCase);
+        return counts.Count == catalog.Groups.Count &&
+            catalog.Groups.All(g => counts.Contains(g.Slug) && (g.Count <= 0 || g.Count == counts[g.Slug].Count()));
+    }
+
     public async Task<GametaRecipesCatalog> GetRecipesAsync(bool forceRefresh = false, CancellationToken ct = default)
     {
         var cached = await TryReadCacheAsync<GametaRecipesCatalog>("recipes_catalog.json", ct).ConfigureAwait(false);
         var rules = Rules;
-        if (!forceRefresh && cached is not null && IsFresh(cached.UpdatedAt))
+        if (!forceRefresh && cached is not null && IsFresh(cached.UpdatedAt) && HasRecipeGroups(cached))
         {
             return ClassifyRecipes(cached with { FromCache = true }, rules);
         }
@@ -50,21 +63,39 @@ public sealed partial class GametaRichWikiService
                 }
             }
 
+            // The hub sections describe cooking methods/events. Only category pages list true group membership.
+            var memberships = new ConcurrentDictionary<string, GametaRecipeGroup>(StringComparer.OrdinalIgnoreCase);
+            await Parallel.ForEachAsync(groups, new ParallelOptions
+            {
+                MaxDegreeOfParallelism = Math.Max(1, _options.MaxConcurrency),
+                CancellationToken = ct
+            }, async (group, token) =>
+            {
+                string page = await FetchStringWithRetryAsync($"{BaseURL}{LocaleBase}/recipes/{group.Slug}/", token).ConfigureAwait(false);
+                foreach (string slug in RecipeSlugs(page))
+                    if (!string.IsNullOrWhiteSpace(slug))
+                        memberships.TryAdd(slug, group);
+            }).ConfigureAwait(false);
+
             var groupByName = groups.ToDictionary(g => g.Name, g => g, StringComparer.OrdinalIgnoreCase);
             var recipes = new List<GametaRecipeSummary>();
             var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
             foreach (Match sec in SectionRegex.Matches(html))
             {
+                ct.ThrowIfCancellationRequested();
                 string body = sec.Groups["body"].Value;
                 var h2m = H2Regex.Match(body);
-                string groupName = h2m.Success ? CleanText(h2m.Groups["val"].Value) : string.Empty;
-                string groupSlug = groupByName.TryGetValue(groupName, out var grp) ? grp.Slug : string.Empty;
+                string fallbackGroupName = h2m.Success ? CleanText(h2m.Groups["val"].Value) : string.Empty;
+                string fallbackGroupSlug = groupByName.TryGetValue(fallbackGroupName, out var fallbackGrp) ? fallbackGrp.Slug : string.Empty;
 
                 foreach (Match cm in RecipeCardRegex.Matches(body))
                 {
                     string slug = cm.Groups["slug"].Value.Trim();
                     if (!seen.Add(slug)) continue;
+
+                    string groupSlug = memberships.TryGetValue(slug, out var group) ? group.Slug : fallbackGroupSlug;
+                    string groupName = group is not null ? group.Name : fallbackGroupName;
 
                     string inner = cm.Groups["inner"].Value;
                     string cardBg = ExtractImgSrcByClass(inner, "art");

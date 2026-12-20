@@ -1,123 +1,74 @@
-using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using System.Threading.Channels;
 using BetterPetitPlanet.Automation.Modules.MapScanner;
-using BetterPetitPlanet.Automation.Modules.MapScanner.Reconstruct;
+using BetterPetitPlanet.Automation.IslandCache;
 using BetterPetitPlanet.Core;
-using BetterPetitPlanet.Core.Config;
 using BetterPetitPlanet.Core.Localization;
 
 namespace BetterPetitPlanet.Automation.Modules.BlueprintGuide;
 
 public sealed record LiveCacheLoadResult(
-    BlueprintGrid LiveGrid, GameCacheFusionResult Fused, IslandDiagnosticsReport Diagnostics, DateTime SyncedAt);
+    BlueprintGrid LiveGrid, GameCacheFusionResult Fused, IslandDiagnosticsReport Diagnostics, DateTime SyncedAt, Guid RevisionId);
 
-public sealed class BlueprintGuideService(AppPathResolver paths, IConfigService config, ILocalizationService text)
+public sealed class BlueprintGuideService(AppPathResolver paths, IIslandCacheSession cache, ILocalizationService text)
 {
     public string OutputDirectory => paths.DataPath("blueprint_guide");
 
-    public IReadOnlyList<GameCacheSnapshot> DiscoverCacheSets(string? directory, CancellationToken stop = default)
-    {
-        IEnumerable<string> roots = string.IsNullOrWhiteSpace(directory)
-            ? paths.GameCacheSearchRoots(config.Config.General.GameExecutablePath)
-            : [paths.ResolveConfiguredPath(directory)];
-        return GameCacheSnapshotService.DiscoverCacheSets(roots, null, stop);
-    }
+    public IReadOnlyList<GameCacheSnapshot> DiscoverCacheSets(string? directory, CancellationToken stop = default) =>
+        cache.Discover(directory, stop);
 
     public Task<BlueprintGrid> ImportAsync(string file, CancellationToken stop) =>
         Task.Run(() => PetitMakerBlueprintParser.ParseJSONFile(paths.ResolveConfiguredPath(file)), stop);
 
+    public LiveCacheLoadResult FromRevision(MapRevision revision)
+    {
+        var grid = PetitMakerBlueprintParser.FromLiveCache(revision.FusedTerrain, revision.Diagnostics);
+        return new LiveCacheLoadResult(grid, revision.FusedTerrain, revision.Diagnostics, DateTime.Now, revision.RevisionId);
+    }
+
     public Task<LiveCacheLoadResult> LoadLiveCacheAsync(GameCacheSnapshot selected, CancellationToken stop) =>
-        Task.Run(async () =>
+        Task.Run(() =>
         {
-            // Keep a single private working copy per load, even during long watch sessions.
-            string scratch = paths.CachePath($"blueprint_guide/{Guid.NewGuid():N}");
-            try
-            {
-                for (int attempt = 1; ; attempt++)
-                {
-                    stop.ThrowIfCancellationRequested();
-                    try
-                    {
-                        var snapshot = GameCacheSnapshotService.SyncSelectedSnapshot(scratch, selected, stop);
-                        var fused = GameCacheTerrainFuser.Reconstruct(snapshot, 32, stop, liveGuide: true);
-                        var report = IslandTerrainDiagnostics.Analyze(fused);
-                        stop.ThrowIfCancellationRequested();
-                        return new LiveCacheLoadResult(PetitMakerBlueprintParser.FromLiveCache(fused, report),
-                            fused, report, DateTime.Now);
-                    }
-                    catch (IOException) when (attempt < 3)
-                    {
-                        await Task.Delay(180, stop).ConfigureAwait(false);
-                    }
-                }
-            }
-            finally
-            {
-                try
-                {
-                    if (Directory.Exists(scratch)) Directory.Delete(scratch, recursive: true);
-                }
-                catch (Exception error) when (error is IOException or UnauthorizedAccessException)
-                {
-                    Trace.TraceWarning("BlueprintSnapshotCleanup {0}", error.GetType().Name);
-                }
-            }
+            var revision = cache.Load(selected, stop);
+            var grid = PetitMakerBlueprintParser.FromLiveCache(revision.FusedTerrain, revision.Diagnostics);
+            stop.ThrowIfCancellationRequested();
+            if (!cache.IsCurrent(revision.RevisionId))
+                throw new InvalidOperationException("MapRevisionStale");
+            return new LiveCacheLoadResult(grid, revision.FusedTerrain, revision.Diagnostics, DateTime.Now, revision.RevisionId);
         }, stop);
 
-    // One pending signal is enough. Re-read the latest files after a quiet period, including
-    // changes that arrive while the previous snapshot is still being reconstructed.
     public async IAsyncEnumerable<GameCacheSnapshot> WatchAsync(
         GameCacheSnapshot selected, [EnumeratorCancellation] CancellationToken stop)
     {
         var changes = Channel.CreateBounded<bool>(1);
-        string prefix = selected.MapKey.Prefix;
-        using var nav = Watch(Path.GetDirectoryName(selected.NavmeshPath)!, $"navmesh_{prefix}_*.nav");
-        using var layers = Watch(Path.GetDirectoryName(selected.LayerPaths.Values.First())!, $"{prefix}_*.bin");
-        yield return selected;
-        while (await changes.Reader.WaitToReadAsync(stop).ConfigureAwait(false))
+        cache.Changed += OnChanged;
+        try
         {
-            do
-            {
-                changes.Reader.TryRead(out _);
-                await Task.Delay(500, stop).ConfigureAwait(false);
-            } while (changes.Reader.TryPeek(out _));
             yield return selected;
+            await foreach (var _ in changes.Reader.ReadAllAsync(stop).ConfigureAwait(false))
+                yield return selected;
         }
+        finally { cache.Changed -= OnChanged; }
 
-        FileSystemWatcher Watch(string directory, string filter)
+        void OnChanged(IslandCacheState state)
         {
-            var watcher = new FileSystemWatcher(directory, filter)
-            {
-                NotifyFilter = NotifyFilters.LastWrite | NotifyFilters.FileName | NotifyFilters.Size
-            };
-            watcher.Changed += Changed;
-            watcher.Created += Changed;
-            watcher.Renamed += Changed;
-            watcher.Deleted += Changed;
-            watcher.Error += (_, e) => changes.Writer.TryComplete(e.GetException());
-            try
-            {
-                watcher.EnableRaisingEvents = true;
-                return watcher;
-            }
-            catch
-            {
-                watcher.Dispose();
-                throw;
-            }
+            if (state == IslandCacheState.Stale)
+                changes.Writer.TryWrite(true);
+            else if (state is IslandCacheState.Failed or IslandCacheState.ConsentRequired)
+                changes.Writer.TryComplete(new InvalidOperationException("IslandCacheWatchUnavailable"));
         }
-
-        void Changed(object sender, FileSystemEventArgs args) => changes.Writer.TryWrite(true);
     }
 
     public Task ExportPetitMakerJSONAsync(LiveCacheLoadResult live, string file, bool includeFootprints,
         CancellationToken stop) => Task.Run(async () =>
     {
+        var revision = cache.Current;
+        if (revision is null || revision.RevisionId != live.RevisionId)
+            throw new InvalidOperationException("MapRevisionStale");
         string output = paths.ResolveConfiguredPath(file);
         if (!string.Equals(Path.GetExtension(output), ".json", StringComparison.OrdinalIgnoreCase))
             throw new InvalidDataException("BlueprintJSONRequired");
-        var payload = PetitMakerCacheExporter.BuildSavePayload(live.Fused, live.Diagnostics, text, includeFootprints);
+        var payload = PetitMakerCacheExporter.BuildSavePayload(revision.FusedTerrain, revision.Diagnostics, text, includeFootprints);
         string json = PetitMakerExporter.SerializeSaveToJSON(payload);
         stop.ThrowIfCancellationRequested();
         Directory.CreateDirectory(Path.GetDirectoryName(output)!);
@@ -125,7 +76,8 @@ public sealed class BlueprintGuideService(AppPathResolver paths, IConfigService 
         try
         {
             await File.WriteAllTextAsync(staging, json, stop).ConfigureAwait(false);
-            File.Move(staging, output, overwrite: true);
+            stop.ThrowIfCancellationRequested();
+            cache.Publish(live.RevisionId, () => File.Move(staging, output, overwrite: true));
         }
         finally
         {

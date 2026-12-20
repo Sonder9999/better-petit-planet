@@ -18,10 +18,8 @@ public sealed partial class AutoInstrumentPageViewModel(
     ICaptureHub capture,
     IConfigService config,
     AutoInstrumentTimelineControl timeline,
-    AutoInstrumentSessionCoordinator session,
     AutoInstrumentLibraryService library,
     InstrumentSkinRepository skins,
-    InstrumentSkinPackageImporter importer,
     InstrumentDetector detector,
     IGameWindowMonitor windowMonitor,
     MainWindowViewModel shell) : PreviewPageViewModel(text, lifetime, capture)
@@ -259,25 +257,12 @@ public sealed partial class AutoInstrumentPageViewModel(
         ShellLinks.OpenFolder(library.LibraryDirectory);
     });
 
-    [RelayCommand]
-    private Task ImportSkinAsync(CancellationToken token)
-    {
-        var dialog = new OpenFileDialog { Filter = Text.Get("UI.Instrument.SkinFilter"), CheckFileExists = true };
-        return dialog.ShowDialog() == true ? RunAsync(async stop =>
-        {
-            var imported = await importer.ImportAsync(dialog.FileName, stop);
-            SetInstrumentConfig(current => current with { SkinId = imported.Id });
-            await LoadSkinsSummaryAsync(stop);
-            SetStatus(imported.HasCleanupFailure ? "UI.Instrument.SkinImportedCleanup" : "UI.Instrument.SkinImported");
-        }, "UI.Instrument.SkinImportFailed", token) : Task.CompletedTask;
-    }
-
     protected override void RefreshText()
     {
         base.RefreshText();
         OnPropertiesChanged(nameof(PlaybackStatus), nameof(DetectorStatus), nameof(PlayPauseSymbol),
-            nameof(OverlayText), nameof(IsPlaying), nameof(IsPreparing), nameof(IsActive), nameof(CanSeek),
-            nameof(SongCountText), nameof(InputModeDisplayText), nameof(PlaybackModeToolTip));
+            nameof(IsPlaying), nameof(IsPreparing), nameof(IsActive), nameof(CanSeek),
+            nameof(SongCountText), nameof(PlaybackModeToolTip));
         NotifyCurrentScore();
         RefreshCurrentSkinSummary();
     }

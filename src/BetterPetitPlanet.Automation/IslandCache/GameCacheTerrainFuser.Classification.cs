@@ -1,8 +1,8 @@
 using OpenCvSharp;
 
-namespace BetterPetitPlanet.Automation.Modules.MapScanner.Reconstruct;
+namespace BetterPetitPlanet.Automation.IslandCache;
 
-public static partial class GameCacheTerrainFuser
+internal static partial class GameCacheTerrainFuser
 {
     /// <summary>
     /// Distinguishes true physical collision obstacles (buildings, tree trunks, fence posts, props)

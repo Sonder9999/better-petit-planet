@@ -1,7 +1,8 @@
 using BetterPetitPlanet.Core.Localization;
+using BetterPetitPlanet.Automation.IslandCache;
 using OpenCvSharp;
 
-namespace BetterPetitPlanet.Automation.Modules.MapScanner.Reconstruct;
+namespace BetterPetitPlanet.Automation.Modules.MapScanner;
 
 /// <summary>
 /// Exports a fused BTID/NVDB island cache and its diagnostics report into a rule-compliant

@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using System.ComponentModel;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Media.Animation;
 using BetterPetitPlanet.App.Infrastructure;
 using BetterPetitPlanet.App.Pages;
 using Microsoft.Extensions.DependencyInjection;
@@ -41,10 +43,13 @@ public partial class MainWindow : FluentWindow
             ["AutoInstrument"] = (typeof(AutoInstrumentPage), "UI.Page.AutoInstrument", "UI.Shell.Subtitle.AutoInstrument", NavMusic),
             ["InstrumentSkins"] = (typeof(InstrumentSkinPage), "UI.Instrument.Skins", "UI.Shell.Subtitle.InstrumentSkins", NavInstrumentSkins),
             ["RhythmGame"] = (typeof(RhythmGamePage), "UI.Page.RhythmAssistant", "UI.Shell.Subtitle.RhythmGame", NavRhythm),
-            ["AutoFishing"] = (typeof(AutoFishingPage), "UI.Page.AutoFishing", "UI.Shell.Subtitle.AutoFishing", NavFishing),
-            ["BugDetection"] = (typeof(BugDetectionPage), "UI.Page.BugDetection", "UI.Shell.Subtitle.BugDetection", NavBugDetection),
-            ["DailyRoutine"] = (typeof(DailyRoutinePage), "UI.Page.DailyTodo", "UI.Shell.Subtitle.DailyRoutine", NavDaily),
+            ["IslandCache"] = (typeof(IslandCachePage), "UI.Page.IslandCache", "UI.Shell.Subtitle.IslandCache", NavIslandCache),
             ["BlueprintGuide"] = (typeof(BlueprintGuidePage), "UI.Page.BlueprintGuide", "UI.Shell.Subtitle.BlueprintGuide", NavBlueprintGuide),
+            ["AutoFishing"] = (typeof(AutoFishingPage), "UI.Page.AutoFishing", "UI.Shell.Subtitle.AutoFishing", NavFishing),
+            ["Beachcombing"] = (typeof(BeachcombingPage), "UI.Page.Beachcombing", "UI.Shell.Subtitle.Beachcombing", NavBeachcombing),
+            ["BugCatching"] = (typeof(BugCatchingPage), "UI.Page.BugCatching", "UI.Shell.Subtitle.BugCatching", NavBugCatching),
+            ["BugDetection"] = (typeof(BugCatchingPage), "UI.Page.BugCatching", "UI.Shell.Subtitle.BugCatching", NavBugCatching),
+            ["DailyRoutine"] = (typeof(DailyRoutinePage), "UI.Page.DailyTodo", "UI.Shell.Subtitle.DailyRoutine", NavDaily),
             ["MapScanner"] = (typeof(MapScannerPage), "UI.Page.MapScanner", "UI.Shell.Subtitle.MapScanner", NavMapScanner),
             ["VisionLab"] = (typeof(VisionLabPage), "UI.Page.VisionLab", "UI.Shell.Subtitle.VisionLab", NavVisionLab),
             ["Hotkey"] = (typeof(HotkeyPage), "UI.Page.Shortcuts", null, NavHotkey),
@@ -85,6 +90,16 @@ public partial class MainWindow : FluentWindow
 
     private void OpenSettingsFromBanner_Click(object sender, RoutedEventArgs e) =>
         NavigateByKey("Settings");
+
+    private void ThemeToggleButton_Click(object sender, RoutedEventArgs e)
+    {
+        var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+        var rotate = new DoubleAnimation(-150, 0, TimeSpan.FromMilliseconds(260)) { EasingFunction = ease };
+        var scale = new DoubleAnimation(0.72, 1.0, TimeSpan.FromMilliseconds(220)) { EasingFunction = ease };
+        ThemeIconRotate.BeginAnimation(RotateTransform.AngleProperty, rotate);
+        ThemeIconScale.BeginAnimation(ScaleTransform.ScaleXProperty, scale);
+        ThemeIconScale.BeginAnimation(ScaleTransform.ScaleYProperty, scale);
+    }
 
     public bool NavigateByKey(string key)
     {

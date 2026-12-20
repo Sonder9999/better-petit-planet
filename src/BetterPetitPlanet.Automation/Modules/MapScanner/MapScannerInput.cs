@@ -5,9 +5,35 @@ using BetterPetitPlanet.Perception;
 namespace BetterPetitPlanet.Automation.Modules.MapScanner;
 
 /// <summary>Hands off each pan or pointer action to the host and waits for its input receipt.</summary>
-internal sealed class MapScannerInput(TimeProvider clock)
+public sealed class MapScannerInput(TimeProvider clock)
 {
     private Request? _pending;
+
+    public volatile bool Opening = true;
+    public bool TogglePending => Volatile.Read(ref _pending)?.Command.Action == GameAction.ToggleMap;
+
+    public Task OpenAsync(CancellationToken stop) =>
+        ExecuteAsync(new(AutomationCommandKind.TapAction, GameAction.ToggleMap), stop);
+
+    public async Task DragAsync(double dx, double dy, CancellationToken stop)
+    {
+        await ExecuteAsync(new(AutomationCommandKind.AcquireLease), stop);
+        await MoveAsync(0);
+        await ExecuteAsync(new(AutomationCommandKind.HoldLeft) { RequiresExistingLease = true }, stop);
+        try
+        {
+            for (int step = 1; step <= 8; step++)
+                await MoveAsync(step / 8d);
+            await Task.Delay(TimeSpan.FromMilliseconds(80), clock, stop);
+        }
+        finally
+        {
+            await ExecuteAsync(new(AutomationCommandKind.ReleaseLeft, StartsNewWork: false), stop);
+        }
+
+        Task MoveAsync(double fraction) => ExecuteAsync(new(AutomationCommandKind.MoveCursor,
+            Point: new(.5 + dx * (fraction - .5), .42 + dy * (fraction - .5))) { RequiresExistingLease = true }, stop);
+    }
 
     public Task PanAsync(GameAction action, int holdMs, CancellationToken stop) =>
         ExecuteAsync(new(AutomationCommandKind.HoldAction, action)
@@ -38,7 +64,7 @@ internal sealed class MapScannerInput(TimeProvider clock)
 
         if (!request.Submitted)
         {
-            if (!hasEvidence && request.Command.Kind != AutomationCommandKind.ReleaseLease)
+            if (!hasEvidence && request.Command.Kind is not (AutomationCommandKind.ReleaseLease or AutomationCommandKind.ReleaseLeft))
                 return null;
             request.Submitted = true;
             return request.Command;

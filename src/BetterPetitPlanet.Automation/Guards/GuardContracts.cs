@@ -16,14 +16,36 @@ public readonly record struct GuardTickContext(
 public enum GuardStopReason
 {
     None, Stopped, Emergency, ManualInput, FocusLost, CaptureUnavailable, StaleFrame, WindowChanged,
-    SceneBlocked, HUDHidden, LeaseLost, InputDenied, Timeout, InvalidEvidence
+    SceneBlocked, HUDHidden, LeaseLost, InputDenied, Timeout, InvalidEvidence, CursorMismatch, ToolNotInWheel
 }
 
 public interface ISceneGuard
 {
     GuardStopReason CheckEnvironment(in GuardTickContext context);
     GuardStopReason CheckFrame(in GuardTickContext context, TimeSpan maxAge);
+    GuardStopReason CheckMap(in GuardTickContext context, TimeSpan maxAge);
+    GuardStopReason CheckInventory(in GuardTickContext context, TimeSpan maxAge);
     GuardStopReason CheckWorld(in GuardTickContext context, TimeSpan maxAge);
+}
+
+public enum SceneTransitionTarget { WorldPlayable, Inventory }
+
+public readonly record struct SceneTransitionRequest(
+    Guid RequestId, AutomationRunId Requester, SceneTransitionTarget Target)
+{
+    public int MaxAttempts { get; init; } = 4;
+    public TimeSpan Timeout { get; init; } = TimeSpan.FromSeconds(5);
+    public int StableWorldFrames { get; init; } = 2;
+    public int StableTargetFrames { get; init; } = 2;
+    public int ClickIntervalMs { get; init; } = 220;
+}
+
+public interface ISceneTransitionService
+{
+    bool IsActive { get; }
+    GuardOperationStatus TryStart(in SceneTransitionRequest request, in GuardTickContext context);
+    GuardOperationStatus Tick(in GuardTickContext context, bool allowDispatch = true);
+    void Cancel(Guid requestId, GuardStopReason reason);
 }
 
 public enum StaminaGuardState { Idle, ConfirmingDepletion, PressingEat, Verifying, Cooldown, OutOfFood }
@@ -39,6 +61,7 @@ public interface IStaminaGuardService
 {
     StaminaGuardStatus Tick(in GuardTickContext context, in StaminaDemand demand);
     bool AcknowledgeRestocked(in GuardTickContext context);
+    void OnModuleStarted();
     void Interrupt(GuardStopReason reason);
 }
 

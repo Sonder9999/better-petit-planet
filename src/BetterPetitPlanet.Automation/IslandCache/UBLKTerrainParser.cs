@@ -1,6 +1,6 @@
 using System.Buffers.Binary;
 
-namespace BetterPetitPlanet.Automation.Modules.MapScanner.Reconstruct;
+namespace BetterPetitPlanet.Automation.IslandCache;
 
 public readonly record struct UBLKHeader(
     uint MapId,
@@ -33,7 +33,7 @@ public sealed record UBLKTerrainData(
 /// Extracts exact integer elevation tiers (Field 6), exact 6x6/6x5 inland water &amp; waterfall spouts (Field 7),
 /// and exact paved road material IDs (Field 8) with zero external protobuf dependencies.
 /// </summary>
-public static class UBLKTerrainParser
+internal static class UBLKTerrainParser
 {
     public const int HeaderBytes = 40;
     public const byte WaterNone = 0;

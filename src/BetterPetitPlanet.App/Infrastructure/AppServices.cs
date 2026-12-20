@@ -54,11 +54,14 @@ public static class AppServices
         services.AddPage<InstrumentSkinPage, InstrumentSkinPageViewModel>();
         services.AddPage<RhythmGamePage, RhythmGamePageViewModel>();
 
+        services.AddSingleton<BlueprintGuideService>();
+        services.AddPage<IslandCachePage, IslandCachePageViewModel>();
+        services.AddPage<BlueprintGuidePage, BlueprintGuidePageViewModel>();
         services.AddPage<AutoFishingPage, AutoFishingPageViewModel>();
+        services.AddPage<BeachcombingPage, BeachcombingViewModel>();
+        services.AddPage<BugCatchingPage, BugCatchingViewModel>();
         services.AddPage<BugDetectionPage, BugDetectionViewModel>();
         services.AddPage<DailyRoutinePage, DailyRoutinePageViewModel>();
-        services.AddSingleton<BlueprintGuideService>();
-        services.AddPage<BlueprintGuidePage, BlueprintGuidePageViewModel>();
         services.AddPage<MapScannerPage, MapScannerPageViewModel>();
         services.AddPage<VisionLabPage, VisionLabPageViewModel>();
 

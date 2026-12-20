@@ -7,7 +7,6 @@ public abstract partial class PreviewPageViewModel(UILocalization text, AppLifet
     : PageViewModel(text, lifetime)
 {
     protected ICaptureHub Capture { get; } = capture;
-    public virtual double PreviewHeight => 228;
     protected virtual int PreviewWidth => 800;
 
     [ObservableProperty] private PreviewFrame? _liveFrame;

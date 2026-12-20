@@ -1,10 +1,12 @@
+using BetterPetitPlanet.Core.Config;
 using BetterPetitPlanet.Capture;
 using BetterPetitPlanet.Input;
 using BetterPetitPlanet.Perception;
 
 namespace BetterPetitPlanet.Automation.Modules.MapScanner;
 
-public sealed class MapScannerModule(ICaptureHub capture, MapScannerPipeline pipeline, TimeProvider clock) : IAutomationModule
+public sealed class MapScannerModule(ICaptureHub capture, MapScannerPipeline pipeline, ISceneGuard scene,
+    IPerceptionBus perception, TimeProvider clock) : IAutomationModule
 {
     private static readonly TimeSpan StartupInputGrace = TimeSpan.FromMilliseconds(800);
     private static readonly TimeSpan SceneLossGrace = TimeSpan.FromMilliseconds(600);
@@ -22,23 +24,31 @@ public sealed class MapScannerModule(ICaptureHub capture, MapScannerPipeline pip
     public bool TicksWithoutCapture => true;
 
     public GuardStopReason? CheckInputScene(PerceptionSnapshot snapshot) =>
-        snapshot.Scene is { IsValid: true, Value.IsMapOpen: true } ? GuardStopReason.None : GuardStopReason.SceneBlocked;
+        (_scan is null || _scan.Input.Opening) && SceneGuard.IsPlayable(snapshot)
+            ? GuardStopReason.None : SceneGuard.CheckMapScene(snapshot);
+
+    public GuardStopReason CheckCommand(AutomationCommand command, PerceptionSnapshot latest) =>
+        command.Action == GameAction.ToggleMap
+            ? SceneGuard.IsPlayable(latest) ? GuardStopReason.None : GuardStopReason.SceneBlocked
+            : SceneGuard.CheckMapScene(latest);
 
     public ValueTask<AutomationTickResult> TickAsync(AutomationTickContext context)
     {
         bool mapOpen = context.Frame is { } frame && context.Perception is { Status: PerceptionFrameStatus.Valid } observation &&
-            observation.Frame == frame.Info && CheckInputScene(observation) == GuardStopReason.None;
+            observation.Frame == frame.Info && scene.CheckMap(new(observation, context.Window, capture.CurrentGeneration,
+                context.NowTimestamp, false, context.StopToken), SceneGuard.NormalMaxAge) == GuardStopReason.None;
+        bool playable = SceneGuard.IsPlayable(context.Perception) && context.Frame?.Info == context.Perception?.Frame;
         if (_scan is null)
         {
             // Allow startup even if a click/focus transition just stamped ManualInput or StaleFrame;
-            // wait only for the game window to be focused with the map open and no active emergency/stop.
+            // wait only for the game window to be focused in world or map and no active emergency/stop.
             bool fatalPreStart = context.Interruption is GuardStopReason.Emergency or GuardStopReason.Stopped;
-            if (!mapOpen || !context.Window.AcceptsInput || fatalPreStart)
+            if ((!mapOpen && !playable) || !context.Window.AcceptsInput || fatalPreStart)
                 return ValueTask.FromResult(default(AutomationTickResult));
             context.StopToken.ThrowIfCancellationRequested();
             long now = context.NowTimestamp;
             var scan = new Scan(new MapScannerInput(clock), now, context.Frame!.Info.CapturedTimestamp);
-            var adapter = new MapCaptureAdapter(capture, context.Window, context.Frame.Info.Generation, clock);
+            var adapter = new MapCaptureAdapter(capture, perception, context.Window, context.Frame.Info.Generation, clock);
             scan.Work = Task.Run(() => pipeline.RunLiveScanAsync(adapter, scan.Input, context.Window.ClientScreenRect.Size,
                 scan.Publish, context.StopToken), context.StopToken);
             _scan = scan;
@@ -58,7 +68,7 @@ public sealed class MapScannerModule(ICaptureHub capture, MapScannerPipeline pip
         bool capturing = progress.Stage < MapScannerStage.Stitching;
         if (capturing)
         {
-            if (mapOpen)
+            if (mapOpen || active.Input.Opening)
                 active.SceneBlockedSince = null;
 
             var interruption = context.Interruption;
@@ -83,7 +93,7 @@ public sealed class MapScannerModule(ICaptureHub capture, MapScannerPipeline pip
                 throw new InvalidOperationException("MapScan" + interruption);
             }
         }
-        var command = capturing ? active.Input.Poll(context, mapOpen) : null;
+        var command = capturing ? active.Input.Poll(context, active.Input.TogglePending ? playable : mapOpen) : null;
         bool pastGrace = clock.GetElapsedTime(active.StartedAt, context.NowTimestamp) >= StartupInputGrace;
         return ValueTask.FromResult(new AutomationTickResult(command, IncompatibleWithGuards: capturing)
         {

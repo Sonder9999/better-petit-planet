@@ -1,15 +1,15 @@
 using System.Diagnostics;
+using BetterPetitPlanet.App.Controls;
 using BetterPetitPlanet.Automation.Modules.BlueprintGuide;
-using BetterPetitPlanet.Automation.Modules.MapScanner.Reconstruct;
-using BetterPetitPlanet.Core.Config;
+using BetterPetitPlanet.Automation.IslandCache;
 using Microsoft.Win32;
 
 namespace BetterPetitPlanet.App.Pages;
 
-public sealed partial class BlueprintGuidePageViewModel : ObservableObject
+public sealed partial class BlueprintGuidePageViewModel : ObservableObject, IBlueprintViewportHost
 {
     private readonly BlueprintGuideService _service;
-    private readonly IConfigService _config;
+    private readonly IIslandCacheSession _cache;
     private readonly UILocalization _text;
     private readonly AppLifetime _lifetime;
     private CancellationTokenSource? _watch;
@@ -19,6 +19,8 @@ public sealed partial class BlueprintGuidePageViewModel : ObservableObject
     private BlueprintGrid? _target;
     private SavePulseDelta? _pulse;
     private bool _initialized;
+    private bool _suppressSelectionClear;
+    private Guid? _syncingRevisionId;
 
     [ObservableProperty] private bool _confirmed;
     [ObservableProperty] private bool _accepted;
@@ -30,22 +32,81 @@ public sealed partial class BlueprintGuidePageViewModel : ObservableObject
     [ObservableProperty] private IReadOnlyList<GameCacheSnapshot> _cacheSets = [];
     [ObservableProperty] private GameCacheSnapshot? _selectedCache;
 
-    public BlueprintGuidePageViewModel(BlueprintGuideService service, IConfigService config,
+    public BlueprintGuidePageViewModel(BlueprintGuideService service, IIslandCacheSession cache,
         UILocalization text, AppLifetime lifetime)
     {
         _service = service;
-        _config = config;
+        _cache = cache;
         _text = text;
         _lifetime = lifetime;
-        Accepted = config.Config.General.BlueprintGuideDisclaimerAccepted;
+        Accepted = cache.HasConsent;
+        var dispatcher = System.Windows.Threading.Dispatcher.CurrentDispatcher;
+        cache.Changed += state => dispatcher.InvokeAsync(RefreshSession);
         text.Changed += (_, _) => RefreshLabels();
         RefreshLabels();
+        if (cache.Current is not null)
+            RefreshSession();
+    }
+
+    private void RefreshSession()
+    {
+        Accepted = _cache.HasConsent;
+        if (_cache.Current is { } current)
+        {
+            if (_live?.RevisionId == current.RevisionId || _syncingRevisionId == current.RevisionId)
+                return;
+            _syncingRevisionId = current.RevisionId;
+            _ = _lifetime.TrackAsync(AdoptSharedRevisionAsync(current));
+            return;
+        }
+        if (_live is null || _cache.IsCurrent(_live.RevisionId)) return;
+        if (Watching) _previousDiff = Diff;
+        _live = null;
+        Recompute();
+        OnPropertyChanged(nameof(CanExport));
+        StatusChanged(Watching ? "Monitoring" : "Waiting");
+    }
+
+    private async Task AdoptSharedRevisionAsync(MapRevision revision)
+    {
+        try
+        {
+            var result = await Task.Run(() => _service.FromRevision(revision), _lifetime.Token);
+            if (!_cache.IsCurrent(revision.RevisionId)) return;
+            EnsureCacheSetSelected(revision.Snapshot);
+            ApplyLiveCacheResult(result);
+            StatusChanged(Watching ? "Monitoring" : "Synced");
+        }
+        catch (OperationCanceledException) when (_lifetime.Token.IsCancellationRequested) { }
+        catch (Exception error) { Fail("ReadError", error); }
+        finally
+        {
+            if (_syncingRevisionId == revision.RevisionId)
+                _syncingRevisionId = null;
+        }
+    }
+
+    private void EnsureCacheSetSelected(GameCacheSnapshot snapshot)
+    {
+        var match = CacheSets.FirstOrDefault(c => c.UID == snapshot.UID && c.MapKey == snapshot.MapKey &&
+            string.Equals(c.SnapshotRoot, snapshot.SnapshotRoot, StringComparison.OrdinalIgnoreCase));
+        if (match is null)
+        {
+            CacheSets = [.. CacheSets, snapshot];
+            match = snapshot;
+        }
+        if (SelectedCache != match)
+        {
+            _suppressSelectionClear = true;
+            try { SelectedCache = match; }
+            finally { _suppressSelectionClear = false; }
+        }
     }
 
     public bool Available => !Busy;
     public bool CanManualSync => CanSync && !Watching;
     public string NoticeError => _statusKey == "ConfigError" ? Status : "";
-    public bool CanExport => _live is not null && !Busy;
+    public bool CanExport => _live is not null && !Busy && _cache.IsCurrent(_live.RevisionId);
     public bool CanSync => SelectedCache is not null && !Busy;
     public string WatchLabel => T(Watching ? "Stop" : "Watch");
     public string OverlayLabel => T(OverlayOpen ? "HideOverlay" : "Overlay");
@@ -84,20 +145,29 @@ public sealed partial class BlueprintGuidePageViewModel : ObservableObject
 
     partial void OnSelectedCacheChanged(GameCacheSnapshot? value)
     {
-        StopWatching();
-        _live = null;
-        _pulse = null;
-        Recompute();
+        if (!_suppressSelectionClear)
+        {
+            StopWatching();
+            _live = null;
+            _pulse = null;
+            _previousDiff = null;
+            Recompute();
+        }
         OnPropertyChanged(nameof(CanSync));
         OnPropertyChanged(nameof(CanManualSync));
         OnPropertyChanged(nameof(Available));
         OnPropertyChanged(nameof(CanExport));
-        StatusChanged(value is null ? "NoCache" : "Waiting");
+        if (!_suppressSelectionClear)
+            StatusChanged(value is null ? "NoCache" : "Waiting");
     }
 
     public Task ActivateAsync()
     {
-        if (!Accepted || _initialized) return Task.CompletedTask;
+        Accepted = _cache.HasConsent;
+        if (!Accepted) return Task.CompletedTask;
+        if (_cache.Current is { } current && _live?.RevisionId != current.RevisionId)
+            RefreshSession();
+        if (_initialized) return Task.CompletedTask;
         _initialized = true;
         return DiscoverAsync();
     }
@@ -108,11 +178,7 @@ public sealed partial class BlueprintGuidePageViewModel : ObservableObject
         if (!Confirmed) return;
         try
         {
-            _config.Update(current => current with
-            {
-                General = current.General with { BlueprintGuideDisclaimerAccepted = true }
-            });
-            Accepted = true;
+            _cache.AcceptDisclaimer();
             await ActivateAsync();
         }
         catch (Exception error) { Fail("ConfigError", error); }

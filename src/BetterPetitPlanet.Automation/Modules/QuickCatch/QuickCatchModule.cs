@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Diagnostics;
 using BetterPetitPlanet.Capture;
 using BetterPetitPlanet.Core.Config;
@@ -6,7 +7,12 @@ using BetterPetitPlanet.Perception;
 
 namespace BetterPetitPlanet.Automation.Modules.QuickCatch;
 
-public sealed record QuickCatchTelemetry(int AcceptedCatches, CollectibleEntry? LatestCollectible) : AutomationTelemetry;
+public sealed record QuickCatchTelemetry(
+    int AcceptedCatches,
+    CollectibleEntry? LatestCollectible,
+    CaptureFrameInfo Frame = default,
+    ImmutableArray<HighlightPinMatch> Matches = default,
+    GuardStopReason LastGuardReason = GuardStopReason.None) : AutomationTelemetry;
 
 public abstract class QuickCatchModule(string moduleId, string localizationKey, GameTool tool, HighlightPinKind pin,
     CollectibleOCRTracker tracker, TimeProvider clock) : IAutomationModule
@@ -15,6 +21,8 @@ public abstract class QuickCatchModule(string moduleId, string localizationKey, 
     private int _catches;
     private Task? _observation;
     private long? _firstObservedFrame;
+    private Guid _handledMissingRequestId;
+    private GuardStopReason _lastGuardReason;
 
     public string ModuleId => moduleId;
     public string LocalizationKey => localizationKey;
@@ -57,10 +65,25 @@ public abstract class QuickCatchModule(string moduleId, string localizationKey, 
             _observation = ObserveCollectibleAsync(frame, observed, context.StopToken);
         }
 
+        if (context.Operation is { State: GuardOperationState.Failed, StopReason: GuardStopReason.ToolNotInWheel } failed &&
+            failed.RequestId != _handledMissingRequestId)
+        {
+            _handledMissingRequestId = failed.RequestId;
+            _lastGuardReason = GuardStopReason.ToolNotInWheel;
+            _trigger.RecordToolMissing(context.NowTimestamp);
+        }
+        else if (context.Perception is { } current && _trigger.HasExpectedTool(current))
+        {
+            _lastGuardReason = GuardStopReason.None;
+        }
+
         var collectible = _firstObservedFrame is { } first ? tracker.LatestEntry : null;
         if (collectible?.Frame.FrameSeq < _firstObservedFrame)
             collectible = null;
-        var telemetry = new QuickCatchTelemetry(_catches, collectible);
+        var matches = context.Perception is { HighlightPin: { IsValid: true, Value.Matches.IsDefaultOrEmpty: false } } pinSnap
+            ? pinSnap.HighlightPin.Value.Matches.Where(match => match.Kind == pin).ToImmutableArray()
+            : ImmutableArray<HighlightPinMatch>.Empty;
+        var telemetry = new QuickCatchTelemetry(_catches, collectible, context.Frame?.Info ?? default, matches, _lastGuardReason);
         if (context.Perception is not { } snapshot || !SceneGuard.IsPlayable(snapshot) ||
             context.Operation.State == GuardOperationState.Active)
             return ValueTask.FromResult(new AutomationTickResult { Telemetry = telemetry });
@@ -84,6 +107,8 @@ public abstract class QuickCatchModule(string moduleId, string localizationKey, 
         _trigger.Reset();
         _observation = null;
         _firstObservedFrame = null;
+        _handledMissingRequestId = Guid.Empty;
+        _lastGuardReason = GuardStopReason.None;
         _catches = 0;
     }
 

@@ -148,7 +148,7 @@ public sealed partial class AutoInstrumentPageViewModel
         if (!_seeking && (IsActive || wasActive))
             SeekSeconds = IsActive ? Math.Clamp(_snapshot.PositionMs / 1000.0, 0, DurationSeconds) : 0;
         OnPropertiesChanged(nameof(PlaybackStatus), nameof(DetectorStatus), nameof(PlayPauseSymbol),
-            nameof(OverlayText), nameof(IsPlaying), nameof(IsPreparing), nameof(IsActive), nameof(CanSeek));
+            nameof(IsPlaying), nameof(IsPreparing), nameof(IsActive), nameof(CanSeek));
         if (wasActive != IsActive)
             NotifyCurrentScore();
     }

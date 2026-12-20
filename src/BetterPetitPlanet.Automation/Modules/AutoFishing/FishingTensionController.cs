@@ -16,7 +16,7 @@ public sealed class FishingTensionController
     public FishingTensionController(FishingControlOptions? options = null)
     {
         _options = options ?? new FishingControlOptions();
-        _algorithm = FishingReelAlgorithmRegistry.Create(_options.Algorithm);
+        _algorithm = FishingReelAlgorithmRegistry.Create(_options.Algorithm, _options.CustomParameters);
     }
 
     public FishingControlOptions Options
@@ -25,11 +25,11 @@ public sealed class FishingTensionController
         set
         {
             var next = value ?? new FishingControlOptions();
-            bool algoChanged = next.Algorithm != _algorithm.Id;
+            bool algoChanged = next.Algorithm != _algorithm.Id || !Equals(next.CustomParameters, _options.CustomParameters);
             _options = next;
             if (algoChanged)
             {
-                _algorithm = FishingReelAlgorithmRegistry.Create(next.Algorithm);
+                _algorithm = FishingReelAlgorithmRegistry.Create(next.Algorithm, next.CustomParameters);
             }
         }
     }

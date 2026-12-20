@@ -4,22 +4,29 @@
       xmlns:controls="clr-namespace:BetterPetitPlanet.App.Controls"
       xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
       Title="{DynamicResource UI.Detection.PageTitle}">
-    <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
-        <StackPanel Margin="{StaticResource PagePadding}">
+    <Grid Margin="{StaticResource PagePadding}">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <StackPanel Grid.Row="0" Margin="0,0,0,10">
             <controls:BetaBannerBar Message="{Binding ModuleStatusText}"
                                     ContractHint="{Binding BannerHint}"
                                     StatusBadge="{Binding DetectionBadgeText}" />
 
             <TextBlock Style="{StaticResource PetitSubtitleStyle}" Text="{Binding StatusMessage}" />
+        </StackPanel>
 
-            <Grid Margin="0,0,0,12">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="1*" MinWidth="290" MaxWidth="390" />
-                    <ColumnDefinition Width="14" />
-                    <ColumnDefinition Width="1.35*" MinWidth="320" />
-                </Grid.ColumnDefinitions>
+        <Grid Grid.Row="1">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="1*" MinWidth="290" MaxWidth="390" />
+                <ColumnDefinition Width="14" />
+                <ColumnDefinition Width="1.35*" MinWidth="320" />
+            </Grid.ColumnDefinitions>
 
-                <StackPanel Grid.Column="0">
+            <ScrollViewer Grid.Column="0" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto" Padding="0,0,4,0">
+                <StackPanel>
                     <!-- 检测控制卡 -->
                     <Border Style="{StaticResource PetitCardStyle}" Margin="0,0,0,12">
                         <StackPanel>
@@ -101,13 +108,14 @@
                         </StackPanel>
                     </Border>
                 </StackPanel>
+            </ScrollViewer>
 
-                <!-- 右侧实时检测框预览 -->
-                <controls:VisionPreviewPanel Grid.Column="2"
-                                             PanelTitle="{Binding PreviewPanelTitle}"
-                                             StatusStripText="{Binding PreviewStatusText}"
-                                             Frame="{Binding LiveFrame}" />
-            </Grid>
-        </StackPanel>
-    </ScrollViewer>
+            <!-- 右侧实时检测框预览 -->
+            <controls:VisionPreviewPanel Grid.Column="2"
+                                         VerticalAlignment="Top"
+                                         PanelTitle="{Binding PreviewPanelTitle}"
+                                         StatusStripText="{Binding PreviewStatusText}"
+                                         Frame="{Binding LiveFrame}" />
+        </Grid>
+    </Grid>
 </Page>

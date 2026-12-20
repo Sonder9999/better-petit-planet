@@ -1,6 +1,6 @@
 using OpenCvSharp;
 
-namespace BetterPetitPlanet.Automation.Modules.MapScanner.Reconstruct;
+namespace BetterPetitPlanet.Automation.IslandCache;
 
 /// <summary>
 /// Renders the chunk-labeled ecological diagnostics PNG map from fused UBLK/BTID/NVDB data,

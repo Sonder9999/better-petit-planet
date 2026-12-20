@@ -12,7 +12,7 @@ public sealed class SceneGuard(ICaptureHub capture, IGameWindowMonitor windows, 
     public static TimeSpan CriticalMaxAge { get; } = TimeSpan.FromMilliseconds(50);
 
     internal static bool IsPlayable(PerceptionSnapshot? snapshot) => snapshot is
-        { Status: PerceptionFrameStatus.Valid, Scene: { IsValid: true, Value: { State: SceneState.WorldPlayable, HasTopHUD: true } } };
+        { Status: PerceptionFrameStatus.Valid, Scene: { IsValid: true, Value.IsWorldInteractionReady: true } };
 
     public GuardStopReason CheckEnvironment(in GuardTickContext context)
     {
@@ -62,6 +62,26 @@ public sealed class SceneGuard(ICaptureHub capture, IGameWindowMonitor windows, 
         return age < TimeSpan.Zero || age > maxAge ? GuardStopReason.StaleFrame : GuardStopReason.None;
     }
 
+    public static GuardStopReason CheckMapScene(PerceptionSnapshot? snapshot) => snapshot is
+        { Status: PerceptionFrameStatus.Valid, Scene: { IsValid: true, Value.State: SceneState.WorldMap } }
+        ? GuardStopReason.None : GuardStopReason.SceneBlocked;
+
+    public GuardStopReason CheckMap(in GuardTickContext context, TimeSpan maxAge)
+    {
+        var reason = CheckFrame(context, maxAge);
+        return reason == GuardStopReason.None ? CheckMapScene(context.Perception) : reason;
+    }
+
+    public static GuardStopReason CheckInventoryScene(PerceptionSnapshot? snapshot) => snapshot is
+        { Status: PerceptionFrameStatus.Valid, Scene: { IsValid: true, Value.State: SceneState.Inventory } }
+        ? GuardStopReason.None : GuardStopReason.SceneBlocked;
+
+    public GuardStopReason CheckInventory(in GuardTickContext context, TimeSpan maxAge)
+    {
+        var reason = CheckFrame(context, maxAge);
+        return reason == GuardStopReason.None ? CheckInventoryScene(context.Perception) : reason;
+    }
+
     public GuardStopReason CheckWorld(in GuardTickContext context, TimeSpan maxAge)
     {
         var reason = CheckFrame(context, maxAge);
@@ -70,6 +90,7 @@ public sealed class SceneGuard(ICaptureHub capture, IGameWindowMonitor windows, 
         var scene = context.Perception!.Scene;
         if (!scene.IsValid || scene.Value.State != SceneState.WorldPlayable)
             return GuardStopReason.SceneBlocked;
-        return scene.Value.HasTopHUD ? GuardStopReason.None : GuardStopReason.HUDHidden;
+        return scene.Value.HasTopHUD && scene.Value.HasInventoryEntry
+            ? GuardStopReason.None : GuardStopReason.HUDHidden;
     }
 }

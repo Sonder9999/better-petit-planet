@@ -1,3 +1,4 @@
+using BetterPetitPlanet.Automation.IslandCache;
 using BetterPetitPlanet.Perception;
 using OpenCvSharp;
 
@@ -9,17 +10,7 @@ namespace BetterPetitPlanet.Automation.Modules.MapScanner;
 /// </summary>
 public static class MapTerrainModeler
 {
-    public static readonly IReadOnlyDictionary<int, string> ClassLegend = new Dictionary<int, string>
-    {
-        [0] = "deep_ocean",
-        [1] = "shallow_water",
-        [2] = "sand",
-        [3] = "grass",
-        [4] = "plaza",
-        [5] = "cliff_wall",
-        [6] = "obstacle",
-        [7] = "unknown",
-    };
+    public static readonly IReadOnlyDictionary<int, string> ClassLegend = TerrainModel.DefaultClassLegend;
 
     private static readonly Dictionary<int, Scalar> PreviewPaletteBGR = new()
     {

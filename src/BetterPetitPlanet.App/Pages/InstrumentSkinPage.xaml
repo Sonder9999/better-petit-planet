@@ -80,7 +80,7 @@
                 </Grid>
             </Border>
 
-            <!-- 2. 皮肤视觉与光效控制面板（全部归属皮肤界面，实时预览） -->
+            <!-- 2. 底部双页签控制卡：皮肤光效 / 悬浮与谱面 -->
             <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                 <Border Margin="0,10,0,0" Padding="12,10" Style="{StaticResource PetitCardStyle}">
                     <StackPanel>
@@ -91,14 +91,33 @@
                                        FontSize="11.5"
                                        Command="{Binding ResetVisualDefaultsCommand}"
                                        Content="{DynamicResource UI.Instrument.Skin.ResetVisuals}"
+                                       Visibility="{Binding IsVisualSettingsTab, Converter={StaticResource BooleanToVisibilityConverter}}"
                                        Style="{StaticResource PetitSecondaryPillButtonStyle}" />
+
+                            <ui:Button DockPanel.Dock="Right"
+                                       Height="26"
+                                       Padding="10,0"
+                                       FontSize="11.5"
+                                       Command="{Binding ResetLayoutCommand}"
+                                       Content="{DynamicResource UI.Instrument.Overlay.Reset}"
+                                       Visibility="{Binding IsOverlaySettingsTab, Converter={StaticResource BooleanToVisibilityConverter}}"
+                                       Style="{StaticResource PetitSecondaryPillButtonStyle}" />
+
                             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                <ui:SymbolIcon FontSize="15" Foreground="{DynamicResource PetitAccentCaramelBrush}" Symbol="Sparkle24" />
-                                <TextBlock Margin="7,0,0,0" Style="{StaticResource PetitSectionTitleStyle}" FontSize="14" Text="{DynamicResource UI.Instrument.Skin.VisualSettings}" />
+                                <RadioButton GroupName="SkinBottomTab"
+                                             Margin="0,0,6,0"
+                                             IsChecked="{Binding IsVisualSettingsTab, Mode=TwoWay}"
+                                             Content="{DynamicResource UI.Instrument.Skin.TabVisuals}"
+                                             Style="{StaticResource PetitSegmentTabStyle}" />
+                                <RadioButton GroupName="SkinBottomTab"
+                                             IsChecked="{Binding IsOverlaySettingsTab, Mode=TwoWay}"
+                                             Content="{DynamicResource UI.Instrument.Skin.TabOverlay}"
+                                             Style="{StaticResource PetitSegmentTabStyle}" />
                             </StackPanel>
                         </DockPanel>
 
-                        <Grid>
+                        <!-- 页签 1：皮肤视觉与光效 -->
+                        <Grid Visibility="{Binding IsVisualSettingsTab, Converter={StaticResource BooleanToVisibilityConverter}}">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="0.8*" />
                                 <ColumnDefinition Width="16" />
@@ -163,6 +182,62 @@
                                     </DockPanel>
                                 </Border>
                             </UniformGrid>
+                        </Grid>
+
+                        <!-- 页签 2：悬浮谱面、GPU 渲染与谱面流速/位置 -->
+                        <Grid Visibility="{Binding IsOverlaySettingsTab, Converter={StaticResource BooleanToVisibilityConverter}}">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="1.0*" />
+                                <ColumnDefinition Width="16" />
+                                <ColumnDefinition Width="1.15*" />
+                            </Grid.ColumnDefinitions>
+
+                            <!-- 左栏：悬浮谱面与 GPU 硬件渲染开关 + 位置可视化调整入口 -->
+                            <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                                <Border Margin="0,0,0,6" Padding="10,6" Style="{StaticResource PetitSubCardStyle}">
+                                    <DockPanel>
+                                        <ui:ToggleSwitch DockPanel.Dock="Right" VerticalAlignment="Center" IsChecked="{Binding OverlayEnabled, Mode=TwoWay}" />
+                                        <TextBlock VerticalAlignment="Center" FontSize="12.5" FontWeight="SemiBold" Text="{DynamicResource UI.Instrument.Overlay.Display}" />
+                                    </DockPanel>
+                                </Border>
+
+                                <Border Margin="0,0,0,8" Padding="10,6" Style="{StaticResource PetitSubCardStyle}">
+                                    <DockPanel>
+                                        <ui:ToggleSwitch DockPanel.Dock="Right" VerticalAlignment="Center" IsChecked="{Binding GPUOverlayEnabled, Mode=TwoWay}" />
+                                        <StackPanel VerticalAlignment="Center">
+                                            <TextBlock FontSize="12.5" FontWeight="SemiBold" Text="{DynamicResource UI.Instrument.Overlay.GPU}" />
+                                            <TextBlock FontSize="11" Foreground="{DynamicResource PetitTextMutedBrush}"
+                                                       Text="{Binding OverlayText}" TextTrimming="CharacterEllipsis" />
+                                        </StackPanel>
+                                    </DockPanel>
+                                </Border>
+
+                                <ui:Button HorizontalAlignment="Stretch"
+                                           Height="32"
+                                           Padding="12,0"
+                                           FontSize="12"
+                                           Command="{Binding OpenLayoutAdjusterCommand}"
+                                           Content="{DynamicResource UI.Instrument.Overlay.Adjust}"
+                                           Icon="{ui:SymbolIcon ArrowMove24}"
+                                           Style="{StaticResource PetitPrimaryPillButtonStyle}" />
+                            </StackPanel>
+
+                            <!-- 右栏：谱面流速与视觉偏移 -->
+                            <StackPanel Grid.Column="2" VerticalAlignment="Center">
+                                <DockPanel Margin="0,0,0,2">
+                                    <TextBlock DockPanel.Dock="Right" FontSize="12" FontWeight="SemiBold" Text="{Binding NoteTravelTimeMs, StringFormat='{}{0:F0} ms'}" />
+                                    <TextBlock FontSize="12" Text="{DynamicResource UI.Instrument.Overlay.FallTime}" />
+                                </DockPanel>
+                                <Slider Margin="0,0,0,10" Minimum="500" Maximum="8000" SmallChange="50" TickFrequency="100" IsSnapToTickEnabled="True"
+                                        Value="{Binding NoteTravelTimeMs, Mode=TwoWay}" />
+
+                                <DockPanel Margin="0,0,0,2">
+                                    <TextBlock DockPanel.Dock="Right" FontSize="12" FontWeight="SemiBold" Text="{Binding VisualOffsetMs, StringFormat='{}{0} ms'}" />
+                                    <TextBlock FontSize="12" Text="{DynamicResource UI.Instrument.Overlay.Offset}" />
+                                </DockPanel>
+                                <Slider Minimum="-1000" Maximum="1000" SmallChange="10" TickFrequency="25" IsSnapToTickEnabled="True"
+                                        Value="{Binding VisualOffsetMs, Mode=TwoWay}" />
+                            </StackPanel>
                         </Grid>
                     </StackPanel>
                 </Border>
@@ -261,30 +336,13 @@
                                IsEnabled="{Binding CanApplySelectedSkin}"
                                Style="{StaticResource PetitPrimaryPillButtonStyle}" />
 
-                    <Grid Margin="0,8,0,0">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="8" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-
-                        <ui:Button Grid.Column="0"
-                                   HorizontalAlignment="Stretch"
-                                   Height="32"
-                                   Command="{Binding ImportSkinCommand}"
-                                   Content="{DynamicResource UI.Instrument.Skin.ImportZIP}"
-                                   Icon="{ui:SymbolIcon FolderZip24}"
-                                   Style="{StaticResource PetitSecondaryPillButtonStyle}" />
-
-                        <ui:Button Grid.Column="2"
-                                   Width="36"
-                                   Height="32"
-                                   Padding="0"
-                                   Command="{Binding OpenSkinsDirectoryCommand}"
-                                   Icon="{ui:SymbolIcon FolderOpen24}"
-                                   Style="{StaticResource PetitSecondaryPillButtonStyle}"
-                                   ToolTip="{DynamicResource UI.Instrument.Skin.OpenFolder}" />
-                    </Grid>
+                    <ui:Button Margin="0,8,0,0"
+                               HorizontalAlignment="Stretch"
+                               Height="32"
+                               Command="{Binding OpenSkinsDirectoryCommand}"
+                               Content="{DynamicResource UI.Instrument.Skin.OpenFolder}"
+                               Icon="{ui:SymbolIcon FolderOpen24}"
+                               Style="{StaticResource PetitSecondaryPillButtonStyle}" />
 
                     <TextBlock Margin="0,6,0,0"
                                FontSize="11"

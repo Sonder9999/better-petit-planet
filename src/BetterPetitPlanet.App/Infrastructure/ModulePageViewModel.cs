@@ -7,6 +7,7 @@ public abstract partial class ModulePageViewModel(UILocalization text, AppLifeti
     IAutomationHost host, string moduleId) : PreviewPageViewModel(text, lifetime, capture)
 {
     protected IAutomationHost Host { get; } = host;
+    protected virtual string ActiveModuleId => moduleId;
     private ModuleStatus? _moduleStatus;
     public bool IsRunning => _moduleStatus?.IsActive == true;
     public string ModuleStatusText => Text.Get($"UI.ModuleStatus.{_moduleStatus?.Code ?? ModuleStatusCode.Stopped}");
@@ -15,7 +16,7 @@ public abstract partial class ModulePageViewModel(UILocalization text, AppLifeti
 
     protected override void OnPreviewTick()
     {
-        var status = Host.GetStatuses().FirstOrDefault(item => item.ModuleId == moduleId);
+        var status = Host.GetStatuses().FirstOrDefault(item => item.ModuleId == ActiveModuleId);
         if (ReferenceEquals(_moduleStatus, status))
             return;
         _moduleStatus = status;
@@ -39,7 +40,7 @@ public abstract partial class ModulePageViewModel(UILocalization text, AppLifeti
     [RelayCommand]
     protected virtual void Start()
     {
-        if (!Host.StartModule(moduleId))
+        if (!Host.StartModule(ActiveModuleId))
             SetStatus("UI.Error.ModuleStart");
         else
             SetStatus(null);
@@ -49,7 +50,7 @@ public abstract partial class ModulePageViewModel(UILocalization text, AppLifeti
     [RelayCommand]
     protected void Stop()
     {
-        Host.StopModule(moduleId);
+        Host.StopModule(ActiveModuleId);
         OnPreviewTick();
     }
 }

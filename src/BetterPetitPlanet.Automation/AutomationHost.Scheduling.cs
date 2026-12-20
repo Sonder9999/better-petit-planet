@@ -154,8 +154,7 @@ public sealed partial class AutomationHost
             var previous = _latestSafety;
             if (previous is null || previous.Status != next.Status || previous.Frame.Generation != next.Frame.Generation ||
                 previous.Scene.Status != next.Scene.Status || previous.Scene.Value.State != next.Scene.Value.State ||
-                previous.Scene.Value.HasTopHUD != next.Scene.Value.HasTopHUD ||
-                previous.Scene.Value.IsMapOpen != next.Scene.Value.IsMapOpen)
+                previous.Scene.Value.HasTopHUD != next.Scene.Value.HasTopHUD)
                 _safetyEpoch++;
             Volatile.Write(ref _latestSafety, next);
             foreach (var run in _runs.Values)
@@ -203,7 +202,7 @@ public sealed partial class AutomationHost
         if (_modal is { } modal)
         {
             var mask = modal.Kind == ModalKind.Wheel
-                ? PerceptionMask.Scene | PerceptionMask.Tool | PerceptionMask.ToolWheel
+                ? PerceptionMask.Scene | PerceptionMask.Tool | PerceptionMask.ToolWheel | PerceptionMask.Dialog
                 : PerceptionMask.Scene | PerceptionMask.Dialog;
             _modalRead.Schedule(_perception, frame, mask, _safetyEpoch, replacePending: true);
         }

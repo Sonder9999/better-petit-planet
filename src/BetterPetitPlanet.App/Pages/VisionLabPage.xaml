@@ -4,16 +4,15 @@
       xmlns:controls="clr-namespace:BetterPetitPlanet.App.Controls"
       xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
       Title="{DynamicResource UI.Page.VisionLab}">
-    <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
-        <StackPanel Margin="{StaticResource PagePadding}">
-            <Grid>
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="1*" MinWidth="290" MaxWidth="380" />
-                    <ColumnDefinition Width="14" />
-                    <ColumnDefinition Width="1.4*" MinWidth="320" />
-                </Grid.ColumnDefinitions>
+    <Grid Margin="{StaticResource PagePadding}">
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="1*" MinWidth="290" MaxWidth="380" />
+            <ColumnDefinition Width="14" />
+            <ColumnDefinition Width="1.4*" MinWidth="320" />
+        </Grid.ColumnDefinitions>
 
-                <StackPanel Grid.Column="0">
+        <ScrollViewer Grid.Column="0" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto" Padding="0,0,4,0">
+            <StackPanel>
                     <Border Style="{StaticResource PetitCardStyle}" Margin="0,0,0,12">
                         <StackPanel>
                             <DockPanel Margin="0,0,0,8">
@@ -57,16 +56,16 @@
                                        TextWrapping="Wrap" />
                         </StackPanel>
                     </Border>
-                </StackPanel>
+            </StackPanel>
+        </ScrollViewer>
 
-                <controls:VisionPreviewPanel Grid.Column="2"
-                                             PanelTitle="{DynamicResource UI.Vision.LivePreview}"
-                                             StatusStripText="{Binding SceneText}"
-                                             Frame="{Binding LiveFrame}"
-                                             HasSnapshotAction="True"
-                                             CanCaptureSnapshot="{Binding HasSnapshot}"
-                                             CaptureSnapshotCommand="{Binding SaveSnapshotCommand}" />
-            </Grid>
-        </StackPanel>
-    </ScrollViewer>
+        <controls:VisionPreviewPanel Grid.Column="2"
+                                     VerticalAlignment="Top"
+                                     PanelTitle="{DynamicResource UI.Vision.LivePreview}"
+                                     StatusStripText="{Binding SceneText}"
+                                     Frame="{Binding LiveFrame}"
+                                     HasSnapshotAction="True"
+                                     CanCaptureSnapshot="{Binding HasSnapshot}"
+                                     CaptureSnapshotCommand="{Binding SaveSnapshotCommand}" />
+    </Grid>
 </Page>

@@ -8,45 +8,15 @@ public static partial class MapPlayerLocator
     private static List<Rect> DetectNameplateCandidates(
         Mat frameBGR,
         Mat validMask,
-        double scale, VisionThresholds thresholds)
+        double scale, VisionThresholds thresholds, NameplateProfile profile)
     {
         int h = frameBGR.Rows;
         int w = frameBGR.Cols;
 
-        using var creamBox = new Mat();
-        Cv2.InRange(frameBGR, new Scalar(136, 154, 158), new Scalar(245, 252, 255), creamBox);
-        Cv2.BitwiseAnd(creamBox, validMask, creamBox);
-
-        Mat[] channels = Cv2.Split(frameBGR);
-        using var bCh = channels[0];
-        using var gCh = channels[1];
-        using var rCh = channels[2];
-
+        using var creamMask = profile.Mask(frameBGR);
+        Cv2.BitwiseAnd(creamMask, validMask, creamMask);
         using var lum = new Mat();
         Cv2.CvtColor(frameBGR, lum, ColorConversionCodes.BGR2GRAY);
-
-        using var rbSub = new Mat();
-        using var gbSub = new Mat();
-        using var rgAbs = new Mat();
-        Cv2.Subtract(rCh, bCh, rbSub);
-        Cv2.Subtract(gCh, bCh, gbSub);
-        Cv2.Absdiff(rCh, gCh, rgAbs);
-
-        using var rbOk = new Mat();
-        using var gbOk = new Mat();
-        using var rgOk = new Mat();
-        Cv2.InRange(rbSub, new Scalar(0), new Scalar(48), rbOk);
-        Cv2.InRange(gbSub, new Scalar(0), new Scalar(42), gbOk);
-        Cv2.Compare(rgAbs, new Scalar(26), rgOk, CmpType.LE);
-
-        using var creamMask = new Mat();
-        Cv2.BitwiseAnd(creamBox, rbOk, creamMask);
-        Cv2.BitwiseAnd(creamMask, gbOk, creamMask);
-        Cv2.BitwiseAnd(creamMask, rgOk, creamMask);
-        Cv2.Compare(rCh, bCh, rbOk, CmpType.GE);
-        Cv2.Compare(gCh, bCh, gbOk, CmpType.GE);
-        Cv2.BitwiseAnd(creamMask, rbOk, creamMask);
-        Cv2.BitwiseAnd(creamMask, gbOk, creamMask);
 
         using var darkMask = new Mat();
         Cv2.Compare(lum, new Scalar(172), darkMask, CmpType.LT);

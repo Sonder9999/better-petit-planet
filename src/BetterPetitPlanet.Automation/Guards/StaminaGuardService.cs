@@ -1,5 +1,6 @@
 using BetterPetitPlanet.Core.Config;
 using BetterPetitPlanet.Input;
+using BetterPetitPlanet.Perception;
 
 namespace BetterPetitPlanet.Automation;
 
@@ -13,6 +14,7 @@ public sealed class StaminaGuardService(IConfigService config, ISceneGuard scene
     private static readonly TimeSpan Verification = TimeSpan.FromMilliseconds(450);
 
     private StaminaGuardState _state;
+    private bool _restockPending;
     private uint _processId;
     private long? _generation;
     private long _lastFrame = -1;
@@ -32,6 +34,7 @@ public sealed class StaminaGuardService(IConfigService config, ISceneGuard scene
         if (!settings.AutoEatEnabled || !demand.Requested)
         {
             Interrupt(GuardStopReason.Stopped);
+            RequestRestockCheck();
             return Status(StaminaOutcome.Disabled, false);
         }
 
@@ -51,7 +54,14 @@ public sealed class StaminaGuardService(IConfigService config, ISceneGuard scene
             }
         }
         if (_state == StaminaGuardState.OutOfFood)
-            return Status(StaminaOutcome.OutOfFood, true);
+        {
+            // A missing frame or temporary focus loss is not a scene transition.
+            if (reason == GuardStopReason.SceneBlocked && snapshot!.Scene is { IsValid: true,
+                Value.State: SceneState.WorldMap or SceneState.MenuOrConfig or SceneState.DialogueOrNewSpecies or SceneState.ToolWheelOpen })
+                RequestRestockCheck();
+            if (!_restockPending || !fresh || !TryClearLatch(context))
+                return Status(StaminaOutcome.OutOfFood, true, RemainingCooldown(now));
+        }
 
         if (_state == StaminaGuardState.PressingEat)
         {
@@ -112,6 +122,8 @@ public sealed class StaminaGuardService(IConfigService config, ISceneGuard scene
             return Status(StaminaOutcome.Unavailable, true);
         // Health and no-food observations advance independently of the phase gate for a new press.
         bool canConfirm = demand.AllowDispatch && snapshot!.FrameSeq == _lastFrame && snapshot.FrameSeq > _lastConfirmationFrame;
+        if (healthy)
+            ClearConfirmation();
         if (!canConfirm || healthy)
             return Status(_firstZero.HasValue ? StaminaOutcome.Delaying :
                 healthy ? StaminaOutcome.Ready : StaminaOutcome.StillDepleted, _firstZero.HasValue || !healthy);
@@ -154,15 +166,39 @@ public sealed class StaminaGuardService(IConfigService config, ISceneGuard scene
     public bool AcknowledgeRestocked(in GuardTickContext context)
     {
         ObserveTarget(context);
-        if (_state != StaminaGuardState.OutOfFood || scene.CheckWorld(context, SceneGuard.NormalMaxAge) != GuardStopReason.None ||
+        if (_state != StaminaGuardState.OutOfFood)
+            return false;
+        // The settings button usually owns focus. Accept the request, but wait for clean world evidence.
+        _restockPending = true;
+        TryClearLatch(context);
+        return true;
+    }
+
+    private bool TryClearLatch(in GuardTickContext context)
+    {
+        if (scene.CheckWorld(context, SceneGuard.NormalMaxAge) != GuardStopReason.None ||
             context.Perception is not { StaminaWarning.IsValid: true } perception ||
             !perception.StaminaWarning.Value.IsNoFoodEvidenceAvailable || perception.StaminaWarning.Value.IsNoFoodToast)
             return false;
-        _lastFrame = perception.FrameSeq;
+        _restockPending = false;
+        ClearConfirmation();
+        _lastConfirmationFrame = _lastFrame = perception.FrameSeq;
         _healthyFrames = 0;
         _phaseStart = context.NowTimestamp;
         _state = RemainingCooldown(context.NowTimestamp) > TimeSpan.Zero ? StaminaGuardState.Cooldown : StaminaGuardState.Idle;
         return true;
+    }
+
+    public void OnModuleStarted()
+    {
+        ClearConfirmation();
+        RequestRestockCheck();
+    }
+
+    private void RequestRestockCheck()
+    {
+        if (_state == StaminaGuardState.OutOfFood)
+            _restockPending = true;
     }
 
     public void Interrupt(GuardStopReason reason)
@@ -184,11 +220,14 @@ public sealed class StaminaGuardService(IConfigService config, ISceneGuard scene
             Interrupt(GuardStopReason.WindowChanged);
             _state = StaminaGuardState.Idle;
             _pressTime = null;
+            _restockPending = false;
+            _lastFrame = _lastConfirmationFrame = -1;
             _processId = context.Window.ProcessId;
         }
         if (_generation != context.CaptureGeneration)
         {
             Interrupt(GuardStopReason.WindowChanged);
+            RequestRestockCheck();
             _generation = context.CaptureGeneration;
             _lastFrame = -1;
             _lastConfirmationFrame = -1;

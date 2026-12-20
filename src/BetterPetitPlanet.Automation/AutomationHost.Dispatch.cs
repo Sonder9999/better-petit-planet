@@ -55,9 +55,9 @@ public sealed partial class AutomationHost
             }
             else if (result.RequestedTool.HasValue || result.DismissPostCatch)
             {
-                var reason = ValidateEvidence(decision, context, worldRequired: !result.DismissPostCatch);
+                var reason = ValidateEvidence(decision, context, worldRequired: false);
                 if (reason == GuardStopReason.None && result is { RequestedTool: not null, DismissPostCatch: false } &&
-                    !CanStartStaminaWork(run, context, stamina))
+                    SceneGuard.IsPlayable(context.Perception) && !CanStartStaminaWork(run, context, stamina))
                     reason = GuardStopReason.InvalidEvidence;
                 if (reason != GuardStopReason.None || usedInput || incompatible || _modal is not null ||
                     _staminaStatus.State == StaminaGuardState.PressingEat)

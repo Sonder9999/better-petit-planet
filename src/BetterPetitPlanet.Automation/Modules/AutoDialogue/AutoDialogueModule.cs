@@ -31,7 +31,7 @@ public sealed class AutoDialogueModule(IConfigService config) : IAutomationModul
     {
         if (!config.Config.AutoDialogue.Enabled || context.Perception is
             { Status: PerceptionFrameStatus.Valid, Scene: { IsValid: true,
-                Value.State: SceneState.WorldPlayable or SceneState.MenuOrConfig or SceneState.ToolWheelOpen } })
+                Value.State: SceneState.WorldPlayable or SceneState.WorldMap or SceneState.MenuOrConfig or SceneState.ToolWheelOpen } })
         {
             Reset();
             return ValueTask.FromResult(new AutomationTickResult(SafeToEat: SceneGuard.IsPlayable(context.Perception)));

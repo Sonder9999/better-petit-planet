@@ -10,7 +10,6 @@ public sealed partial class RhythmGamePageViewModel(UILocalization text, AppLife
     IAutomationHost host, IConfigService config) : ModulePageViewModel(text, lifetime, capture, host, "rhythm-game")
 {
     private RhythmSessionSnapshot? _rhythm;
-    public override double PreviewHeight => 176;
     public string TurnText => Text.Get($"UI.Rhythm.Turn.{_rhythm?.Turn ?? RhythmTurnState.Unknown}");
     public string AudioText => Text.Get($"UI.Rhythm.Audio.{_rhythm?.AudioMode ??
         (UseProcessLoopback ? RhythmAudioCaptureMode.ProcessLoopback : RhythmAudioCaptureMode.SystemLoopback)}");

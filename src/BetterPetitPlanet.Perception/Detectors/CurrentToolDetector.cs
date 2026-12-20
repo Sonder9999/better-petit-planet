@@ -73,7 +73,8 @@ internal static class CurrentToolDetector
 
         var thresholds = frame.Thresholds;
         double margin = thresholds.Number("tool.hiddenTabMargin", 0.06);
-        if (other >= thresholds.Number("tool.hiddenTabOther", 0.70) && other - rod >= margin)
+        // A hidden slot over water can match another icon despite a positive fishing prompt.
+        if (!fishingAction && other >= thresholds.Number("tool.hiddenTabOther", 0.70) && other - rod >= margin)
             return Signal<CurrentToolObservation>.Available(new(otherTool, other, false, false));
         if (rod >= thresholds.Number("tool.hiddenTabRod", 0.65) && rod - other >= margin)
             return Signal<CurrentToolObservation>.Available(new(GameTool.FishingRod, rod, false, fishingAction));

@@ -37,13 +37,32 @@
                 </Grid.ColumnDefinitions>
                 <ComboBox x:Name="CachePicker" Style="{StaticResource PetitComboBoxStyle}" Margin="0,0,8,0"
                           ItemsSource="{Binding CacheSets}" SelectedItem="{Binding SelectedCache}"
-                          IsEnabled="{Binding Available}" ToolTip="{Binding SelectedCache.SnapshotRoot}">
+                          HorizontalContentAlignment="Stretch"
+                          IsEnabled="{Binding Available}"
+                          ToolTip="{Binding SelectedCache.SnapshotRoot, Converter={StaticResource CompactPathConverter}}">
                     <ComboBox.ItemTemplate>
                         <DataTemplate>
-                            <TextBlock TextTrimming="CharacterEllipsis" ToolTip="{Binding SnapshotRoot}">
-                                <Run Text="{Binding UID, Mode=OneWay}" /> · <Run Text="{Binding MapKey.Prefix, Mode=OneWay}" />
-                                <Run Text="{Binding SnapshotRoot, Mode=OneWay}" />
-                            </TextBlock>
+                            <Grid ToolTip="{Binding SnapshotRoot, Converter={StaticResource CompactPathConverter}}">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="96" />
+                                    <ColumnDefinition Width="10" />
+                                    <ColumnDefinition Width="86" />
+                                    <ColumnDefinition Width="10" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0"
+                                           FontWeight="SemiBold"
+                                           Text="{Binding UID, Mode=OneWay}"
+                                           TextTrimming="CharacterEllipsis" />
+                                <TextBlock Grid.Column="2"
+                                           Foreground="{DynamicResource PetitAccentTealBrush}"
+                                           Text="{Binding MapKey.Prefix, Mode=OneWay}"
+                                           TextTrimming="CharacterEllipsis" />
+                                <TextBlock Grid.Column="4"
+                                           Foreground="{DynamicResource PetitTextSecondaryBrush}"
+                                           Text="{Binding SnapshotRoot, Mode=OneWay, Converter={StaticResource CompactPathConverter}}"
+                                           TextTrimming="CharacterEllipsis" />
+                            </Grid>
                         </DataTemplate>
                     </ComboBox.ItemTemplate>
                 </ComboBox>
@@ -77,8 +96,9 @@
                                              Foreground="{DynamicResource PetitAccentGreenBrush}" />
                             </StackPanel>
                             <DockPanel Margin="0,6,0,6">
-                                <Button DockPanel.Dock="Right" Content="{DynamicResource UI.Blueprint.Whole}"
-                                        Command="{Binding FocusCommand}" FontSize="11" Padding="7,4" />
+                                <ui:Button DockPanel.Dock="Right" Content="{DynamicResource UI.Blueprint.Whole}"
+                                           Command="{Binding FocusCommand}" Height="26" FontSize="11.5" Padding="10,0"
+                                           Style="{StaticResource PetitSecondaryPillButtonStyle}" />
                                 <TextBlock VerticalAlignment="Center" Text="{Binding RegionTitle}" FontWeight="SemiBold" />
                             </DockPanel>
                         </StackPanel>
@@ -119,7 +139,7 @@
                                          Content="{DynamicResource UI.Blueprint.BlueprintOnly}" Command="{Binding SelectViewCommand}"
                                          CommandParameter="BlueprintOnly" IsChecked="{Binding IsPlan, Mode=OneWay}" />
                             <ComboBox x:Name="LayerPicker" ItemsSource="{Binding Layers}" SelectedItem="{Binding Layer}"
-                                      Style="{StaticResource PetitComboBoxStyle}" MinWidth="116" MaxDropDownHeight="300" Margin="6,0">
+                                      Style="{StaticResource PetitComboBoxStyle}" MinWidth="116" MaxDropDownHeight="300" Margin="6,0,8,0">
                                 <ComboBox.ItemTemplate>
                                     <DataTemplate>
                                         <StackPanel Orientation="Horizontal">
@@ -129,9 +149,19 @@
                                     </DataTemplate>
                                 </ComboBox.ItemTemplate>
                             </ComboBox>
-                            <Button Content="−" Width="30" Click="ZoomOut" ToolTip="{DynamicResource UI.Blueprint.ZoomOut}" />
-                            <Button Content="+" Width="30" Click="ZoomIn" ToolTip="{DynamicResource UI.Blueprint.ZoomIn}" />
-                            <Button Content="{DynamicResource UI.Blueprint.Reset}" Command="{Binding FocusCommand}" Padding="8,3" />
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <ui:Button Width="30" Height="30" Padding="0" Margin="0,0,4,0" Click="ZoomOut"
+                                           Icon="{ui:SymbolIcon ZoomOut24}"
+                                           Style="{StaticResource PetitSecondaryPillButtonStyle}"
+                                           ToolTip="{DynamicResource UI.Blueprint.ZoomOut}" />
+                                <ui:Button Width="30" Height="30" Padding="0" Margin="0,0,4,0" Click="ZoomIn"
+                                           Icon="{ui:SymbolIcon ZoomIn24}"
+                                           Style="{StaticResource PetitSecondaryPillButtonStyle}"
+                                           ToolTip="{DynamicResource UI.Blueprint.ZoomIn}" />
+                                <ui:Button Height="30" Padding="10,0" FontSize="12"
+                                           Content="{DynamicResource UI.Blueprint.Reset}" Command="{Binding FocusCommand}"
+                                           Style="{StaticResource PetitSecondaryPillButtonStyle}" />
+                            </StackPanel>
                         </WrapPanel>
                         <WrapPanel DockPanel.Dock="Bottom" Margin="0,6,0,0"
                                    Visibility="{Binding IsBuild, Converter={StaticResource BooleanToVisibilityConverter}}">
@@ -185,7 +215,21 @@
                       Visibility="{Binding Accepted, Converter={StaticResource BooleanToVisibilityRevertConverter}}">
             <Border Style="{StaticResource PetitCardStyle}" MaxWidth="660" Margin="0,12" Padding="24">
                 <StackPanel>
-                    <TextBlock Style="{StaticResource PetitPageTitleStyle}" Text="{DynamicResource UI.Blueprint.Notice}" />
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <TextBlock Style="{StaticResource PetitPageTitleStyle}" Text="{DynamicResource UI.Blueprint.Notice}" VerticalAlignment="Center" />
+                        <Border Style="{StaticResource PetitHelpDotStyle}" Margin="8,0,0,0">
+                            <Border.ToolTip>
+                                <ToolTip MaxWidth="360">
+                                    <StackPanel>
+                                        <TextBlock FontWeight="SemiBold" Text="{DynamicResource UI.IslandCache.SafetyHelpTitle}" />
+                                        <TextBlock Margin="0,6,0,0" TextWrapping="Wrap" Text="{DynamicResource UI.IslandCache.SafetyHelpBody1}" />
+                                        <TextBlock Margin="0,6,0,0" TextWrapping="Wrap" Text="{DynamicResource UI.IslandCache.SafetyHelpBody2}" />
+                                    </StackPanel>
+                                </ToolTip>
+                            </Border.ToolTip>
+                            <TextBlock IsHitTestVisible="False" Text="?" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                    </StackPanel>
                     <TextBlock Text="{DynamicResource UI.Blueprint.ReadOnly}" TextWrapping="Wrap" Margin="0,14,0,0" />
                     <TextBlock Text="{DynamicResource UI.Blueprint.Timing}" TextWrapping="Wrap" Margin="0,14,0,0" />
                     <TextBlock Text="{DynamicResource UI.Blueprint.Risk}" TextWrapping="Wrap" Margin="0,14,0,0" />

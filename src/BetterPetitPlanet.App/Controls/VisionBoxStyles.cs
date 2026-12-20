@@ -28,6 +28,7 @@ internal static class VisionBoxStyles
             "fishing_line" => ("UI.Vision.Class.fishing_line", "#38BDF8", false),
             "line_search" => ("UI.Vision.Class.line_search", "#F59E0B", true),
             "bug_pin" => ("UI.Vision.Class.bug_pin", "#22C55E", false),
+            "beach_pin" => ("UI.Vision.Class.beach_pin", "#38BDF8", false),
             _ => (string.Empty, null, false)
         };
 

@@ -58,74 +58,44 @@
                 </DockPanel>
             </Border>
 
-            <!-- 1. 悬浮谱面与皮肤入口 -->
-            <Border Margin="0,0,0,12" Padding="14" Style="{StaticResource PetitCardStyle}">
-                <StackPanel>
-                    <DockPanel Margin="0,0,0,10">
-                        <ui:Button DockPanel.Dock="Right"
-                                   Height="32"
-                                   Padding="13,0"
-                                   FontSize="12"
-                                   Command="{Binding OpenSkinGalleryCommand}"
-                                   Content="{DynamicResource UI.Instrument.Skin.Effects}"
-                                   Icon="{ui:SymbolIcon PaintBrush24}"
-                                   Style="{StaticResource PetitPrimaryPillButtonStyle}" />
+            <!-- 1. 皮肤与悬浮谱面入口 -->
+            <Border Margin="0,0,0,12" Padding="14,12" Style="{StaticResource PetitCardStyle}">
+                <DockPanel>
+                    <ui:Button DockPanel.Dock="Right"
+                               Height="32"
+                               Padding="13,0"
+                               FontSize="12"
+                               Command="{Binding OpenSkinGalleryCommand}"
+                               Content="{DynamicResource UI.Instrument.Skin.Effects}"
+                               Icon="{ui:SymbolIcon PaintBrush24}"
+                               Style="{StaticResource PetitPrimaryPillButtonStyle}" />
 
-                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                            <Border Width="54"
-                                    Height="36"
-                                    Margin="0,0,10,0"
-                                    Background="{DynamicResource PetitPreviewCanvasBrush}"
-                                    BorderBrush="{DynamicResource PetitBorderBrush}"
-                                    BorderThickness="1"
-                                    CornerRadius="8">
-                                <Border CornerRadius="7">
-                                    <Border.Background>
-                                        <ImageBrush ImageSource="{Binding CurrentSkinThumbnail}" Stretch="UniformToFill" />
-                                    </Border.Background>
-                                </Border>
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <Border Width="54"
+                                Height="36"
+                                Margin="0,0,10,0"
+                                Background="{DynamicResource PetitPreviewCanvasBrush}"
+                                BorderBrush="{DynamicResource PetitBorderBrush}"
+                                BorderThickness="1"
+                                CornerRadius="8">
+                            <Border CornerRadius="7">
+                                <Border.Background>
+                                    <ImageBrush ImageSource="{Binding CurrentSkinThumbnail}" Stretch="UniformToFill" />
+                                </Border.Background>
                             </Border>
-                            <StackPanel VerticalAlignment="Center">
-                                <TextBlock FontSize="13.5"
-                                           FontWeight="Bold"
-                                           Text="{Binding CurrentSkinTitle}"
-                                           TextTrimming="CharacterEllipsis" />
-                                <TextBlock Margin="0,2,0,0"
-                                           Style="{StaticResource PetitMutedLabelStyle}"
-                                           Text="{Binding CurrentSkinSubtitle}"
-                                           TextTrimming="CharacterEllipsis" />
-                            </StackPanel>
-                        </StackPanel>
-                    </DockPanel>
-
-                    <Rectangle Margin="0,2,0,10" Style="{StaticResource PetitDottedDividerStyle}" />
-
-                    <Grid Margin="0,0,0,8">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
+                        </Border>
                         <StackPanel VerticalAlignment="Center">
-                            <TextBlock FontSize="13" FontWeight="SemiBold" Text="{DynamicResource UI.Instrument.Overlay.Display}" />
-                            <TextBlock Style="{StaticResource PetitMutedLabelStyle}" Text="{DynamicResource UI.Instrument.Overlay.DisplayHint}" />
-                        </StackPanel>
-                        <ui:ToggleSwitch Grid.Column="1" VerticalAlignment="Center" IsChecked="{Binding OverlayEnabled, Mode=TwoWay}" />
-                    </Grid>
-
-                    <Grid>
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-                        <StackPanel VerticalAlignment="Center">
-                            <TextBlock FontSize="13" FontWeight="SemiBold" Text="{DynamicResource UI.Instrument.Overlay.GPU}" />
-                            <TextBlock Style="{StaticResource PetitMutedLabelStyle}"
-                                       Text="{Binding OverlayText}"
+                            <TextBlock FontSize="13.5"
+                                       FontWeight="Bold"
+                                       Text="{Binding CurrentSkinTitle}"
+                                       TextTrimming="CharacterEllipsis" />
+                            <TextBlock Margin="0,2,0,0"
+                                       Style="{StaticResource PetitMutedLabelStyle}"
+                                       Text="{Binding CurrentSkinSubtitle}"
                                        TextTrimming="CharacterEllipsis" />
                         </StackPanel>
-                        <ui:ToggleSwitch Grid.Column="1" VerticalAlignment="Center" IsChecked="{Binding GPUOverlayEnabled, Mode=TwoWay}" />
-                    </Grid>
-                </StackPanel>
+                    </StackPanel>
+                </DockPanel>
             </Border>
 
             <!-- 2. 演奏方式与倍速 -->
@@ -192,14 +162,11 @@
                             TickFrequency="250"
                             IsSnapToTickEnabled="True"
                             Value="{Binding PreparationMs, Mode=TwoWay}" />
-                    <TextBlock Margin="0,2,0,0"
-                               Style="{StaticResource PetitMutedLabelStyle}"
-                               Text="{DynamicResource UI.Instrument.Settings.CountdownHint}" />
                 </StackPanel>
             </Border>
 
             <!-- 3. 按键输入与焦点策略 -->
-            <Border Margin="0,0,0,12" Padding="14" Style="{StaticResource PetitCardStyle}">
+            <Border Margin="0,0,0,4" Padding="14" Style="{StaticResource PetitCardStyle}">
                 <StackPanel>
                     <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
                         <ui:SymbolIcon FontSize="16" Foreground="{DynamicResource PetitAccentTealBrush}" Symbol="Keyboard24" />
@@ -241,136 +208,6 @@
                         </StackPanel>
                         <ui:ToggleSwitch Grid.Column="1" VerticalAlignment="Center" IsChecked="{Binding AutoFocusGameOnPlayback, Mode=TwoWay}" />
                     </Grid>
-                </StackPanel>
-            </Border>
-
-            <!-- 4. MIDI 曲谱解析 -->
-            <Border Margin="0,0,0,12" Padding="14" Style="{StaticResource PetitCardStyle}">
-                <StackPanel>
-                    <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
-                        <ui:SymbolIcon FontSize="16" Foreground="{DynamicResource PetitAccentGreenBrush}" Symbol="MusicNote124" />
-                        <TextBlock Margin="8,0,0,0" Style="{StaticResource PetitSectionTitleStyle}" Text="{DynamicResource UI.Instrument.MIDI.Title}" />
-                    </StackPanel>
-
-                    <Grid Margin="0,0,0,8">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-                        <StackPanel VerticalAlignment="Center">
-                            <TextBlock FontSize="13" FontWeight="Medium" Text="{DynamicResource UI.Instrument.MIDI.Melody}" />
-                            <TextBlock Style="{StaticResource PetitMutedLabelStyle}" Text="{DynamicResource UI.Instrument.MIDI.MelodyHint}" />
-                        </StackPanel>
-                        <ui:ToggleSwitch Grid.Column="1" VerticalAlignment="Center" IsChecked="{Binding MIDIMelodyOnlyMode, Mode=TwoWay}" />
-                    </Grid>
-
-                    <Expander Header="{DynamicResource UI.Instrument.MIDI.More}" IsExpanded="False" Style="{StaticResource PetitExpanderStyle}">
-                        <StackPanel Margin="0,6,0,0">
-                            <DockPanel Margin="0,0,0,6">
-                                <ui:ToggleSwitch DockPanel.Dock="Right" IsChecked="{Binding MIDIAutoTransposeToC, Mode=TwoWay}" />
-                                <TextBlock VerticalAlignment="Center" FontSize="12.5" Text="{DynamicResource UI.Instrument.MIDI.Transpose}" />
-                            </DockPanel>
-                            <DockPanel Margin="0,0,0,6">
-                                <ui:ToggleSwitch DockPanel.Dock="Right" IsChecked="{Binding MIDISnapBlackKeysToWhite, Mode=TwoWay}" />
-                                <TextBlock VerticalAlignment="Center" FontSize="12.5" Text="{DynamicResource UI.Instrument.MIDI.Snap}" />
-                            </DockPanel>
-                            <DockPanel Margin="0,0,0,6">
-                                <ui:ToggleSwitch DockPanel.Dock="Right" IsChecked="{Binding MIDIIgnorePercussionChannel, Mode=TwoWay}" />
-                                <TextBlock VerticalAlignment="Center" FontSize="12.5" Text="{DynamicResource UI.Instrument.MIDI.IgnoreDrums}" />
-                            </DockPanel>
-                            <DockPanel>
-                                <ui:ToggleSwitch DockPanel.Dock="Right" IsChecked="{Binding MIDIEnableHoldNotes, Mode=TwoWay}" />
-                                <TextBlock VerticalAlignment="Center" FontSize="12.5" Text="{DynamicResource UI.Instrument.MIDI.LongNotes}" />
-                            </DockPanel>
-                        </StackPanel>
-                    </Expander>
-                </StackPanel>
-            </Border>
-
-            <!-- 5. 谱面节奏与位置 -->
-            <Border Margin="0,0,0,4" Padding="14" Style="{StaticResource PetitCardStyle}">
-                <StackPanel>
-                    <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
-                        <ui:SymbolIcon FontSize="16" Foreground="{DynamicResource PetitAccentTealBrush}" Symbol="ScaleFill24" />
-                        <TextBlock Margin="8,0,0,0" Style="{StaticResource PetitSectionTitleStyle}" Text="{DynamicResource UI.Instrument.Overlay.TimingAndLayout}" />
-                    </StackPanel>
-
-                    <DockPanel Margin="0,0,0,2">
-                        <TextBlock DockPanel.Dock="Right" FontSize="12" FontWeight="SemiBold" Text="{Binding NoteTravelTimeMs, StringFormat='{}{0:F0} ms'}" />
-                        <TextBlock FontSize="12.5" Text="{DynamicResource UI.Instrument.Overlay.FallTime}" />
-                    </DockPanel>
-                    <Slider Margin="0,0,0,8" Minimum="500" Maximum="8000" SmallChange="50" TickFrequency="100" IsSnapToTickEnabled="True"
-                            Value="{Binding NoteTravelTimeMs, Mode=TwoWay}" />
-
-                    <DockPanel Margin="0,0,0,2">
-                        <TextBlock DockPanel.Dock="Right" FontSize="12" FontWeight="SemiBold" Text="{Binding VisualOffsetMs, StringFormat='{}{0} ms'}" />
-                        <TextBlock FontSize="12.5" Text="{DynamicResource UI.Instrument.Overlay.Offset}" />
-                    </DockPanel>
-                    <Slider Margin="0,0,0,10" Minimum="-1000" Maximum="1000" SmallChange="10" TickFrequency="25" IsSnapToTickEnabled="True"
-                            Value="{Binding VisualOffsetMs, Mode=TwoWay}" />
-
-                    <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
-                        <ui:Button Height="32"
-                                   Padding="14,0"
-                                   FontSize="12"
-                                   Command="{Binding OpenLayoutAdjusterCommand}"
-                                   Content="{DynamicResource UI.Instrument.Overlay.Adjust}"
-                                   Icon="{ui:SymbolIcon ArrowMove24}"
-                                   Style="{StaticResource PetitPrimaryPillButtonStyle}" />
-                        <ui:Button Margin="8,0,0,0"
-                                   Height="32"
-                                   Padding="12,0"
-                                   FontSize="12"
-                                   Command="{Binding ResetLayoutCommand}"
-                                   Content="{DynamicResource UI.Instrument.Overlay.Reset}"
-                                   Style="{StaticResource PetitSecondaryPillButtonStyle}" />
-                    </StackPanel>
-
-                    <Expander Header="{DynamicResource UI.Instrument.Overlay.FineTune}" IsExpanded="False" Style="{StaticResource PetitExpanderStyle}">
-                        <StackPanel Margin="0,6,0,0">
-                            <DockPanel>
-                                <TextBlock DockPanel.Dock="Right" FontSize="12" FontWeight="SemiBold" Text="{Binding LayoutScale, StringFormat='{}{0:F2}x'}" />
-                                <TextBlock FontSize="12" Text="{DynamicResource UI.Instrument.Overlay.Scale}" />
-                            </DockPanel>
-                            <Slider Margin="0,2,0,8" Minimum="0.5" Maximum="2.0" TickFrequency="0.05" IsSnapToTickEnabled="True"
-                                    Value="{Binding LayoutScale, Mode=TwoWay}" />
-
-                            <DockPanel>
-                                <TextBlock DockPanel.Dock="Right" FontSize="12" FontWeight="SemiBold" Text="{Binding LayoutX, StringFormat='{}{0:P0}'}" />
-                                <TextBlock FontSize="12" Text="{DynamicResource UI.Instrument.Overlay.X}" />
-                            </DockPanel>
-                            <Slider Margin="0,2,0,8" Minimum="0" Maximum="0.9" TickFrequency="0.02" IsSnapToTickEnabled="True"
-                                    Value="{Binding LayoutX, Mode=TwoWay}" />
-
-                            <DockPanel>
-                                <TextBlock DockPanel.Dock="Right" FontSize="12" FontWeight="SemiBold" Text="{Binding LayoutY, StringFormat='{}{0:P0}'}" />
-                                <TextBlock FontSize="12" Text="{DynamicResource UI.Instrument.Overlay.Y}" />
-                            </DockPanel>
-                            <Slider Margin="0,2,0,8" Minimum="0" Maximum="0.9" TickFrequency="0.02" IsSnapToTickEnabled="True"
-                                    Value="{Binding LayoutY, Mode=TwoWay}" />
-
-                            <DockPanel>
-                                <TextBlock DockPanel.Dock="Right" FontSize="12" FontWeight="SemiBold" Text="{Binding LayoutWidth, StringFormat='{}{0:P0}'}" />
-                                <TextBlock FontSize="12" Text="{DynamicResource UI.Instrument.Overlay.Width}" />
-                            </DockPanel>
-                            <Slider Margin="0,2,0,8" Minimum="0.1" Maximum="1.0" TickFrequency="0.02" IsSnapToTickEnabled="True"
-                                    Value="{Binding LayoutWidth, Mode=TwoWay}" />
-
-                            <DockPanel>
-                                <TextBlock DockPanel.Dock="Right" FontSize="12" FontWeight="SemiBold" Text="{Binding LayoutHeight, StringFormat='{}{0:P0}'}" />
-                                <TextBlock FontSize="12" Text="{DynamicResource UI.Instrument.Overlay.Height}" />
-                            </DockPanel>
-                            <Slider Margin="0,2,0,8" Minimum="0.1" Maximum="1.0" TickFrequency="0.02" IsSnapToTickEnabled="True"
-                                    Value="{Binding LayoutHeight, Mode=TwoWay}" />
-
-                            <DockPanel>
-                                <TextBlock DockPanel.Dock="Right" FontSize="12" FontWeight="SemiBold" Text="{Binding JudgementLine, StringFormat='{}{0:P0}'}" />
-                                <TextBlock FontSize="12" Text="{DynamicResource UI.Instrument.Overlay.HitLineHeight}" />
-                            </DockPanel>
-                            <Slider Margin="0,2,0,2" Minimum="0.15" Maximum="0.98" TickFrequency="0.02" IsSnapToTickEnabled="True"
-                                    Value="{Binding JudgementLine, Mode=TwoWay}" />
-                        </StackPanel>
-                    </Expander>
                 </StackPanel>
             </Border>
         </StackPanel>

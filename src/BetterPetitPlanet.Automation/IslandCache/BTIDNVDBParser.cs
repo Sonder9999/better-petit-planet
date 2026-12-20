@@ -1,7 +1,7 @@
 using System.Buffers.Binary;
 using OpenCvSharp;
 
-namespace BetterPetitPlanet.Automation.Modules.MapScanner.Reconstruct;
+namespace BetterPetitPlanet.Automation.IslandCache;
 
 /// <summary>
 /// Chunk-aligned island grid covering 13x9 initial or 13x12 expanded chunks.
@@ -16,6 +16,7 @@ public sealed record WorldGrid(
     double OriginGx = 416.0,
     double OriginGz = 208.0)
 {
+    public const int ChunkSize = 16;
     public int GxMaxExclusive => GxMin + Width;
     public int GzMaxExclusive => GzMin + Height;
 
@@ -59,7 +60,7 @@ public sealed record NavGrid(
 /// Pure binary parser for Petit Planet BTID (BlockTerrainInfo) and NVDB (Navmesh) files,
 /// plus cell-aligned multi-sample navmesh height/flag rasterization onto the island WorldGrid.
 /// </summary>
-public static partial class BTIDNVDBParser
+internal static partial class BTIDNVDBParser
 {
     public static (short Gx, short Gz)[] ParseBTID(ReadOnlySpan<byte> data, MapKey? key = null)
     {
@@ -129,7 +130,7 @@ public static partial class BTIDNVDBParser
     internal static WorldGrid InferGrid(IEnumerable<(short Gx, short Gz)> cells, IEnumerable<NavPolygon> polygons)
     {
         var full = new WorldGrid();
-        const int initialHeight = 9 * MapChunkGridDetector.ChunkSize;
+        const int initialHeight = 9 * WorldGrid.ChunkSize;
         int north = full.GzMin + initialHeight;
         foreach (var (x, z) in cells)
             if (x >= full.GxMin && x < full.GxMaxExclusive && z >= north && z < full.GzMaxExclusive)
@@ -150,7 +151,7 @@ public static partial class BTIDNVDBParser
         BuildMasks(ReadLayers(snapshot, key), grid);
 
     internal static Dictionary<string, (short Gx, short Gz)[]> ReadLayers(GameCacheSnapshot snapshot, MapKey? key) =>
-        GameCacheSnapshotService.RequiredLayers.ToDictionary(name => name, name => LoadBTIDLayerCells(snapshot, name, key));
+        GameCacheSnapshot.RequiredLayers.ToDictionary(name => name, name => LoadBTIDLayerCells(snapshot, name, key));
 
     internal static Dictionary<string, bool[,]> BuildMasks(Dictionary<string, (short Gx, short Gz)[]> layers, WorldGrid grid)
     {

@@ -1,6 +1,6 @@
 using OpenCvSharp;
 
-namespace BetterPetitPlanet.Automation.Modules.MapScanner.Reconstruct;
+namespace BetterPetitPlanet.Automation.IslandCache;
 
 public static partial class IslandTerrainDiagnostics
 {

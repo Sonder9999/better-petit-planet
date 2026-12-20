@@ -297,15 +297,10 @@
                                    Foreground="{DynamicResource PetitAccentTealBrush}" Text="{Binding StatusMessage}"
                                    TextTrimming="CharacterEllipsis" ToolTip="{Binding StatusMessage}" />
 
-                        <ui:Button Width="34" Height="34" Padding="0" Margin="0,0,10,0" Command="{Binding CyclePlaybackModeCommand}"
+                        <ui:Button Width="34" Height="34" Padding="0" Command="{Binding CyclePlaybackModeCommand}"
                                    Style="{StaticResource PetitSecondaryPillButtonStyle}" ToolTip="{Binding PlaybackModeToolTip}">
                             <ui:SymbolIcon FontSize="16" Symbol="{Binding PlaybackModeSymbol}" />
                         </ui:Button>
-
-                        <TextBlock VerticalAlignment="Center" FontSize="11.5" Foreground="{DynamicResource PetitTextMutedBrush}" Text="{DynamicResource UI.Instrument.Playback.Input}" />
-                        <TextBlock MinWidth="28" Margin="5,0,4,0" VerticalAlignment="Center" FontSize="12" FontWeight="SemiBold" Text="{Binding InputModeDisplayText}" />
-                        <ui:ToggleSwitch VerticalAlignment="Center" IsChecked="{Binding IsMouseInput, Mode=TwoWay}"
-                                         ToolTip="{DynamicResource UI.Instrument.Playback.InputHint}" />
                     </StackPanel>
                 </Grid>
             </Grid>

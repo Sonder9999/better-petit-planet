@@ -20,10 +20,12 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow, IDisposable
     private readonly ILocalizationService _localization;
     private readonly HttpClient _client;
     private readonly ManifestClient _manifests;
+    private readonly WindowsInstallation _windows = new();
     private FetchedManifest? _release;
     private AppPathResolver? _launchTarget;
     private CancellationTokenSource? _work;
     private bool _closeAfterWork;
+    private bool _uninstallCompleted;
 
     public MainWindow(AppPathResolver paths, UpdaterArguments arguments, UpdateConfig settings,
         ILocalizationService localization, HttpClient client)
@@ -38,10 +40,33 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow, IDisposable
         Language = System.Windows.Markup.XmlLanguage.GetLanguage(localization.UICulture.IetfLanguageTag);
 
         LoadTextResources();
+        TargetBox.Text = arguments.TargetDirectory;
+
+        if (arguments.IsUninstallMode)
+        {
+            Title = Text("Updater.Uninstall.Title");
+            Heading.Text = Text("Updater.Uninstall.Heading");
+            SubtitleText.Text = Text("Updater.Uninstall.Subtitle");
+            FooterHintText.Text = Text("Updater.Uninstall.FooterHint");
+            VersionBadge.Visibility = TargetBrowse.Visibility = Visibility.Collapsed;
+            OptionsCard.Visibility = NotesCard.Visibility = Visibility.Collapsed;
+            UninstallCard.Visibility = Visibility.Visible;
+            TargetBox.IsReadOnly = true;
+            TargetBox.ToolTip = arguments.TargetDirectory;
+            StatusText.Text = Text("Updater.Ready");
+            ApplyButton.Icon = new Wpf.Ui.Controls.SymbolIcon(Wpf.Ui.Controls.SymbolRegular.Delete24);
+            UpdateControls();
+            return;
+        }
+
         Heading.SetResourceReference(System.Windows.Controls.TextBlock.TextProperty,
             arguments.IsUpdateMode ? "Updater.ModeUpdate" : "Updater.ModeInstall");
+        if (arguments.IsUpdateMode)
+        {
+            DesktopShortcutBox.IsChecked = false;
+            StartMenuShortcutBox.IsChecked = false;
+        }
 
-        TargetBox.Text = arguments.TargetDirectory;
         ManifestBox.Text = arguments.ManifestSource ?? settings.ManifestSource ??
             (File.Exists(paths.AppPath("manifest.json")) ? paths.AppPath("manifest.json") : "");
         MirrorBox.IsChecked = arguments.UseMirrors ?? settings.UseMirrors;
@@ -67,6 +92,8 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow, IDisposable
             "Updater.TargetFolder", "Updater.TargetPlaceholder", "Updater.Browse",
             "Updater.ComponentsAndSource", "Updater.LocalManifestTooltip", "Updater.Check",
             "Updater.ManifestSource", "Updater.IncludeSongs", "Updater.IncludeMusicSkins", "Updater.UseMirrors",
+            "Updater.CreateDesktopShortcut", "Updater.CreateStartMenuShortcut",
+            "Updater.Uninstall.RemoveUserData", "Updater.Uninstall.KeepDataHint",
             "Updater.ReleaseNotes", "Updater.WaitingToStart", "Updater.KeepDataHint", "Updater.Close", "Updater.Apply"
         ];
 
@@ -90,9 +117,21 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow, IDisposable
     private void UpdateControls()
     {
         bool idle = _work is null;
+        if (_arguments.IsUninstallMode)
+        {
+            RemoveUserDataBox.IsEnabled = idle && !_uninstallCompleted;
+            CancelButton.IsEnabled = idle || _work is not null;
+            CancelButton.Content = Text(idle ? (_uninstallCompleted ? "Updater.Close" : "Updater.Cancel") : "Updater.Cancel");
+            ApplyButton.Visibility = _uninstallCompleted ? Visibility.Collapsed : Visibility.Visible;
+            ApplyButton.IsEnabled = idle && !_uninstallCompleted;
+            ApplyButton.Content = Text("Updater.Uninstall.Confirm");
+            return;
+        }
+
         TargetBox.IsEnabled = TargetBrowse.IsEnabled = idle && !_arguments.IsUpdateMode;
         ManifestBox.IsEnabled = ManifestBrowse.IsEnabled = MirrorBox.IsEnabled = CheckButton.IsEnabled = idle;
         SongsBox.IsEnabled = SkinsBox.IsEnabled = idle && !_arguments.HotDataOnly;
+        DesktopShortcutBox.IsEnabled = StartMenuShortcutBox.IsEnabled = idle && !_arguments.IsUpdateMode && !_arguments.HotDataOnly;
         CancelButton.Content = Text(idle ? "Updater.Close" : "Updater.Cancel");
         ApplyButton.IsEnabled = idle && (_release is not null || _launchTarget is not null);
         ApplyButton.Content = Text(_launchTarget is not null ? "Updater.Launch" :
@@ -119,7 +158,13 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow, IDisposable
     }
 
     private async void CheckRelease(object sender, RoutedEventArgs e) => await CheckAsync();
-    private async void ApplyRelease(object sender, RoutedEventArgs e) => await ApplyAsync();
+    private async void ApplyRelease(object sender, RoutedEventArgs e)
+    {
+        if (_arguments.IsUninstallMode)
+            await UninstallAsync();
+        else
+            await ApplyAsync();
+    }
     private void CancelOperation(object sender, RoutedEventArgs e)
     {
         if (_work is { } work)
@@ -196,11 +241,75 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow, IDisposable
                 return;
             ProgressBar.Value = 100;
             StatusText.Text = Text(result.AppliedPackages.Count == 0 ? "Updater.UpToDate" : "Update.Stage.Complete");
+            if (!_arguments.HotDataOnly)
+            {
+                DeployUninstallerBinary(target.BaseDirectory);
+                if (!_arguments.IsUpdateMode)
+                {
+                    if (DesktopShortcutBox.IsChecked == true)
+                        WindowsInstallation.CreateShortcut(target.BaseDirectory, Environment.SpecialFolder.DesktopDirectory);
+                    if (StartMenuShortcutBox.IsChecked == true)
+                        WindowsInstallation.CreateShortcut(target.BaseDirectory, Environment.SpecialFolder.Programs);
+                }
+                string version = _release?.Manifest.Version ?? result.State.AppVersion;
+                _windows.Register(target.BaseDirectory, version, updateOnly: _arguments.IsUpdateMode);
+            }
             if (_arguments.HotDataOnly || !File.Exists(UpdateStartup.ResolveApplicationPath(target)))
                 return;
             _launchTarget = target;
             _closeAfterWork |= run.ApplicationLaunched;
         });
+    }
+
+    private async Task UninstallAsync()
+    {
+        if (_work is not null || _uninstallCompleted) return;
+        await RunAsync("Updater.Uninstall.Checking", async ct =>
+        {
+            ProgressBar.IsIndeterminate = true;
+            try
+            {
+                bool removeUserData = RemoveUserDataBox.IsChecked == true;
+                var plan = new UninstallPlan(_arguments.TargetDirectory, removeUserData);
+                TargetBox.Text = plan.TargetDirectory;
+                await plan.WaitForExitAsync(_arguments.WaitPID, TimeSpan.FromSeconds(30), ct);
+                ct.ThrowIfCancellationRequested();
+
+                StatusText.Text = Text("Updater.Uninstall.Removing");
+                CancelButton.IsEnabled = false;
+                await Task.Run(() => _windows.Uninstall(plan));
+
+                _uninstallCompleted = true;
+                ProgressBar.Value = 100;
+                StatusText.Text = Text("Updater.Uninstall.Complete");
+                FooterHintText.Text = Text("Updater.Uninstall.CleanupHint");
+                UninstallMessage.Text = Text(removeUserData
+                    ? "Updater.Uninstall.DataRemoved"
+                    : "Updater.Uninstall.DataPreserved");
+                RemoveUserDataBox.Visibility = Visibility.Collapsed;
+            }
+            finally
+            {
+                ProgressBar.IsIndeterminate = false;
+            }
+        });
+    }
+
+    private static void DeployUninstallerBinary(string installedDirectory)
+    {
+        try
+        {
+            string? currentExe = Environment.ProcessPath;
+            if (string.IsNullOrWhiteSpace(currentExe) || !File.Exists(currentExe)) return;
+
+            string dest = Path.Combine(installedDirectory, UninstallPlan.UninstallExe);
+            if (!string.Equals(Path.GetFullPath(currentExe), Path.GetFullPath(dest), StringComparison.OrdinalIgnoreCase))
+                File.Copy(currentExe, dest, overwrite: true);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Trace.TraceWarning("Updater.DeployUninstallerFailed ErrorType={0}", ex.GetType().Name);
+        }
     }
 
     private async Task RunAsync(string stage, Func<CancellationToken, Task> action)

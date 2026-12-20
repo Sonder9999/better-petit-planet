@@ -9,6 +9,7 @@ public sealed record BlueprintRegion(string Title, string Detail, string Hint, G
 
 public sealed partial class BlueprintGuidePageViewModel
 {
+    private BlueprintDiffResult? _previousDiff;
     private BlueprintZoneItem? _zone;
     private WaterBodyOverlayItem? _water;
     private IReadOnlyList<WaterBodyOverlayItem> _waters = [];
@@ -49,6 +50,7 @@ public sealed partial class BlueprintGuidePageViewModel
 
     public void LoadBlueprintGrid(BlueprintGrid target)
     {
+        _previousDiff = null;
         _target = target;
         _zone = null;
         Diff = null;
@@ -59,6 +61,8 @@ public sealed partial class BlueprintGuidePageViewModel
 
     public void ApplyLiveCacheResult(LiveCacheLoadResult result)
     {
+        if (!_cache.IsCurrent(result.RevisionId))
+            throw new InvalidOperationException("MapRevisionStale");
         bool first = _live is null;
         _live = result;
         Recompute();
@@ -68,7 +72,8 @@ public sealed partial class BlueprintGuidePageViewModel
 
     private void Recompute()
     {
-        var previous = Diff;
+        var previous = _live is null ? Diff : _previousDiff ?? Diff;
+        if (_live is not null) _previousDiff = null;
         Diff = _target is null || FrameMismatch ? null : BlueprintDiffEngine.ComputeDiff(_target, _live?.LiveGrid);
         _pulse = Diff is { HasLiveData: true } d && _live is not null
             ? BlueprintDiffEngine.ComputeSaveDelta(previous?.HasLiveData == true ? previous : null, d, _live.SyncedAt)

@@ -1,3 +1,4 @@
+using BetterPetitPlanet.Core.Config;
 using System.Diagnostics;
 using BetterPetitPlanet.Core.Geometry;
 using BetterPetitPlanet.Perception;
@@ -89,9 +90,9 @@ public static partial class MapPlayerLocator
         string? targetName = null,
         Func<Rect, string?>? readName = null,
         bool applyHUDMask = true,
-        VisionThresholds? thresholds = null)
+        VisionThresholds? thresholds = null, NameplateColor color = NameplateColor.White)
     {
-        if (frameBGR is null || frameBGR.Empty() || frameBGR.Type() != MatType.CV_8UC3)
+        if (frameBGR is null || !SceneStateDetector.InspectMap(frameBGR, thresholds ?? VisionThresholds.Empty).IsMap)
             return new MapPlayerLocateFrameResult(MapPlayerLocateState.NotFound, null, Array.Empty<MapPlayerDetection>(), 0, 0, 0, 0, 0);
 
         var swCV = Stopwatch.StartNew();
@@ -110,7 +111,10 @@ public static partial class MapPlayerLocator
                     Cv2.Rectangle(validMask, new Rect(box.X, box.Y, box.Width, box.Height), Scalar.All(0), -1);
             }
         }
-        var plates = DetectNameplateCandidates(frameBGR, validMask, scale, thresholds);
+        int margin = (int)Math.Ceiling(.005 * w);
+        Cv2.Rectangle(validMask, new Rect(0, 0, margin, h), Scalar.All(0), -1);
+        Cv2.Rectangle(validMask, new Rect(w - margin, 0, margin, h), Scalar.All(0), -1);
+        var plates = DetectNameplateCandidates(frameBGR, validMask, scale, thresholds, NameplateProfile.For(color));
 
         var detections = new List<MapPlayerDetection>();
         foreach (var plate in plates)

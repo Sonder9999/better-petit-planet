@@ -3,7 +3,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Text.Json;
 using System.Text.RegularExpressions;
-using BetterPetitPlanet.Automation.Modules.MapScanner.Reconstruct;
+using BetterPetitPlanet.Automation.IslandCache;
 using BetterPetitPlanet.Core;
 using BetterPetitPlanet.Core.Config;
 using BetterPetitPlanet.Core.Localization;
@@ -13,7 +13,7 @@ using OpenCvSharp;
 namespace BetterPetitPlanet.Automation.Modules.MapScanner;
 
 public sealed partial class MapScannerPipeline(AppPathResolver paths, IConfigService config, VisionOverrides vision,
-    TimeProvider clock, ILocalizationService? localization = null)
+    TimeProvider clock, IIslandCacheSession cache, ILocalizationService? localization = null)
 {
     private static readonly JsonSerializerOptions OutputJSON = new() { WriteIndented = true };
     private const string TileMaskFile = "valid_mask.png";
@@ -22,18 +22,11 @@ public sealed partial class MapScannerPipeline(AppPathResolver paths, IConfigSer
     private const string ExportRoot = "map-scanner/exports";
     private readonly ILocalizationService _localization = localization ?? new JSONLocalizationService(paths, config);
 
-    public MapPlayerSearch CreatePlayerSearch() => new(vision.Current);
+    public MapPlayerSearch CreatePlayerSearch() => new(vision.Current, config.Config.MapScanner.NameplateColor);
 
     public string CapturesDirectory => paths.DataPath(CaptureRoot);
     internal string CaptureStagingDirectory => paths.DataPath(CaptureStagingRoot);
     public string ExportDirectory => paths.DataPath(ExportRoot);
-    internal string CacheDirectory => paths.DataPath("cache/map-scanner/terrain");
-
-    public bool IsDevCacheFusionEnabled => DevCacheFusionEnabled(config.Config.MapScanner,
-        Environment.GetEnvironmentVariable("BPP_DEV_CACHE_FUSION"));
-
-    internal static bool DevCacheFusionEnabled(MapScannerConfig settings, string? environmentValue) =>
-        settings.ExposeDevCacheFusion || string.Equals(environmentValue, "1", StringComparison.Ordinal);
 
     [GeneratedRegex(@"^tile_([0-9]+)_r([0-9]+)_c([0-9]+)\.png$", RegexOptions.CultureInvariant)]
     private static partial Regex TileName();
@@ -52,52 +45,28 @@ public sealed partial class MapScannerPipeline(AppPathResolver paths, IConfigSer
         {
             if (Directory.Exists(staging))
                 throw new InvalidOperationException("MapCaptureInProgress");
-            return Export(captures, settings, thresholds, null, stop);
+            using var binding = BindForScan(settings, stop);
+            return Export(captures, settings, thresholds, null, binding?.Revision, binding?.Token ?? stop);
         }, stop);
     }
 
     internal async Task<MapScanReport> RunLiveScanAsync(MapCaptureAdapter capture, MapScannerInput input,
         System.Drawing.Size clientSize, Action<MapScannerTelemetry> progress, CancellationToken stop)
     {
-        var settings = ReadSettings();
-        var scan = settings.Config;
+        var scan = ReadSettings();
+        using var binding = BindForScan(scan, stop);
+        stop = binding?.Token ?? stop;
         var thresholds = vision.Current;
         string captureId = NewId();
         string captures = paths.DataPath(Path.Combine(CaptureRoot, captureId));
         string staging = paths.DataPath(Path.Combine(CaptureStagingRoot, captureId));
         progress(new(MapScannerStage.PreparingMap));
-        bool grid;
-        using (var first = await capture.ReadSettledAsync(stop).ConfigureAwait(false))
-        {
-            var map = MapUIInspector.Inspect(first, thresholds);
-            if (!map.IsMap)
-                throw new InvalidOperationException("MapScreenUnconfirmed");
-            grid = map.HasGrid;
-        }
-
-        if (!grid)
-        {
-            for (int attempt = 0; attempt < 2; attempt++)
-            {
-                await input.ClickAsync(MapUIInspector.GridToggle, clientSize, scan.ClickHoverMs, stop).ConfigureAwait(false);
-                await SettleAsync(500).ConfigureAwait(false);
-                using var toggled = await capture.ReadSettledAsync(stop).ConfigureAwait(false);
-                if (MapUIInspector.Inspect(toggled, thresholds).HasGrid)
-                {
-                    grid = true;
-                    break;
-                }
-            }
-            if (!grid)
-                throw new InvalidOperationException("MapGridUnavailable");
-        }
-        for (int i = 0; i < scan.TargetZoomClicks; i++)
-        {
-            await input.ClickAsync(MapUIInspector.ZoomPlus, clientSize, scan.ClickHoverMs, stop).ConfigureAwait(false);
-            await SettleAsync(180).ConfigureAwait(false);
-        }
-        if (scan.TargetZoomClicks > 0)
-            await SettleAsync(250).ConfigureAwait(false);
+        IMapUiPrimitives ui = new MapUiPrimitives(capture, input, clientSize, scan, clock);
+        await ui.EnsureMapOpenAsync(stop);
+        await ui.EnsureRegionOverlayEnabledAsync(stop);
+        await ui.EnsureMaxZoomAsync(stop);
+        progress(new(MapScannerStage.SeekingCorner));
+        await ui.MoveToBottomLeftAsync(stop);
 
         int tileCount = 0;
         Directory.CreateDirectory(CapturesDirectory);
@@ -115,19 +84,17 @@ public sealed partial class MapScannerPipeline(AppPathResolver paths, IConfigSer
                 CleanupStaging(staging);
         }
 
-        return Export(captures, settings, thresholds, progress, stop);
+        return Export(captures, scan, thresholds, progress, binding?.Revision, stop);
 
         async Task CaptureTilesAsync()
         {
-            progress(new(MapScannerStage.SeekingCorner));
             using var initial = await capture.ReadSettledAsync(stop).ConfigureAwait(false);
-            RequireGrid(initial, thresholds);
+            RequireGrid(capture);
             using var initialTile = MapUIInspector.CropSafeMap(initial);
             using var tileValid = MapUIInspector.TileValidity(initialTile.Size());
             WritePNG(Path.Combine(staging, TileMaskFile), tileValid);
-            using var south = await SeekBoundaryAsync(initialTile, GameAction.MoveBackward).ConfigureAwait(false);
             Mat? beforeCandidate = null;
-            var current = await SeekBoundaryAsync(south, GameAction.MoveLeft).ConfigureAwait(false);
+            var current = initialTile.Clone();
 
             try
             {
@@ -186,27 +153,8 @@ public sealed partial class MapScannerPipeline(AppPathResolver paths, IConfigSer
             await input.PanAsync(action, holdMs, stop).ConfigureAwait(false);
             await SettleAsync(scan.PostMoveSettleMs).ConfigureAwait(false);
             using var frame = await capture.ReadSettledAsync(stop).ConfigureAwait(false);
-            RequireGrid(frame, thresholds);
+            RequireGrid(capture);
             return MapUIInspector.CropSafeMap(frame);
-        }
-
-        async Task<Mat> SeekBoundaryAsync(Mat first, GameAction action)
-        {
-            var previous = first.Clone();
-            int stalls = 0;
-            try
-            {
-                for (int step = 0; step < scan.CornerSeekMaxSteps; step++)
-                {
-                    using var next = await PanAsync(action, scan.CornerSeekHoldMs).ConfigureAwait(false);
-                    stalls = MapUIInspector.IsStalled(previous, next, scan.StallMadThreshold) ? stalls + 1 : 0;
-                    if (stalls >= scan.StallConfirmSteps)
-                        return next.Clone();
-                    next.CopyTo(previous);
-                }
-                throw new InvalidOperationException("MapCornerNotFound");
-            }
-            finally { previous.Dispose(); }
         }
 
         async Task<Mat?> AdvanceAsync(Mat previous, GameAction action, int holdMs)
@@ -240,8 +188,8 @@ public sealed partial class MapScannerPipeline(AppPathResolver paths, IConfigSer
         }
     }
 
-    private MapScanReport Export(string captures, ScanSettings settings, VisionThresholds thresholds, Action<MapScannerTelemetry>? progress,
-        CancellationToken stop)
+    private MapScanReport Export(string captures, MapScannerConfig settings, VisionThresholds thresholds, Action<MapScannerTelemetry>? progress,
+        MapRevision? revision, CancellationToken stop)
     {
         stop.ThrowIfCancellationRequested();
         progress?.Invoke(new(MapScannerStage.Stitching));
@@ -278,7 +226,7 @@ public sealed partial class MapScannerPipeline(AppPathResolver paths, IConfigSer
             string maskPath = Path.Combine(captures, TileMaskFile);
             using var tileValid = File.Exists(maskPath) ? Cv2.ImDecode(File.ReadAllBytes(maskPath), ImreadModes.Grayscale) : null;
             var (stitched, mask, registration) = MapBundleStitcher.StitchSerpentineRows(
-                rows, settings.Config.PhaseResponseMin, stop, thresholds, tileValid);
+                rows, settings.PhaseResponseMin, stop, thresholds, tileValid);
             using var stitchedImage = stitched;
             using var validMask = mask;
             stop.ThrowIfCancellationRequested();
@@ -289,7 +237,7 @@ public sealed partial class MapScannerPipeline(AppPathResolver paths, IConfigSer
             string? squareFile = null, comparisonFile = null, saveFile = null, terrainImageFile = null, terrainFile = null;
             ChunkGrid? grid = null;
             TerrainModel? terrain = null;
-            if (settings.Config.EnableChunkGridRectification)
+            if (settings.EnableChunkGridRectification)
             {
                 progress?.Invoke(new(MapScannerStage.RectifyingGrid, tileCount));
                 grid = MapChunkGridDetector.DetectChunkGrid(stitched, thresholds: thresholds);
@@ -297,7 +245,9 @@ public sealed partial class MapScannerPipeline(AppPathResolver paths, IConfigSer
             if (grid is not null)
             {
                 const int squareCellPx = 32;
-                var fused = settings.Development ? TryFuseTerrain(settings, squareCellPx, stop) : null;
+                if (revision is not null && !cache.IsCurrent(revision.RevisionId))
+                    throw new InvalidOperationException("MapRevisionStale");
+                var fused = revision?.FusedTerrain;
                 if (fused is not null)
                 {
                     var alignment = MapWorldRegistration.Align(stitched, validMask, grid, fused.Grid,
@@ -306,11 +256,12 @@ public sealed partial class MapScannerPipeline(AppPathResolver paths, IConfigSer
                     {
                         Trace.TraceWarning("MapCacheAlignmentUnconfirmed");
                         fused = null;
+                        revision = null;
                     }
                     else
                     {
                         grid = alignment.Grid;
-                        registration = registration with { WorldAlignment = alignment };
+                        registration = registration with { WorldAlignment = alignment, RevisionId = revision!.RevisionId };
                     }
                 }
                 var (square, squareValid, gridMask) = MapChunkGridDetector.RectifyToSquareChunks(
@@ -322,36 +273,33 @@ public sealed partial class MapScannerPipeline(AppPathResolver paths, IConfigSer
                 WritePNG(Path.Combine(staging, squareFile), square);
                 registration = registration with { ChunkGrid = grid };
 
-                if (settings.Development)
-                {
-                    progress?.Invoke(new(MapScannerStage.ModelingTerrain, tileCount));
-                    terrain = fused?.Model ??
-                        MapTerrainModeler.BuildTerrainModel(square, squareCellPx, squareValid, gridMask, smoothIsolated: true,
-                            thresholds: thresholds);
-                    int chunkSize = grid.ChunkSize;
-                    var headings = new MapComparisonHeadings(
-                        _localization.GetString("MapScanner.Comparison.Rectified", new Dictionary<string, object?>
-                        {
-                            ["ChunkColumns"] = terrain.Cols / chunkSize,
-                            ["ChunkRows"] = terrain.Rows / chunkSize,
-                            ["ChunkSize"] = chunkSize
-                        }),
-                        _localization.GetString("MapScanner.Comparison.Terrain", new Dictionary<string, object?>
-                        {
-                            ["Columns"] = terrain.Cols,
-                            ["Rows"] = terrain.Rows
-                        }));
-                    using var comparison = PetitMakerExporter.RenderGridComparison(square, terrain, chunkSize, 6, headings);
-                    comparisonFile = "live_grid_comparison.png";
-                    saveFile = "live_petitmaker_save.json";
-                    WritePNG(Path.Combine(staging, comparisonFile), comparison);
-                    File.WriteAllText(Path.Combine(staging, saveFile), PetitMakerExporter.ExportPetitMakerSaveJSON(terrain, grid, indented: true));
-                }
+                progress?.Invoke(new(MapScannerStage.ModelingTerrain, tileCount));
+                terrain = fused?.Model ??
+                    MapTerrainModeler.BuildTerrainModel(square, squareCellPx, squareValid, gridMask, smoothIsolated: true,
+                        thresholds: thresholds);
+                int chunkSize = grid.ChunkSize;
+                var headings = new MapComparisonHeadings(
+                    _localization.GetString("MapScanner.Comparison.Rectified", new Dictionary<string, object?>
+                    {
+                        ["ChunkColumns"] = terrain.Cols / chunkSize,
+                        ["ChunkRows"] = terrain.Rows / chunkSize,
+                        ["ChunkSize"] = chunkSize
+                    }),
+                    _localization.GetString("MapScanner.Comparison.Terrain", new Dictionary<string, object?>
+                    {
+                        ["Columns"] = terrain.Cols,
+                        ["Rows"] = terrain.Rows
+                    }));
+                using var comparison = PetitMakerExporter.RenderGridComparison(square, terrain, chunkSize, 6, headings);
+                comparisonFile = "live_grid_comparison.png";
+                saveFile = "live_petitmaker_save.json";
+                WritePNG(Path.Combine(staging, comparisonFile), comparison);
+                File.WriteAllText(Path.Combine(staging, saveFile), PetitMakerExporter.ExportPetitMakerSaveJSON(terrain, grid, indented: true));
             }
-            else if (settings.Development)
+            else
             {
                 progress?.Invoke(new(MapScannerStage.ModelingTerrain, tileCount));
-                terrain = MapTerrainModeler.BuildTerrainModel(stitched, settings.Config.GridCellPx, validMask, thresholds: thresholds);
+                terrain = MapTerrainModeler.BuildTerrainModel(stitched, settings.GridCellPx, validMask, thresholds: thresholds);
             }
 
             if (terrain is not null)
@@ -370,12 +318,15 @@ public sealed partial class MapScannerPipeline(AppPathResolver paths, IConfigSer
                 WritePNG(Path.Combine(staging, "live_valid_mask.png"), validMask);
             File.WriteAllText(Path.Combine(staging, registrationFile), JsonSerializer.Serialize(registration, OutputJSON));
             stop.ThrowIfCancellationRequested();
-            Directory.Move(staging, output);
+            if (revision is not null && registration.WorldAlignment is not null)
+                cache.Publish(revision.RevisionId, () => Directory.Move(staging, output));
+            else
+                Directory.Move(staging, output);
 
             return new(tileCount, registration.Positions.Length, stitched.Width, stitched.Height, registration.MedianResidualPx,
                 captures, Path.Combine(output, imageFile), Path.Combine(output, registrationFile), OutputPath(squareFile),
                 OutputPath(terrainImageFile), OutputPath(terrainFile), OutputPath(comparisonFile), OutputPath(saveFile),
-                grid, [.. registration.ExcludedOceanFringeTiles]);
+                grid, [.. registration.ExcludedOceanFringeTiles], registration.RevisionId);
         }
         finally
         {
@@ -388,24 +339,10 @@ public sealed partial class MapScannerPipeline(AppPathResolver paths, IConfigSer
         string? OutputPath(string? file) => file is null ? null : Path.Combine(output, file);
     }
 
-    private GameCacheFusionResult? TryFuseTerrain(ScanSettings settings, int cellPx, CancellationToken stop)
+    private MapScannerConfig ReadSettings()
     {
-        try
-        {
-            return UseCacheDuringScan ? LoadCache(paths.GameCacheSearchRoots(settings.GameExecutablePath), cellPx, stop) : null;
-        }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException or ArgumentException or OverflowException or OpenCVException)
-        {
-            Trace.TraceWarning("MapCacheFusionUnavailable ErrorType={0}", error.GetType().Name);
-            return null;
-        }
-    }
-
-    private ScanSettings ReadSettings()
-    {
-        var current = config.Config;
-        var settings = current.MapScanner;
-        var safe = settings with
+        var settings = config.Config.MapScanner;
+        return settings with
         {
             HorizontalHoldMs = Math.Clamp(settings.HorizontalHoldMs, 10, 1_000),
             VerticalHoldMs = Math.Clamp(settings.VerticalHoldMs, 10, 1_000),
@@ -421,15 +358,13 @@ public sealed partial class MapScannerPipeline(AppPathResolver paths, IConfigSer
             PhaseResponseMin = double.IsFinite(settings.PhaseResponseMin) ? Math.Clamp(settings.PhaseResponseMin, 0, 1) : .55,
             GridCellPx = Math.Clamp(settings.GridCellPx, 8, 128)
         };
-        return new(safe, DevCacheFusionEnabled(settings, Environment.GetEnvironmentVariable("BPP_DEV_CACHE_FUSION")),
-            current.General.GameExecutablePath);
     }
 
     private string NewId() => FormattableString.Invariant($"{clock.GetUtcNow():yyyyMMddTHHmmssfffZ}-{Guid.NewGuid():N}");
 
-    private static void RequireGrid(Mat frame, VisionThresholds thresholds)
+    private static void RequireGrid(MapCaptureAdapter capture)
     {
-        if (!MapUIInspector.Inspect(frame, thresholds).HasGrid)
+        if (!capture.HasGrid)
             throw new InvalidOperationException("MapGridUnavailable");
     }
 
@@ -458,6 +393,4 @@ public sealed partial class MapScannerPipeline(AppPathResolver paths, IConfigSer
             throw new InvalidDataException("MapTileNameInvalid");
         return (index, row, col, file);
     }
-
-    private sealed record ScanSettings(MapScannerConfig Config, bool Development, string? GameExecutablePath);
 }

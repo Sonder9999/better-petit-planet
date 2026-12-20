@@ -1,8 +1,8 @@
 using OpenCvSharp;
 
-namespace BetterPetitPlanet.Automation.Modules.MapScanner.Reconstruct;
+namespace BetterPetitPlanet.Automation.IslandCache;
 
-public static partial class BTIDNVDBParser
+internal static partial class BTIDNVDBParser
 {
     /// <summary>
     /// Parses Surface_0 (agentRadius=0.13m) and optional Surface_1 (agentRadius=0.20m),

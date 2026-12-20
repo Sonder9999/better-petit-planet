@@ -2,11 +2,16 @@ using System;
 using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
-using BetterPetitPlanet.Automation.Modules.MapScanner.Reconstruct;
+using BetterPetitPlanet.Automation.IslandCache;
 
 using BetterPetitPlanet.Automation.Modules.BlueprintGuide;
 
 namespace BetterPetitPlanet.App.Pages;
+
+public readonly record struct IslandCacheOverlayOptions(
+    bool ShowFishingSpots = false,
+    bool ShowTrees = false,
+    bool ShowWaterBodyBoxes = false);
 
 /// <summary>
 /// Renders a BlueprintDiffResult onto a crisp BGRA32 WriteableBitmap (pixel-exact,
@@ -122,6 +127,10 @@ public static class BlueprintDiffRenderer
     private static readonly (byte B, byte G, byte R, byte A) ColTopoCliff = (74, 86, 112, 255);      // cliff tint
     private static readonly (byte B, byte G, byte R, byte A) ColTopoCollider = (64, 62, 68, 255);    // solid obstacle
     private static readonly (byte B, byte G, byte R, byte A) ColWaterBoxBorder = (248, 234, 96, 255);// bright cyan-yellow
+    private static readonly (byte B, byte G, byte R, byte A) ColFishingCoast = (255, 224, 96, 255);  // #60E0FF bright sky-cyan
+    private static readonly (byte B, byte G, byte R, byte A) ColFishingInland = (242, 238, 128, 255);// #80EEF2 aqua-cyan
+    private static readonly (byte B, byte G, byte R, byte A) ColTreeDot = (145, 245, 130, 255);      // #82F591 lime-green
+    private static readonly (byte B, byte G, byte R, byte A) ColTreeOutline = (28, 42, 26, 255);     // dark outline for crisp dots
 
     /// <summary>
     /// Returns a distinct, graduated topographic color (BGRA) for any land elevation tier (0..N).
@@ -181,7 +190,8 @@ public static class BlueprintDiffRenderer
         BlueprintGrid liveGrid,
         BlueprintLayerFilter filter,
         WaterBodyOverlayItem? highlightWater = null,
-        int cellPx = DefaultCellPx)
+        int cellPx = DefaultCellPx,
+        IslandCacheOverlayOptions overlays = default)
     {
         int w = liveGrid.Width;
         int h = liveGrid.Height;
@@ -245,6 +255,49 @@ public static class BlueprintDiffRenderer
                 pixels, imgW, imgH, stride,
                 highlightWater.MinX, highlightWater.MinY, highlightWater.Width, highlightWater.Height,
                 cellPx, thickness: 2, ColWaterBoxBorder);
+        }
+
+        if (report?.Features is { } features)
+        {
+            bool matchesTier(int tier) => filter.IsOverview || filter.IsWater || tier == filter.LayerNumber;
+
+            if (overlays.ShowFishingSpots)
+            {
+                foreach (var spot in features.CoastalFishingSpots)
+                {
+                    int gx = spot.Col - ox;
+                    int gy = spot.Row - oy;
+                    if ((uint)gx < (uint)w && (uint)gy < (uint)h && matchesTier(spot.ElevationTier))
+                        DrawFishingSpotMarker(pixels, imgW, imgH, stride, gx, gy, cellPx, ColFishingCoast);
+                }
+
+                foreach (var spot in features.InlandFishingSpots)
+                {
+                    int gx = spot.Col - ox;
+                    int gy = spot.Row - oy;
+                    if ((uint)gx < (uint)w && (uint)gy < (uint)h && matchesTier(spot.ElevationTier))
+                        DrawFishingSpotMarker(pixels, imgW, imgH, stride, gx, gy, cellPx, ColFishingInland);
+                }
+            }
+
+            if (overlays.ShowTrees && !filter.IsWater)
+            {
+                int outerR = Math.Max(3, (int)Math.Round(cellPx * 0.68));
+                int innerR = Math.Max(2, outerR - 1);
+                foreach (var tree in features.Trees)
+                {
+                    if (!filter.IsOverview && tree.ElevationTier != filter.LayerNumber)
+                        continue;
+                    double gx = tree.CenterCol - ox;
+                    double gy = tree.CenterRow - oy;
+                    if (gx < 0 || gy < 0 || gx >= w || gy >= h)
+                        continue;
+                    int cx = (int)Math.Round(gx * cellPx);
+                    int cy = (int)Math.Round(gy * cellPx);
+                    DrawFilledCircle(pixels, imgW, imgH, stride, cx, cy, outerR, ColTreeOutline);
+                    DrawFilledCircle(pixels, imgW, imgH, stride, cx, cy, innerR, ColTreeDot);
+                }
+            }
         }
 
         var wb = new WriteableBitmap(imgW, imgH, 96, 96, PixelFormats.Bgra32, null);
@@ -483,6 +536,58 @@ public static class BlueprintDiffRenderer
             pixels[off + 1] = col.G;
             pixels[off + 2] = col.R;
             pixels[off + 3] = col.A;
+        }
+    }
+
+    private static void DrawFishingSpotMarker(
+        byte[] pixels, int imgW, int imgH, int stride,
+        int gx, int gy, int cellPx, (byte B, byte G, byte R, byte A) col)
+    {
+        int x0 = gx * cellPx;
+        int y0 = gy * cellPx;
+        int inset = cellPx >= 6 ? 1 : 0;
+        for (int dy = inset; dy < cellPx - inset; dy++)
+        {
+            int py = y0 + dy;
+            if ((uint)py >= (uint)imgH) continue;
+            int rowOff = py * stride;
+            for (int dx = inset; dx < cellPx - inset; dx++)
+            {
+                int px = x0 + dx;
+                if ((uint)px >= (uint)imgW) continue;
+                int off = rowOff + px * 4;
+                pixels[off] = col.B;
+                pixels[off + 1] = col.G;
+                pixels[off + 2] = col.R;
+                pixels[off + 3] = col.A;
+            }
+        }
+    }
+
+    private static void DrawFilledCircle(
+        byte[] pixels, int imgW, int imgH, int stride,
+        int cx, int cy, int radius, (byte B, byte G, byte R, byte A) col)
+    {
+        int r2 = radius * radius;
+        int yMin = Math.Max(0, cy - radius);
+        int yMax = Math.Min(imgH - 1, cy + radius);
+        int xMin = Math.Max(0, cx - radius);
+        int xMax = Math.Min(imgW - 1, cx + radius);
+        for (int y = yMin; y <= yMax; y++)
+        {
+            int dy = y - cy;
+            int dy2 = dy * dy;
+            int rowOff = y * stride;
+            for (int x = xMin; x <= xMax; x++)
+            {
+                int dx = x - cx;
+                if (dx * dx + dy2 > r2) continue;
+                int off = rowOff + x * 4;
+                pixels[off] = col.B;
+                pixels[off + 1] = col.G;
+                pixels[off + 2] = col.R;
+                pixels[off + 3] = col.A;
+            }
         }
     }
 

@@ -21,7 +21,7 @@ public readonly record struct Signal<T>(SignalStatus Status, T Value) where T : 
     internal static Signal<T> Unavailable => new(SignalStatus.Unavailable, default);
 }
 
-public enum SceneState { Unknown, WorldPlayable, ToolWheelOpen, DialogueOrNewSpecies, MenuOrConfig }
+public enum SceneState { Unknown, WorldPlayable, ToolWheelOpen, DialogueOrNewSpecies, MenuOrConfig, WorldMap, Inventory }
 public enum GameTool { Unknown, FishingRod, BugNet, BeachClamp, Axe, Pickaxe, Shovel, WateringCan, Hands, Empty }
 public enum ToolWheelState { Unknown, Closed, Open }
 public enum HighlightPinKind { Unknown, FishHook, Bug, BeachCreature }
@@ -35,7 +35,12 @@ public readonly record struct ClientPoint(double X, double Y)
 
 public readonly record struct SceneObservation(SceneState State, bool HasTopHUD, double DialogueBoxRatio)
 {
-    public bool IsMapOpen { get; init; }
+    public bool HasMapGrid { get; init; }
+    public bool HasInventoryEntry { get; init; } = HasTopHUD;
+    public int TopRightHudCount { get; init; } = HasTopHUD ? 4 : 0;
+    public bool IsMapOpen => State == SceneState.WorldMap;
+    public bool IsInventoryOpen => State == SceneState.Inventory;
+    public bool IsWorldInteractionReady => State == SceneState.WorldPlayable && HasTopHUD && HasInventoryEntry;
 }
 public readonly record struct CurrentToolObservation(GameTool Tool, double Confidence, bool TabVisible, bool HasFishingActionUI);
 public readonly record struct WheelSlotMatch(int SlotIndex, GameTool Tool, double Confidence, ClientPoint Center);

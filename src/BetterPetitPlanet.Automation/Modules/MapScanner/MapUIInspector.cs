@@ -1,14 +1,11 @@
 using BetterPetitPlanet.Core.Geometry;
-using BetterPetitPlanet.Perception;
 using OpenCvSharp;
 
 namespace BetterPetitPlanet.Automation.Modules.MapScanner;
 
 internal static class MapUIInspector
 {
-    internal static readonly AnchoredRect GridToggle = new(.078, .032, .057, .048, AnchorMode.TopRight);
     internal static readonly AnchoredRect ZoomPlus = new(.035, .311, .002, .002, AnchorMode.TopLeft);
-    private static readonly AnchoredRect Dock = new(.20, .89, .60, .08, AnchorMode.Stretch);
     private static readonly AnchoredRect SafeMap = new(.08, .096, .88, .696, AnchorMode.Stretch);
 
     // Retain the southern shore beside the tabs. Exclude the whole tab band from motion estimates.
@@ -28,30 +25,6 @@ internal static class MapUIInspector
     {
         using var crop = new Mat(frame, ToRect(frame, SafeMap));
         return crop.Clone();
-    }
-
-    public static (bool IsMap, bool HasGrid) Inspect(Mat frame, VisionThresholds thresholds)
-    {
-        using var toggle = new Mat(frame, ToRect(frame, GridToggle));
-        using var hsv = new Mat();
-        using var mask = new Mat();
-        Cv2.CvtColor(toggle, hsv, ColorConversionCodes.BGR2HSV);
-        var (lower, upper) = thresholds.Color("map.gridToggle", new(15, 100, 150), new(35, 255, 255));
-        Cv2.InRange(hsv, lower, upper, mask);
-        bool hasGrid = Cv2.CountNonZero(mask) / (double)mask.Total() >= thresholds.Number("map.gridToggleRatio", .22);
-        if (hasGrid)
-            return (true, true);
-
-        using var dock = new Mat(frame, ToRect(frame, Dock));
-        Cv2.MeanStdDev(dock, out var means, out var spread);
-        double mean = (means.Val0 + means.Val1 + means.Val2) / 3;
-        double variance = 0;
-        for (int channel = 0; channel < 3; channel++)
-        {
-            double deviation = means[channel] - mean;
-            variance += spread[channel] * spread[channel] + deviation * deviation;
-        }
-        return (mean is >= 45 and <= 110 && variance / 3 < 60 * 60, false);
     }
 
     public static unsafe bool IsStalled(Mat previous, Mat current, double threshold)

@@ -18,6 +18,10 @@ internal sealed partial class FishingTensionDetector : IDisposable
     private readonly record struct Candidate(LineSegmentGeometry Line, TensionLevel Color, int Support,
         double RedMinusGreen, double GreenMinusBlue);
 
+    // Gate both search and narrow-band tracking with the wheel from the same capture.
+    public static bool HasReelIcon(Signal<FishingButtonObservation> button) =>
+        button is { IsValid: true, Value.HasReelIcon: true };
+
     // All sampling and fitting use crop-local coordinates. Publish only client coordinates.
     public TensionResult Detect(CaptureFrame sample, VisionThresholds thresholds,
         LineSegmentGeometry? prediction, TensionLevel previousLevel, PixelRect locked, bool trackMotion)

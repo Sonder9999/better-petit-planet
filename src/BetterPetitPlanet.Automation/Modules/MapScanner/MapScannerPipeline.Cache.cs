@@ -1,29 +1,39 @@
 using System.Diagnostics;
 using System.Text.Json;
-using BetterPetitPlanet.Automation.Modules.MapScanner.Reconstruct;
+using BetterPetitPlanet.Core.Config;
+using BetterPetitPlanet.Automation.IslandCache;
+using OpenCvSharp;
 
 namespace BetterPetitPlanet.Automation.Modules.MapScanner;
 
 public sealed record CacheExportReport(IslandDiagnosticsReport Diagnostics, string DirectoryPath,
-    string DiagnosticsImagePath, string DiagnosticsJSONPath, string TerrainPreviewPath, string PetitMakerSavePath);
+    string DiagnosticsImagePath, string DiagnosticsJSONPath, string TerrainPreviewPath, string PetitMakerSavePath, Guid RevisionId);
 
 public sealed partial class MapScannerPipeline
 {
-    // Session preference. The development flag still gates both entry points.
     public bool UseCacheDuringScan { get; set; } = true;
 
-    public Task<CacheExportReport> ExportFromGameCacheAsync(bool includeFootprints, CancellationToken stop = default) =>
-        ExportCacheAsync(paths.GameCacheSearchRoots(config.Config.General.GameExecutablePath), includeFootprints, stop);
-
-    internal Task<CacheExportReport> ExportCacheAsync(IEnumerable<string> roots, bool includeFootprints, CancellationToken stop)
+    private RevisionBinding? BindForScan(MapScannerConfig settings, CancellationToken stop)
     {
-        if (!IsDevCacheFusionEnabled)
-            throw new InvalidOperationException("MapCacheDisabled");
-        return Task.Run(() =>
+        if (!UseCacheDuringScan || !settings.EnableChunkGridRectification || !cache.HasConsent)
+            return null;
+        try { return new RevisionBinding(cache, stop); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException
+            or ArgumentException or OverflowException or OpenCVException)
         {
-            var fused = LoadCache(roots, 32, stop);
-            var diagnostics = IslandTerrainDiagnostics.Analyze(fused);
-            stop.ThrowIfCancellationRequested();
+            Trace.TraceWarning("MapCacheFusionUnavailable ErrorType={0}", error.GetType().Name);
+            return null;
+        }
+    }
+
+    public Task<CacheExportReport> ExportFromGameCacheAsync(bool includeFootprints, CancellationToken stop = default) =>
+        Task.Run(() =>
+        {
+            using var binding = new RevisionBinding(cache, stop);
+            var revision = binding.Revision;
+            var fused = revision.FusedTerrain;
+            var diagnostics = revision.Diagnostics;
+            binding.Token.ThrowIfCancellationRequested();
             string id = NewId();
             string output = Path.Combine(ExportDirectory, id);
             string staging = Path.Combine(ExportDirectory, ".pending-" + id);
@@ -36,23 +46,54 @@ public sealed partial class MapScannerPipeline
                 using var terrain = MapTerrainModeler.RenderModelPreview(fused.Model, scale: 6);
                 WritePNG(Path.Combine(staging, map), image);
                 WritePNG(Path.Combine(staging, preview), terrain);
-                stop.ThrowIfCancellationRequested();
+                binding.Token.ThrowIfCancellationRequested();
                 var payload = PetitMakerCacheExporter.BuildSavePayload(fused, diagnostics, _localization, includeFootprints);
                 File.WriteAllText(Path.Combine(staging, save), PetitMakerExporter.SerializeSaveToJSON(payload));
                 File.WriteAllText(Path.Combine(staging, report), JsonSerializer.Serialize(diagnostics, OutputJSON));
-                stop.ThrowIfCancellationRequested();
-                Directory.Move(staging, output);
+                binding.Token.ThrowIfCancellationRequested();
+                cache.Publish(revision.RevisionId, () => Directory.Move(staging, output));
                 return new CacheExportReport(diagnostics, output, Path.Combine(output, map), Path.Combine(output, report),
-                    Path.Combine(output, preview), Path.Combine(output, save));
+                    Path.Combine(output, preview), Path.Combine(output, save), revision.RevisionId);
             }
             finally { CleanupStaging(staging); }
         }, stop);
-    }
 
-    private GameCacheFusionResult LoadCache(IEnumerable<string> roots, int cellPx, CancellationToken stop)
+    // A scan may spend minutes capturing tiles. Never align those tiles to a later island revision.
+    private sealed class RevisionBinding : IDisposable
     {
-        var snapshot = GameCacheSnapshotService.SyncReadOnlySnapshot(CacheDirectory, roots, null, stop);
-        return GameCacheTerrainFuser.Reconstruct(snapshot, cellPx, stop);
+        private readonly IIslandCacheSession _session;
+        private readonly CancellationTokenSource _lifetime;
+        private bool _disposed;
+        public MapRevision Revision { get; }
+        public CancellationToken Token => _lifetime.Token;
+
+        public RevisionBinding(IIslandCacheSession session, CancellationToken stop)
+        {
+            _session = session;
+            Revision = session.Load(null, stop);
+            _lifetime = CancellationTokenSource.CreateLinkedTokenSource(stop);
+            session.Changed += CheckRevision;
+            CheckRevision(session.State);
+        }
+
+        private void CheckRevision(IslandCacheState state)
+        {
+            if (_session.IsCurrent(Revision.RevisionId)) return;
+            lock (_lifetime)
+            {
+                if (!_disposed) _lifetime.Cancel();
+            }
+        }
+
+        public void Dispose()
+        {
+            _session.Changed -= CheckRevision;
+            lock (_lifetime)
+            {
+                _disposed = true;
+                _lifetime.Dispose();
+            }
+        }
     }
 
     private static void CleanupStaging(string staging)
