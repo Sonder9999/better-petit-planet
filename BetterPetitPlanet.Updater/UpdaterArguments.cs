@@ -9,12 +9,14 @@ public sealed record UpdaterArguments(
     string? ManifestSource,
     bool UseMirror,
     string? CustomMirror,
-    bool LaunchAfterComplete)
+    bool LaunchAfterComplete,
+    bool IsUninstallMode = false)
 {
     public static UpdaterArguments Parse(string[] args)
     {
         var isUpdate = false;
-        var target = GetDefaultInstallDirectory();
+        var isUninstall = false;
+        string? target = null;
         var waitPid = 0;
         string? manifest = null;
         var useMirror = true;
@@ -29,9 +31,13 @@ public sealed record UpdaterArguments(
                 case "--update":
                     isUpdate = true;
                     break;
-                case "--target" when i + 1 < args.Length:
-                    target = args[++i];
+                case "--uninstall":
+                    isUninstall = true;
                     break;
+                case "--target":
+                    target = i + 1 < args.Length ? args[++i] : string.Empty;
+                    break;
+                case "--wait-pid" when i + 1 < args.Length:
                 case "--pid" when i + 1 < args.Length:
                     int.TryParse(args[++i], out waitPid);
                     break;
@@ -52,13 +58,14 @@ public sealed record UpdaterArguments(
         }
 
         return new UpdaterArguments(
-            isUpdate,
-            target,
+            isUpdate && !isUninstall,
+            target ?? (isUninstall ? Path.TrimEndingDirectorySeparator(AppContext.BaseDirectory) : GetDefaultInstallDirectory()),
             waitPid,
             manifest,
             useMirror,
             customMirror,
-            launchAfter);
+            launchAfter && !isUninstall,
+            isUninstall);
     }
 
     public static string GetDefaultInstallDirectory()

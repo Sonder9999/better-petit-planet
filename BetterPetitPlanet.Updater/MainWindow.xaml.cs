@@ -12,6 +12,7 @@ public partial class MainWindow : FluentWindow
     private readonly UpdaterArguments _args;
     private readonly ManifestClient _manifestClient = new();
     private readonly InstallApplier _installApplier = new();
+    private readonly WindowsInstallation _windows = new();
 
     private string? _manifestSource;
     private ReleaseManifest? _loadedManifest;
@@ -23,12 +24,38 @@ public partial class MainWindow : FluentWindow
     public MainWindow(UpdaterArguments args)
     {
         _args = args;
-        _manifestSource = ResolveInitialManifestSource(args.ManifestSource);
         InitializeComponent();
 
         TargetDirTextBox.Text = args.TargetDirectory;
         MirrorCheckBox.IsChecked = args.UseMirror;
 
+        if (args.IsUninstallMode)
+        {
+            Title = "BetterPetitPlanet 卸载程序";
+            ModeTitleText.Text = "卸载 BetterPetitPlanet";
+            SubtitleText.Text = "将移除应用程序、快捷方式和 Windows 卸载记录";
+            VersionBadge.Visibility = BrowseDirButton.Visibility = Visibility.Collapsed;
+            OptionsCard.Visibility = ReleaseNotesCard.Visibility = Visibility.Collapsed;
+            UninstallCard.Visibility = Visibility.Visible;
+            TargetDirTextBox.IsReadOnly = true;
+            TargetDirTextBox.TextWrapping = TextWrapping.Wrap;
+            TargetDirTextBox.TextAlignment = TextAlignment.Left;
+            TargetDirTextBox.ToolTip = args.TargetDirectory;
+            FooterHintText.Text = "请先退出 BetterPetitPlanet";
+            CancelButton.Content = "取消";
+            ActionButton.Content = "确认卸载";
+            ActionButton.Icon = new SymbolIcon(SymbolRegular.Delete24);
+            ActionButton.IsEnabled = true;
+            Closing += (_, e) =>
+            {
+                if (!_isBusy) return;
+                e.Cancel = true;
+                _workCts?.Cancel();
+            };
+            return;
+        }
+
+        _manifestSource = ResolveInitialManifestSource(args.ManifestSource);
         if (args.IsUpdateMode)
         {
             ModeTitleText.Text = "正在更新 BetterPetitPlanet";
@@ -179,6 +206,11 @@ public partial class MainWindow : FluentWindow
                 progress,
                 _workCts.Token);
 
+            var installedDirectory = Path.TrimEndingDirectorySeparator(Path.GetFullPath(targetDir));
+            if (!_args.IsUpdateMode)
+                WindowsInstallation.CreateShortcut(installedDirectory, Environment.SpecialFolder.Programs);
+            _windows.Register(installedDirectory, _loadedManifest.Version, updateOnly: _args.IsUpdateMode);
+
             _isCompleted = true;
             ActionButton.Content = "立即启动";
             ActionButton.Icon = new SymbolIcon(SymbolRegular.Play24);
@@ -289,6 +321,12 @@ public partial class MainWindow : FluentWindow
 
     private async void ActionButton_Click(object sender, RoutedEventArgs e)
     {
+        if (_args.IsUninstallMode)
+        {
+            await RunUninstallAsync();
+            return;
+        }
+
         if (_isCompleted)
         {
             LaunchMainAppAndClose(TargetDirTextBox.Text.Trim());
@@ -296,6 +334,55 @@ public partial class MainWindow : FluentWindow
         }
 
         await RunInstallOrUpdateAsync();
+    }
+
+    private async Task RunUninstallAsync()
+    {
+        if (_isBusy) return;
+        _isBusy = true;
+        ActionButton.IsEnabled = RemoveUserDataCheckBox.IsEnabled = false;
+        InstallProgressBar.IsIndeterminate = true;
+        ProgressStageText.Text = "正在检查安装目录，等待主程序退出…";
+        using var cancellation = new CancellationTokenSource();
+        _workCts = cancellation;
+        try
+        {
+            var plan = new UninstallPlan(_args.TargetDirectory, RemoveUserDataCheckBox.IsChecked == true);
+            TargetDirTextBox.Text = plan.TargetDirectory;
+            await plan.WaitForExitAsync(_args.WaitPid, TimeSpan.FromSeconds(30), cancellation.Token);
+            cancellation.Token.ThrowIfCancellationRequested();
+
+            // Once removal starts, closing the window must not interrupt it halfway.
+            _workCts = null;
+            CancelButton.IsEnabled = false;
+            ProgressStageText.Text = "正在卸载…";
+            await Task.Run(() => _windows.Uninstall(plan));
+
+            InstallProgressBar.Value = 100;
+            ProgressStageText.Text = "卸载完成";
+            FooterHintText.Text = "关闭窗口后将移除卸载程序";
+            UninstallMessage.Text = plan.RemoveUserData
+                ? "已删除个人配置与本地数据。"
+                : "已保留安装目录中的 config 和 data 文件夹。";
+            RemoveUserDataCheckBox.Visibility = ActionButton.Visibility = Visibility.Collapsed;
+            CancelButton.Content = "关闭";
+        }
+        catch (OperationCanceledException)
+        {
+            ProgressStageText.Text = "已取消，未删除文件";
+        }
+        catch (Exception ex)
+        {
+            ProgressStageText.Text = "卸载未完成";
+            UninstallMessage.Text = ex.Message;
+        }
+        finally
+        {
+            _isBusy = false;
+            _workCts = null;
+            InstallProgressBar.IsIndeterminate = false;
+            CancelButton.IsEnabled = ActionButton.IsEnabled = RemoveUserDataCheckBox.IsEnabled = true;
+        }
     }
 
     private void CancelButton_Click(object sender, RoutedEventArgs e)
