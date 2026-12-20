@@ -92,7 +92,7 @@ public sealed class MarketBestPriceCacheStoreTests
             ItemName: name,
             ItemIconUrl: string.Empty,
             Price: price,
-            PublisherUid: "100000001",
+            PublisherUid: "DEMO_PUB_001",
             PublisherNickname: "测试岛主",
             PublisherAvatarUrl: string.Empty,
             VisitCode: visitCode,

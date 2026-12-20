@@ -11,6 +11,8 @@ using BetterPetitPlanet.GameTask.BlueprintGuide;
 using BetterPetitPlanet.GameTask.MapScanner;
 using BetterPetitPlanet.GameTask.MapScanner.Reconstruct;
 using BetterPetitPlanet.ViewModel.Pages.Beta;
+using BetterPetitPlanet.GameTask.Navigation.V2.Sources.Island;
+using BetterPetitPlanet.Test.NavigationV2;
 using Newtonsoft.Json;
 using Xunit;
 
@@ -166,8 +168,8 @@ public sealed class BlueprintGuideTest
         string tempRoot = Path.Combine(Path.GetTempPath(), $"bpp_cache_disc_{Guid.NewGuid():N}");
         try
         {
-            string navDir = Path.Combine(tempRoot, "Navmesh", "Uid_90001");
-            string btidDir = Path.Combine(tempRoot, "BlockTerrainInfo", "Uid_90001");
+            string navDir = Path.Combine(tempRoot, "Navmesh", "Uid_101");
+            string btidDir = Path.Combine(tempRoot, "BlockTerrainInfo", "Uid_101");
             Directory.CreateDirectory(navDir);
             Directory.CreateDirectory(btidDir);
 
@@ -182,7 +184,7 @@ public sealed class BlueprintGuideTest
 
             var sets = GameCacheSnapshotService.DiscoverCacheSets(customRootOverride: tempRoot);
             Assert.Single(sets);
-            Assert.Equal("90001", sets[0].Uid);
+            Assert.Equal("101", sets[0].Uid);
             Assert.Equal("2_12346", sets[0].MapKey.Prefix);
             Assert.Equal(newerNav, sets[0].LatestNavmeshPath);
         }
@@ -555,7 +557,7 @@ public sealed class BlueprintGuideTest
         Assert.False(configService.Config.General.BlueprintGuideDisclaimerAccepted);
 
         var spyService = new SpyBlueprintGuideService();
-        var vm = new BlueprintGuidePageViewModel(spyService, configService);
+        var vm = new BlueprintGuidePageViewModel(spyService, configService, IslandCacheSessionTest.Session());
 
         Assert.True(vm.IsDisclaimerVisible);
         Assert.False(vm.IsDisclaimerChecked);
@@ -778,7 +780,7 @@ public sealed class BlueprintGuideTest
         var configService = new InMemoryTestConfigService();
         configService.Config.General.BlueprintGuideDisclaimerAccepted = true;
         var spyService = new SpyBlueprintGuideService();
-        var vm = new BlueprintGuidePageViewModel(spyService, configService);
+        var vm = new BlueprintGuidePageViewModel(spyService, configService, IslandCacheSessionTest.Session());
 
         // Before anything is loaded: default 1..4
         Assert.Equal(4, vm.MaxElevationLayer);
@@ -913,6 +915,67 @@ public sealed class BlueprintGuideTest
             alignBtidWaterToVertexLattice: true);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task BlueprintSharesConsentSelectionAndRefreshWithIslandSession(bool readBeforeOpening)
+    {
+        var config = new InMemoryTestConfigService();
+        var service = new SpyBlueprintGuideService();
+        var source = new DiscoveredCacheSet("fixture", "test-uid", new MapKey(2, 12345),
+            "nav", "btid", "test.nav", DateTime.UnixEpoch, 1);
+        DiscoveredCacheSet? requested = null;
+        bool failRefresh = false;
+        var session = new IslandCacheSessionService((target, _) =>
+        {
+            if (failRefresh) throw new IOException("Synthetic read failure");
+            requested = target;
+            var snapshot = new GameCacheSnapshot(source.RootPath, source.Uid, source.LatestNavmeshPath,
+                new Dictionary<string, string>(), source.MapKey);
+            return new(true, Map: IslandCacheSessionTest.Map(), Snapshot: snapshot, Source: source);
+        }, new());
+
+        if (readBeforeOpening) await session.ReadAsync(confirm: true);
+        var vm = new BlueprintGuidePageViewModel(service, config, session);
+        if (!readBeforeOpening)
+        {
+            Assert.True(vm.IsDisclaimerVisible);
+            vm.IsDisclaimerChecked = true;
+            vm.ConfirmDisclaimerCommand.Execute(null);
+            await vm.SyncLiveCacheCommand.ExecuteAsync(null);
+        }
+        Assert.True(session.State.Ready);
+        Assert.False(vm.IsDisclaimerVisible);
+        Assert.Same(session.State.Snapshot, service.LoadedSnapshot);
+        Assert.Equal(source, vm.SelectedCacheSet);
+        Assert.True(vm.HasLiveCache);
+        Assert.NotNull(vm.DiffImage);
+        Assert.Contains("水体", vm.CacheEcologySummaryText);
+        Assert.Equal(5, vm.MaxElevationLayer);
+
+        service.Elevation = 7;
+        await session.ReadAsync();
+        Assert.Same(session.State.Snapshot, service.LoadedSnapshot);
+        Assert.Equal(7, vm.LayerTabs.Count);
+        service.Elevation = 6;
+        await vm.SyncLiveCacheCommand.ExecuteAsync(null);
+        Assert.Equal(source, requested);
+        Assert.Equal(6, vm.LayerTabs.Count);
+        Assert.Single(vm.AvailableCacheSets);
+
+        vm.LoadBlueprintGrid(MakeElevationGrid(10, 10, maxElev: 3));
+        failRefresh = true;
+        await session.ReadAsync();
+        Assert.False(vm.HasLiveCache);
+        Assert.False(vm.CanExportJson);
+        Assert.True(vm.HasBlueprint);
+        Assert.True(vm.CanSyncCache);
+        failRefresh = false;
+        await session.ReadAsync();
+        Assert.True(vm.CanExportJson);
+        Assert.NotNull(vm.CurrentDiff);
+    }
+
     private sealed class InMemoryTestConfigService : IConfigService
     {
         public AppConfig Config { get; } = new();
@@ -928,9 +991,8 @@ public sealed class BlueprintGuideTest
         public string? WatchedUid => null;
         public MapKey? WatchedMapKey => null;
         public string OutputDirectoryPath => string.Empty;
-        public LiveCacheLoadResult? LatestLiveCache => null;
-        public event EventHandler<LiveCacheLoadResult>? LiveCacheUpdated { add { } remove { } }
-        public event EventHandler<string>? WatcherError { add { } remove { } }
+        public GameCacheSnapshot? LoadedSnapshot { get; private set; }
+        public int Elevation { get; set; } = 5;
 
         public IReadOnlyList<DiscoveredCacheSet> DiscoverCacheSets(string? customRootOverride = null)
         {
@@ -938,16 +1000,18 @@ public sealed class BlueprintGuideTest
             return Array.Empty<DiscoveredCacheSet>();
         }
 
-        public Task<LiveCacheLoadResult> LoadLiveCacheAsync(
-            string? customRootOverride = null,
-            string? uidFilter = null,
-            MapKey? mapKeyFilter = null,
-            CancellationToken cancellationToken = default) =>
-            throw new NotImplementedException();
+        public Task<LiveCacheLoadResult> LoadLiveCacheAsync(GameCacheSnapshot snapshot, CancellationToken cancellationToken = default)
+        {
+            LoadedSnapshot = snapshot;
+            var fused = MakeSyntheticFusedWithElevation(10, 10, Elevation);
+            var diagnostics = IslandTerrainDiagnostics.Analyze(fused);
+            var grid = PetitMakerBlueprintParser.FromLiveCache(fused, diagnostics, preferHexiaFrame: false);
+            return Task.FromResult(new LiveCacheLoadResult(grid, fused, diagnostics, DateTime.UnixEpoch));
+        }
 
         public void StartWatching(DiscoveredCacheSet target) { }
         public void StopWatching() { }
-        public Task<string> ExportPetitMakerJsonAsync(string outputPath, bool includeFootprints, CancellationToken cancellationToken = default) =>
+        public Task<string> ExportPetitMakerJsonAsync(LiveCacheLoadResult live, string outputPath, bool includeFootprints, CancellationToken cancellationToken = default) =>
             throw new NotImplementedException();
         public void RequestStop(long deadlineMs) { }
         public void Dispose() { }

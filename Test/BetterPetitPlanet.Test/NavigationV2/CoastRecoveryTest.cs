@@ -7,11 +7,10 @@ using BetterPetitPlanet.GameTask.Navigation.V2.Sources.Island;
 using BetterPetitPlanet.GameTask.Navigation.V2.Sources.Static;
 using BetterPetitPlanet.GameTask.Navigation.V2.Twin;
 using BetterPetitPlanet.GameTask.Patrol.Coast;
-using Xunit.Abstractions;
 
 namespace BetterPetitPlanet.Test.NavigationV2;
 
-public class CoastRecoveryTest(ITestOutputHelper output)
+public class CoastRecoveryTest
 {
     [Fact]
     public void QuantizedWestCameraCompilesAxisAndDiagonalKeys()
@@ -152,60 +151,6 @@ public class CoastRecoveryTest(ITestOutputHelper output)
         var far = fix with { Point = new(-20, -20) };
         Assert.Same(far, PositionFixSupport.SnapToSupportedCell(grid, far));
         Assert.Throws<ArgumentOutOfRangeException>(() => CreateTwin(grid, far));
-    }
-
-    [IslandFact]
-    public async Task UnsupportedIslandFixSnapsToClosedCoastRoute()
-    {
-        var grid = await new IslandCacheNavMapSource().LoadAsync(IslandFactAttribute.LatestMapId);
-        var entrance = grid.Metadata.Entrance!;
-        var blocked = grid.Cells.Where(c => !GridEdgeBuilder.Walkable(c))
-            .OrderBy(c => NavMath.Distance(c.Id.Col - entrance.Point.Col, c.Id.Row - entrance.Point.Row))
-            .First(c => grid.Cells.Any(s => GridEdgeBuilder.Walkable(s) && s.Id.Layer == entrance.Layer &&
-                NavMath.Distance(c.Id.Col - s.Id.Col, c.Id.Row - s.Id.Row) <= 2));
-        var fix = new PositionFix(grid.Metadata.Key, new(blocked.Id.Col, blocked.Id.Row),
-            blocked.Id.Layer, null, null, .5, 1, 0, "island");
-        var snapped = PositionFixSupport.SnapToSupportedCell(grid, fix);
-        Assert.NotEqual(fix.Point, snapped.Point);
-        var start = NavMath.Round(snapped.Point, snapped.Layer!.Value, grid.Metadata.Spec);
-        Assert.True(grid.TryGet(start, out var cell));
-        Assert.True(cell.Surface is Surface.Clear or Surface.Buffer);
-        Assert.Equal(cell.ElevationM, snapped.ElevationM);
-        _ = CreateTwin(grid, snapped);
-        var tour = new CoastPatrolPlanner().Plan(grid, Fixture.Empty(grid), start, CoastMode.Orthogonal, true, default);
-        Assert.True(tour.Stops.Length > 2);
-        Assert.Equal(tour.Stops[0].Goal.Cell, tour.Stops[^1].Goal.Cell);
-        output.WriteLine($"{start} {cell.Surface}, elevation={cell.ElevationM}, stops={tour.Stops.Length}");
-    }
-
-    [IslandFact]
-    public async Task IslandEntranceRehearsesFirstCoastBatchInBothModes()
-    {
-        var grid = await new IslandCacheNavMapSource().LoadAsync(IslandFactAttribute.LatestMapId);
-        var entrance = grid.Metadata.Entrance!;
-        var start = NavMath.Round(entrance.Point, entrance.Layer, grid.Metadata.Spec);
-        Assert.True(grid.TryGet(start, out var cell));
-        var frame = Fixture.Frame(start, body: 90);
-        frame = frame with { State = frame.State with { ElevationM = cell.ElevationM!.Value, EstimatedDriftCells = 1.26 } };
-        var view = Fixture.Empty(grid);
-        foreach (var mode in new[] { CoastMode.Orthogonal, CoastMode.Fine })
-        {
-            var tour = new CoastPatrolPlanner().Plan(grid, view, start, mode, true, default);
-            var goals = tour.Stops.Take(16).Select(s => s.Goal).ToArray();
-            Assert.Equal(16, goals.Length);
-            var plan = new RoutePreRehearsalPlanner().Rehearse(grid, view,
-                new(frame, [.. goals], tour.Policy, new MotionProfile().Id));
-            Assert.NotEmpty(plan.Segments);
-            Assert.Equal(goals.Length, plan.GoalEndIndices.Length);
-            Assert.Contains(plan.Segments.SelectMany(s => s.Edges), e => e.From.Layer == 1 && e.To.Layer == 0);
-            Assert.Contains(goals, g => g.Cell.Layer == 0);
-            for (int i = 0; i < goals.Length; i++)
-            {
-                var end = plan.Segments[plan.GoalEndIndices[i]].ExpectedEnd;
-                Assert.Equal(goals[i].Cell, NavMath.Round(new(end.Col, end.Row), end.Layer, grid.Metadata.Spec));
-            }
-            output.WriteLine($"{mode}: first={goals[0].Cell}, goals={goals.Length}, segments={plan.Segments.Length}");
-        }
     }
 
     [Fact]

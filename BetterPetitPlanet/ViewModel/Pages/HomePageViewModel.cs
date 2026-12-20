@@ -386,7 +386,7 @@ public partial class HomePageViewModel : ObservableObject
         {
             Process.Start(new ProcessStartInfo
             {
-                FileName = "https://github.com/Sonder9999/better-petit-planet",
+                FileName = "https://github.com/" + UpdateCore.ManifestClient.DefaultRepository,
                 UseShellExecute = true
             });
         }

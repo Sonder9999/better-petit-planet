@@ -22,7 +22,7 @@
                             ToolTip="打开游戏大地图后自动 S 型采图，无缝拼接为全岛全景图与 16×16 正方形矫正图。本地缓存导出与施工对比请前往「蓝图施工」页面。">
                         <TextBlock HorizontalAlignment="Center" VerticalAlignment="Center"
                                    FontSize="11" FontWeight="Bold"
-                                   Foreground="{DynamicResource PetitDarkPillTextBrush}" Text="?" />
+                                   Foreground="{DynamicResource PetitDarkPillTextBrush}" IsHitTestVisible="False" Text="?" />
                     </Border>
                 </StackPanel>
 
@@ -101,7 +101,7 @@
                                     ToolTip="在自己星球按 M 打开大地图后点击「开始扫描」，程序会自动放大并 S 型采集全岛图像。">
                                 <TextBlock HorizontalAlignment="Center" VerticalAlignment="Center"
                                            FontSize="11" FontWeight="Bold"
-                                           Foreground="{DynamicResource PetitDarkPillTextBrush}" Text="?" />
+                                           Foreground="{DynamicResource PetitDarkPillTextBrush}" IsHitTestVisible="False" Text="?" />
                             </Border>
                         </Grid>
                         <TextBlock Margin="0,0,0,10" FontSize="11.5"

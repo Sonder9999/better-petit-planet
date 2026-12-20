@@ -417,7 +417,7 @@
                                        FontWeight="SemiBold"
                                        Foreground="{DynamicResource PetitAccentYellowBrush}"
                                        Text="手头食材" />
-                            <Border Width="16"
+                            <Border Style="{StaticResource PetitHelpDotStyle}" Width="16"
                                     Height="16"
                                     Margin="6,0,8,0"
                                     VerticalAlignment="Center"
@@ -431,7 +431,7 @@
                                            FontSize="10"
                                            FontWeight="Bold"
                                            Foreground="{DynamicResource PetitTextSecondaryBrush}"
-                                           Text="?" />
+                                           IsHitTestVisible="False" Text="?" />
                             </Border>
                             <TextBlock VerticalAlignment="Center"
                                        FontSize="11.5"

@@ -225,7 +225,7 @@
                                FontSize="12"
                                Foreground="{DynamicResource PetitTextSecondaryBrush}"
                                Text="点击格点布阵，实时计算期望与串色" />
-                    <Border Width="16"
+                    <Border Style="{StaticResource PetitHelpDotStyle}" Width="16"
                             Height="16"
                             Margin="6,0,0,0"
                             VerticalAlignment="Center"
@@ -239,7 +239,7 @@
                                    FontSize="10"
                                    FontWeight="Bold"
                                    Foreground="{DynamicResource PetitTextSecondaryBrush}"
-                                   Text="?" />
+                                   IsHitTestVisible="False" Text="?" />
                     </Border>
                 </StackPanel>
             </DockPanel>

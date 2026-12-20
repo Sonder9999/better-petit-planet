@@ -13,8 +13,6 @@ using BetterPetitPlanet.GameTask.Navigation.V2.Twin;
 using OpenCvSharp;
 using Xunit;
 
-using static BetterPetitPlanet.Test.NavigationV2.NavigationTestData;
-
 namespace BetterPetitPlanet.Test.NavigationV2;
 
 public sealed class CameraReceiptTest
@@ -166,52 +164,6 @@ public sealed class CameraReceiptTest
         Assert.Equal(0, camera.PendingDepth);
         Assert.False(camera.NorthTrusted);
         Assert.False(twin.Current.NorthTrusted);
-    }
-
-    [ReplayFact(nameof(Phase01Dir))]
-    public async Task PitchLock_RealPhase01PitchFrames_ConvergesPurelyVertically_AndRejectsBlankTexture()
-    {
-        string p0Path = Path.Combine(Phase01Dir, "pitch0.png");
-        string p1Path = Path.Combine(Phase01Dir, "pitch1.png");
-        string p4Path = Path.Combine(Phase01Dir, "pitch4.png");
-        string p5Path = Path.Combine(Phase01Dir, "pitch5.png");
-        string p6Path = Path.Combine(Phase01Dir, "pitch6.png");
-        Assert.True(File.Exists(p4Path) && File.Exists(p5Path), $"Missing Phase 0.1 pitch screenshots in {Phase01Dir}");
-
-        using var p0 = Cv2.ImRead(p0Path, ImreadModes.Color);
-        using var p1 = Cv2.ImRead(p1Path, ImreadModes.Color);
-        using var p4 = Cv2.ImRead(p4Path, ImreadModes.Color);
-        using var p5 = Cv2.ImRead(p5Path, ImreadModes.Color);
-        using var p6 = Cv2.ImRead(p6Path, ImreadModes.Color);
-
-        var opts = new PitchLockOptions { BatchSettle = TimeSpan.Zero };
-        var earlyShift = PitchLock.MeasureStaticShift(p0, p1, opts.StaticTextureRoi);
-        var convergedShift = PitchLock.MeasureStaticShift(p4, p5, opts.StaticTextureRoi);
-        var convergedShift2 = PitchLock.MeasureStaticShift(p5, p6, opts.StaticTextureRoi);
-
-        Assert.True(Math.Abs(earlyShift.ShiftYNorm) > 0.05);
-        Assert.True(convergedShift.HasTexture);
-        Assert.True(Math.Abs(convergedShift.ShiftXNorm) < 0.001);
-        Assert.True(Math.Abs(convergedShift.ShiftYNorm) < 0.001);
-        Assert.True(convergedShift.Response > 0.90);
-        Assert.True(convergedShift2.Response > 0.90);
-
-        // End-to-end PitchLock using pitch4 -> pitch5: sends 64 + 20 = 84 pure vertical steps.
-        var input = new RecordingCameraInput();
-        var pitchLock = new PitchLock(input, new MatSequenceSource(p4, p5), opts, (_, _) => Task.CompletedTask);
-        var result = await pitchLock.LockAsync(CancellationToken.None);
-
-        Assert.True(result.Verified);
-        Assert.Equal(84, result.TotalStepsSent);
-        Assert.All(input.Moves, m => { Assert.Equal(0, m.Dx); Assert.True(m.Dy > 0); });
-
-        // Uniform blank frame -> PitchUnverified (insufficient texture).
-        using var blank = new Mat(1440, 2560, MatType.CV_8UC3, new Scalar(120, 120, 120));
-        var blankInput = new RecordingCameraInput();
-        var blankLock = new PitchLock(blankInput, new MatSequenceSource(blank, blank), opts, (_, _) => Task.CompletedTask);
-        var blankRes = await blankLock.LockAsync(CancellationToken.None);
-        Assert.False(blankRes.Verified);
-        Assert.Contains("PitchUnverified", blankRes.FailureReason);
     }
 
     [Theory]

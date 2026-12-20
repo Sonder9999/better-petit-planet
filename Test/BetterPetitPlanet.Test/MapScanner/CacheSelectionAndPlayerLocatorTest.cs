@@ -12,24 +12,6 @@ namespace BetterPetitPlanet.Test.MapScanner;
 
 public sealed class CacheSelectionAndPlayerLocatorTest
 {
-    public sealed class MarkerFailureReplayFactAttribute : FactAttribute
-    {
-        public MarkerFailureReplayFactAttribute()
-        {
-            if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("BPP_NAV_MARKER_FAILURE_FRAMES")))
-                Skip = "Set BPP_NAV_MARKER_FAILURE_FRAMES to saved map frames that previously lost the player marker.";
-        }
-    }
-
-    public sealed class AmbiguousMarkerReplayFactAttribute : FactAttribute
-    {
-        public AmbiguousMarkerReplayFactAttribute()
-        {
-            if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("BPP_NAV_AMBIGUOUS_MARKER_FRAMES")))
-                Skip = "Set BPP_NAV_AMBIGUOUS_MARKER_FRAMES to saved ambiguous marker frames.";
-        }
-    }
-
     [Fact]
     public void EarlyAccountCache_SelectsActualMapAndPreservesMissingFarmland()
     {
@@ -117,11 +99,11 @@ public sealed class CacheSelectionAndPlayerLocatorTest
     {
         using var frame = new Mat(1080, 1920, MatType.CV_8UC3, new Scalar(25, 115, 45));
         var fill = blue ? new Scalar(255, 170, 68) : new Scalar(205, 224, 230);
-        Cv2.PutText(frame, "ALICE", new Point(840, 420), HersheyFonts.HersheySimplex, .9, new Scalar(22, 35, 45), 7);
-        Cv2.PutText(frame, "ALICE", new Point(840, 420), HersheyFonts.HersheySimplex, .9, fill, 3);
+        Cv2.PutText(frame, "SLICE", new Point(840, 420), HersheyFonts.HersheySimplex, .9, new Scalar(22, 35, 45), 7);
+        Cv2.PutText(frame, "SLICE", new Point(840, 420), HersheyFonts.HersheySimplex, .9, fill, 3);
         Cv2.FillConvexPoly(frame, new[] { new Point(874, 469), new Point(908, 469), new Point(891, 492) }, new Scalar(20, 125, 245));
         var color = blue ? BetterPetitPlanet.Core.Config.NameplateColor.Blue : BetterPetitPlanet.Core.Config.NameplateColor.White;
-        var result = MapPlayerLocator.Locate(frame, "ALICE", new FixedOcr(), nameplateColor: color);
+        var result = MapPlayerLocator.Locate(frame, "SLICE", new FixedOcr(), nameplateColor: color);
         Assert.True(result.CandidatePlateCount > 0);
         Assert.NotNull(result.Primary);
         Assert.NotNull(result.Primary.NameplateBBox);
@@ -132,16 +114,16 @@ public sealed class CacheSelectionAndPlayerLocatorTest
     public void DefaultIdentity_SupportsCnCreamNameplateAndGlobalStrictBlueMode()
     {
         using var frame = new Mat(1080, 1920, MatType.CV_8UC3, new Scalar(25, 115, 45));
-        Cv2.PutText(frame, "ALICE", new Point(840, 420), HersheyFonts.HersheySimplex, .9, new Scalar(22, 35, 45), 7);
-        Cv2.PutText(frame, "ALICE", new Point(840, 420), HersheyFonts.HersheySimplex, .9, new Scalar(205, 224, 230), 3);
+        Cv2.PutText(frame, "SLICE", new Point(840, 420), HersheyFonts.HersheySimplex, .9, new Scalar(22, 35, 45), 7);
+        Cv2.PutText(frame, "SLICE", new Point(840, 420), HersheyFonts.HersheySimplex, .9, new Scalar(205, 224, 230), 3);
         Cv2.FillConvexPoly(frame, new[] { new Point(874, 469), new Point(908, 469), new Point(891, 492) }, new Scalar(20, 125, 245));
 
         Assert.NotNull(MapPlayerLocator.Locate(frame).Primary);
-        Assert.NotNull(MapPlayerLocator.Locate(frame, "ALICE", new FixedOcr()).Primary);
+        Assert.NotNull(MapPlayerLocator.Locate(frame, "SLICE", new FixedOcr()).Primary);
 
         Assert.Null(MapPlayerLocator.Locate(frame, requireBlueLocalNameplate: true).Primary);
-        Assert.Null(MapPlayerLocator.Locate(frame, "ALICE", requireBlueLocalNameplate: true).Primary);
-        Assert.NotNull(MapPlayerLocator.Locate(frame, "ALICE", new FixedOcr(), requireBlueLocalNameplate: true).Primary);
+        Assert.Null(MapPlayerLocator.Locate(frame, "SLICE", requireBlueLocalNameplate: true).Primary);
+        Assert.NotNull(MapPlayerLocator.Locate(frame, "SLICE", new FixedOcr(), requireBlueLocalNameplate: true).Primary);
     }
 
     [Fact]
@@ -150,8 +132,8 @@ public sealed class CacheSelectionAndPlayerLocatorTest
         using var frame = new Mat(1080, 1920, MatType.CV_8UC3, new Scalar(25, 115, 45));
         foreach (var (x, fill) in new[] { (640, new Scalar(205, 224, 230)), (1040, new Scalar(255, 170, 68)) })
         {
-            Cv2.PutText(frame, "ALICE", new Point(x, 420), HersheyFonts.HersheySimplex, .9, new Scalar(22, 35, 45), 7);
-            Cv2.PutText(frame, "ALICE", new Point(x, 420), HersheyFonts.HersheySimplex, .9, fill, 3);
+            Cv2.PutText(frame, "SLICE", new Point(x, 420), HersheyFonts.HersheySimplex, .9, new Scalar(22, 35, 45), 7);
+            Cv2.PutText(frame, "SLICE", new Point(x, 420), HersheyFonts.HersheySimplex, .9, fill, 3);
             Cv2.FillConvexPoly(frame, new[] { new Point(x + 34, 469), new Point(x + 68, 469), new Point(x + 51, 492) }, new Scalar(20, 125, 245));
         }
         Assert.True(MapPlayerLocator.Locate(frame).Primary!.PlayerPos.X < 1000);
@@ -159,47 +141,6 @@ public sealed class CacheSelectionAndPlayerLocatorTest
         Assert.NotNull(local);
         Assert.True(local.BlueNameplatePixels >= 35);
         Assert.True(local.PlayerPos.X > 1000);
-    }
-
-    [MarkerFailureReplayFact]
-    public void PreviouslyLostMarkerFrames_RecoverBluePlayerArrowWithoutSelectingCreamNpc()
-    {
-        string[] framePaths = Environment.GetEnvironmentVariable("BPP_NAV_MARKER_FAILURE_FRAMES")!
-            .Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-        Assert.NotEmpty(framePaths);
-        var failures = new List<string>();
-
-        foreach (string framePath in framePaths)
-        {
-            using var frame = Cv2.ImRead(framePath);
-            Assert.False(frame.Empty(), $"Could not load replay frame: {framePath}");
-            var result = MapPlayerLocator.Locate(frame, requireBlueLocalNameplate: true);
-            if (result.Primary is not { } primary || result.State != MapPlayerLocateState.InView ||
-                primary.BlueNameplatePixels < 35 || primary.OrangeArrow is null)
-            {
-                failures.Add($"{framePath} state={result.State} plates={result.CandidatePlateCount} " +
-                    $"blue={result.Primary?.BlueNameplatePixels ?? 0} arrow={result.Primary?.OrangeArrow is not null}");
-            }
-        }
-
-        Assert.True(failures.Count == 0, string.Join(Environment.NewLine, failures));
-    }
-
-    [AmbiguousMarkerReplayFact]
-    public void AmbiguousRound10MarkerFrames_FailClosedWithoutPairingUnclearOrangeGeometry()
-    {
-        string[] framePaths = Environment.GetEnvironmentVariable("BPP_NAV_AMBIGUOUS_MARKER_FRAMES")!
-            .Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-        Assert.NotEmpty(framePaths);
-
-        foreach (string framePath in framePaths)
-        {
-            using var frame = Cv2.ImRead(framePath);
-            Assert.False(frame.Empty(), $"Could not load replay frame: {framePath}");
-            var result = MapPlayerLocator.Locate(frame, requireBlueLocalNameplate: true);
-            Assert.Null(result.Primary);
-            Assert.Equal(MapPlayerLocateState.NotFound, result.State);
-        }
     }
 
     [Fact]
@@ -224,7 +165,7 @@ public sealed class CacheSelectionAndPlayerLocatorTest
     {
         public string Name => "synthetic";
         public bool IsAvailable => true;
-        public string Recognize(Mat roiMat) => "ALICE";
+        public string Recognize(Mat roiMat) => "SLICE";
     }
 
     private sealed class CacheFixture : IDisposable

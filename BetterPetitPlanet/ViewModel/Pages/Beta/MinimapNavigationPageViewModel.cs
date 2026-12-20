@@ -31,7 +31,9 @@ public partial class MinimapNavigationPageViewModel : ObservableObject
     public string FishingDetail => State.Summary is { } s ? $"海岸 {s.CoastalSpots} · 内陆 {s.InlandSpots}" : "海岸与内陆候选钓点";
     public string TreeCount => State.Summary?.TreeAnchors.ToString() ?? "—";
     public string Updated => State.Summary?.UpdatedUtc.ToLocalTime().ToString("MM-dd HH:mm") ?? "—";
-    public string MapKey => State.Summary?.Key.Id ?? "未读取";
+    public string IslandOverviewHint => State.Summary is { } summary
+        ? $"地图编号：{summary.Key.Id}。刷新缓存可更新高程层、钓点和树木统计。"
+        : "读取岛屿缓存后可查看地图编号、高程层、钓点和树木数量。";
 
     [ObservableProperty] private int _layerIndex;
     [ObservableProperty] private bool _showFishing = true;

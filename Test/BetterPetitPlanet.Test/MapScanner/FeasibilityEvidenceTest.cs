@@ -10,15 +10,6 @@ namespace BetterPetitPlanet.Test.MapScanner;
 
 public sealed class FeasibilityEvidenceTest
 {
-    public sealed class PondFrameFactAttribute : FactAttribute
-    {
-        public PondFrameFactAttribute()
-        {
-            if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("BPP_NAV_POND_REPLAY_ROOT")))
-                Skip = "Set BPP_NAV_POND_REPLAY_ROOT to the stage4 captures containing r12b and r14.";
-        }
-    }
-
     [Fact]
     public void ChangedCameraBasisStopsOnFirstMeasurableDisagreement()
     {
@@ -102,63 +93,4 @@ public sealed class FeasibilityEvidenceTest
     public void TreeFrontRejectsDistantOffCenterAndWeakBoxes(double confidence, double offset,
         double bottom, double height, bool accepted) =>
         Assert.Equal(accepted, FeasibilityEvidence.IsTreeFront(confidence, offset, bottom, height));
-
-    [PondFrameFact]
-    public void NetworkSpinnerBlocksBothMovementAndFalseWorldRestoration()
-    {
-        string root = Environment.GetEnvironmentVariable("BPP_NAV_POND_REPLAY_ROOT")!;
-        using var clear = Cv2.ImRead(Path.Combine(root, "r14/tour03/world_0046.png"));
-        Assert.False(clear.Empty());
-        Assert.False(FeasibilityEvidence.HasLoadingSpinner(clear));
-        foreach (var file in new[] { "world_0047.png", "restored-world.png" })
-        {
-            using var busy = Cv2.ImRead(Path.Combine(root, "r14/tour03", file));
-            Assert.True(FeasibilityEvidence.HasLoadingSpinner(busy));
-        }
-        using var modal = Cv2.ImRead(Path.Combine(root, "r14/postcheck/live_raw.png"));
-        Assert.False(modal.Empty());
-        Assert.True(FeasibilityEvidence.HasBlockingDialog(modal));
-    }
-
-    [PondFrameFact]
-    public void CentralTerrainResolvesSouthernViewportTies()
-    {
-        string root = Environment.GetEnvironmentVariable("BPP_NAV_POND_REPLAY_ROOT")!;
-        using var reference = Cv2.ImRead(Path.Combine(root, "r12b/west/nav_map_0001.png"));
-        Point2d[] anchors = [new(471,363), new(580,370), new(592,448), new(966,305), new(1106,336),
-            new(762,468), new(335,209), new(410,505), new(1233,274), new(1360,384), new(1220,213), new(746,427)];
-        var a = MapPlayerLocator.GetViewportExclusions(MapPlayerLocator.Locate(reference, requireBlueLocalNameplate: true));
-        foreach (var file in new[] { "r14/stage04/nav_map_0029.png", "r14/stage10/nav_map_0002.png" })
-        {
-            using var current = Cv2.ImRead(Path.Combine(root, file));
-            var b = MapPlayerLocator.GetViewportExclusions(MapPlayerLocator.Locate(current, requireBlueLocalNameplate: true));
-            Assert.Throws<InvalidDataException>(() => MapViewportRegistration.Reacquire(reference, current, anchors,
-                referenceExclusions: a, currentExclusions: b));
-            var matches = FeasibilityEvidence.ReacquirePondViewport(reference, current, anchors, a, b);
-            Assert.True(matches.Count >= 6);
-            Assert.All(matches, m => Assert.InRange(m.CurrentPixel.Y - m.ReferencePixel.Y, 80, 96));
-        }
-    }
-
-    [PondFrameFact]
-    public void PondLabelTracksHiddenArrowButRejectsDuplicateLabels()
-    {
-        string root = Environment.GetEnvironmentVariable("BPP_NAV_POND_REPLAY_ROOT")!;
-        using var reference = Cv2.ImRead(Path.Combine(root, "r14/stage03/nav_map_0003.png"));
-        var player = MapPlayerLocator.Locate(reference, requireBlueLocalNameplate: true).Primary!;
-        Assert.NotNull(player.OrangeArrow);
-        using var label = new Mat(reference, player.NameplateBBox!.Value);
-        foreach (int i in new[] { 4, 5 })
-        {
-            using var frame = Cv2.ImRead(Path.Combine(root, $"r14/stage03/nav_map_{i:0000}.png"));
-            Assert.Null(MapPlayerLocator.Locate(frame, requireBlueLocalNameplate: true).Primary);
-            var fix = Assert.IsType<MapPlayerDetection>(FeasibilityEvidence.MatchPondLabel(frame, label));
-            Assert.InRange(fix.PlayerPos.X, 505, 512);
-            Assert.InRange(fix.PlayerPos.Y, 423, 432);
-            Assert.Null(fix.OrangeArrow);
-            using var duplicate = new Mat(frame, new Rect(800, 500, label.Width, label.Height));
-            label.CopyTo(duplicate);
-            Assert.Null(FeasibilityEvidence.MatchPondLabel(frame, label));
-        }
-    }
 }

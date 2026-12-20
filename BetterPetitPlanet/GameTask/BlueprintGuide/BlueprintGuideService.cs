@@ -6,6 +6,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using BetterPetitPlanet.Core.Config;
 using BetterPetitPlanet.GameTask.MapScanner.Reconstruct;
+using BetterPetitPlanet.GameTask.Navigation.V2.Sources.Island;
 using Microsoft.Extensions.Logging;
 
 namespace BetterPetitPlanet.GameTask.BlueprintGuide;
@@ -22,21 +23,13 @@ public interface IBlueprintGuideService : IDisposable
     string? WatchedUid { get; }
     MapKey? WatchedMapKey { get; }
     string OutputDirectoryPath { get; }
-    LiveCacheLoadResult? LatestLiveCache { get; }
-
-    event EventHandler<LiveCacheLoadResult>? LiveCacheUpdated;
-    event EventHandler<string>? WatcherError;
-
     IReadOnlyList<DiscoveredCacheSet> DiscoverCacheSets(string? customRootOverride = null);
-    Task<LiveCacheLoadResult> LoadLiveCacheAsync(
-        string? customRootOverride = null,
-        string? uidFilter = null,
-        MapKey? mapKeyFilter = null,
-        CancellationToken cancellationToken = default);
+    Task<LiveCacheLoadResult> LoadLiveCacheAsync(GameCacheSnapshot snapshot, CancellationToken cancellationToken = default);
 
     void StartWatching(DiscoveredCacheSet target);
     void StopWatching();
     Task<string> ExportPetitMakerJsonAsync(
+        LiveCacheLoadResult live,
         string outputPath,
         bool includeFootprints,
         CancellationToken cancellationToken = default);
@@ -50,12 +43,9 @@ public interface IBlueprintGuideService : IDisposable
 public sealed class BlueprintGuideService : IBlueprintGuideService
 {
     private const int DebounceMs = 500;
-    private const int ReadRetryAttempts = 3;
-    private const int ReadRetryDelayMs = 180;
-
+    private readonly IIslandCacheSessionService _cache;
     private readonly IConfigService _configService;
     private readonly ILogger<BlueprintGuideService> _logger;
-    private readonly SemaphoreSlim _reloadLock = new(1, 1);
     private readonly object _watcherLock = new();
 
     private FileSystemWatcher? _navWatcher;
@@ -69,13 +59,11 @@ public sealed class BlueprintGuideService : IBlueprintGuideService
     public string? WatchedUid => _watchedTarget?.Uid;
     public MapKey? WatchedMapKey => _watchedTarget?.MapKey;
     public string OutputDirectoryPath { get; }
-    public LiveCacheLoadResult? LatestLiveCache { get; private set; }
 
-    public event EventHandler<LiveCacheLoadResult>? LiveCacheUpdated;
-    public event EventHandler<string>? WatcherError;
-
-    public BlueprintGuideService(IConfigService configService, ILogger<BlueprintGuideService> logger)
+    public BlueprintGuideService(IConfigService configService, ILogger<BlueprintGuideService> logger,
+        IIslandCacheSessionService cache)
     {
+        _cache = cache;
         _configService = configService;
         _logger = logger;
         OutputDirectoryPath = Path.Combine(AppContext.BaseDirectory, "data", "blueprint_guide");
@@ -107,99 +95,57 @@ public sealed class BlueprintGuideService : IBlueprintGuideService
         return GameCacheSnapshotService.DiscoverCacheSets(customRootOverride, gameExe);
     }
 
-    public async Task<LiveCacheLoadResult> LoadLiveCacheAsync(
-        string? customRootOverride = null,
-        string? uidFilter = null,
-        MapKey? mapKeyFilter = null,
-        CancellationToken cancellationToken = default)
+    public Task<LiveCacheLoadResult> LoadLiveCacheAsync(GameCacheSnapshot snapshot,
+        CancellationToken cancellationToken = default) => Task.Run(() =>
     {
-        await _reloadLock.WaitAsync(cancellationToken).ConfigureAwait(false);
-        try
+        var grid = new WorldGrid();
+        var layers = BtidNvdbParser.LoadBtidMasks(snapshot, snapshot.MapKey, grid);
+        byte[] nvBytes = GameCacheSnapshotService.ReadAllBytesShared(snapshot.NavmeshPath);
+
+        UblkTerrainData? ublk = null;
+        DateTime? navUtc = snapshot.NavmeshLastWriteUtc ?? File.GetLastWriteTimeUtc(snapshot.NavmeshPath);
+        DateTime? btidUtc = snapshot.LatestBtidLastWriteUtc;
+        DateTime? ublkUtc = snapshot.UblkLastWriteUtc
+            ?? (!string.IsNullOrWhiteSpace(snapshot.UblkCachePath) && File.Exists(snapshot.UblkCachePath)
+                ? File.GetLastWriteTimeUtc(snapshot.UblkCachePath)
+                : null);
+
+        if (!string.IsNullOrWhiteSpace(snapshot.UblkCachePath) && File.Exists(snapshot.UblkCachePath))
         {
-            return await Task.Run(async () =>
+            if (ShouldUseUblk(navUtc, btidUtc, ublkUtc))
             {
-                string snapDir = Path.Combine(OutputDirectoryPath, "cache_snapshot");
-                string? gameExe = _configService.Config.General.GameExecutablePath;
-
-                Exception? lastError = null;
-                for (int attempt = 1; attempt <= ReadRetryAttempts; attempt++)
+                try
                 {
-                    cancellationToken.ThrowIfCancellationRequested();
-                    try
-                    {
-                        var snapshot = GameCacheSnapshotService.SyncReadOnlySnapshot(
-                            snapDir,
-                            gameExecutablePath: gameExe,
-                            key: mapKeyFilter,
-                            logger: _logger,
-                            customRootOverride: customRootOverride,
-                            uidFilter: uidFilter);
-
-                        var grid = new WorldGrid();
-                        var layers = BtidNvdbParser.LoadBtidMasks(snapshot, snapshot.MapKey, grid);
-                        byte[] nvBytes = GameCacheSnapshotService.ReadAllBytesShared(snapshot.NavmeshPath);
-
-                        UblkTerrainData? ublk = null;
-                        DateTime? navUtc = snapshot.NavmeshLastWriteUtc ?? File.GetLastWriteTimeUtc(snapshot.NavmeshPath);
-                        DateTime? btidUtc = snapshot.LatestBtidLastWriteUtc;
-                        DateTime? ublkUtc = snapshot.UblkLastWriteUtc
-                            ?? (!string.IsNullOrWhiteSpace(snapshot.UblkCachePath) && File.Exists(snapshot.UblkCachePath)
-                                ? File.GetLastWriteTimeUtc(snapshot.UblkCachePath)
-                                : null);
-
-                        if (!string.IsNullOrWhiteSpace(snapshot.UblkCachePath) && File.Exists(snapshot.UblkCachePath))
-                        {
-                            if (ShouldUseUblk(navUtc, btidUtc, ublkUtc))
-                            {
-                                try
-                                {
-                                    byte[] ublkBytes = GameCacheSnapshotService.ReadAllBytesShared(snapshot.UblkCachePath);
-                                    ublk = UblkTerrainParser.Parse(ublkBytes, grid);
-                                }
-                                catch (Exception ex)
-                                {
-                                    _logger.LogWarning(ex, "[BlueprintGuide] UBLK parse failed, falling back to NVDB+BTID");
-                                }
-                            }
-                            else
-                            {
-                                _logger.LogInformation(
-                                    "[BlueprintGuide] Skipping stale UBLK ({UblkUtc:O}) in favor of live NVDB/BTID (nav={NavUtc:O}, btid={BtidUtc:O})",
-                                    ublkUtc, navUtc, btidUtc);
-                            }
-                        }
-
-                        // When UBLK is absent/stale, align live NVDB + BTID directly onto PetitMaker's
-                        // vertex lattice (+0.5 cell shift for NVDB, 2x2 corner vertex expansion for BTID water).
-                        bool useVertexLattice = ublk is null;
-                        var nav = BtidNvdbParser.RasterizeDualSurfaceNavmesh(
-                            nvBytes, grid, snapshot.MapKey, vertexAligned: useVertexLattice);
-
-                        var fused = GameCacheTerrainFuser.FuseToTerrainModel(
-                            snapshot, nav, layers, grid: grid, ublk: ublk,
-                            alignBtidWaterToVertexLattice: useVertexLattice);
-                        var report = IslandTerrainDiagnostics.Analyze(fused);
-                        var liveGrid = PetitMakerBlueprintParser.FromLiveCache(fused, report, preferHexiaFrame: true);
-
-                        var result = new LiveCacheLoadResult(liveGrid, fused, report, DateTime.Now);
-                        LatestLiveCache = result;
-                        return result;
-                    }
-                    catch (IOException ex) when (attempt < ReadRetryAttempts)
-                    {
-                        lastError = ex;
-                        await Task.Delay(ReadRetryDelayMs, cancellationToken).ConfigureAwait(false);
-                    }
+                    byte[] ublkBytes = GameCacheSnapshotService.ReadAllBytesShared(snapshot.UblkCachePath);
+                    ublk = UblkTerrainParser.Parse(ublkBytes, grid);
                 }
+                catch (Exception ex)
+                {
+                    _logger.LogWarning(ex, "[BlueprintGuide] UBLK parse failed, falling back to NVDB+BTID");
+                }
+            }
+            else
+            {
+                _logger.LogInformation(
+                    "[BlueprintGuide] Skipping stale UBLK ({UblkUtc:O}) in favor of live NVDB/BTID (nav={NavUtc:O}, btid={BtidUtc:O})",
+                    ublkUtc, navUtc, btidUtc);
+            }
+        }
 
-                throw lastError ?? new IOException("无法读取游戏本地缓存文件。");
-            }, cancellationToken).ConfigureAwait(false);
-        }
-        finally
-        {
-            _reloadLock.Release();
-        }
-    }
+        // When UBLK is absent/stale, align live NVDB + BTID directly onto PetitMaker's
+        // vertex lattice (+0.5 cell shift for NVDB, 2x2 corner vertex expansion for BTID water).
+        bool useVertexLattice = ublk is null;
+        var nav = BtidNvdbParser.RasterizeDualSurfaceNavmesh(
+            nvBytes, grid, snapshot.MapKey, vertexAligned: useVertexLattice);
+
+        var fused = GameCacheTerrainFuser.FuseToTerrainModel(
+            snapshot, nav, layers, grid: grid, ublk: ublk,
+            alignBtidWaterToVertexLattice: useVertexLattice);
+        var report = IslandTerrainDiagnostics.Analyze(fused);
+        var liveGrid = PetitMakerBlueprintParser.FromLiveCache(fused, report, preferHexiaFrame: true);
+
+        return new LiveCacheLoadResult(liveGrid, fused, report, DateTime.Now);
+    }, cancellationToken);
 
     public void StartWatching(DiscoveredCacheSet target)
     {
@@ -236,14 +182,11 @@ public sealed class BlueprintGuideService : IBlueprintGuideService
     }
 
     public async Task<string> ExportPetitMakerJsonAsync(
+        LiveCacheLoadResult live,
         string outputPath,
         bool includeFootprints,
         CancellationToken cancellationToken = default)
     {
-        var live = LatestLiveCache;
-        if (live is null)
-            throw new InvalidOperationException("请先读取本地缓存后再导出 PetitMaker JSON。");
-
         await Task.Run(() =>
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -271,7 +214,6 @@ public sealed class BlueprintGuideService : IBlueprintGuideService
     public void Dispose()
     {
         StopWatching();
-        _reloadLock.Dispose();
     }
 
     private FileSystemWatcher CreateWatcher(string directory, string filter)
@@ -313,16 +255,21 @@ public sealed class BlueprintGuideService : IBlueprintGuideService
 
         try
         {
-            var result = await LoadLiveCacheAsync(
-                customRootOverride: target.RootPath,
-                uidFilter: target.Uid,
-                mapKeyFilter: target.MapKey).ConfigureAwait(false);
-            LiveCacheUpdated?.Invoke(this, result);
+            // A save during a read needs a fresh snapshot after the current read finishes.
+            if (_cache.State.Loading)
+            {
+                lock (_watcherLock)
+                {
+                    if (_watchedTarget == target)
+                        _debounceTimer?.Change(DebounceMs, Timeout.Infinite);
+                }
+                return;
+            }
+            await _cache.ReadAsync(target: target).ConfigureAwait(false);
         }
         catch (Exception ex)
         {
             _logger.LogWarning(ex, "[BlueprintGuide] Debounced live cache reload failed");
-            WatcherError?.Invoke(this, ex.Message);
         }
     }
 

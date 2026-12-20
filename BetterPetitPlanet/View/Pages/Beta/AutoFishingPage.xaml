@@ -43,28 +43,28 @@
                         <DockPanel Margin="0,2">
                             <TextBlock Text="自动抛竿" VerticalAlignment="Center" />
                             <Border Style="{StaticResource PetitHelpDotStyle}" ToolTip="装备鱼竿后自动瞄准抛竿" Margin="8,0,0,0">
-                                <TextBlock Text="?" HorizontalAlignment="Center" Foreground="{DynamicResource PetitDarkPillTextBrush}" />
+                                <TextBlock IsHitTestVisible="False" Text="?" HorizontalAlignment="Center" Foreground="{DynamicResource PetitDarkPillTextBrush}" />
                             </Border>
                             <ui:ToggleSwitch HorizontalAlignment="Right" IsChecked="{Binding AutoCastEnabled, Mode=TwoWay}" />
                         </DockPanel>
                         <DockPanel Margin="0,2">
                             <TextBlock Text="咬钩提竿" VerticalAlignment="Center" />
                             <Border Style="{StaticResource PetitHelpDotStyle}" ToolTip="监测咬钩信号并提竿" Margin="8,0,0,0">
-                                <TextBlock Text="?" HorizontalAlignment="Center" Foreground="{DynamicResource PetitDarkPillTextBrush}" />
+                                <TextBlock IsHitTestVisible="False" Text="?" HorizontalAlignment="Center" Foreground="{DynamicResource PetitDarkPillTextBrush}" />
                             </Border>
                             <ui:ToggleSwitch HorizontalAlignment="Right" IsChecked="{Binding AutoHookOnBiteEnabled, Mode=TwoWay}" />
                         </DockPanel>
                         <DockPanel Margin="0,2">
                             <TextBlock Text="鱼线锁定" VerticalAlignment="Center" />
                             <Border Style="{StaticResource PetitHelpDotStyle}" ToolTip="锁定鱼线区域，减少误判" Margin="8,0,0,0">
-                                <TextBlock Text="?" HorizontalAlignment="Center" Foreground="{DynamicResource PetitDarkPillTextBrush}" />
+                                <TextBlock IsHitTestVisible="False" Text="?" HorizontalAlignment="Center" Foreground="{DynamicResource PetitDarkPillTextBrush}" />
                             </Border>
                             <ui:ToggleSwitch HorizontalAlignment="Right" IsChecked="{Binding EnableLineRegionLock, Mode=TwoWay}" />
                         </DockPanel>
                         <DockPanel Margin="0,2">
                             <TextBlock Text="鱼影识别" VerticalAlignment="Center" />
                             <Border Style="{StaticResource PetitHelpDotStyle}" ToolTip="识别鱼影、浮漂与落点圈" Margin="8,0,0,0">
-                                <TextBlock Text="?" HorizontalAlignment="Center" Foreground="{DynamicResource PetitDarkPillTextBrush}" />
+                                <TextBlock IsHitTestVisible="False" Text="?" HorizontalAlignment="Center" Foreground="{DynamicResource PetitDarkPillTextBrush}" />
                             </Border>
                             <ui:ToggleSwitch HorizontalAlignment="Right" IsChecked="{Binding EnableShadowDetection, Mode=TwoWay}" />
                         </DockPanel>

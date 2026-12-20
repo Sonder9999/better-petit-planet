@@ -94,8 +94,8 @@
                             <DockPanel>
                                 <TextBlock Text="岛屿概览" Style="{StaticResource PetitSectionTitleStyle}" />
                                 <Border Style="{StaticResource PetitHelpDotStyle}" HorizontalAlignment="Right"
-                                        ToolTip="{Binding MapKey}">
-                                    <TextBlock Text="?" HorizontalAlignment="Center" Foreground="{DynamicResource PetitDarkPillTextBrush}" />
+                                        ToolTip="{Binding IslandOverviewHint}">
+                                    <TextBlock IsHitTestVisible="False" Text="?" HorizontalAlignment="Center" Foreground="{DynamicResource PetitDarkPillTextBrush}" />
                                 </Border>
                             </DockPanel>
                             <Rectangle Style="{StaticResource PetitDottedDividerStyle}" />

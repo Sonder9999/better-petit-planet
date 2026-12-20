@@ -394,8 +394,8 @@ public static class NavigationRegistration
             sp.GetService<CompositeNavMapSource>(), sp.GetService<ICaptureFrameSource>(), sp.GetService<YoloModelManager>()));
         services.AddSingleton<MinimapRenderer>();
         services.AddSingleton(sp => new IslandCacheSessionService(
-            ct => IslandMap.Read(sp.GetService<IConfigService>()?.Config.General.GameExecutablePath,
-                sp.GetService<IMapScannerService>()?.OutputDirectoryPath, ct),
+            (target, ct) => IslandMap.Read(sp.GetService<IConfigService>()?.Config.General.GameExecutablePath,
+                sp.GetService<IMapScannerService>()?.OutputDirectoryPath, target, ct),
             sp.GetRequiredService<MinimapRenderer>()));
         services.AddSingleton<IIslandCacheSessionService>(sp => sp.GetRequiredService<IslandCacheSessionService>());
         services.AddSingleton<CompositeNavMapSource>(sp => new CompositeNavMapSource(

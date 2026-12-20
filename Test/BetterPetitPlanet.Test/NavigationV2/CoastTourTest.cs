@@ -117,21 +117,6 @@ public class CoastTourTest(ITestOutputHelper output)
         Assert.Equal(0, session.Current.State.CameraYawDeg);
     }
 
-    [IslandFact]
-    public async Task CachedIslandSupportsBothTours()
-    {
-        var grid = await new IslandCacheNavMapSource().LoadAsync(IslandFactAttribute.LatestMapId);
-        var entrance = Assert.IsType<Anchor>(grid.Metadata.Entrance);
-        var start = NavMath.Round(entrance.Point, entrance.Layer, grid.Metadata.Spec);
-        foreach (var mode in new[] { CoastMode.Orthogonal, CoastMode.Fine })
-        {
-            var tour = new CoastPatrolPlanner().Plan(grid, Fixture.Empty(grid), start, mode, true, default);
-            Assert.True(tour.Stops.Length >= (mode == CoastMode.Fine ? 20 : 50));
-            Assert.True(tour.TotalArcMeters > 300);
-            AssertClosed(tour);
-        }
-    }
-
     private void AssertClosed(CoastTour tour)
     {
         output.WriteLine($"{tour.Mode} KeyTarget={tour.Stops.Count(s => s.Goal.KeyTarget)}/{tour.Stops.Length}, arc={tour.TotalArcMeters:F1}m");

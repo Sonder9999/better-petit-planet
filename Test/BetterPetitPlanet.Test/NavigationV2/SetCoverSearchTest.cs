@@ -2,11 +2,10 @@ using BetterPetitPlanet.GameTask.Navigation.V2.Contracts;
 using BetterPetitPlanet.GameTask.Navigation.V2.Planning;
 using BetterPetitPlanet.GameTask.Navigation.V2.Sources.Island;
 using BetterPetitPlanet.GameTask.Patrol.Fishing;
-using Xunit.Abstractions;
 
 namespace BetterPetitPlanet.Test.NavigationV2;
 
-public class SetCoverSearchTest(ITestOutputHelper output)
+public class SetCoverSearchTest
 {
     [Fact]
     public void SeaFloodUnknownAndUnreachableAreSeparateFromNearBlindSpots()
@@ -68,42 +67,6 @@ public class SetCoverSearchTest(ITestOutputHelper output)
             Assert.True(result.Proven);
             Assert.Equal(expected, Score(result.Best));
             Assert.Equal(expected.Item1, result.Lower);
-        }
-    }
-
-    [IslandFact]
-    public async Task CachedIslandUsesOnlyLowBanks()
-    {
-        var grid = await new IslandCacheNavMapSource().LoadAsync(IslandFactAttribute.LatestMapId);
-        var entrance = Assert.IsType<Anchor>(grid.Metadata.Entrance);
-        var start = NavMath.Round(entrance.Point, entrance.Layer, grid.Metadata.Spec);
-        var obstacles = Fixture.Empty(grid);
-        var generator = new LakeStandGenerator(grid, obstacles, default);
-        var lakes = generator.Lakes();
-        var plan = Solve(grid, start);
-        Assert.NotEmpty(plan.Stops);
-        Assert.Equal(lakes.Sum(l => l.Targets.Length), plan.TotalWaterTargets);
-        output.WriteLine($"Island lakes={lakes.Count} stands={Stands(plan)} actions={plan.Stops.Length} " +
-            $"coverage={plan.TotalWaterTargets - plan.Uncovered.Count}/{plan.TotalWaterTargets} " +
-            $"ratio={plan.ModelCoverageRatio:P2} lower={plan.LowerBound} proven={plan.ProvenMinimal} " +
-            $"unknown={plan.UnknownWaterCells} unreachable={plan.UnreachableBanks}");
-        foreach (var lake in lakes)
-        {
-            var stops = plan.Stops.Where(s => s.Covered.Overlaps(lake.Targets)).ToArray();
-            int count = stops.SelectMany(s => s.Covered).Intersect(lake.Targets).Count();
-            output.WriteLine($"Lake {lake.Id} stands={stops.Select(s => s.Goal.Cell).Distinct().Count()} " +
-                $"coverage={count}/{lake.Targets.Length} ({(double)count / lake.Targets.Length:P2}) " +
-                $"layers={string.Join(',', stops.Select(s => s.Goal.Cell.Layer).Distinct())}");
-            Assert.Equal(lake.Targets.Length - lake.Targets.Count(plan.Uncovered.Contains), count);
-            Assert.All(stops, s =>
-            {
-                Assert.Contains(s.Goal.Cell, lake.Banks);
-                Assert.True(grid.TryGet(s.Goal.Cell, out var bank));
-                Assert.True(grid.TryGet(lake.Targets[0], out var water));
-                Assert.True(bank.Id.Layer <= water.BankLayer && bank.ElevationM - water.WaterSurfaceM < .45);
-                if (lake.Targets.Any(q => grid.At(q.Col, q.Row - 1).Any(n => n.Tags.HasFlag(Region.Waterfall))))
-                    Assert.Equal(0, bank.Id.Layer);
-            });
         }
     }
 

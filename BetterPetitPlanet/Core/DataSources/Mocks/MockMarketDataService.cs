@@ -32,7 +32,7 @@ public sealed class MockMarketDataService : IMarketDataService
     public MockMarketDataService()
     {
         _player = new MarketPlayerInfo(
-            Uid: "000000001",
+            Uid: "DEMO_PUB_001",
             Nickname: "星谷旅人",
             RegionName: "露卡之心",
             AvatarUrl: "https://act-webstatic.mihoyo.com/darkmatter/hyg/prod_gf_cn/item_icon_7e4daf/d0301f12394939d17cfbead0027ca1d8.png",
@@ -391,18 +391,18 @@ public sealed class MockMarketDataService : IMarketDataService
         _cropListings.Clear();
         _cropListings.AddRange(
         [
-            new MarketListing("123320001", 268925776, MarketBoardType.Crop, 120027, "水稻", riceIcon, 21, "000000002", "测试摊主02", avatarA, "TEST0002", false),
-            new MarketListing("123320002", 268925776, MarketBoardType.Crop, 120082, "辣椒", chiliIcon, 21, "000000003", "测试摊主03", avatarB, "TEST0003", false),
-            new MarketListing("123307919", 268925776, MarketBoardType.Crop, 120082, "辣椒", chiliIcon, 18, "000000004", "测试摊主04", avatarA, "TEST0004", false),
-            new MarketListing("123320004", 268925776, MarketBoardType.Crop, 120082, "辣椒", chiliIcon, 17, "000000005", "测试摊主05", avatarB, "TEST0005", false),
-            new MarketListing("123315728", 268925776, MarketBoardType.Crop, 120027, "水稻", riceIcon, 16, "000000006", "测试摊主06", avatarA, "TEST0006", false),
-            new MarketListing("123315729", 268925776, MarketBoardType.Crop, 120027, "水稻", riceIcon, 16, "000000007", "测试摊主07", avatarB, "TEST0007", false),
-            new MarketListing("123315727", 268925776, MarketBoardType.Crop, 120027, "水稻", riceIcon, 15, "000000008", "测试摊主08", avatarA, "TEST0008", false),
-            new MarketListing("123315730", 268925776, MarketBoardType.Crop, 120082, "辣椒", chiliIcon, 15, "000000009", "测试摊主09", avatarB, "TEST0009", false),
-            new MarketListing("123320009", 268925776, MarketBoardType.Crop, 30215, "小麦", wheatIcon, 14, "000000010", "测试摊主10", avatarA, "TEST0010", false),
-            new MarketListing("123320010", 268925776, MarketBoardType.Crop, 30215, "小麦", wheatIcon, 11, "000000011", "测试摊主11", avatarB, "TEST0011", false),
-            new MarketListing("123320011", 268925776, MarketBoardType.Crop, 30215, "小麦", wheatIcon, 8, "000000012", "测试摊主12", avatarA, "", false),
-            new MarketListing("123320012", 268925776, MarketBoardType.Crop, 120027, "水稻", riceIcon, 15, "000000013", "测试摊主13", avatarB, "TEST0013", false)
+            new MarketListing("DEMO_LIST_001", 268925776, MarketBoardType.Crop, 120027, "水稻", riceIcon, 21, "DEMO_PUB_002", "测试摊主02", avatarA, "TEST0002", false),
+            new MarketListing("DEMO_LIST_002", 268925776, MarketBoardType.Crop, 120082, "辣椒", chiliIcon, 21, "DEMO_PUB_003", "测试摊主03", avatarB, "TEST0003", false),
+            new MarketListing("DEMO_LIST_003", 268925776, MarketBoardType.Crop, 120082, "辣椒", chiliIcon, 18, "DEMO_PUB_004", "测试摊主04", avatarA, "TEST0004", false),
+            new MarketListing("DEMO_LIST_004", 268925776, MarketBoardType.Crop, 120082, "辣椒", chiliIcon, 17, "DEMO_PUB_005", "测试摊主05", avatarB, "TEST0005", false),
+            new MarketListing("DEMO_LIST_005", 268925776, MarketBoardType.Crop, 120027, "水稻", riceIcon, 16, "DEMO_PUB_006", "测试摊主06", avatarA, "TEST0006", false),
+            new MarketListing("DEMO_LIST_006", 268925776, MarketBoardType.Crop, 120027, "水稻", riceIcon, 16, "DEMO_PUB_007", "测试摊主07", avatarB, "TEST0007", false),
+            new MarketListing("DEMO_LIST_007", 268925776, MarketBoardType.Crop, 120027, "水稻", riceIcon, 15, "DEMO_PUB_008", "测试摊主08", avatarA, "TEST0008", false),
+            new MarketListing("DEMO_LIST_008", 268925776, MarketBoardType.Crop, 120082, "辣椒", chiliIcon, 15, "DEMO_PUB_009", "测试摊主09", avatarB, "TEST0009", false),
+            new MarketListing("DEMO_LIST_009", 268925776, MarketBoardType.Crop, 30215, "小麦", wheatIcon, 14, "DEMO_PUB_010", "测试摊主10", avatarA, "TEST0010", false),
+            new MarketListing("DEMO_LIST_010", 268925776, MarketBoardType.Crop, 30215, "小麦", wheatIcon, 11, "DEMO_PUB_011", "测试摊主11", avatarB, "TEST0011", false),
+            new MarketListing("DEMO_LIST_011", 268925776, MarketBoardType.Crop, 30215, "小麦", wheatIcon, 8, "DEMO_PUB_012", "测试摊主12", avatarA, "", false),
+            new MarketListing("DEMO_LIST_012", 268925776, MarketBoardType.Crop, 120027, "水稻", riceIcon, 15, "DEMO_PUB_013", "测试摊主13", avatarB, "TEST0013", false)
         ]);
 
         _seedListings.Clear();

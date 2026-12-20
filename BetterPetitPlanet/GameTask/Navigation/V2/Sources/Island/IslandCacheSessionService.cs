@@ -24,7 +24,8 @@ public sealed record IslandSummary(MapKey Key, DateTime UpdatedUtc, ImmutableArr
     int CoastalSpots, int InlandSpots, int TreeAnchors);
 
 public sealed record IslandCacheState(bool Consented = false, bool Loading = false,
-    IslandMap? Map = null, string? Error = null)
+    IslandMap? Map = null, string? Error = null,
+    GameCacheSnapshot? Snapshot = null, DiscoveredCacheSet? Source = null)
 {
     public IslandSummary? Summary => Map?.Summary;
     public bool Ready => Consented && !Loading && Map?.Grid.Metadata.Atlas is not null;
@@ -37,7 +38,7 @@ public interface IIslandCacheSessionService
     IslandCacheState State { get; }
     event Action? Changed;
     event Action? TrailChanged;
-    Task ReadAsync(bool confirm = false, CancellationToken ct = default);
+    Task ReadAsync(bool confirm = false, CancellationToken ct = default, DiscoveredCacheSet? target = null);
     Mat? Render(IslandPreview options);
 }
 
@@ -66,11 +67,47 @@ public sealed class IslandMap : INavMapSource, IObjectAnchorSource
             .Select(c => c.Id.Layer).Distinct().Order().ToImmutableArray(), Coast.Length, Inland.Length, trees.Length);
     }
 
-    internal static IslandMap Read(string? gamePath, string? atlasDir, CancellationToken ct)
+    internal static IslandCacheState Read(string? gamePath, string? atlasDir, DiscoveredCacheSet? target, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
-        var snapshot = GameCacheSnapshotService.SyncReadOnlySnapshot(
-            Path.Combine(AppContext.BaseDirectory, "data", "navigation", "cache_snapshot"), gamePath);
+        target ??= GameCacheSnapshotService.DiscoverCacheSets(gameExecutablePath: gamePath).FirstOrDefault()
+            ?? throw new FileNotFoundException("未找到岛屿缓存");
+        if (!Directory.Exists(target.RootPath))
+            throw new DirectoryNotFoundException("缓存目录不存在");
+
+        // The watcher can fire while the game is still replacing files. Only retry copying.
+        GameCacheSnapshot snapshot;
+        for (int attempt = 1; ; attempt++)
+        {
+            ct.ThrowIfCancellationRequested();
+            try
+            {
+                snapshot = GameCacheSnapshotService.SyncReadOnlySnapshot(
+                    Path.Combine(AppContext.BaseDirectory, "data", "navigation", "cache_snapshot"), gamePath,
+                    key: target.MapKey, customRootOverride: target.RootPath, uidFilter: target.Uid);
+                break;
+            }
+            catch (IOException) when (attempt < 3)
+            {
+                if (ct.WaitHandle.WaitOne(180)) ct.ThrowIfCancellationRequested();
+            }
+        }
+
+        try
+        {
+            var map = BuildMap(snapshot, atlasDir, ct);
+            return new(true, Map: map, Snapshot: snapshot, Source: target);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            // Blueprint terrain can still be read when navigation needs additional layers.
+            Serilog.Log.Warning(ex, "Island navigation map unavailable");
+            return new(true, Error: "导航地图不可用，请刷新缓存", Snapshot: snapshot, Source: target);
+        }
+    }
+
+    private static IslandMap BuildMap(GameCacheSnapshot snapshot, string? atlasDir, CancellationToken ct)
+    {
         var source = new IslandCacheNavMapSource(snapshot.SnapshotRoot, snapshot.Uid, atlasOutputDir: atlasDir);
         var (grid, evidence) = source.LoadWithEvidence(snapshot.MapKey.Prefix, ct);
         var trees = evidence.Nav is { } nav && evidence.Perception is { } perception
@@ -143,9 +180,13 @@ public sealed class IslandMap : INavMapSource, IObjectAnchorSource
         { PreparedSource = this };
 }
 
-internal sealed class IslandCacheSessionService(Func<CancellationToken, IslandMap> load,
+internal sealed class IslandCacheSessionService(
+    Func<DiscoveredCacheSet?, CancellationToken, IslandCacheState> load,
     MinimapRenderer renderer) : IIslandCacheSessionService, IObjectAnchorSource
 {
+    internal IslandCacheSessionService(Func<CancellationToken, IslandMap> loadMap, MinimapRenderer renderer)
+        : this((_, ct) => new(true, Map: loadMap(ct)), renderer) { }
+
     private readonly object _gate = new();
     private volatile IslandCacheState _state = new();
     private readonly Queue<TrailPoint> _trail = new();
@@ -154,7 +195,7 @@ internal sealed class IslandCacheSessionService(Func<CancellationToken, IslandMa
     public event Action? Changed;
     public event Action? TrailChanged;
 
-    public async Task ReadAsync(bool confirm = false, CancellationToken ct = default)
+    public async Task ReadAsync(bool confirm = false, CancellationToken ct = default, DiscoveredCacheSet? target = null)
     {
         ct.ThrowIfCancellationRequested();
         lock (_gate)
@@ -167,9 +208,8 @@ internal sealed class IslandCacheSessionService(Func<CancellationToken, IslandMa
         IslandCacheState next;
         try
         {
-            var map = await Task.Run(() => load(ct), ct).ConfigureAwait(false);
+            next = await Task.Run(() => load(target, ct), ct).ConfigureAwait(false);
             ct.ThrowIfCancellationRequested();
-            next = new(true, Map: map);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {

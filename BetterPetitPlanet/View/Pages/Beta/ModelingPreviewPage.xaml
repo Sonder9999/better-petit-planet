@@ -126,12 +126,12 @@
                                Foreground="{DynamicResource PetitAccentGreenBrush}"
                                Text="{Binding StatusBadgeText}" />
                 </Border>
-                <Border Margin="6,0,0,0" Width="20" Height="20" CornerRadius="10"
+                <Border Style="{StaticResource PetitHelpDotStyle}" Margin="6,0,0,0" Width="20" Height="20" CornerRadius="10"
                         VerticalAlignment="Center"
                         Background="{DynamicResource PetitDarkPillBrush}"
                         ToolTip="静态产物放置于 data/petitmaker-dist/，可选美术资源放置于 data/petitmaker-assets/；无资源时自动启用纯色降级渲染。">
                     <TextBlock HorizontalAlignment="Center" VerticalAlignment="Center"
-                               FontSize="11" FontWeight="Bold" Foreground="{DynamicResource PetitDarkPillTextBrush}" Text="?" />
+                               FontSize="11" FontWeight="Bold" Foreground="{DynamicResource PetitDarkPillTextBrush}" IsHitTestVisible="False" Text="?" />
                 </Border>
             </StackPanel>
 

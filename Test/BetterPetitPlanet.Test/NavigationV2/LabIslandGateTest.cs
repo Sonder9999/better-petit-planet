@@ -23,15 +23,12 @@ public class LabIslandGateTest
     }
 
     [Fact]
-    public async Task BothLabEntryPointsObserveConsent()
+    public async Task NavigationObservesConsent()
     {
         var cache = IslandCacheSessionTest.Session();
         var nav = new NavRunViewModel(new UnusedCoordinator(), cache: cache) { SelectedCase = NavCase.HarvestTrees };
-        var lab = new VisionLabPageViewModel(new StubVisionLabService(), nav, cache);
-        Assert.False(lab.NavRunCoastalPatrolCommand.CanExecute(null));
-        Assert.False(lab.NavPreviewCoastalPatrolCommand.CanExecute(null));
+        Assert.False(nav.RunCommand.CanExecute(null));
         await cache.ReadAsync(true);
-        Assert.True(lab.NavRunCoastalPatrolCommand.CanExecute(null));
         Assert.True(nav.RunCommand.CanExecute(null));
         Assert.Same(cache.State.Map, nav.Request!.PreparedSource);
     }
@@ -66,6 +63,18 @@ public class LabIslandGateTest
         { SelectedCase = NavCase.CoastV2, MapId = "static-demo" };
         Assert.True(vm.RunCommand.CanExecute(null));
         Assert.Null(vm.Request!.PreparedSource);
+    }
+
+    [Fact]
+    public void PreviewOnlyOffersFlowersAndCollectibles()
+    {
+        var service = new StubVisionLabService();
+        var vm = new VisionLabPageViewModel(service);
+        var flower = Assert.Single(vm.YoloModules);
+        Assert.Equal("yolo_flower", flower.Id);
+        Assert.Equal("collectible", Assert.Single(vm.BaseModules).Id);
+        flower.IsEnabled = true;
+        Assert.True(service.GetModules().Single(item => item.Id == flower.Id).IsEnabled);
     }
 
     private sealed class UnusedCoordinator : INavRunCoordinator

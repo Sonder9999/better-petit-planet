@@ -13,7 +13,7 @@ public class NameplateProfileTest
     public void TemplateCannotOverrideColor(NameplateColor option, bool accepted)
     {
         using var frame = new Mat(1080, 1920, MatType.CV_8UC3, Scalar.All(55));
-        Cv2.PutText(frame, "ALICE", new Point(840, 420), HersheyFonts.HersheySimplex, .9, new Scalar(205, 224, 230), 3);
+        Cv2.PutText(frame, "SLICE", new Point(840, 420), HersheyFonts.HersheySimplex, .9, new Scalar(205, 224, 230), 3);
         using var template = new Mat(frame, new Rect(830, 390, 108, 42));
         var match = new CnNameplateDetector(color: option).Detect(frame, true, template);
         Assert.Equal(accepted, match.IsTemplateRecovery);
@@ -23,7 +23,7 @@ public class NameplateProfileTest
     public void BlueOptionDetectsOutlinedText()
     {
         using var frame = new Mat(1080, 1920, MatType.CV_8UC3, Scalar.All(40));
-        Cv2.PutText(frame, "ALICE", new Point(840, 420), HersheyFonts.HersheySimplex, .9, new Scalar(255, 170, 68), 3);
+        Cv2.PutText(frame, "SLICE", new Point(840, 420), HersheyFonts.HersheySimplex, .9, new Scalar(255, 170, 68), 3);
         Assert.Equal(NameplateState.InView, new CnNameplateDetector(color: NameplateColor.Blue).Detect(frame, true).State);
         Assert.NotEqual(NameplateState.InView, new CnNameplateDetector().Detect(frame, true).State);
     }

@@ -353,13 +353,13 @@
 
                                     <Border Margin="8,0,0,0"
                                             Style="{StaticResource PetitHelpDotStyle}"
-                                            ToolTip="每隔一段时间会更换「今日菜市」收购的作物，周期内每日12:00和20:00将根据最新产量更新最新的收购价格。">
+                                            ToolTip="「今日菜市」定期更换收购作物。每天 12:00 和 20:00 根据最新产量调整收购价。">
                                         <TextBlock HorizontalAlignment="Center"
                                                    VerticalAlignment="Center"
                                                    FontSize="11"
                                                    FontWeight="Bold"
-                                                   Foreground="#FFFDF6"
-                                                   Text="?" />
+                                                   Foreground="{DynamicResource PetitDarkPillTextBrush}"
+                                                   IsHitTestVisible="False" Text="?" />
                                     </Border>
                                 </StackPanel>
 
