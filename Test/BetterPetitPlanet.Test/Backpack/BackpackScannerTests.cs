@@ -85,10 +85,7 @@ public sealed partial class BackpackScannerTests
     public async Task ScrollOverlapCountedOnceAndWarmRunAvoidsClicks()
     {
         using var data = new ScanDirectory();
-        var refs = BackpackReferences.Find();
-        var cache = refs == null ? data.Path : Path.Combine(refs, "gameta-rich");
-        var catalog = new BackpackCatalog(cache);
-        if (refs != null) Assert.Equal(34, catalog.FilesScanned);
+        var catalog = new BackpackCatalog(data.Path);
         using var session = new Replay();
         var options = new BackpackScanOptions { Tabs = [BackpackTab.Consumables] };
         var result = await new BackpackScanner(session, catalog, session, data.Path).ScanAsync(options);
@@ -139,7 +136,7 @@ public sealed partial class BackpackScannerTests
         Assert.Equal(1, summary.GetProperty("ocrFallbacks").GetInt32());
         Assert.Equal(12d / 13, summary.GetProperty("fastPathRate").GetDouble());
         using var repeat = new Replay();
-        var second = await new BackpackScanner(repeat, new BackpackCatalog(cache), repeat, data.Path)
+        var second = await new BackpackScanner(repeat, new BackpackCatalog(data.Path), repeat, data.Path)
             .ScanAsync(options with { OpenKey = "Tab" });
         Assert.Equal("Tab", repeat.OpenKey);
         Assert.Equal(0, repeat.Clicks);

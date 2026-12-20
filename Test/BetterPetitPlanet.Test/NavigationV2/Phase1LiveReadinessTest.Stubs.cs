@@ -118,21 +118,6 @@ public sealed partial class Phase1LiveReadinessTest
         private sealed class Noop : IAsyncDisposable { public ValueTask DisposeAsync() => ValueTask.CompletedTask; }
     }
 
-    private sealed class QueueFrameSource(params string[] paths) : ICaptureFrameSource
-    {
-        private readonly Queue<string> _q = new(paths);
-        private string _last = paths[^1];
-        private int _i;
-        public ValueTask<CapturedFrame?> CaptureAsync(CancellationToken ct)
-        {
-            string p = _q.Count > 0 ? _q.Dequeue() : _last;
-            _last = p;
-            var mat = Cv2.ImRead(p, ImreadModes.Color);
-            var vp = new NormalizedViewport(0, 0, mat.Width, mat.Height, 144, 1);
-            return ValueTask.FromResult<CapturedFrame?>(new CapturedFrame(mat, vp, _i * 100L, _i * 100L + 10, $"q-{_i++}"));
-        }
-    }
-
     private sealed class MinimalIslandGrid(MapKey key, Atlas atlas) : INavGridProvider
     {
         public MapMetadata Metadata { get; } = new(key, new GridSpec(208, 192, 0.6, 0.6, 0), atlas,

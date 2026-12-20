@@ -44,7 +44,7 @@ public sealed class UpdateCoreTest : IDisposable
     [Fact]
     public void BuildCandidateUrls_IncludesMirrorsBeforeDirectForGitHub()
     {
-        var original = "https://github.com/Sonder9999/better-petit-planet/releases/latest/download/manifest.json";
+        var original = ManifestClient.DefaultManifestUrl;
         var candidates = ManifestClient.BuildCandidateUrls(
             original,
             useMirror: true,

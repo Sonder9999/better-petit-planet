@@ -19,42 +19,25 @@ using OpenCvSharp;
 namespace BetterPetitPlanet.GameTask.Common;
 
 /// <summary>
-/// Live Vision Detection Lab service: runs base L1 detectors read-only on live game frames,
-/// renders real-time ROI overlay boxes in VisionPreviewPanel, saves annotated review snapshots,
-/// and logs every state transition to Serilog.
+/// Read-only preview of flower detection and collectible OCR with manual snapshots.
 /// </summary>
 public sealed class LiveVisionLabService : IVisionLabService, IDisposable
 {
     private readonly NameplateColor _nameplateColor;
     private readonly GameProcessDetector _processDetector;
-    private readonly StaminaGuardController? _stamina;
     private readonly YoloModelManager _yoloModels;
-    private readonly IOcrEngine? _ocrEngine;
     private readonly ILogger<LiveVisionLabService> _logger;
     private readonly SemaphoreSlim _lifecycleLock = new(1, 1);
     private readonly object _stateLock = new();
 
     private static readonly YoloModelSpec[] LabYoloSpecs =
     [
-        YoloModelCatalog.Fishing,
-        YoloModelCatalog.Tree,
         YoloModelCatalog.Flower
     ];
 
     private readonly Dictionary<string, bool> _moduleEnabled = new(StringComparer.Ordinal)
     {
-        ["tool"] = true,
-        ["wheel"] = true,
-        ["pin"] = true,
-        ["stamina"] = true,
-        ["sprint"] = true,
-        ["jump"] = true,
-        ["scene"] = true,
         ["collectible"] = true,
-        ["multiplayer"] = false,
-        ["map_player"] = true,
-        ["yolo_fishing"] = false,
-        ["yolo_tree"] = false,
         ["yolo_flower"] = false
     };
 
@@ -78,8 +61,7 @@ public sealed class LiveVisionLabService : IVisionLabService, IDisposable
     private volatile bool _isMovementTestRunning;
     private volatile bool _isPlayerLocateRunning;
     private volatile bool _showRoiOverlay = true;
-    private volatile bool _autoSaveAnomalySnapshots;
-    private string _statusText = "就绪 · 点击「启动实时预览」开始监测基础检测模块（纯只读，无键鼠输入）";
+    private string _statusText = "就绪 · 点击「启动预览」开始监测基础检测模块（纯只读，无键鼠输入）";
     private string _movementTestStatusText = "就绪 · 慢走 686 / 步行 201 / 疾跑 144 ms/格";
     private string _playerLocateStatusText = "就绪 · 打开 M 大地图后点击「定位角色」自动移图并锁定橙色箭头";
     private string _avgFrameLatencyText = "待机";
@@ -107,19 +89,12 @@ public sealed class LiveVisionLabService : IVisionLabService, IDisposable
     public string NavLabTelemetryText => _navLabController.TelemetrySummaryText;
     public string NavLabDiagnosticDir => _navLabController.LastDiagnosticDir;
     public Task Completion => Volatile.Read(ref _completion);
-    public string RegressionSummaryText => "基础 10 模块 + 3 YOLO 模型";
     public string AvgFrameLatencyText => Volatile.Read(ref _avgFrameLatencyText);
 
     public bool ShowRoiOverlay
     {
         get => _showRoiOverlay;
         set { _showRoiOverlay = value; NotifyStateChanged(); }
-    }
-
-    public bool AutoSaveAnomalySnapshots
-    {
-        get => _autoSaveAnomalySnapshots;
-        set { _autoSaveAnomalySnapshots = value; NotifyStateChanged(); }
     }
 
     public event EventHandler? StateChanged;
@@ -129,13 +104,11 @@ public sealed class LiveVisionLabService : IVisionLabService, IDisposable
         YoloModelManager yoloModels,
         IOcrEngine ocrEngine,
         ILogger<LiveVisionLabService> logger,
-        StaminaGuardController? stamina = null, IConfigService? config = null,
+        IConfigService? config = null,
         IIslandCacheSessionService? cache = null)
     {
-        _stamina = stamina;
         _processDetector = processDetector;
         _yoloModels = yoloModels;
-        _ocrEngine = ocrEngine;
         _logger = logger;
         _movementController = new GridMovementController(processDetector, _moveInputOwner, logger);
         _mapPlayerController = new MapPlayerNavigationController(processDetector, ocrEngine, _mapLocateInputOwner, logger);
@@ -151,16 +124,7 @@ public sealed class LiveVisionLabService : IVisionLabService, IDisposable
         {
             var list = new List<LabModuleToggleItem>
             {
-                new("tool", "L1 底座", "当前工具检测", "右下角 Tab 圆标 + 工具/动作图标模板识别", _moduleEnabled["tool"], "tool"),
-                new("wheel", "L1 底座", "工具轮盘 9 槽识别", "按住 Tab 时动态匹配 9 槽位图标（抗雪地反光）", _moduleEnabled["wheel"], "wheel"),
-                new("pin", "L1 感知", "世界黄色高亮标", "实时识别昆虫 / 赶海生物 / 鱼钩水滴高亮标", _moduleEnabled["pin"], "highlight_pin"),
-                new("stamina", "L1 守护", "力气归零与无食物提示", "监测 Z 键红 0 及顶部无食物黑条提示", _moduleEnabled["stamina"], "stamina_zero"),
-                new("sprint", "L1 底座", "疾跑 / 步行光晕检测", "识别右下角右键暖黄光晕（仅检测显示，不自动切换）", _moduleEnabled["sprint"], "sprint"),
-                new("jump", "L2 导航", "黄色 Space 跳跃提示", "监测 Tab 上方跨河/翻越跳跃提示图标", _moduleEnabled["jump"], "jump"),
-                new("scene", "L1 守护", "场景与新品种弹窗检测", "区分世界态 / 轮盘 / 对话或新品种弹窗 / 菜单", _moduleEnabled["scene"], "scene_hud"),
                 new("collectible", "L1 底座", "收集物入账弹窗与 OCR", "检测左侧入账弹窗并异步识别收集物中文名与计数", _moduleEnabled["collectible"], "collectible_roi"),
-                new("multiplayer", "L1 底座", "联机状态横幅检测", "识别左上角联机横幅供防误判门控", _moduleEnabled["multiplayer"], "multiplayer"),
-                new("map_player", "L2 地图", "大地图角色定位", "M 大地图下实时识别角色名牌、橙色朝向箭头与视野外白箭头", _moduleEnabled["map_player"], "map_player")
             };
 
             foreach (var spec in LabYoloSpecs)
@@ -534,9 +498,6 @@ public sealed class LiveVisionLabService : IVisionLabService, IDisposable
         }
     }
 
-    public Task<string> LoadTestVideoAsync(CancellationToken cancellationToken = default)
-        => Task.FromResult("离线视频批量回归请在 lab/src/VisionDetectionLab 运行（当前页面已接通真机实时检测预览）。");
-
     private void RunLoop(CancellationToken ct)
     {
         try
@@ -544,8 +505,6 @@ public sealed class LiveVisionLabService : IVisionLabService, IDisposable
             using var pipeline = new CommonPerceptionPipeline();
             var sw = Stopwatch.StartNew();
             double emaMs = 0.0;
-            string lastLogSignature = "";
-            long lastAnomalySaveMs = -10000;
 
             while (!ct.IsCancellationRequested)
             {
@@ -568,8 +527,7 @@ public sealed class LiveVisionLabService : IVisionLabService, IDisposable
                 }
 
                 var mask = BuildActiveMask();
-                var result = pipeline.Detect(frame, mask, mask.HasFlag(CommonPerceptionMask.Stamina)
-                    ? _stamina?.Observe(hwnd, frame).Observation : null);
+                var result = pipeline.Detect(frame, mask);
                 if (mask.HasFlag(CommonPerceptionMask.CollectiblePopup))
                 {
                     _collectibleTracker.ObserveNonBlocking(frame, result.CollectiblePopup, sw.ElapsedMilliseconds, ct, entry =>
@@ -583,32 +541,10 @@ public sealed class LiveVisionLabService : IVisionLabService, IDisposable
                 var boxes = new List<VisionOverlayBox>(
                     CommonPerceptionPipeline.BuildOverlayBoxes(result, mask, showIdleRois: true, lastCollectibleName: lastItem));
 
-                string mapPlayerTag = "";
-                bool mapPlayerEnabled;
-                lock (_stateLock) { mapPlayerEnabled = _moduleEnabled.TryGetValue("map_player", out bool mp) && mp; }
-                if (mapPlayerEnabled && MapUiInspector.InspectMapUi(frame, new MapUiConfig()).IsMapScreen)
-                {
-                    var mapRes = MapPlayerLocator.Locate(frame, targetName: null, ocrEngine: _ocrEngine, applyHudMask: true,
-                        nameplateColor: _nameplateColor);
-                    boxes.AddRange(MapPlayerLocator.BuildOverlayBoxes(mapRes));
-                    if (mapRes.Primary is { } p)
-                    {
-                        string pName = string.IsNullOrWhiteSpace(p.NameText) ? "角色" : p.NameText!;
-                        mapPlayerTag = p.State == MapPlayerLocateState.InView
-                            ? $" | 地图:{pName}({p.PlayerPos.X:F0},{p.PlayerPos.Y:F0}) {p.OrangeArrow?.FacingAngleDeg:+0;-0}°"
-                            : $" | 地图:{pName}(视野外 {p.WhiteArrow?.CardinalDirection})";
-                    }
-                    else
-                    {
-                        mapPlayerTag = " | 地图:未检出角色";
-                    }
-                }
-
                 var activeYoloKinds = GetEnabledYoloKinds();
                 var yoloSummaryParts = new List<string>();
                 var yoloAsciiParts = new List<string>();
                 string yoloProviderTag = "";
-                int totalYoloBoxes = 0;
 
                 foreach (var kind in activeYoloKinds)
                 {
@@ -621,7 +557,6 @@ public sealed class LiveVisionLabService : IVisionLabService, IDisposable
 
                     yoloProviderTag = detector.ExecutionProviderName;
                     var dets = detector.Detect(frame);
-                    totalYoloBoxes += dets.Count;
                     for (int i = 0; i < dets.Count; i++)
                     {
                         boxes.Add(dets[i].ToOverlayBox($"yolo-{detector.Spec.Id}", i + 1));
@@ -655,47 +590,9 @@ public sealed class LiveVisionLabService : IVisionLabService, IDisposable
                         ? $" | YOLO({yoloProviderTag}): {string.Join(" · ", yoloSummaryParts)}"
                         : $" | YOLO({yoloProviderTag}): 无目标";
 
-                string strip = $"工具:{CommonPerceptionPipeline.FormatToolShort(result.Tool.Tool)} | " +
-                               $"高亮标:{CommonPerceptionPipeline.FormatPinShort(result.HighlightPin.PinType)}" +
-                               (result.HighlightPin.PinType != HighlightPinType.None ? $"({result.HighlightPin.Confidence:P0})" : "") +
-                               $" | 场景:{CommonPerceptionPipeline.FormatSceneShort(result.Scene.State)} | " +
-                               $"力气:{(result.Stamina.IsNoFoodToast ? "无食物!" : result.Stamina.IsPouchEmptyIcon ? "归零(0)!" : "正常")} | " +
-                               $"疾跑:{(result.Sprint.IsSprintHighlighted ? "开" : "关")} | " +
-                               $"跳跃:{(result.Jump.CanJump ? "可跳" : "无")}{itemTag}{mapPlayerTag}{yoloTag}";
-
-                string yoloAscii = yoloAsciiParts.Count > 0 ? $" YOLO={string.Join(";", yoloAsciiParts)}" : "";
-                string asciiStatus = $"Tool={result.Tool.Tool} Pin={result.HighlightPin.PinType}({result.HighlightPin.Confidence:F2}) " +
-                                     $"Scene={result.Scene.State} StaminaZero={result.Stamina.IsPouchEmptyIcon} NoFood={result.Stamina.IsNoFoodToast} " +
-                                     $"Sprint={result.Sprint.IsSprintHighlighted} Jump={result.Jump.CanJump}{yoloAscii} {emaMs:F1}ms";
-
-                // Log only on meaningful state transitions so review logs stay crisp and readable
-                string sig = $"{result.Tool.Tool}|{result.ToolWheel.IsOpen}|{result.HighlightPin.PinType}|" +
-                             $"{result.Stamina.IsPouchEmptyIcon}|{result.Stamina.IsNoFoodToast}|" +
-                             $"{result.Sprint.IsSprintHighlighted}|{result.Jump.CanJump}|{result.Scene.State}|{result.Multiplayer.IsMultiplayerActive}|{yoloAscii}";
-                if (sig != lastLogSignature)
-                {
-                    lastLogSignature = sig;
-                    _logger.LogInformation(
-                        "[VisionLab] 状态变化 | Tool={Tool}({ToolConf:P0},Tab={Tab}) Wheel={Wheel} Pin={Pin}({PinConf:P0}) " +
-                        "StaminaZero={Zero}({RedPx}px) NoFood={NoFood}({NoFoodScore:P0}) Sprint={Sprint}({SprintPx}px) Jump={Jump}({JumpPx}px) Scene={Scene} MP={Mp} YoloBoxes={YoloCnt}{YoloInfo}",
-                        result.Tool.Tool, result.Tool.Confidence, result.Tool.TabVisible,
-                        result.ToolWheel.IsOpen,
-                        result.HighlightPin.PinType, result.HighlightPin.Confidence,
-                        result.Stamina.IsPouchEmptyIcon, result.Stamina.RedZeroPixels1080p,
-                        result.Stamina.IsNoFoodToast, result.Stamina.NoFoodMatchScore,
-                        result.Sprint.IsSprintHighlighted, result.Sprint.YellowHaloPixels1080p,
-                        result.Jump.CanJump, result.Jump.YellowPixels1080p,
-                        result.Scene.State, result.Multiplayer.IsMultiplayerActive,
-                        totalYoloBoxes, yoloAscii);
-
-                    if (_autoSaveAnomalySnapshots &&
-                        (result.Stamina.IsPouchEmptyIcon || result.Stamina.IsNoFoodToast || result.HighlightPin.PinType != HighlightPinType.None) &&
-                        sw.ElapsedMilliseconds - lastAnomalySaveMs >= 3000)
-                    {
-                        lastAnomalySaveMs = sw.ElapsedMilliseconds;
-                        AutomationFrameHelper.SaveReviewSnapshot(frame, "vision_event", boxes, asciiStatus);
-                    }
-                }
+                bool trackItems = mask.HasFlag(CommonPerceptionMask.CollectiblePopup);
+                string strip = (trackItems ? $"入账识别中{itemTag}" : "入账识别已关闭") + yoloTag;
+                string asciiStatus = $"OCR={trackItems} YOLO={string.Join(";", yoloAsciiParts)} {emaMs:F1}ms";
 
                 lock (_stateLock)
                 {
@@ -706,7 +603,7 @@ public sealed class LiveVisionLabService : IVisionLabService, IDisposable
                     _previewSnapshot = new VisionPreviewSnapshot(
                         $"实时基础检测预览 ({frame.Width}×{frame.Height})",
                         strip,
-                        $"平均耗时 {emaMs:F1}ms · 状态变化自动写入 data/logs/better_petit_planet.log，点击「截图留档」可保存原图+画框图供 Review",
+                        $"平均耗时 {emaMs:F1}ms · 点击「截图留档」可保存原图与标注图",
                         boxes,
                         previewBmp);
                 }
@@ -734,17 +631,7 @@ public sealed class LiveVisionLabService : IVisionLabService, IDisposable
     {
         lock (_stateLock)
         {
-            var m = CommonPerceptionMask.None;
-            if (_moduleEnabled["tool"]) m |= CommonPerceptionMask.CurrentTool;
-            if (_moduleEnabled["wheel"]) m |= CommonPerceptionMask.ToolWheel;
-            if (_moduleEnabled["pin"]) m |= CommonPerceptionMask.HighlightPin;
-            if (_moduleEnabled["stamina"]) m |= CommonPerceptionMask.Stamina;
-            if (_moduleEnabled["sprint"]) m |= CommonPerceptionMask.Sprint;
-            if (_moduleEnabled["jump"]) m |= CommonPerceptionMask.Jump;
-            if (_moduleEnabled["scene"]) m |= CommonPerceptionMask.Scene;
-            if (_moduleEnabled["collectible"]) m |= CommonPerceptionMask.CollectiblePopup;
-            if (_moduleEnabled["multiplayer"]) m |= CommonPerceptionMask.Multiplayer;
-            return m;
+            return _moduleEnabled["collectible"] ? CommonPerceptionMask.CollectiblePopup : CommonPerceptionMask.None;
         }
     }
 
@@ -764,8 +651,8 @@ public sealed class LiveVisionLabService : IVisionLabService, IDisposable
 
     private static VisionPreviewSnapshot BuildIdlePreview() => new(
         "实时基础检测画框预览 (Vision Lab)",
-        "待机 · 点击左侧「启动实时预览」查看当前工具 / 高亮标 / 力气食物 / 疾跑 / 跳跃 / 场景实时画框",
-        "纯只读画面监测 · 所有状态变化写入 data/logs/better_petit_planet.log，截图同时保存原图与标注图",
+        "待机 · 点击左侧「启动预览」查看花卉、农作物与收集物入账识别结果",
+        "纯只读画面监测 · 截图同时保存原图与标注图",
         Array.Empty<VisionOverlayBox>());
 
     private void NotifyStateChanged() => StateChanged?.Invoke(this, EventArgs.Empty);

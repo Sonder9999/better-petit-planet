@@ -10,19 +10,11 @@ using System.Threading.Tasks;
 using BetterPetitPlanet.Core.Config;
 using BetterPetitPlanet.Core.Market;
 using Xunit;
-using Xunit.Abstractions;
 
 namespace BetterPetitPlanet.Test;
 
 public sealed class MarketServiceTest
 {
-    private readonly ITestOutputHelper _output;
-
-    public MarketServiceTest(ITestOutputHelper output)
-    {
-        _output = output;
-    }
-
     private sealed class StubConfigService : IConfigService
     {
         public AppConfig Config { get; } = new();
@@ -58,7 +50,7 @@ public sealed class MarketServiceTest
         string json = """
         [
           {"domain": ".mihoyo.com", "name": "e_hyg_token", "value": "tok123"},
-          {"domain": ".mihoyo.com", "name": "account_id_v2", "value": "295079136"},
+          {"domain": ".mihoyo.com", "name": "account_id_v2", "value": "demo_account"},
           {"domain": ".google.com", "name": "ignored", "value": "xyz"}
         ]
         """;
@@ -75,7 +67,7 @@ public sealed class MarketServiceTest
     [Fact]
     public void CookieParser_ParsesRawHeaderString()
     {
-        var result = MarketCookieParser.Parse("Cookie: cookie_token_v2=abc; account_id_v2=12345; mi18nLang=zh-cn");
+        var result = MarketCookieParser.Parse("Cookie: cookie_token_v2=abc; account_id_v2=demo_account; mi18nLang=zh-cn");
 
         Assert.True(result.IsValid);
         Assert.True(result.HasAuthToken);
@@ -84,8 +76,8 @@ public sealed class MarketServiceTest
     }
 
     [Theory]
-    [InlineData("<#4af>泥棒猫", "泥棒猫", "#44aaff")]
-    [InlineData("<#fa93bf>晴", "晴", "#fa93bf")]
+    [InlineData("<#4af>测试星友", "测试星友", "#44aaff")]
+    [InlineData("<#fa93bf>甲", "甲", "#fa93bf")]
     [InlineData("<color=#ff00aa>星友A</color>", "星友A", "#ff00aa")]
     [InlineData("普通昵称", "普通昵称", null)]
     public void NicknameFormatter_StripsRichColorTags(string raw, string expectedClean, string? expectedHex)
@@ -150,61 +142,5 @@ public sealed class MarketServiceTest
         var chili = summary.Single(s => s.ItemId == 120082);
         Assert.Equal(24, chili.HighestPrice);
         Assert.Equal("CODE22B", chili.BestEntryWithVisitCode?.VisitCode);
-    }
-
-    [Fact]
-    public async Task LiveApiSmokeTest_WithLocalCookieFile()
-    {
-        string? cookiePath = Environment.GetEnvironmentVariable("BPP_MARKET_COOKIE_FILE");
-        if (string.IsNullOrWhiteSpace(cookiePath) || !File.Exists(cookiePath))
-        {
-            _output.WriteLine("Skipping live smoke test: set BPP_MARKET_COOKIE_FILE to run live API verification.");
-            return;
-        }
-
-        var cfg = new StubConfigService();
-        using var client = new MarketApiClient(cfg);
-
-        var parsed = MarketCookieParser.ParseFromFile(cookiePath);
-        Assert.True(parsed.IsValid, parsed.ErrorMessage);
-        Assert.True(parsed.HasAuthToken);
-        client.ApplyCookie(File.ReadAllText(cookiePath), cookiePath);
-
-        // 1. Login Info
-        var login = await client.GetLoginInfoAsync();
-        Assert.False(string.IsNullOrWhiteSpace(login.GameUid));
-        _output.WriteLine($"Login: {login.CleanNickname} (UID={login.GameUid}, Lv.{login.Level}, Server={login.ServerDisplayName})");
-
-        // 2. Shop Home
-        var home = await client.GetShopHomeAsync();
-        Assert.NotNull(home.Player);
-        Assert.NotEmpty(home.Crops);
-        _output.WriteLine($"Home: VisitCode={home.VisitCode?.Code}, Crops={string.Join(", ", home.Crops.Select(c => $"{c.Name}:{c.Price}({c.PriceMultiplier}%)"))}");
-
-        // 3. Dynamic Filter Options
-        var cropFilters = await client.GetAllFilterOptionsAsync(MarketBoardType.Crop);
-        Assert.NotEmpty(cropFilters);
-        _output.WriteLine($"Dynamic Crop Filters ({cropFilters.Count}): {string.Join(", ", cropFilters.Select(f => $"{f.Value}({f.Id})"))}");
-
-        // 4. Market List (All) + Filtered + Batch Refresh ("换一批")
-        var listAll = await client.GetMarketListAsync(MarketBoardType.Crop, 0);
-        Assert.NotEmpty(listAll.Entries);
-        _output.WriteLine($"Market List (All): {listAll.Entries.Count} entries, max price={listAll.Entries.Max(e => e.Item.Price)}");
-
-        long targetItemId = cropFilters[^1].Id;
-        var batch1 = await client.GetMarketListAsync(MarketBoardType.Crop, targetItemId);
-        var batch2 = await client.GetMarketListAsync(MarketBoardType.Crop, targetItemId);
-        Assert.NotEmpty(batch1.Entries);
-        Assert.NotEmpty(batch2.Entries);
-        Assert.All(batch1.Entries, e => Assert.Equal(targetItemId, e.Item.ItemId));
-
-        // 5. Multi-batch scan & best price summary
-        var scanned = await client.ScanMultipleBatchesAsync(MarketBoardType.Crop, 0, batchCount: 2);
-        var bestSummaries = client.SummarizeBestPrices(scanned.Entries);
-        Assert.NotEmpty(bestSummaries);
-        foreach (var s in bestSummaries)
-        {
-            _output.WriteLine($"Best {s.ItemName}: max={s.HighestPrice} (with code: {s.BestEntryWithVisitCode?.Item.Price} / {s.BestEntryWithVisitCode?.VisitCode}, count={s.EntryCount})");
-        }
     }
 }

@@ -40,7 +40,7 @@
                         <DockPanel Margin="0,2">
                             <TextBlock Text="自动切夹" VerticalAlignment="Center" />
                             <Border Style="{StaticResource PetitHelpDotStyle}" ToolTip="发现高亮标时自动切换赶海夹" Margin="8,0,0,0">
-                                <TextBlock Text="?" HorizontalAlignment="Center" Foreground="{DynamicResource PetitDarkPillTextBrush}" />
+                                <TextBlock IsHitTestVisible="False" Text="?" HorizontalAlignment="Center" Foreground="{DynamicResource PetitDarkPillTextBrush}" />
                             </Border>
                             <ui:ToggleSwitch HorizontalAlignment="Right" IsChecked="{Binding AutoSwitchClampEnabled, Mode=TwoWay}" />
                         </DockPanel>

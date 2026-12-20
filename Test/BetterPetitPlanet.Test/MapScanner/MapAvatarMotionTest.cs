@@ -64,8 +64,8 @@ public sealed class MapAvatarMotionTest
         var ink = blue ? new Scalar(255, 170, 68) : new Scalar(205, 224, 230);
         void Label(int x)
         {
-            Cv2.PutText(frame, "ALICE", new(x, 420), HersheyFonts.HersheySimplex, .9, new Scalar(22, 35, 45), 7);
-            Cv2.PutText(frame, "ALICE", new(x, 420), HersheyFonts.HersheySimplex, .9, ink, 3);
+            Cv2.PutText(frame, "SLICE", new(x, 420), HersheyFonts.HersheySimplex, .9, new Scalar(22, 35, 45), 7);
+            Cv2.PutText(frame, "SLICE", new(x, 420), HersheyFonts.HersheySimplex, .9, ink, 3);
         }
         MapPlayerDetection? Locate() => MapPlayerLocator.Locate(frame, requireBlueLocalNameplate: blue,
             allowNameplateOnlyFallback: true).Primary;

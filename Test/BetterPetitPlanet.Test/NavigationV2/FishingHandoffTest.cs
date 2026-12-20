@@ -405,9 +405,6 @@ public class FishingHandoffTest
         await VerifyCases(new StaticGridNavMapSource(new(1, map, [.. cells], [])), "test");
     }
 
-    [IslandFact]
-    public Task CachedIslandRehearsesAllCases() => VerifyCases(new IslandCacheNavMapSource(), IslandFactAttribute.LatestMapId);
-
     private static async Task VerifyCases(INavMapSource source, string mapId)
     {
         var coordinator = new NavRunCoordinator(source, options: new()

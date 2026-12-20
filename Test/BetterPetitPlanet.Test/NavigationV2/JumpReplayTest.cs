@@ -15,8 +15,6 @@ using BetterPetitPlanet.GameTask.Navigation.V2.Twin;
 using OpenCvSharp;
 using Xunit;
 
-using static BetterPetitPlanet.Test.NavigationV2.NavigationTestData;
-
 namespace BetterPetitPlanet.Test.NavigationV2;
 
 public sealed class JumpReplayTest
@@ -100,67 +98,6 @@ public sealed class JumpReplayTest
         public void RecordJumpTrigger(int stepIndex, long monoMs) => RecordedCount++;
     }
 
-    [ReplayTheory(nameof(Phase02Dir))]
-    [InlineData("up", KeyMask.W, 1.05)]
-    [InlineData("up2", KeyMask.W, 1.05)]
-    [InlineData("down", KeyMask.S, 0.95)]
-    [InlineData("down2", KeyMask.S, 0.95)]
-    public async Task RealPhase03DoubleStepSequences_FireExactlyTwoJumpsWithZeroMapOpens(
-        string folder, KeyMask direction, double minExpectedSecondGapSec)
-    {
-        string templatePath = Path.Combine(Phase02Dir, "east.png");
-        string eventsPath = Path.Combine(Phase02Dir, "events.jsonl");
-        string seqDir = Path.Combine(Phase02Dir, folder);
-        Assert.True(File.Exists(templatePath), $"Missing Phase 0.3 reference image: {templatePath}");
-        Assert.True(File.Exists(eventsPath), $"Missing Phase 0.3 events log: {eventsPath}");
-        Assert.True(Directory.Exists(seqDir), $"Missing Phase 0.3 jump directory: {seqDir}");
-
-        var timedFrames = LoadTimedFramesFromEvents(eventsPath, folder, Phase02Dir);
-        Assert.True(timedFrames.Count >= 30, $"Expected >=30 frames for {folder}, got {timedFrames.Count}");
-
-        using var detector = SpacePromptDetector.FromAssetFile(templatePath);
-        long nowMs = 0;
-        var input = new RecordingInput();
-        var frameSource = new SequenceFrameSource(
-            timedFrames.Select(f => ((Func<Mat>)(() => Cv2.ImRead(f.Path, ImreadModes.Color)), f.RelMs, f.Name)),
-            t => nowMs = Math.Max(nowMs, t));
-
-        var executor = new StepSequenceExecutor(
-            input,
-            frameSource,
-            detector,
-            twin: null,
-            audioDiag: null,
-            options: new StepSequenceOptions { PollInterval = TimeSpan.Zero },
-            clockMs: () => nowMs,
-            delayAsync: (_, _) => Task.CompletedTask);
-
-        var result = await executor.ExecuteAsync(direction, expectedSteps: 2, ImmutableArray<NavEdge>.Empty, CancellationToken.None);
-
-        Assert.True(result.Succeeded, $"Sequence '{folder}' failed: {result.FailureCode} ({result.Evidence})");
-        Assert.Equal(2, result.ExecutedSteps);
-        Assert.Equal(2, result.Triggers.Length);
-        Assert.Equal(2, input.SpacePressCount);
-        Assert.Equal(0, result.MapOpens);
-        Assert.Equal(0, input.MapKeyCount);
-        Assert.Equal(0, input.ActiveKeyLeases);
-
-        // Direction key held continuously across both steps: exactly 1 Press and 1 Release.
-        Assert.Equal(1, input.Events.Count(e => e.Action == "Press" && e.Keys == direction));
-        Assert.Equal(1, input.Events.Count(e => e.Action == "Release" && e.Keys == direction));
-
-        // Phase 0.3 thresholds: both >0.79, both disappeared <0.45, second gap >= 0.95s.
-        Assert.All(result.Triggers, t =>
-        {
-            Assert.True(t.PromptScore > 0.79, $"Expected score > 0.79, got {t.PromptScore:F3}");
-            Assert.True(t.DisappearedConfirmed, $"Step {t.StepIndex} disappearance not confirmed.");
-        });
-
-        double gapSec = (result.Triggers[1].DownMs - result.Triggers[0].DownMs) / 1000.0;
-        Assert.True(gapSec >= 0.95, $"Second jump fired too early: {gapSec:F3}s");
-        Assert.True(gapSec >= minExpectedSecondGapSec - 0.05, $"Unexpected second jump gap for {folder}: {gapSec:F3}s");
-    }
-
     [Fact]
     public async Task NoPromptPresent_NeverPressesSpaceAndZeroMapOpens()
     {
@@ -233,30 +170,6 @@ public sealed class JumpReplayTest
         Assert.Equal(1, input.SpacePressCount);
         Assert.Equal(0, res.MapOpens);
         Assert.Equal(0, input.ActiveKeyLeases);
-    }
-
-    private static List<(string Path, long RelMs, string Name)> LoadTimedFramesFromEvents(string eventsPath, string folder, string rootDir)
-    {
-        string prefix = folder + "/";
-        var raw = new List<(string Path, double StartSec, double EndSec, string Name)>();
-        foreach (string line in File.ReadLines(eventsPath))
-        {
-            if (!line.Contains($"\"{prefix}", StringComparison.Ordinal)) continue;
-            using var doc = JsonDocument.Parse(line);
-            var root = doc.RootElement;
-            if (!root.TryGetProperty("event", out var ev) || ev.GetString() != "frame") continue;
-            if (!root.TryGetProperty("name", out var nameProp)) continue;
-            string? name = nameProp.GetString();
-            if (name is null || !name.StartsWith(prefix, StringComparison.Ordinal)) continue;
-            double a = root.GetProperty("a").GetDouble();
-            double b = root.GetProperty("b").GetDouble();
-            string full = Path.Combine(rootDir, name.Replace('/', Path.DirectorySeparatorChar));
-            if (File.Exists(full)) raw.Add((full, a, b, name));
-        }
-
-        if (raw.Count == 0) return [];
-        double origin = raw[0].StartSec;
-        return raw.Select(r => (r.Path, (long)Math.Round(Math.Max(0, (r.EndSec - origin) * 1000.0)), r.Name)).ToList();
     }
 
     [Theory]

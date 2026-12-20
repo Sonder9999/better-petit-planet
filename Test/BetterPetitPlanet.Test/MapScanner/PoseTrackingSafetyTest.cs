@@ -365,8 +365,8 @@ public sealed class PoseTrackingSafetyTest
     private static Mat Nameplate(int baseline, bool blue)
     {
         var frame = new Mat(1080, 1920, MatType.CV_8UC3, new Scalar(25, 115, 45));
-        Cv2.PutText(frame, "ALICE", new Point(840, baseline), HersheyFonts.HersheySimplex, .9, new Scalar(22, 35, 45), 7);
-        Cv2.PutText(frame, "ALICE", new Point(840, baseline), HersheyFonts.HersheySimplex, .9,
+        Cv2.PutText(frame, "SLICE", new Point(840, baseline), HersheyFonts.HersheySimplex, .9, new Scalar(22, 35, 45), 7);
+        Cv2.PutText(frame, "SLICE", new Point(840, baseline), HersheyFonts.HersheySimplex, .9,
             blue ? new Scalar(255, 170, 68) : new Scalar(205, 224, 230), 3);
         return frame;
     }

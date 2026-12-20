@@ -304,11 +304,8 @@ public sealed class StubVisionLabService : BetaModuleStubBase, IVisionLabService
 {
     private readonly List<LabModuleToggleItem> _modules =
     [
-        new("m01", "L1", "L1 工具轮盘 & 当前工具", "M01/M02 · 9槽动态图标匹配", true, "lab-m01"),
-        new("m04", "L1", "L1 饱食度 Z & 联机横幅", "M04/M06 · 红0/无粮/访客角标", true, "lab-m04"),
-        new("m07", "L1", "L1 通用高亮标 & 收集物 OCR", "M07/M08 · 昆虫/贝壳/鱼钩分类", true, "lab-m07"),
-        new("m11", "L2", "L2 跳跃 Space & 卡死光流", "M11/M12 · 陆地掩码 LK 位移", true, "lab-m11"),
-        new("m14", "L1", "L1 钓鱼全套感知 (影/环/咬/张)", "M14~M17 · 全天气/夜雪滤波", true, "lab-m14")
+        new("yolo_flower", "YOLO 模型", "花卉与农作物 (flower_v2)", "识别花卉与农作物", false, "yolo_flower"),
+        new("collectible", "基础检测模块", "收集物入账弹窗与 OCR", "识别收集物名称与计数", true, "collectible_roi")
     ];
 
     public StubVisionLabService() : base(new BetaModuleDescriptor(
@@ -316,8 +313,6 @@ public sealed class StubVisionLabService : BetaModuleStubBase, IVisionLabService
     { }
 
     public bool ShowRoiOverlay { get; set; } = true;
-    public bool AutoSaveAnomalySnapshots { get; set; } = true;
-    public string RegressionSummaryText => "282/282 PASS";
     public string AvgFrameLatencyText => "12.53 ms/帧";
     public bool IsMovementTestRunning => false;
     public string MovementTestStatusText => "就绪 · 慢走 686 / 步行 201 / 疾跑 144 ms/格";
@@ -374,39 +369,14 @@ public sealed class StubVisionLabService : BetaModuleStubBase, IVisionLabService
     {
         var enabledIds = _modules.Where(m => m.IsEnabled).Select(m => m.Id).ToHashSet();
         var boxes = new List<VisionOverlayBox>();
-        if (enabledIds.Contains("m04"))
-        {
-            boxes.Add(new("lab-m06", "M06 联机横幅: 单人(无)", 0.06, 0.08, 0.34, 0.14, "#38BDF8"));
-            boxes.Add(new("lab-m04", "M04 Z饱食度: 18 (绿环)", 0.06, 0.72, 0.32, 0.16, "#34D399"));
-        }
-        if (enabledIds.Contains("m07"))
-        {
-            boxes.Add(new("lab-m07", "M07 收集物 OCR 胶囊", 0.56, 0.14, 0.36, 0.16, "#C084FC"));
-            boxes.Add(new("lab-m08", "M08 高亮标 · 昆虫 92%", 0.54, 0.44, 0.34, 0.18, "#FFB900"));
-        }
-        if (enabledIds.Contains("m14"))
-        {
-            boxes.Add(new("lab-m14", "M14 鱼影 · 单鱼 97%", 0.14, 0.34, 0.32, 0.24, "#F59E0B"));
-        }
-        if (enabledIds.Contains("m01"))
-        {
-            boxes.Add(new("lab-m01", "M01/M03 Tab+疾跑光晕", 0.58, 0.72, 0.34, 0.16, "#34D399"));
-        }
-        if (enabledIds.Contains("m11"))
-        {
-            boxes.Add(new("lab-m11", "M11/M12 LK光流 · 位移正常", 0.34, 0.58, 0.24, 0.14, "#38BDF8", true));
-        }
+        if (enabledIds.Contains("collectible"))
+            boxes.Add(new("collectible_roi", "收集物入账 OCR", 0.05, 0.32, 0.22, 0.16, "#C084FC"));
+        if (enabledIds.Contains("yolo_flower"))
+            boxes.Add(new("yolo_flower", "花卉", 0.54, 0.44, 0.12, 0.18, "#FFB900"));
 
-        return new(
-            "Vision Detection Lab · 多目标全量实时画框调试台",
-            "LIVE · 1920×1080 · 12.53 ms/frame · 全模块并行",
-            "支持 live 实时画面与 lab/assets/videos (#01~#85) 离线回放双模式调试",
-            boxes);
+        return new("实时检测预览", "模拟画面", "花卉与农作物 · 收集物入账 OCR", boxes);
     }
 
     public Task<string> CaptureSnapshotAsync(CancellationToken cancellationToken = default) =>
         Task.FromResult("已触发抓取当前帧快照接口（IVisionLabService.CaptureSnapshotAsync 预留）");
-
-    public Task<string> LoadTestVideoAsync(CancellationToken cancellationToken = default) =>
-        Task.FromResult("已触发加载 lab/assets/videos 测试视频接口（IVisionLabService.LoadTestVideoAsync 预留）");
 }

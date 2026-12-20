@@ -37,7 +37,17 @@
                                FontSize="12"
                                Command="{Binding CaptureSnapshotCommand, ElementName=RootControl}"
                                Content="截图留档"
-                               Icon="{ui:SymbolIcon Camera24}" />
+                               Icon="{ui:SymbolIcon Camera24}">
+                        <ui:Button.Style>
+                            <Style TargetType="ui:Button" BasedOn="{StaticResource {x:Type ui:Button}}">
+                                <Style.Triggers>
+                                    <Trigger Property="Command" Value="{x:Null}">
+                                        <Setter Property="Visibility" Value="Collapsed" />
+                                    </Trigger>
+                                </Style.Triggers>
+                            </Style>
+                        </ui:Button.Style>
+                    </ui:Button>
                     <ui:ToggleSwitch VerticalAlignment="Center"
                                      OffContent="画框"
                                      OnContent="画框"

@@ -8,11 +8,10 @@ using BetterPetitPlanet.GameTask.Navigation.V2.Planning;
 using BetterPetitPlanet.GameTask.Navigation.V2.Runtime;
 using BetterPetitPlanet.GameTask.Navigation.V2.Sources.Island;
 using BetterPetitPlanet.GameTask.Patrol.Trees;
-using Xunit.Abstractions;
 
 namespace BetterPetitPlanet.Test.NavigationV2;
 
-public class TreeDiscoveryTest(ITestOutputHelper output)
+public class TreeDiscoveryTest
 {
     private static TreeCandidate Tree(int x, int y, int layer = 0) =>
         new($"{x},{y}", new(x, y), layer, [new(x, y, layer)], .6, "fixture");
@@ -266,32 +265,5 @@ public class TreeDiscoveryTest(ITestOutputHelper output)
         Assert.Equal(new GridPoint(3.5, 4.875), result[0].Trunk);
         Assert.Single(result[1].Footprint);
         Assert.Empty(IslandObjectAnchorSource.Extract(grid, nav with { Surface1Coverage = null }, perception, default));
-    }
-
-    [IslandFact]
-    public async Task IslandAnchorsCanBeFilteredAndPlannedWhenCacheExists()
-    {
-        string id = IslandFactAttribute.LatestMapId;
-        var source = new IslandCacheNavMapSource();
-        var maps = new CompositeNavMapSource();
-        var grid = await maps.LoadAsync(id);
-        var anchors = new IslandObjectAnchorSource(source).FindCandidates(grid.Metadata.Key, default);
-        output.WriteLine($"anchors={anchors.Length} atlas={grid.Metadata.Atlas?.PixelsPerCell}");
-        output.WriteLine(string.Join(", ", anchors.GroupBy(a => a.Footprint.Length).Select(g => $"{g.Key}={g.Count()}")));
-        var entrance = grid.Metadata.Entrance!;
-        var start = NavMath.Round(entrance.Point, entrance.Layer, grid.Metadata.Spec);
-        output.WriteLine($"start={start} edges={grid.EdgesFrom(start).Length}");
-        Assert.NotEmpty(anchors);
-        Assert.All(anchors, tree => Assert.InRange(tree.Footprint.Length, 1, 6));
-        var candidates = new AtlasCanopyFilter(maps).FilterCanopies(grid, anchors, default);
-        var (stands, skipped) = new TreeStandPlanner().OrderTrees(grid, Fixture.Empty(grid), start,
-            candidates, ChopRing.DefaultPreliminary, default);
-        output.WriteLine($"retained={candidates.Length} stands={stands.Length} skipped={skipped.Length}");
-        output.WriteLine($"uncertain={candidates.Count(t => t.Confidence < .4)}");
-        output.WriteLine($"navmesh={source.DiscoverEligibleSets().First(s => s.MapKey.Prefix == id).LastWriteUtc.ToLocalTime():s}");
-        if (grid.Metadata.Atlas is { } atlas && maps.TryGetAtlasImagePath(atlas.AssetId, out string path))
-            output.WriteLine($"atlas timestamp={File.GetLastWriteTime(path):s}");
-        Assert.NotEmpty(stands);
-        Assert.Equal(candidates.Length, stands.Length + skipped.Length);
     }
 }

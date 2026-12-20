@@ -27,43 +27,43 @@
                 </StackPanel>
 
                 <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-                    <Button Margin="0,0,8,0"
-                            Command="{Binding StartScanCommand}"
-                            IsEnabled="{Binding CanStart}"
-                            Style="{StaticResource PetitPrimaryPillButtonStyle}">
+                    <ui:Button Margin="0,0,8,0"
+                               Command="{Binding StartScanCommand}"
+                               IsEnabled="{Binding CanStart}"
+                               Style="{StaticResource PetitPrimaryPillButtonStyle}">
                         <StackPanel Orientation="Horizontal">
                             <ui:SymbolIcon Margin="0,0,6,0" FontSize="14" Symbol="Play24" />
                             <TextBlock Text="开始扫描" />
                         </StackPanel>
-                    </Button>
+                    </ui:Button>
 
-                    <Button Margin="0,0,8,0"
-                            Command="{Binding ResolveUncertainCommand}"
-                            IsEnabled="{Binding CanResolveUncertain}"
-                            Style="{StaticResource PetitSecondaryPillButtonStyle}"
-                            ToolTip="仅返回游戏点击上一轮未识别的格子，执行 OCR 并写入本地图标库">
+                    <ui:Button Margin="0,0,8,0"
+                               Command="{Binding ResolveUncertainCommand}"
+                               IsEnabled="{Binding CanResolveUncertain}"
+                               Style="{StaticResource PetitSecondaryPillButtonStyle}"
+                               ToolTip="仅返回游戏点击上一轮未识别的格子，执行 OCR 并写入本地图标库">
                         <StackPanel Orientation="Horizontal">
                             <ui:SymbolIcon Margin="0,0,6,0" FontSize="14" Symbol="Search24" />
                             <TextBlock Text="补充识别未知项" />
                         </StackPanel>
-                    </Button>
+                    </ui:Button>
 
-                    <Button Margin="0,0,8,0"
-                            Command="{Binding StopCommand}"
-                            IsEnabled="{Binding CanStop}"
-                            Style="{StaticResource PetitSecondaryPillButtonStyle}">
+                    <ui:Button Margin="0,0,8,0"
+                               Command="{Binding StopCommand}"
+                               IsEnabled="{Binding CanStop}"
+                               Style="{StaticResource PetitSecondaryPillButtonStyle}">
                         <StackPanel Orientation="Horizontal">
                             <ui:SymbolIcon Margin="0,0,6,0" FontSize="14" Symbol="Stop24" />
                             <TextBlock Text="停止" />
                         </StackPanel>
-                    </Button>
+                    </ui:Button>
 
-                    <Button Command="{Binding OpenDiagnosticsCommand}"
-                            IsEnabled="{Binding HasDiagnosticsDirectory}"
-                            Style="{StaticResource PetitSecondaryPillButtonStyle}"
-                            ToolTip="打开本次扫描的诊断与复核目录">
+                    <ui:Button Command="{Binding OpenDiagnosticsCommand}"
+                               IsEnabled="{Binding HasDiagnosticsDirectory}"
+                               Style="{StaticResource PetitSecondaryPillButtonStyle}"
+                               ToolTip="打开本次扫描的诊断与复核目录">
                         <ui:SymbolIcon FontSize="14" Symbol="FolderOpen24" />
-                    </Button>
+                    </ui:Button>
                 </StackPanel>
             </Grid>
 
@@ -124,12 +124,12 @@
                         <TextBlock Margin="0,4,0,0" FontSize="11" Foreground="{DynamicResource PetitTextMutedBrush}"
                                    Text="{Binding AssetStatusText}" />
                     </StackPanel>
-                    <Button Grid.Column="1" Margin="12,0,0,0" VerticalAlignment="Center"
-                            Command="{Binding RefreshAssetsCommand}"
-                            Style="{StaticResource PetitSecondaryPillButtonStyle}"
-                            ToolTip="重新统计本地图标模板与已学习原型数量">
+                    <ui:Button Grid.Column="1" Margin="12,0,0,0" VerticalAlignment="Center"
+                               Command="{Binding RefreshAssetsCommand}"
+                               Style="{StaticResource PetitSecondaryPillButtonStyle}"
+                               ToolTip="重新统计本地图标模板与已学习原型数量">
                         <ui:SymbolIcon FontSize="13" Symbol="ArrowClockwise24" />
-                    </Button>
+                    </ui:Button>
                 </Grid>
             </Border>
 

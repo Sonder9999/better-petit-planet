@@ -8,6 +8,7 @@ using System.Windows;
 using System.Windows.Media.Imaging;
 using BetterPetitPlanet.Core.Config;
 using BetterPetitPlanet.GameTask.BlueprintGuide;
+using BetterPetitPlanet.GameTask.Navigation.V2.Sources.Island;
 using BetterPetitPlanet.GameTask.MapScanner.Reconstruct;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -36,6 +37,9 @@ public sealed partial class BlueprintLayerTabItem : ObservableObject
 public partial class BlueprintGuidePageViewModel : ObservableObject
 {
     private readonly IBlueprintGuideService _service;
+    private readonly IIslandCacheSessionService _cache;
+    private IslandCacheState? _observedState;
+    private Task _loadingTerrain = Task.CompletedTask;
     private readonly IConfigService _configService;
     private BlueprintGrid? _targetBlueprint;
     private BlueprintGrid? _liveGrid;
@@ -141,9 +145,9 @@ public partial class BlueprintGuidePageViewModel : ObservableObject
         BlueprintViewMode.BlueprintOnly => "点击顶部「导入蓝图」以纯地形模式预览 PetitMaker v3 蓝图",
         _ => "蓝色=偏低需填高 · 橙红=偏高需挖低 · 青色=缺水 · 紫色=多水 · 黄框=广场",
     };
-    public bool CanSyncCache => !IsBusy && !IsDisclaimerVisible;
-    public bool CanExportJson => HasLiveCache && !IsBusy && !IsDisclaimerVisible;
-    public bool CanToggleWatch => SelectedCacheSet is not null && !IsBusy && !IsDisclaimerVisible;
+    public bool CanSyncCache => !IsBusy && !IsDisclaimerVisible && !_cache.State.Loading;
+    public bool CanExportJson => HasLiveCache && CanSyncCache;
+    public bool CanToggleWatch => (IsWatching || SelectedCacheSet is not null) && CanSyncCache;
     public bool HasManualCacheDir => !string.IsNullOrWhiteSpace(ManualCacheDirOverride);
     public string WatchButtonText => IsWatching ? "停止监听" : "实时监听";
     public string FocusedZoneLabel => SelectedZone is not null ? SelectedZone.Name : "全岛总览";
@@ -155,22 +159,24 @@ public partial class BlueprintGuidePageViewModel : ObservableObject
     public BlueprintDiffResult? CurrentDiff => _currentDiff;
     public GridRect? MiniOverlayCropRect { get; private set; }
 
-    public BlueprintGuidePageViewModel(IBlueprintGuideService service, IConfigService configService)
+    public BlueprintGuidePageViewModel(IBlueprintGuideService service, IConfigService configService,
+        IIslandCacheSessionService cache)
     {
         _service = service;
         _configService = configService;
-        _service.LiveCacheUpdated += OnLiveCacheUpdated;
-        _service.WatcherError += OnWatcherError;
+        _cache = cache;
 
         RebuildLayerTabs(MaxElevationLayer);
 
-        bool accepted = _configService.Config.General.BlueprintGuideDisclaimerAccepted;
+        bool accepted = cache.State.Consented || _configService.Config.General.BlueprintGuideDisclaimerAccepted;
         _isDisclaimerVisible = !accepted;
         _isDisclaimerChecked = false;
 
+        cache.Changed += OnCacheChanged;
         if (accepted)
         {
             RefreshCacheSets();
+            OnCacheChanged();
         }
         else
         {
@@ -328,24 +334,17 @@ public partial class BlueprintGuidePageViewModel : ObservableObject
     [RelayCommand]
     private async Task SyncLiveCacheAsync()
     {
-        if (IsBusy || IsDisclaimerVisible) return;
+        if (!CanSyncCache) return;
         IsBusy = true;
         try
         {
             if (SelectedCacheSet is null)
                 RefreshCacheSets();
 
-            var target = SelectedCacheSet;
-            string? overrideDir = !string.IsNullOrWhiteSpace(ManualCacheDirOverride)
-                ? ManualCacheDirOverride
-                : target?.RootPath;
-
-            var result = await _service.LoadLiveCacheAsync(
-                customRootOverride: overrideDir,
-                uidFilter: target?.Uid,
-                mapKeyFilter: target?.MapKey);
-
-            ApplyLiveCacheResult(result);
+            if (SelectedCacheSet is null && HasManualCacheDir) return;
+            await _cache.ReadAsync(confirm: true, target: SelectedCacheSet);
+            OnCacheChanged();
+            await _loadingTerrain;
         }
         catch (Exception ex)
         {
@@ -378,8 +377,9 @@ public partial class BlueprintGuidePageViewModel : ObservableObject
             return;
         }
 
-        if (!HasLiveCache)
+        if (!HasLiveCache || SelectedCacheSet != _cache.State.Source)
             await SyncLiveCacheAsync();
+        if (!HasLiveCache || SelectedCacheSet is null) return;
 
         _service.StartWatching(SelectedCacheSet);
         IsWatching = _service.IsWatching;
@@ -429,10 +429,10 @@ public partial class BlueprintGuidePageViewModel : ObservableObject
     [RelayCommand]
     private async Task ExportPetitMakerJsonAsync(string? mode)
     {
-        if (!CanExportJson) return;
+        if (!CanExportJson || _latestLiveCache is not { } live) return;
         bool includeFootprints = !string.Equals(mode, "terrain", StringComparison.OrdinalIgnoreCase) && ExportIncludeFootprints;
         string suffix = includeFootprints ? "full" : "terrain";
-        string mapTag = _service.LatestLiveCache?.Diagnostics.MapKeyPrefix ?? "island";
+        string mapTag = live.Diagnostics.MapKeyPrefix;
 
         using var dialog = new System.Windows.Forms.SaveFileDialog
         {
@@ -450,7 +450,7 @@ public partial class BlueprintGuidePageViewModel : ObservableObject
         IsBusy = true;
         try
         {
-            await _service.ExportPetitMakerJsonAsync(dialog.FileName, includeFootprints);
+            await _service.ExportPetitMakerJsonAsync(live, dialog.FileName, includeFootprints);
             CacheStatusText = $"已导出 {Path.GetFileName(dialog.FileName)}";
         }
         catch (Exception ex)
@@ -763,21 +763,95 @@ public partial class BlueprintGuidePageViewModel : ObservableObject
         return $"坐标 ({gx}, {gy}) · 距广场({sx}, {sy})";
     }
 
-    private void OnLiveCacheUpdated(object? sender, LiveCacheLoadResult result)
+    private void OnCacheChanged()
     {
         var dispatcher = Application.Current?.Dispatcher;
-        if (dispatcher is null || dispatcher.CheckAccess())
-            ApplyLiveCacheResult(result);
-        else
-            dispatcher.BeginInvoke(() => ApplyLiveCacheResult(result));
+        if (dispatcher is not null && !dispatcher.CheckAccess())
+        {
+            dispatcher.BeginInvoke(OnCacheChanged);
+            return;
+        }
+
+        var state = _cache.State;
+        if (!state.Consented || ReferenceEquals(_observedState, state)) return;
+        _observedState = state;
+        IsDisclaimerVisible = false;
+        HasLiveCache = false;
+        OnPropertyChanged(nameof(CanSyncCache));
+        OnPropertyChanged(nameof(CanToggleWatch));
+        _loadingTerrain = LoadSharedTerrainAsync(state);
     }
 
-    private void OnWatcherError(object? sender, string message)
+    private async Task LoadSharedTerrainAsync(IslandCacheState state)
     {
-        var dispatcher = Application.Current?.Dispatcher;
-        void Apply() => CacheStatusText = $"同步重试中: {message}";
-        if (dispatcher is null || dispatcher.CheckAccess()) Apply();
-        else dispatcher.BeginInvoke(Apply);
+        if (state.Loading)
+        {
+            CacheStatusText = "正在读取岛屿缓存";
+            return;
+        }
+        if (state.Snapshot is not { } snapshot)
+        {
+            ClearLiveCache(state.Error ?? "未读取本地缓存");
+            return;
+        }
+
+        try
+        {
+            if (state.Source is { } source)
+            {
+                if (!AvailableCacheSets.Contains(source))
+                {
+                    var previous = AvailableCacheSets.FirstOrDefault(item => item.Uid == source.Uid &&
+                        item.MapKey == source.MapKey && item.RootPath == source.RootPath);
+                    if (previous is not null) AvailableCacheSets.Remove(previous);
+                    AvailableCacheSets.Add(source);
+                }
+                SelectedCacheSet = source;
+            }
+
+            CacheStatusText = "正在分析岛屿地形与水体";
+            var result = await _service.LoadLiveCacheAsync(snapshot);
+            if (!ReferenceEquals(_cache.State, state)) return;
+            if (_latestLiveCache?.Diagnostics is { } prior &&
+                (prior.Uid != snapshot.Uid || prior.MapKeyPrefix != snapshot.MapKey.Prefix))
+            {
+                _previousDiff = null;
+                SelectedZone = null;
+                SelectedWaterBody = null;
+            }
+            HoveredWaterBody = null;
+            ApplyLiveCacheResult(result);
+        }
+        catch (Exception ex)
+        {
+            Serilog.Log.Warning(ex, "Blueprint terrain analysis failed");
+            if (ReferenceEquals(_cache.State, state))
+                ClearLiveCache($"地形分析失败：{ex.Message}");
+        }
+    }
+
+    private void ClearLiveCache(string message)
+    {
+        _latestLiveCache = null;
+        _liveGrid = null;
+        _previousDiff = null;
+        _currentDiff = null;
+        HasLiveCache = false;
+        SelectedWaterBody = HoveredWaterBody = null;
+        WaterBodies = [];
+        GroundPondCount = WaterfallPoolCount = HighlandPondCount = TotalWaterBodyCount = 0;
+        CacheEcologySummaryText = "同步本地缓存后显示水体生态与地形特征";
+        SelectedZone = null;
+        Zones = [];
+        CompletionPercent = 0;
+        TooLowCount = TooHighCount = MissingWaterCount = ExtraWaterCount = TotalMismatchCount = 0;
+        UpdateMaxElevationLayer();
+        if (_targetBlueprint is not null)
+            RecomputeDiff(DateTime.Now);
+        else
+            ReRenderVisuals();
+        CacheStatusText = SavePulseText = message;
+        HasSavePulse = false;
     }
 
     public void ApplyLiveCacheResult(LiveCacheLoadResult result)
