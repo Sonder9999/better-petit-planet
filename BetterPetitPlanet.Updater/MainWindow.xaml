@@ -20,7 +20,7 @@
         </Grid.RowDefinitions>
 
         <ui:TitleBar Grid.Row="0"
-                     Title="BetterPetitPlanet 安装与更新器"
+                     Title="{Binding Title, RelativeSource={RelativeSource AncestorType=Window}}"
                      ShowMaximize="False" />
 
         <ScrollViewer Grid.Row="1"
@@ -53,7 +53,7 @@
                                    Foreground="{DynamicResource TextFillColorSecondaryBrush}"
                                    Text="自动获取主程序、OCR 模型与内置曲谱，保留用户配置与自定义乐曲" />
                     </StackPanel>
-                    <Border Grid.Column="2"
+                    <Border x:Name="VersionBadge" Grid.Column="2"
                             Padding="10,4"
                             VerticalAlignment="Center"
                             Background="{DynamicResource ControlFillColorDefaultBrush}"
@@ -137,8 +137,21 @@
                     </StackPanel>
                 </ui:Card>
 
+                <Border x:Name="UninstallCard" Margin="0,0,0,12" Padding="14" CornerRadius="8"
+                        Background="#302E24" BorderBrush="#665036" BorderThickness="1" Visibility="Collapsed">
+                    <StackPanel>
+                        <CheckBox x:Name="RemoveUserDataCheckBox" IsChecked="False">
+                            <TextBlock TextWrapping="Wrap" Foreground="#FFE3BD"
+                                       Text="同时删除个人配置与本地数据（config / data，含曲谱与登录态）" />
+                        </CheckBox>
+                        <TextBlock x:Name="UninstallMessage" Margin="0,8,0,0" FontSize="12.5"
+                                   Foreground="#F2D6B5" TextWrapping="Wrap"
+                                   Text="默认保留个人数据，重新安装到此目录后可以继续使用。勾选后将永久删除，无法恢复。" />
+                    </StackPanel>
+                </Border>
+
                 <!-- Release Notes / Status Box -->
-                <ui:Card Margin="0,0,0,12" Padding="14">
+                <ui:Card x:Name="ReleaseNotesCard" Margin="0,0,0,12" Padding="14">
                     <StackPanel>
                         <TextBlock FontWeight="Medium" Text="版本说明与状态" />
                         <TextBlock x:Name="ReleaseNotesText"
@@ -190,6 +203,8 @@
                 </Grid.ColumnDefinitions>
                 <TextBlock x:Name="FooterHintText"
                            Grid.Column="0"
+                           TextWrapping="Wrap"
+                           Margin="0,0,8,0"
                            VerticalAlignment="Center"
                            FontSize="12"
                            Foreground="{DynamicResource TextFillColorTertiaryBrush}"

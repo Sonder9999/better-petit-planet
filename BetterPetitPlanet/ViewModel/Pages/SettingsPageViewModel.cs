@@ -69,6 +69,9 @@ public partial class SettingsPageViewModel : ObservableObject
     private string _updateStatusText = "点击检查更新获取最新版本";
 
     [ObservableProperty]
+    private string _uninstallStatusText = "卸载时默认保留个人配置、曲谱与登录态";
+
+    [ObservableProperty]
     private bool _isCheckingUpdate;
 
     [ObservableProperty]
@@ -147,6 +150,41 @@ public partial class SettingsPageViewModel : ObservableObject
         {
             IsCheckingUpdate = false;
         }
+    }
+
+    [RelayCommand]
+    private void Uninstall()
+    {
+        var directory = Path.TrimEndingDirectorySeparator(AppContext.BaseDirectory);
+        var updater = Path.Combine(directory, "BetterPetitPlanet.Updater.exe");
+        if (!File.Exists(updater))
+        {
+            UninstallStatusText = "当前目录缺少 BetterPetitPlanet.Updater.exe，请使用完整安装包修复后再试。";
+            return;
+        }
+
+        var window = Application.Current.MainWindow;
+        if (MessageBox.Show(window, "将退出 BetterPetitPlanet 并打开卸载程序。你可以在下一步选择是否删除个人数据。是否继续？",
+                "卸载应用", MessageBoxButton.OKCancel, MessageBoxImage.Question, MessageBoxResult.Cancel) != MessageBoxResult.OK)
+            return;
+
+        try
+        {
+            using var process = Process.Start(new ProcessStartInfo
+            {
+                FileName = updater,
+                WorkingDirectory = directory,
+                UseShellExecute = false,
+                ArgumentList = { "--uninstall", "--target", directory, "--wait-pid", Environment.ProcessId.ToString() }
+            }) ?? throw new IOException("无法创建卸载进程。");
+        }
+        catch (Exception ex)
+        {
+            UninstallStatusText = $"无法打开卸载程序：{ex.Message}";
+            return;
+        }
+
+        window.Close();
     }
 
     [RelayCommand]

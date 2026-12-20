@@ -17,6 +17,7 @@
 
     <ItemGroup>
         <Using Include="Xunit"/>
+        <Compile Include="..\..\BetterPetitPlanet.Updater\UpdaterArguments.cs" Link="UpdaterArguments.cs" />
         <Content Include="Fixtures\Music\*.json" CopyToOutputDirectory="PreserveNewest" />
     </ItemGroup>
 

@@ -232,6 +232,19 @@
                                     PlaceholderText="留空使用默认地址"
                                     Text="{Binding CustomManifestUrl, Mode=TwoWay}" />
                     </Grid>
+
+                    <Rectangle Style="{StaticResource PetitDottedDividerStyle}" />
+
+                    <DockPanel Margin="0,6">
+                        <ui:Button DockPanel.Dock="Right"
+                                   Margin="12,0,0,0"
+                                   Command="{Binding UninstallCommand}"
+                                   Content="卸载应用"
+                                   Style="{StaticResource PetitSecondaryPillButtonStyle}" />
+                        <TextBlock VerticalAlignment="Center" TextWrapping="Wrap"
+                                   Style="{StaticResource PetitSubtitleStyle}"
+                                   Text="{Binding UninstallStatusText}" />
+                    </DockPanel>
                 </StackPanel>
             </Border>
         </StackPanel>

@@ -383,39 +383,8 @@ public sealed class InstallApplier
 
     public static void CreateDesktopShortcut(string targetDirectory)
     {
-        var exePath = Path.Combine(targetDirectory, "BetterPetitPlanet.exe");
-        if (!File.Exists(exePath))
-        {
-            return;
-        }
-
-        var desktop = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
-        if (string.IsNullOrWhiteSpace(desktop))
-        {
-            return;
-        }
-
-        var shortcutPath = Path.Combine(desktop, "BetterPetitPlanet.lnk");
-        var escapedShortcut = shortcutPath.Replace("'", "''");
-        var escapedExe = exePath.Replace("'", "''");
-        var escapedDir = targetDirectory.Replace("'", "''");
-
-        var script =
-            $"$ws = New-Object -ComObject WScript.Shell; " +
-            $"$s = $ws.CreateShortcut('{escapedShortcut}'); " +
-            $"$s.TargetPath = '{escapedExe}'; " +
-            $"$s.WorkingDirectory = '{escapedDir}'; " +
-            $"$s.Description = 'BetterPetitPlanet'; " +
-            $"$s.Save()";
-
-        using var process = Process.Start(new ProcessStartInfo
-        {
-            FileName = "powershell.exe",
-            Arguments = $"-NoProfile -NonInteractive -WindowStyle Hidden -Command \"{script}\"",
-            CreateNoWindow = true,
-            UseShellExecute = false
-        });
-        process?.WaitForExit(5000);
+        if (OperatingSystem.IsWindows())
+            WindowsInstallation.CreateShortcut(targetDirectory, Environment.SpecialFolder.DesktopDirectory);
     }
 
     private static void ExtractEntryWithLockRetry(ZipArchiveEntry entry, string destinationPath)
