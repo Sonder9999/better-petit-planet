@@ -16,7 +16,12 @@ public enum BackpackScanMode
     /// Scroll and capture all tabs first with zero slot clicks to release user input immediately,
     /// then run icon matching and badge recognition offline (uncertain slots go to review_queue).
     /// </summary>
-    CaptureFirstOffline
+    CaptureFirstOffline,
+
+    /// <summary>
+    /// Pure click + detail-panel OCR mode independent of offline icon templates.
+    /// </summary>
+    ClickAllOcr
 }
 
 public sealed record BackpackScanOptions

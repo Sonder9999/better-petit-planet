@@ -49,6 +49,29 @@ public sealed class BackpackSession(GameProcessDetector detector) : IBackpackSes
     public async Task OpenAsync(string key, CancellationToken token)
     {
         _window = detector.FindMainWindowHandle();
+        if (_window == IntPtr.Zero)
+            throw new InvalidOperationException("未检测到运行中的《星布谷地》游戏窗口，请先启动游戏。");
+
+        // Auto-activate the game window when the user starts the scan from BetterPetitPlanet's UI.
+        if (User32.GetForegroundWindow() != _window)
+        {
+            if (User32.IsIconic(_window))
+            {
+                User32.ShowWindow(_window, ShowWindowCommand.SW_RESTORE);
+            }
+            User32.SetForegroundWindow(_window);
+            for (int i = 0; i < 25; i++)
+            {
+                token.ThrowIfCancellationRequested();
+                if (AutomationFrameHelper.IsF12Pressed() || HardwareInputSimulator.IsClosing)
+                    throw new OperationCanceledException("Backpack scan stopped.", token);
+                if (User32.GetForegroundWindow() == _window)
+                    break;
+                await Task.Delay(100, token).ConfigureAwait(false);
+            }
+            await Task.Delay(120, token).ConfigureAwait(false);
+        }
+
         Guard(token);
         var owner = new InputOwner("Backpack");
         ushort scan = HardwareInputSimulator.GetScancode(key), vk = HardwareInputSimulator.GetVirtualKey(key);

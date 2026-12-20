@@ -42,12 +42,12 @@ public sealed partial class BackpackScanner(IBackpackSession session, IBackpackC
     ICollectibleTextRecognizer ocr, string? dataDirectory = null)
 {
     private readonly record struct CapturedPage(BackpackTab Tab, int Page, int FirstRow, double[] Rows, Mat Frame);
-    private readonly record struct DetailGuard(bool HasOpenDetail, IconPreprocessor? LastClickedIcon);
     private sealed record PendingSlot(SlotKey Key, Point2d Point, Mat Slot, Quantity Quantity,
         StarRating Rating, bool MissingRating, IconPreprocessor Icon, IconMatch InitialMatch, string Tag, string? BadgeReview);
 
     private static int _active;
     private readonly string _data = dataDirectory ?? Path.Combine(AppPathResolver.InstallRoot, "data");
+    private readonly IBackpackClickOcrResolver _clickOcr = new BackpackClickOcrResolver(session, catalog, ocr);
 
     public BackpackScanner(GameProcessDetector detector)
         : this(new BackpackSession(detector), new BackpackCatalog(), new CompositeBackpackTextRecognizer()) { }
@@ -70,19 +70,23 @@ public sealed partial class BackpackScanner(IBackpackSession session, IBackpackC
                 token.ThrowIfCancellationRequested();
                 if (!ocr.IsAvailable) throw new InvalidOperationException("Backpack OCR unavailable.");
                 progress?.Report(new("初始化", "正在加载图标识别模板与道具目录..."));
-                var icons = new BackpackIconLibrary(_data, options.UseGameAssetSeeds);
+                bool loadSeeds = options.ScanMode != BackpackScanMode.ClickAllOcr && options.UseGameAssetSeeds;
+                var iconRecognizer = new BackpackIconRecognizer(new BackpackIconLibrary(_data, loadSeeds));
                 if (catalog is BackpackCatalog cache)
                     log.Event("catalog", new { cache.FilesScanned, cache.FilesUsed, cache.GameTableItemsLoaded,
-                        cache.Counts, cache.Errors, datasetTemplates = icons.DatasetTemplateCount,
-                        runtimePrototypes = icons.RuntimePrototypeCount, mode = options.ScanMode });
-                progress?.Report(new("打开背包", $"已就绪（{icons.DatasetTemplateCount} 个模板），正在打开背包..."));
+                        cache.Counts, cache.Errors, datasetTemplates = iconRecognizer.DatasetTemplateCount,
+                        runtimePrototypes = iconRecognizer.RuntimePrototypeCount, mode = options.ScanMode });
+                string readyNote = options.ScanMode == BackpackScanMode.ClickAllOcr
+                    ? "纯点击 OCR 模式已就绪，正在切回游戏并打开背包..."
+                    : $"已就绪（{iconRecognizer.DatasetTemplateCount} 个模板），正在切回游戏并打开背包...";
+                progress?.Report(new("打开背包", readyNote));
                 await session.OpenAsync(options.OpenKey, token).ConfigureAwait(false);
                 await session.WaitAsync(450, token).ConfigureAwait(false);
 
                 if (options.ScanMode == BackpackScanMode.CaptureFirstOffline)
-                    await ScanCaptureFirstOfflineAsync(options, icons, log, progress, token).ConfigureAwait(false);
+                    await ScanCaptureFirstOfflineAsync(options, iconRecognizer, log, progress, token).ConfigureAwait(false);
                 else
-                    await ScanCaptureAndClickAsync(options, icons, log, progress, token).ConfigureAwait(false);
+                    await ScanCaptureAndClickAsync(options, iconRecognizer, log, progress, token).ConfigureAwait(false);
 
                 status = "completed";
                 progress?.Report(new("扫描完成", $"已识别 {log.IdentifiedCount} 格，待补充 {log.UnknownCount} 格",
@@ -105,7 +109,7 @@ public sealed partial class BackpackScanner(IBackpackSession session, IBackpackC
         finally { Volatile.Write(ref _active, 0); }
     }
 
-    private async Task ScanCaptureAndClickAsync(BackpackScanOptions options, BackpackIconLibrary icons,
+    private async Task ScanCaptureAndClickAsync(BackpackScanOptions options, IBackpackIconRecognizer icons,
         BackpackDiagnostics log, IProgress<BackpackScanProgress>? progress, CancellationToken token)
     {
         BackpackTab? previous = null;
@@ -117,7 +121,7 @@ public sealed partial class BackpackScanner(IBackpackSession session, IBackpackC
         }
     }
 
-    private async Task ScanCaptureFirstOfflineAsync(BackpackScanOptions options, BackpackIconLibrary icons,
+    private async Task ScanCaptureFirstOfflineAsync(BackpackScanOptions options, IBackpackIconRecognizer icons,
         BackpackDiagnostics log, IProgress<BackpackScanProgress>? progress, CancellationToken token)
     {
         var captured = new List<CapturedPage>();
@@ -348,7 +352,7 @@ public sealed partial class BackpackScanner(IBackpackSession session, IBackpackC
     }
 
     private async Task ProcessPageOfflineAsync(CapturedPage page, HashSet<SlotKey> visited,
-        BackpackIconLibrary icons, BackpackDiagnostics log, CancellationToken token)
+        IBackpackIconRecognizer icons, BackpackDiagnostics log, CancellationToken token)
     {
         using var coins = BackpackLayout.Coins.Crop(page.Frame);
         var gold = await log.ReadAsync("coins", coins, () => BackpackNumbers.ReadAsync(coins, true, token),
@@ -383,7 +387,7 @@ public sealed partial class BackpackScanner(IBackpackSession session, IBackpackC
         }
     }
 
-    private async Task ScanTabOnlineAsync(BackpackTab tab, BackpackScanOptions options, BackpackIconLibrary icons,
+    private async Task ScanTabOnlineAsync(BackpackTab tab, BackpackScanOptions options, IBackpackIconRecognizer icons,
         BackpackDiagnostics log, IProgress<BackpackScanProgress>? progress, CancellationToken token)
     {
         using var frame = await StablePageAsync(tab, options, log, token).ConfigureAwait(false);
@@ -391,11 +395,13 @@ public sealed partial class BackpackScanner(IBackpackSession session, IBackpackC
         var visited = new HashSet<SlotKey>();
         var guard = new DetailGuard(false, null);
         int first = 0;
+        bool useIconMatch = options.ScanMode != BackpackScanMode.ClickAllOcr;
+        string stageLabel = useIconMatch ? "混合扫描" : "点击 OCR 扫描";
         for (int page = 0; page < options.PageLimit; page++)
         {
-            progress?.Report(new("混合扫描", $"正在识别 {TabLabel(tab)} 第 {page + 1} 页...",
+            progress?.Report(new(stageLabel, $"正在识别 {TabLabel(tab)} 第 {page + 1} 页...",
                 tab, page + 1, log.IdentifiedCount, log.UnknownCount));
-            guard = await ProcessPageOnlineAsync(frame, tab, page, first, rows, visited, guard, icons, log, token)
+            guard = await ProcessPageOnlineAsync(frame, tab, page, first, rows, visited, guard, icons, useIconMatch, log, token)
                 .ConfigureAwait(false);
             using var before = session.Capture(token);
             await LockAsync(before, tab, options, log, token).ConfigureAwait(false);
@@ -406,7 +412,7 @@ public sealed partial class BackpackScanner(IBackpackSession session, IBackpackC
             {
                 // Fix QA P1: process any newly visible unvisited rows on the settled bottom frame before returning.
                 if (nextFirst + next.Length > first + rows.Length)
-                    await ProcessPageOnlineAsync(frame, tab, page + 1, nextFirst, next, visited, guard, icons, log, token)
+                    await ProcessPageOnlineAsync(frame, tab, page + 1, nextFirst, next, visited, guard, icons, useIconMatch, log, token)
                         .ConfigureAwait(false);
                 return;
             }
@@ -417,15 +423,15 @@ public sealed partial class BackpackScanner(IBackpackSession session, IBackpackC
     }
 
     private async Task<DetailGuard> ProcessPageOnlineAsync(Mat frame, BackpackTab tab, int page, int first,
-        double[] rows, HashSet<SlotKey> visited, DetailGuard guard, BackpackIconLibrary icons,
-        BackpackDiagnostics log, CancellationToken token)
+        double[] rows, HashSet<SlotKey> visited, DetailGuard guard, IBackpackIconRecognizer icons,
+        bool useIconMatch, BackpackDiagnostics log, CancellationToken token)
     {
         using var coins = BackpackLayout.Coins.Crop(frame);
         var gold = await log.ReadAsync("coins", coins, () => BackpackNumbers.ReadAsync(coins, true, token),
             tab, page: page).ConfigureAwait(false);
         log.Page(tab, page, first, rows, gold, coins);
 
-        // Step 1: Batch-match all slots on the page in memory first (zero clicks).
+        // Step 1: Extract slots; when icon matching is enabled, batch-match all slots in memory first (zero clicks).
         var uncertain = new List<PendingSlot>();
         try
         {
@@ -449,11 +455,13 @@ public sealed partial class BackpackScanner(IBackpackSession session, IBackpackC
                 var rating = key.TabId == BackpackTab.Creatures ? CreatureRating.Read(slot) : StarRating.None;
                 const bool missingRating = false;
                 var icon = icons.ExtractFeature(slot);
-                var match = icons.Match(key.TabId, rating, icon);
+                var match = useIconMatch
+                    ? icons.Match(key.TabId, rating, icon)
+                    : new IconMatch(null, null, .92, .06, false);
                 string tag = $"{key.TabId}-{key.LogicalRow}-{key.Col}";
                 string? badgeReview = quantity.UsedOcr || quantity.Count == null ? log.Review($"badge-{tag}", badge) : null;
                 if (quantity.UsedOcr) log.BadgeFallback(key, quantity, badgeReview!);
-                if (match.Accepted)
+                if (useIconMatch && match.Accepted)
                 {
                     var item = match.Top1!.Item;
                     log.Record(new(key, item, quantity, new(null, item.Name, key.TabId, null, MatchSource.Icon),
@@ -467,12 +475,14 @@ public sealed partial class BackpackScanner(IBackpackSession session, IBackpackC
                 }
             }
 
-            // Step 2: Click only uncertain slots, re-checking the icon library in case an earlier slot on this page learned it.
+            // Step 2: Run the independent Click + OCR module on all unresolved slots.
             foreach (var pending in uncertain)
             {
                 token.ThrowIfCancellationRequested();
-                var match = icons.Match(pending.Key.TabId, pending.Rating, pending.Icon);
-                if (match.Accepted && !pending.MissingRating)
+                var match = useIconMatch
+                    ? icons.Match(pending.Key.TabId, pending.Rating, pending.Icon)
+                    : pending.InitialMatch;
+                if (useIconMatch && match.Accepted && !pending.MissingRating)
                 {
                     var item = match.Top1!.Item;
                     log.Record(new(pending.Key, item, pending.Quantity,
@@ -508,50 +518,8 @@ public sealed partial class BackpackScanner(IBackpackSession session, IBackpackC
         return guard;
     }
 
-    private async Task<(NameMatch Name, bool Confirmed, bool TimedOut)> ReadDetailAsync(Mat frame, Mat slot,
+    private async Task<ClickOcrResult> ReadDetailAsync(Mat frame, Mat slot,
         Point2d point, SlotKey key, IconPreprocessor icon, DetailGuard guard, BackpackDiagnostics log, CancellationToken token)
-    {
-        using var before = session.Capture(token);
-        var region = BackpackLayout.Slot(point);
-        if (Difference(frame, before, BackpackLayout.Title) > 2 || Difference(frame, before, region) > 10)
-            throw new InvalidDataException("Backpack changed before selection.");
-        log.Fallback(key);
-        await session.ClickAsync(point, token).ConfigureAwait(false);
-        await session.WaitAsync(150, token).ConfigureAwait(false);
-        for (int attempt = 0; attempt < 8; attempt++)
-        {
-            using var a = session.Capture(token);
-            await session.WaitAsync(60, token).ConfigureAwait(false);
-            using var b = session.Capture(token);
-            if (Difference(frame, b, BackpackLayout.Title) > 2)
-                throw new InvalidDataException("Backpack category changed during selection.");
-            if (Difference(a, b, BackpackLayout.Detail) > 1 || Difference(a, b, BackpackLayout.Grid) > 1.5)
-                continue;
-            bool changedName = Difference(before, b, BackpackLayout.Detail) >= 1;
-            bool changedPreview = Difference(before, b, BackpackLayout.Preview) >= 4 &&
-                Difference(a, b, BackpackLayout.Preview) <= 1;
-            bool selected = BackpackLayout.GainedSelection(before, b, point);
-            bool hasSelection = selected || BackpackLayout.HasSelection(b, point);
-            // Fix QA P1: once a detail card is already open on this tab, gold border alone cannot prove detail refresh
-            // unless the newly clicked slot visually matches the previously displayed item (same-item multi-slot case).
-            bool sameItemSelection = hasSelection && guard.LastClickedIcon != null && icon.Score(guard.LastClickedIcon) >= .82;
-            bool detailReady = changedName || changedPreview || (!guard.HasOpenDetail && hasSelection) || sameItemSelection;
-            if (!detailReady) continue;
-            using var first = BackpackLayout.Detail.Crop(a);
-            using var second = BackpackLayout.Detail.Crop(b);
-            // Windows OCR exposes no confidence. Require agreement across two stable frames.
-            log.NameOcr(key);
-            var name = catalog.Calibrate(key.TabId, await log.ReadAsync("detail", first,
-                () => ocr.RecognizeAsync(first, token), key.TabId, key, slot).ConfigureAwait(false));
-            var check = catalog.Calibrate(key.TabId, await log.ReadAsync("detailCheck", second,
-                () => ocr.RecognizeAsync(second, token), key.TabId, key, slot).ConfigureAwait(false));
-            bool confirmed = name.VerifiedFor(key.TabId) && check.VerifiedFor(key.TabId) &&
-                name.CalibratedName == check.CalibratedName;
-            log.Event("detail", new { key, name, check, confirmed, changedName, changedPreview, selected,
-                sameItemSelection, review = confirmed ? null : log.Review("detail", second) });
-            return (name, confirmed, false);
-        }
-        log.Timeout(key);
-        return (new(null, null, null, null, MatchSource.Unknown), false, true);
-    }
+        => await _clickOcr.ResolveByClickAsync(frame, slot, point, key, icon, guard, log, token).ConfigureAwait(false);
 }
+

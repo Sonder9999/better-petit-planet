@@ -19,17 +19,18 @@ public sealed record BackpackPendingRow(string TabName, string PositionText, str
 
 public partial class BackpackScannerPageViewModel : ObservableObject
 {
+    public const string ModeHybridLabel = "智能混合扫描（先图后点）";
+    public const string ModeClickOcrLabel = "纯点击 OCR 扫描（独立模式）";
     public const string ModeOfflineLabel = "快速纯图扫描（仅截屏）";
-    public const string ModeHybridLabel = "智能混合扫描（遇未知即点）";
 
     private readonly GameProcessDetector _detector;
     private CancellationTokenSource? _cts;
     private BackpackResult? _lastResult;
 
-    public IReadOnlyList<string> ScanModeOptions { get; } = [ModeOfflineLabel, ModeHybridLabel];
+    public IReadOnlyList<string> ScanModeOptions { get; } = [ModeHybridLabel, ModeClickOcrLabel, ModeOfflineLabel];
     public IReadOnlyList<string> OpenKeyOptions { get; } = ["E", "Tab", "B"];
 
-    [ObservableProperty] private string _selectedScanMode = ModeOfflineLabel;
+    [ObservableProperty] private string _selectedScanMode = ModeHybridLabel;
     [ObservableProperty] private string _selectedOpenKey = "E";
     [ObservableProperty] private bool _useGameAssetSeeds = true;
 
@@ -64,9 +65,12 @@ public partial class BackpackScannerPageViewModel : ObservableObject
     public bool CanStop => IsRunning;
     public bool CanResolveUncertain => !IsRunning && _lastResult is { UnknownCount: > 0 };
     public bool HasDiagnosticsDirectory => !string.IsNullOrEmpty(DiagnosticsDirectory) && Directory.Exists(DiagnosticsDirectory);
-    public string ModeHintText => SelectedScanMode == ModeOfflineLabel
-        ? "先连续截屏并立即释放键鼠，在后台离线匹配图标；若有未知格，可随时点击「补充识别未知项」单步补齐。"
-        : "逐页截屏并在内存中先批量匹配（约 10-25ms/页），仅对当前页不确定的格子自动点击查看详情。";
+    public string ModeHintText => SelectedScanMode switch
+    {
+        ModeOfflineLabel => "仅使用图片识别模块：先连续截屏并立即释放键鼠，在后台离线匹配图标；未知格可后续点「补充识别未知项」。",
+        ModeClickOcrLabel => "仅使用点击 + OCR 模块：不依赖离线图标集，逐格点击查看详情并识别名称（同时自动学习图标原型）。",
+        _ => "组合图片识别 + 点击 OCR：先在内存匹配图标，所有未知格（含未装图标集时）自动点击识别并学习。"
+    };
 
     public BackpackScannerPageViewModel(GameProcessDetector detector)
     {
@@ -160,9 +164,12 @@ public partial class BackpackScannerPageViewModel : ObservableObject
             {
                 OpenKey = SelectedOpenKey,
                 Tabs = tabs,
-                ScanMode = SelectedScanMode == ModeOfflineLabel
-                    ? BackpackScanMode.CaptureFirstOffline
-                    : BackpackScanMode.CaptureAndClickUncertain,
+                ScanMode = SelectedScanMode switch
+                {
+                    ModeOfflineLabel => BackpackScanMode.CaptureFirstOffline,
+                    ModeClickOcrLabel => BackpackScanMode.ClickAllOcr,
+                    _ => BackpackScanMode.CaptureAndClickUncertain
+                },
                 UseGameAssetSeeds = UseGameAssetSeeds
             };
             var scanner = new BackpackScanner(_detector);

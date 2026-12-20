@@ -231,6 +231,28 @@ if (Test-Path $SkinsSource) {
     Write-Host "Warning: Music skins directory not found at $SkinsSource" -ForegroundColor DarkYellow
 }
 
+# 2.2 Copy offline backpack icon recognition dataset + item catalog into release\data\backpack_assets
+$BackpackAssetsSource = Join-Path $ProjectRoot "data\backpack_assets"
+$BackpackAssetsDest = Join-Path $ReleaseDir "data\backpack_assets"
+$BackpackDatasetSrc = Join-Path $BackpackAssetsSource "recognition_dataset"
+$BackpackItemsSrc = Join-Path $BackpackAssetsSource "items_full.json"
+if ((Test-Path $BackpackDatasetSrc) -or (Test-Path $BackpackItemsSrc)) {
+    New-Item -ItemType Directory -Path $BackpackAssetsDest -Force | Out-Null
+    if (Test-Path $BackpackItemsSrc) {
+        Write-Host "Copying backpack item catalog: items_full.json" -ForegroundColor Yellow
+        Copy-Item -Path $BackpackItemsSrc -Destination (Join-Path $BackpackAssetsDest "items_full.json") -Force
+    }
+    if (Test-Path $BackpackDatasetSrc) {
+        $BackpackDatasetDest = Join-Path $BackpackAssetsDest "recognition_dataset"
+        if (-not (Test-Path (Join-Path $BackpackDatasetDest "dataset_index.json"))) {
+            Write-Host "Copying offline backpack icon recognition dataset to $BackpackDatasetDest..." -ForegroundColor Yellow
+            Copy-Item -Path $BackpackDatasetSrc -Destination $BackpackAssetsDest -Recurse -Force
+        } else {
+            Write-Host "Offline backpack icon recognition dataset already present in release (skipping recopy)." -ForegroundColor DarkGray
+        }
+    }
+}
+
 # 3. Copy OCR models (recognition & detection) into release\app\Assets\Models\Ocr
 $ModelDestDir = Join-Path $AppDir "Assets\Models\Ocr"
 New-Item -ItemType Directory -Path $ModelDestDir -Force | Out-Null
@@ -403,6 +425,7 @@ if ($PackageRelease) {
         "data/snapshots/",
         "data/validation/",
         "data/backpack_icons/",
+        "data/backpack_assets/",
         "data/backpack_scanner/",
         "data/fishing_samples/",
         "data/navigation/",
