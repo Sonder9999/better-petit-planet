@@ -1308,7 +1308,7 @@ public static class MapPlayerLocator
             if (bestFuzzy is not null) return bestFuzzy;
 
             // Off-screen indicators carry the local-player-only white arrow and frequently clip
-            // their leading/trailing characters against the left/right viewport edge (e.g. "杏菜" from "八奈見杏菜").
+            // their leading/trailing characters against the left/right viewport edge (e.g. "星友" from "测试星友").
             var clippedOffScreen = detections
                 .Where(d => d.State == MapPlayerLocateState.OffScreen &&
                             d.WhiteArrow is not null &&

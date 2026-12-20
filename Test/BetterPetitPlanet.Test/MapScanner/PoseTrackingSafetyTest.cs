@@ -290,7 +290,7 @@ public sealed class PoseTrackingSafetyTest
         var offScreen = new MapPlayerDetection
         {
             State = MapPlayerLocateState.OffScreen,
-            NameText = "杏菜",
+            NameText = "星友",
             WhiteArrow = new MapWhiteArrowInfo(new Rect(10, 176, 20, 20), new Point2d(20, 186), new Point2d(-1, 0), 180, "LEFT", 180, 0.85, 0.25, 0.9),
             Confidence = 0.85,
             Source = "nameplate_anchor"
@@ -302,12 +302,12 @@ public sealed class PoseTrackingSafetyTest
             Confidence = 0.90,
             Source = "nameplate_anchor"
         };
-        var selected = MapPlayerLocator.SelectPrimary([npc, offScreen], "八奈見杏菜", 1.33, requireBlueLocalNameplate: false);
+        var selected = MapPlayerLocator.SelectPrimary([npc, offScreen], "测试星友", 1.33, requireBlueLocalNameplate: false);
         Assert.Same(offScreen, selected);
         Assert.Same(offScreen, MapPlayerLocator.SelectPrimary([npc, offScreen], null, 1.33, false));
 
         // An InView partial non-matching NPC must still be rejected.
-        var onlyNpc = MapPlayerLocator.SelectPrimary([npc], "八奈見杏菜", 1.33, requireBlueLocalNameplate: false);
+        var onlyNpc = MapPlayerLocator.SelectPrimary([npc], "测试星友", 1.33, requireBlueLocalNameplate: false);
         Assert.Null(onlyNpc);
 
         // A nameless global_orange_fallback (e.g. orange house roof) must NEVER spoof a known targetName.
@@ -318,7 +318,7 @@ public sealed class PoseTrackingSafetyTest
             Confidence = 0.90,
             Source = "global_orange_fallback"
         };
-        Assert.Null(MapPlayerLocator.SelectPrimary([roof], "八奈見杏菜", 1.33, requireBlueLocalNameplate: false));
+        Assert.Null(MapPlayerLocator.SelectPrimary([roof], "测试星友", 1.33, requireBlueLocalNameplate: false));
     }
 
     [Fact]
@@ -339,7 +339,7 @@ public sealed class PoseTrackingSafetyTest
         var crispArrow = new MapOrangeArrowInfo(new Rect(0, 0, 20, 20), new Point2d(10, 10), new Point2d(20, 10),
             new Point2d(1, 0), 0, 400, 30, 20, 0.94, 12, 240, 220, 165, 35, false, 0.92);
         var npc = new MapPlayerDetection { State = MapPlayerLocateState.InView, NameText = "安然", OrangeArrow = crispArrow, Confidence = 0.85 };
-        var player = new MapPlayerDetection { State = MapPlayerLocateState.InView, NameText = "八奈見杏菜", OrangeArrow = crispArrow, Confidence = 0.90 };
+        var player = new MapPlayerDetection { State = MapPlayerLocateState.InView, NameText = "测试星友", OrangeArrow = crispArrow, Confidence = 0.90 };
 
         var ambiguous = new MapPlayerLocateFrameResult(MapPlayerLocateState.InView, npc, [npc, player], 2, 50, 40, 2560, 1440);
         Assert.False(PoseTracker.ShouldAutoLearnPlayerName(ambiguous, npc));

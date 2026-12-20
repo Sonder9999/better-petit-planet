@@ -120,7 +120,8 @@ public sealed class CacheSelectionAndPlayerLocatorTest
         Cv2.PutText(frame, "ALICE", new Point(840, 420), HersheyFonts.HersheySimplex, .9, new Scalar(22, 35, 45), 7);
         Cv2.PutText(frame, "ALICE", new Point(840, 420), HersheyFonts.HersheySimplex, .9, fill, 3);
         Cv2.FillConvexPoly(frame, new[] { new Point(874, 469), new Point(908, 469), new Point(891, 492) }, new Scalar(20, 125, 245));
-        var result = MapPlayerLocator.Locate(frame, "ALICE", new FixedOcr());
+        var color = blue ? BetterPetitPlanet.Core.Config.NameplateColor.Blue : BetterPetitPlanet.Core.Config.NameplateColor.White;
+        var result = MapPlayerLocator.Locate(frame, "ALICE", new FixedOcr(), nameplateColor: color);
         Assert.True(result.CandidatePlateCount > 0);
         Assert.NotNull(result.Primary);
         Assert.NotNull(result.Primary.NameplateBBox);
