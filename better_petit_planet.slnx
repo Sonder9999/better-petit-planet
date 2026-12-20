@@ -28,4 +28,7 @@
   <Project Path="BetterPetitPlanet.Updater/BetterPetitPlanet.Updater.csproj">
     <Platform Project="x64" />
   </Project>
+  <Project Path="BetterPetitPlanet.Launcher/BetterPetitPlanet.Launcher.csproj">
+    <Platform Project="x64" />
+  </Project>
 </Solution>

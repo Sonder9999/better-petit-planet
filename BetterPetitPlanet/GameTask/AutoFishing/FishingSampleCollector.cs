@@ -9,6 +9,7 @@ using System.Threading.Tasks;
 using BetterPetitPlanet.GameTask.Common.Yolo;
 using OpenCvSharp;
 using Serilog;
+using BetterPetitPlanet.Core.Config;
 
 namespace BetterPetitPlanet.GameTask.AutoFishing;
 
@@ -450,7 +451,7 @@ public sealed class FishingSampleCollector : IDisposable
         string? envDir = Environment.GetEnvironmentVariable(EnvSampleDir);
         if (!string.IsNullOrWhiteSpace(envDir))
             return envDir.Trim();
-        return Path.Combine(AppContext.BaseDirectory, "data", "fishing_samples");
+        return Path.Combine(AppPathResolver.InstallRoot, "data", "fishing_samples");
     }
 
     public void Dispose()

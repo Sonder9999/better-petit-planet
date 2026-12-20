@@ -66,7 +66,7 @@ public sealed class BlueprintGuideService : IBlueprintGuideService
         _cache = cache;
         _configService = configService;
         _logger = logger;
-        OutputDirectoryPath = Path.Combine(AppContext.BaseDirectory, "data", "blueprint_guide");
+        OutputDirectoryPath = Path.Combine(AppPathResolver.InstallRoot, "data", "blueprint_guide");
     }
 
     /// <summary>

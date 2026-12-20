@@ -17,6 +17,7 @@ using BetterPetitPlanet.GameTask.Patrol.Fishing;
 using BetterPetitPlanet.GameTask.Patrol.Trees;
 using OpenCvSharp;
 using MapKey = BetterPetitPlanet.GameTask.Navigation.V2.Contracts.MapKey;
+using BetterPetitPlanet.Core.Config;
 
 namespace BetterPetitPlanet.GameTask.Navigation.V2.Sources.Island;
 
@@ -84,7 +85,7 @@ public sealed class IslandMap : INavMapSource, IObjectAnchorSource
             try
             {
                 snapshot = GameCacheSnapshotService.SyncReadOnlySnapshot(
-                    Path.Combine(AppContext.BaseDirectory, "data", "navigation", "cache_snapshot"), gamePath,
+                    Path.Combine(AppPathResolver.InstallRoot, "data", "navigation", "cache_snapshot"), gamePath,
                     key: target.MapKey, customRootOverride: target.RootPath, uidFilter: target.Uid);
                 break;
             }

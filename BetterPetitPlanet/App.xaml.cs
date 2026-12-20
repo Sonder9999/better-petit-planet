@@ -120,13 +120,13 @@ public partial class App : Application
             () => (object?)_musicSession?.InputObserver.HealthSnapshot ?? new { Unavailable = "Observer not constructed" },
             HardwareInputSimulator.RequestReleaseAll,
             deadline => _musicSession?.CompleteObservationShutdownAsync(deadline) ?? Task.CompletedTask,
-            new ShutdownReportWriter(Path.Combine(AppContext.BaseDirectory, "data", "diagnostics")));
+            new ShutdownReportWriter(Path.Combine(AppPathResolver.InstallRoot, "data", "diagnostics")));
     }
 
     private static readonly IHost _host = Host.CreateDefaultBuilder()
         .ConfigureLogging(logging =>
         {
-            var logFolder = Path.Combine(AppContext.BaseDirectory, "data", "logs");
+            var logFolder = Path.Combine(AppPathResolver.InstallRoot, "data", "logs");
             Directory.CreateDirectory(logFolder);
             var logFile = Path.Combine(logFolder, "better_petit_planet.log");
 
@@ -436,7 +436,7 @@ public partial class App : Application
             {
                 string reviewOut = e.Args.FirstOrDefault(a => a.StartsWith("--review-out=", StringComparison.OrdinalIgnoreCase))?
                     .Substring("--review-out=".Length).Trim('"')
-                    ?? Path.Combine(AppContext.BaseDirectory, "review_shots");
+                    ?? Path.Combine(AppPathResolver.InstallRoot, "review_shots");
                 string pagesCsv = reviewPagesArg.Substring("--review-pages=".Length).Trim('"');
                 await RunSilentReviewCaptureAsync(mainWindow, pagesCsv, reviewOut);
                 Environment.Exit(0);

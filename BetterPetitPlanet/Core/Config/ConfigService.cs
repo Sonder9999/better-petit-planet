@@ -23,7 +23,7 @@ public sealed class ConfigService : IConfigService
         _logger = logger;
         if (Path.IsPathRooted(configRelativePath) || configRelativePath.Contains(".."))
             throw new ArgumentException("配置路径必须相对于应用目录", nameof(configRelativePath));
-        _configFilePath = Path.Combine(AppContext.BaseDirectory, configRelativePath);
+        _configFilePath = Path.Combine(AppPathResolver.InstallRoot, configRelativePath);
         _config = LoadInternal();
     }
 

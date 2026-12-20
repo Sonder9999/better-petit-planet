@@ -8,6 +8,7 @@ using BetterPetitPlanet.Core.Process;
 using BetterPetitPlanet.GameTask.AutoPick.Ocr;
 using BetterPetitPlanet.GameTask.Common;
 using OpenCvSharp;
+using BetterPetitPlanet.Core.Config;
 
 namespace BetterPetitPlanet.GameTask.Backpack;
 
@@ -46,7 +47,7 @@ public sealed partial class BackpackScanner(IBackpackSession session, IBackpackC
         StarRating Rating, bool MissingRating, IconPreprocessor Icon, IconMatch InitialMatch, string Tag, string? BadgeReview);
 
     private static int _active;
-    private readonly string _data = dataDirectory ?? Path.Combine(AppContext.BaseDirectory, "data");
+    private readonly string _data = dataDirectory ?? Path.Combine(AppPathResolver.InstallRoot, "data");
 
     public BackpackScanner(GameProcessDetector detector)
         : this(new BackpackSession(detector), new BackpackCatalog(), new CompositeBackpackTextRecognizer()) { }

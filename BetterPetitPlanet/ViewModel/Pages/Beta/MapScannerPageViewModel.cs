@@ -10,6 +10,7 @@ using BetterPetitPlanet.Core.Beta;
 using BetterPetitPlanet.GameTask.MapScanner;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using BetterPetitPlanet.Core.Config;
 
 namespace BetterPetitPlanet.ViewModel.Pages.Beta;
 
@@ -322,7 +323,7 @@ public partial class MapScannerPageViewModel : ObservableObject
             ShowNewFolderButton = false,
             InitialDirectory = Directory.Exists(_service.CapturesDirectoryPath)
                 ? _service.CapturesDirectoryPath
-                : AppContext.BaseDirectory
+                : AppPathResolver.InstallRoot
         };
 
         if (dialog.ShowDialog() != System.Windows.Forms.DialogResult.OK || string.IsNullOrWhiteSpace(dialog.SelectedPath))

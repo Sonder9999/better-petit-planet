@@ -51,7 +51,7 @@
                                    Margin="0,4,0,0"
                                    FontSize="12.5"
                                    Foreground="{DynamicResource TextFillColorSecondaryBrush}"
-                                   Text="自动获取主程序、OCR 模型与内置曲谱，保留用户配置与自定义乐曲" />
+                                   Text="主程序与运行库置于 app/，保留 config 配置与 data 个人数据" />
                     </StackPanel>
                     <Border x:Name="VersionBadge" Grid.Column="2"
                             Padding="10,4"
@@ -122,11 +122,16 @@
                                       Content="内置精选曲谱"
                                       IsChecked="True" />
                             <CheckBox x:Name="SkinsCheckBox"
-                                      Margin="0,0,8,0"
+                                      Margin="0,0,8,6"
                                       Content="演奏皮肤资源"
                                       IsChecked="True" />
                             <CheckBox x:Name="ShortcutCheckBox"
-                                      Content="创建桌面快捷方式"
+                                      Margin="0,0,0,6"
+                                      Content="创建桌面图标"
+                                      IsChecked="True" />
+                            <CheckBox x:Name="StartMenuShortcutCheckBox"
+                                      Margin="0,0,8,0"
+                                      Content="创建开始菜单快捷方式"
                                       IsChecked="True" />
                         </UniformGrid>
 

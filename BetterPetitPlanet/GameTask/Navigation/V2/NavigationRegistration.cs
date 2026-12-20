@@ -51,7 +51,7 @@ public sealed class CompositeNavMapSource : INavMapSource
         string? atlasOutputDir = null, IIslandCacheSessionService? cache = null)
     {
         _cache = cache;
-        _staticMapsDir = staticMapsDir ?? Path.Combine(AppContext.BaseDirectory, "data", "navigation", "maps");
+        _staticMapsDir = staticMapsDir ?? Path.Combine(AppPathResolver.InstallRoot, "data", "navigation", "maps");
         _defaultIslandSnapshotDir = defaultIslandSnapshotDir;
         _atlasOutputDir = atlasOutputDir;
     }
@@ -310,7 +310,7 @@ internal sealed class LiveNavigationRuntimeFactory(
             string candidate = Path.Combine(assetDir, "space_prompt.png");
             if (File.Exists(candidate)) return candidate;
         }
-        string legacy = Path.Combine(AppContext.BaseDirectory, "data", "navigation", "templates", "space_prompt.png");
+        string legacy = Path.Combine(AppPathResolver.InstallRoot, "data", "navigation", "templates", "space_prompt.png");
         return File.Exists(legacy) ? legacy : null;
     }
 
@@ -427,7 +427,7 @@ public static class NavigationRegistration
                 Cache = sp.GetRequiredService<IIslandCacheSessionService>(),
                 ObservePose = sp.GetRequiredService<IslandCacheSessionService>().Observe,
                 MotionProfile = sp.GetRequiredService<MotionProfile>(),
-                DiagnosticsRoot = Path.Combine(AppContext.BaseDirectory, "data", "navigation", "diagnostics")
+                DiagnosticsRoot = Path.Combine(AppPathResolver.InstallRoot, "data", "navigation", "diagnostics")
             }, coastPlanner: sp.GetRequiredService<ICoastPatrolPlanner>(),
             lakePlanner: sp.GetRequiredService<ILakeCoveragePlanner>(),
             treeAnchors: sp.GetRequiredService<IObjectAnchorSource>(),

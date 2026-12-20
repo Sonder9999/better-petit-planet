@@ -7,6 +7,7 @@ using System.Text.Json.Serialization;
 using BetterPetitPlanet.Core.DataSources.Contracts;
 using BetterPetitPlanet.Core.DataSources.Gameta;
 using BetterPetitPlanet.GameTask.Common;
+using BetterPetitPlanet.Core.Config;
 
 namespace BetterPetitPlanet.GameTask.Backpack;
 
@@ -63,7 +64,7 @@ public sealed class BackpackCatalog : IBackpackCatalogProvider
         string? legacyDirectory = null, string? itemTablePath = null)
     {
         _corrections = corrections ?? CollectibleOcrNormalizer.GetCurrentMap();
-        string dataRoot = Path.Combine(AppContext.BaseDirectory, "data");
+        string dataRoot = Path.Combine(AppPathResolver.InstallRoot, "data");
         string cache = Path.Combine(dataRoot, "cache");
         Load(richDirectory ?? Path.Combine(cache, "gameta-rich"), false);
         if (richDirectory == null || legacyDirectory != null)

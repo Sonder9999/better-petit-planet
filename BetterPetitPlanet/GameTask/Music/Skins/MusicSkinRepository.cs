@@ -9,6 +9,7 @@ using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using BetterPetitPlanet.GameTask.Music.Rendering;
 using Microsoft.Extensions.Logging;
+using BetterPetitPlanet.Core.Config;
 
 namespace BetterPetitPlanet.GameTask.Music.Skins;
 
@@ -49,7 +50,7 @@ public sealed class MusicSkinRepository
         }
 
         return BetterPetitPlanet.Core.Config.AppPathResolver.FindDirectory(Path.Combine("data", "music-skins"))
-            ?? Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "data", "music-skins"));
+            ?? Path.GetFullPath(Path.Combine(AppPathResolver.InstallRoot, "data", "music-skins"));
     }
 
     /// <summary>

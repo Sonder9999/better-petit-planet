@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Text.Json;
+using BetterPetitPlanet.Core.Config;
 
 namespace BetterPetitPlanet.GameTask.Patrol.Fishing;
 
@@ -12,7 +13,7 @@ internal static class FishingHotspotRecorder
 {
     private static readonly object Gate = new();
     private static readonly string FilePath = Path.Combine(
-        AppContext.BaseDirectory, "data", "navigation", "fishing_hotspots.jsonl");
+        AppPathResolver.InstallRoot, "data", "navigation", "fishing_hotspots.jsonl");
 
     public static void RecordShadow(
         string mapKey,

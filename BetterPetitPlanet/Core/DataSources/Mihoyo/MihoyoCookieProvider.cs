@@ -5,6 +5,7 @@ using System.Linq;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
+using BetterPetitPlanet.Core.Config;
 
 namespace BetterPetitPlanet.Core.DataSources.Mihoyo;
 
@@ -36,7 +37,7 @@ public sealed class FileMihoyoCookieProvider : IMihoyoCookieProvider
         string normalized = path.Replace('/', Path.DirectorySeparatorChar);
         string resolvedPath = Path.IsPathRooted(normalized)
             ? normalized
-            : Path.Combine(AppContext.BaseDirectory, normalized);
+            : Path.Combine(AppPathResolver.InstallRoot, normalized);
         if (!File.Exists(resolvedPath))
         {
             return new MihoyoCookieLoadResult(false, string.Empty, "未找到米哈游 Cookie 配置文件。");

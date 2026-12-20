@@ -428,7 +428,7 @@ public sealed class AutoFishingService : IAutoFishingService, IFishingPatrolActi
     {
         try
         {
-            string dir = Path.Combine(AppContext.BaseDirectory, "data", "snapshots");
+            string dir = Path.Combine(AppPathResolver.InstallRoot, "data", "snapshots");
             Directory.CreateDirectory(dir);
             string file = Path.Combine(dir, $"fishing_{DateTime.Now:yyyyMMdd_HHmmss}.png");
 

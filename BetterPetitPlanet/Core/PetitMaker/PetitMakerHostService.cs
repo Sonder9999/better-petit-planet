@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using BetterPetitPlanet.GameTask.MapScanner;
+using BetterPetitPlanet.Core.Config;
 
 namespace BetterPetitPlanet.Core.PetitMaker;
 
@@ -32,7 +33,7 @@ public sealed class PetitMakerHostService
         string? baseDirectory = null)
     {
         _baseDirectory = Path.GetFullPath(
-            string.IsNullOrWhiteSpace(baseDirectory) ? AppContext.BaseDirectory : baseDirectory);
+            string.IsNullOrWhiteSpace(baseDirectory) ? AppPathResolver.InstallRoot : baseDirectory);
         AssetResolver = assetResolver ?? new PetitMakerAssetResolver(_baseDirectory);
         _scanOutputDirectory = string.IsNullOrWhiteSpace(scanOutputDirectory)
             ? Path.Combine(_baseDirectory, "data", "map_scanner", "output")

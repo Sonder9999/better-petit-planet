@@ -396,7 +396,7 @@ public partial class BlueprintGuidePageViewModel : ObservableObject
             Filter = "PetitMaker 蓝图 (*.json)|*.json|所有文件 (*.*)|*.*",
             InitialDirectory = Directory.Exists(_service.OutputDirectoryPath)
                 ? _service.OutputDirectoryPath
-                : AppContext.BaseDirectory,
+                : AppPathResolver.InstallRoot,
         };
 
         if (dialog.ShowDialog() != System.Windows.Forms.DialogResult.OK || string.IsNullOrWhiteSpace(dialog.FileName))
@@ -440,7 +440,7 @@ public partial class BlueprintGuidePageViewModel : ObservableObject
             FileName = $"petitmaker_{mapTag}_{suffix}.json",
             InitialDirectory = Directory.Exists(_service.OutputDirectoryPath)
                 ? _service.OutputDirectoryPath
-                : AppContext.BaseDirectory,
+                : AppPathResolver.InstallRoot,
         };
 
         if (dialog.ShowDialog() != System.Windows.Forms.DialogResult.OK || string.IsNullOrWhiteSpace(dialog.FileName))

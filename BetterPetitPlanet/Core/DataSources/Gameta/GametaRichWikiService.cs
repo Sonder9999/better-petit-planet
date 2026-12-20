@@ -13,6 +13,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using BetterPetitPlanet.Core.DataSources.Contracts;
 using Microsoft.Extensions.Logging;
+using BetterPetitPlanet.Core.Config;
 
 namespace BetterPetitPlanet.Core.DataSources.Gameta;
 
@@ -103,7 +104,7 @@ public sealed partial class GametaRichWikiService : IGametaRichWikiService, IDis
         _logger = logger;
         _cacheTtl = opt.CacheTtl;
         _maxConcurrency = Math.Max(1, opt.MaxConcurrency);
-        _cacheDir = Path.Combine(AppContext.BaseDirectory, "data", "cache", "gameta-rich");
+        _cacheDir = Path.Combine(AppPathResolver.InstallRoot, "data", "cache", "gameta-rich");
 
         var handler = new HttpClientHandler
         {

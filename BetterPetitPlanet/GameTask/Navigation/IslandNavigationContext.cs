@@ -79,7 +79,7 @@ public sealed class IslandNavigationContext : IDisposable
             _zoomScales.Clear();
             if (_map is { } map)
             {
-                var root = Path.Combine(AppContext.BaseDirectory, "data", "navigation", "dynamic_obstacles");
+                var root = Path.Combine(AppPathResolver.InstallRoot, "data", "navigation", "dynamic_obstacles");
                 _dynamicObstacles = new DynamicObstacleStore(root, map.Topology.Scope);
                 if (prepared?.AtlasPath is { } path)
                     LoadMatchingSquareAtlas(map.Topology.Cols, map.Topology.Rows, path);
@@ -170,7 +170,7 @@ public sealed class IslandNavigationContext : IDisposable
                     includeCoastGeometry: true);
 
                 _map = loaded;
-                string dynRoot = Path.Combine(AppContext.BaseDirectory, "data", "navigation", "dynamic_obstacles");
+                string dynRoot = Path.Combine(AppPathResolver.InstallRoot, "data", "navigation", "dynamic_obstacles");
                 _dynamicObstacles = new DynamicObstacleStore(dynRoot, loaded.Topology.Scope);
                 LoadMatchingSquareAtlas(loaded.Topology.Cols, loaded.Topology.Rows);
 

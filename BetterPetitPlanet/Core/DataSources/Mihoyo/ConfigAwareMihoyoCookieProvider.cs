@@ -41,7 +41,7 @@ public sealed class ConfigAwareMihoyoCookieProvider : IMihoyoCookieProvider, IMi
     public string ResolveCookieSavePath()
     {
         string relative = DefaultCookieRelativePath.Replace('/', Path.DirectorySeparatorChar);
-        return Path.Combine(AppContext.BaseDirectory, relative);
+        return Path.Combine(AppPathResolver.InstallRoot, relative);
     }
 
     public async Task<MihoyoCookieLoadResult> GetCookieHeaderAsync(CancellationToken ct = default)
@@ -150,7 +150,7 @@ public sealed class ConfigAwareMihoyoCookieProvider : IMihoyoCookieProvider, IMi
             string normalized = candidate.Replace('/', Path.DirectorySeparatorChar);
             string fullPath = Path.IsPathRooted(normalized)
                 ? normalized
-                : Path.Combine(AppContext.BaseDirectory, normalized);
+                : Path.Combine(AppPathResolver.InstallRoot, normalized);
             if (File.Exists(fullPath))
             {
                 return fullPath;

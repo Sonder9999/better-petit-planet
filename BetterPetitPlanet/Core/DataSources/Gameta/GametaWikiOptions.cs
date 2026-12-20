@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using BetterPetitPlanet.Core.Config;
 
 namespace BetterPetitPlanet.Core.DataSources.Gameta;
 
@@ -17,7 +18,7 @@ public sealed class GametaWikiOptions
     /// <summary>
     /// 本地磁盘缓存目录（默认 data/cache/gameta）。
     /// </summary>
-    public string CacheDirectory { get; set; } = Path.Combine(AppContext.BaseDirectory, "data", "cache", "gameta");
+    public string CacheDirectory { get; set; } = Path.Combine(AppPathResolver.InstallRoot, "data", "cache", "gameta");
 
     /// <summary>
     /// 缓存有效期（默认 24 小时）。

@@ -7,6 +7,7 @@ using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using BetterPetitPlanet.Core.DataSources.Contracts;
+using BetterPetitPlanet.Core.Config;
 
 namespace BetterPetitPlanet.Core.DataSources.Mocks;
 
@@ -252,8 +253,8 @@ public sealed class MockMarketDataService : IMarketDataService
     {
         string[] candidatePaths =
         [
-            Path.Combine(AppContext.BaseDirectory, "mock_data", "act_mihoyo_mock_sample.json"),
-            Path.Combine(AppContext.BaseDirectory, "data", "mock", "act_mihoyo_mock_sample.json"),
+            Path.Combine(AppPathResolver.InstallRoot, "mock_data", "act_mihoyo_mock_sample.json"),
+            Path.Combine(AppPathResolver.InstallRoot, "data", "mock", "act_mihoyo_mock_sample.json"),
             Path.Combine(Directory.GetCurrentDirectory(), "mock_data", "act_mihoyo_mock_sample.json")
         ];
 

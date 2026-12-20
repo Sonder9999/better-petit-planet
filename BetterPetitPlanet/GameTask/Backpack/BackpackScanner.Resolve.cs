@@ -5,6 +5,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using OpenCvSharp;
+using BetterPetitPlanet.Core.Config;
 
 namespace BetterPetitPlanet.GameTask.Backpack;
 
@@ -23,7 +24,7 @@ public sealed partial class BackpackScanner
 
     public static BackpackAssetSummary InspectAssets(string? dataDirectory = null)
     {
-        string root = dataDirectory ?? Path.Combine(AppContext.BaseDirectory, "data");
+        string root = dataDirectory ?? Path.Combine(AppPathResolver.InstallRoot, "data");
         var icons = new BackpackIconLibrary(root, useRecognitionDataset: true);
         var catalog = new BackpackCatalog(
             richDirectory: Path.Combine(root, "cache", "gameta-rich"),

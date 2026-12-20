@@ -9,6 +9,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using System.Threading;
 using System.Runtime.InteropServices;
+using BetterPetitPlanet.Core.Config;
 
 namespace BetterPetitPlanet.GameTask.Music.Rendering;
 
@@ -200,7 +201,7 @@ internal static class MusicOverlayDiagnostics
                 if (argument.StartsWith("--music-diagnostics-dir=", StringComparison.Ordinal))
                     argumentDirectory = argument["--music-diagnostics-dir=".Length..];
             string directory = argumentDirectory ?? Environment.GetEnvironmentVariable("BPP_MUSIC_DIAGNOSTICS_DIR")
-                ?? Path.Combine(AppContext.BaseDirectory, "data", "music-diagnostics");
+                ?? Path.Combine(AppPathResolver.InstallRoot, "data", "music-diagnostics");
             Directory.CreateDirectory(directory);
             using var output = new StreamWriter(Path.Combine(directory, $"music-{DateTime.UtcNow:yyyyMMdd-HHmmss}-{Environment.ProcessId}.jsonl"));
             var assembly = typeof(MusicOverlayDiagnostics).Assembly;

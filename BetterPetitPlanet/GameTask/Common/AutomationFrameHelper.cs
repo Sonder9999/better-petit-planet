@@ -9,6 +9,7 @@ using System.Windows.Media.Imaging;
 using BetterPetitPlanet.Core.Beta;
 using OpenCvSharp;
 using OpenCvSharp.Extensions;
+using BetterPetitPlanet.Core.Config;
 
 namespace BetterPetitPlanet.GameTask.Common;
 
@@ -92,7 +93,7 @@ public static class AutomationFrameHelper
         IReadOnlyList<VisionOverlayBox> boxes,
         string? statusLine = null)
     {
-        string dir = Path.Combine(AppContext.BaseDirectory, "data", "snapshots");
+        string dir = Path.Combine(AppPathResolver.InstallRoot, "data", "snapshots");
         Directory.CreateDirectory(dir);
         string stamp = DateTime.Now.ToString("yyyyMMdd_HHmmss_fff");
         string rawPath = Path.Combine(dir, $"{prefix}_{stamp}_raw.png");

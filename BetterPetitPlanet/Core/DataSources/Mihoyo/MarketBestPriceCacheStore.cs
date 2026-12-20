@@ -5,6 +5,7 @@ using System.Linq;
 using System.Text;
 using System.Text.Json;
 using BetterPetitPlanet.Core.DataSources.Contracts;
+using BetterPetitPlanet.Core.Config;
 
 namespace BetterPetitPlanet.Core.DataSources.Mihoyo;
 
@@ -27,7 +28,7 @@ public sealed class MarketBestPriceCacheStore
     private readonly string _cacheFilePath;
 
     public MarketBestPriceCacheStore()
-        : this(Path.Combine(AppContext.BaseDirectory, DefaultRelativeCachePath.Replace('/', Path.DirectorySeparatorChar)))
+        : this(Path.Combine(AppPathResolver.InstallRoot, DefaultRelativeCachePath.Replace('/', Path.DirectorySeparatorChar)))
     {
     }
 

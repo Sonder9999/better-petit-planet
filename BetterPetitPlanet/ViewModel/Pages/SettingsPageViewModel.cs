@@ -155,8 +155,9 @@ public partial class SettingsPageViewModel : ObservableObject
     [RelayCommand]
     private void Uninstall()
     {
-        var directory = Path.TrimEndingDirectorySeparator(AppContext.BaseDirectory);
-        var updater = Path.Combine(directory, "BetterPetitPlanet.Updater.exe");
+        var directory = Path.TrimEndingDirectorySeparator(AppPathResolver.InstallRoot);
+        var uninstallExe = Path.Combine(directory, "Uninstall.exe");
+        var updater = File.Exists(uninstallExe) ? uninstallExe : Path.Combine(directory, "BetterPetitPlanet.Updater.exe");
         if (!File.Exists(updater))
         {
             UninstallStatusText = "当前目录缺少 BetterPetitPlanet.Updater.exe，请使用完整安装包修复后再试。";
@@ -203,7 +204,7 @@ public partial class SettingsPageViewModel : ObservableObject
     [RelayCommand]
     private void OpenLogDirectory()
     {
-        var logDir = Path.Combine(AppContext.BaseDirectory, "data", "logs");
+        var logDir = Path.Combine(AppPathResolver.InstallRoot, "data", "logs");
         if (!Directory.Exists(logDir))
         {
             Directory.CreateDirectory(logDir);

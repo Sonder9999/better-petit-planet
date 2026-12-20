@@ -10,6 +10,7 @@ using BetterPetitPlanet.GameTask.MapScanner.Reconstruct;
 using Microsoft.Extensions.Logging;
 using Newtonsoft.Json;
 using OpenCvSharp;
+using BetterPetitPlanet.Core.Config;
 
 namespace BetterPetitPlanet.GameTask.MapScanner;
 
@@ -687,7 +688,7 @@ public sealed partial class MapScannerPipeline
         {
             string snapRoot = !string.IsNullOrWhiteSpace(_options.CacheSnapshotDirectory)
                 ? _options.CacheSnapshotDirectory
-                : Path.Combine(AppContext.BaseDirectory, "data", "map_scanner", "cache_snapshot");
+                : Path.Combine(AppPathResolver.InstallRoot, "data", "map_scanner", "cache_snapshot");
 
             onProgress?.Invoke(new MapScannerProgressUpdate(
                 MapScannerStage.ModelingTerrain, 90,

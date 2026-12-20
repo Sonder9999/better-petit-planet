@@ -10,6 +10,7 @@ using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
+using BetterPetitPlanet.Core.Config;
 
 namespace BetterPetitPlanet.Core.Web;
 
@@ -58,7 +59,7 @@ public class OfficialCoverService
     private readonly SemaphoreSlim _syncGate = new(1, 1);
 
     public OfficialCoverService(ILogger<OfficialCoverService>? logger = null)
-        : this(logger, Path.Combine(AppContext.BaseDirectory, "data", "cache", "official-cover"))
+        : this(logger, Path.Combine(AppPathResolver.InstallRoot, "data", "cache", "official-cover"))
     {
     }
 

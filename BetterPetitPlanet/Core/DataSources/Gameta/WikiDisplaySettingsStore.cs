@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.Text.Json;
 using CommunityToolkit.Mvvm.ComponentModel;
+using BetterPetitPlanet.Core.Config;
 
 namespace BetterPetitPlanet.Core.DataSources.Gameta;
 
@@ -38,7 +39,7 @@ public sealed partial class WikiDisplaySettingsStore : ObservableObject
     [ObservableProperty] private bool _hideCommonIsletItems = true;
 
     public WikiDisplaySettingsStore()
-        : this(Path.Combine(AppContext.BaseDirectory, "data", "wiki_display_settings.json"))
+        : this(Path.Combine(AppPathResolver.InstallRoot, "data", "wiki_display_settings.json"))
     {
     }
 

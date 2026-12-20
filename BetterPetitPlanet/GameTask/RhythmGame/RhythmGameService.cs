@@ -76,7 +76,7 @@ public sealed class RhythmGameService : IRhythmGameService
         _processDetector = processDetector;
         _logger = logger;
         _keyOutput = new RhythmHardwareKeyOutput(processDetector, logger);
-        LogDirectoryPath = Path.Combine(AppContext.BaseDirectory, "data", "logs");
+        LogDirectoryPath = Path.Combine(AppPathResolver.InstallRoot, "data", "logs");
 
         var cfg = _configService.Config.RhythmGame;
         _sendInputEnabled = cfg.SendInputEnabled;

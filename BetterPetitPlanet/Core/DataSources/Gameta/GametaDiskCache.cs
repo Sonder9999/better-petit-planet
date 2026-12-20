@@ -6,6 +6,7 @@ using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using BetterPetitPlanet.Core.DataSources.Contracts;
+using BetterPetitPlanet.Core.Config;
 
 namespace BetterPetitPlanet.Core.DataSources.Gameta;
 
@@ -39,7 +40,7 @@ public sealed class GametaDiskCache
     public GametaDiskCache(string cacheDirectory, TimeSpan ttl, Func<DateTimeOffset>? clock = null)
     {
         _cacheDirectory = string.IsNullOrWhiteSpace(cacheDirectory)
-            ? Path.Combine(AppContext.BaseDirectory, "data", "cache", "gameta")
+            ? Path.Combine(AppPathResolver.InstallRoot, "data", "cache", "gameta")
             : cacheDirectory;
         _ttl = ttl > TimeSpan.Zero ? ttl : TimeSpan.FromHours(24);
         _clock = clock ?? (() => DateTimeOffset.UtcNow);

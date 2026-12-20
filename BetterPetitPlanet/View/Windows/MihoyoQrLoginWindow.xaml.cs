@@ -12,6 +12,7 @@ using BetterPetitPlanet.Core.DataSources.Mihoyo;
 using Microsoft.Web.WebView2.Core;
 using QRCoder;
 using Wpf.Ui.Controls;
+using BetterPetitPlanet.Core.Config;
 
 namespace BetterPetitPlanet.View.Windows;
 
@@ -188,7 +189,7 @@ public partial class MihoyoQrLoginWindow : FluentWindow
 
         try
         {
-            string userDataFolder = Path.Combine(AppContext.BaseDirectory, "data", "cache", "webview2-login");
+            string userDataFolder = Path.Combine(AppPathResolver.InstallRoot, "data", "cache", "webview2-login");
             Directory.CreateDirectory(userDataFolder);
 
             var env = await CoreWebView2Environment.CreateAsync(userDataFolder: userDataFolder);

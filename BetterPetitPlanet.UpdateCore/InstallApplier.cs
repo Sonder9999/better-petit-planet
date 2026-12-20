@@ -20,7 +20,8 @@ public sealed record InstallOptions(
     bool InstallMusicSkins = true,
     bool CreateDesktopShortcut = false,
     bool UseMirror = true,
-    string? CustomMirror = null);
+    string? CustomMirror = null,
+    bool CreateStartMenuShortcut = true);
 
 public sealed record InstallProgress(
     string Stage,
@@ -41,6 +42,11 @@ public sealed class InstallApplier
         "data/blueprint_guide/",
         "data/snapshots/",
         "data/validation/",
+        "data/backpack_icons/",
+        "data/backpack_scanner/",
+        "data/fishing_samples/",
+        "data/navigation/",
+        "data/state/",
         "data/mihoyo_cookies.json",
         "data/act.mihoyo.com_cookies.json",
         "data/market_best_cache.json",
@@ -124,12 +130,15 @@ public sealed class InstallApplier
         {
             PackageKind.RuntimeBase =>
                 !string.Equals(state.RuntimeBaseSha256, asset.Sha256, StringComparison.OrdinalIgnoreCase)
-                || !File.Exists(Path.Combine(targetDirectory, "coreclr.dll")),
+                || (!File.Exists(Path.Combine(targetDirectory, "app", "coreclr.dll"))
+                    && !File.Exists(Path.Combine(targetDirectory, "coreclr.dll"))),
 
             PackageKind.OcrModels =>
                 !string.Equals(state.OcrModelsSha256, asset.Sha256, StringComparison.OrdinalIgnoreCase)
-                || !File.Exists(Path.Combine(targetDirectory, "Assets", "Models", "Ocr", "ch_PP-OCRv3_rec_infer.onnx"))
-                || !File.Exists(Path.Combine(targetDirectory, "Assets", "Models", "Ocr", "ch_PP-OCRv3_det_infer.onnx")),
+                || (!(File.Exists(Path.Combine(targetDirectory, "app", "Assets", "Models", "Ocr", "ch_PP-OCRv3_rec_infer.onnx"))
+                      && File.Exists(Path.Combine(targetDirectory, "app", "Assets", "Models", "Ocr", "ch_PP-OCRv3_det_infer.onnx")))
+                    && !(File.Exists(Path.Combine(targetDirectory, "Assets", "Models", "Ocr", "ch_PP-OCRv3_rec_infer.onnx"))
+                         && File.Exists(Path.Combine(targetDirectory, "Assets", "Models", "Ocr", "ch_PP-OCRv3_det_infer.onnx")))),
 
             PackageKind.Songs =>
                 !string.Equals(state.SongsSha256, asset.Sha256, StringComparison.OrdinalIgnoreCase)
@@ -265,8 +274,14 @@ public sealed class InstallApplier
 
             if (options.CreateDesktopShortcut)
             {
-                progress?.Report(new InstallProgress("正在创建快捷方式", 95, "正在生成桌面快捷方式..."));
+                progress?.Report(new InstallProgress("正在创建快捷方式", 94, "正在生成桌面图标..."));
                 CreateDesktopShortcut(targetDir);
+            }
+
+            if (options.CreateStartMenuShortcut && OperatingSystem.IsWindows())
+            {
+                progress?.Report(new InstallProgress("正在创建快捷方式", 97, "正在生成开始菜单快捷方式..."));
+                WindowsInstallation.CreateShortcut(targetDir, Environment.SpecialFolder.Programs);
             }
 
             progress?.Report(new InstallProgress("安装完成", 100, $"BetterPetitPlanet v{manifest.Version.TrimStart('v', 'V')} 已就绪"));
@@ -343,7 +358,8 @@ public sealed class InstallApplier
         {
             if (relativePathSlash.StartsWith("data/songs/", StringComparison.OrdinalIgnoreCase) ||
                 relativePathSlash.StartsWith("data/music-skins/", StringComparison.OrdinalIgnoreCase) ||
-                relativePathSlash.StartsWith("Assets/Models/Ocr/", StringComparison.OrdinalIgnoreCase))
+                relativePathSlash.StartsWith("Assets/Models/Ocr/", StringComparison.OrdinalIgnoreCase) ||
+                relativePathSlash.StartsWith("app/Assets/Models/Ocr/", StringComparison.OrdinalIgnoreCase))
             {
                 return true;
             }

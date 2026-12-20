@@ -14,6 +14,48 @@ public static class AppPathResolver
     private const int DefaultMaxParentLevels = 8;
 
     /// <summary>
+    /// Root installation directory containing user-facing folders (config/, data/) and root executables.
+    /// When the main app lives inside an <c>app/</c> subdirectory, resolves to its parent directory;
+    /// otherwise falls back to <see cref="AppContext.BaseDirectory"/>.
+    /// </summary>
+    public static string InstallRoot => ResolveInstallRoot(AppContext.BaseDirectory, Environment.GetEnvironmentVariable("BPP_INSTALL_ROOT"));
+
+    internal static string ResolveInstallRoot(string baseDirectory, string? envOverride)
+    {
+        if (!string.IsNullOrWhiteSpace(envOverride))
+        {
+            try
+            {
+                string fullEnv = Path.TrimEndingDirectorySeparator(Path.GetFullPath(envOverride));
+                if (Directory.Exists(fullEnv))
+                {
+                    return fullEnv;
+                }
+            }
+            catch
+            {
+                // Ignore malformed env override
+            }
+        }
+
+        string trimmedBase = Path.TrimEndingDirectorySeparator(Path.GetFullPath(baseDirectory));
+        if (string.Equals(Path.GetFileName(trimmedBase), "app", StringComparison.OrdinalIgnoreCase))
+        {
+            string? parent = Path.GetDirectoryName(trimmedBase);
+            if (!string.IsNullOrWhiteSpace(parent) &&
+                (File.Exists(Path.Combine(parent, "BetterPetitPlanet.exe")) ||
+                 File.Exists(Path.Combine(parent, "Uninstall.exe")) ||
+                 Directory.Exists(Path.Combine(parent, "config")) ||
+                 Directory.Exists(Path.Combine(parent, "data"))))
+            {
+                return parent;
+            }
+        }
+
+        return trimmedBase;
+    }
+
+    /// <summary>
     /// Returns unique existing candidate root directories in priority order.
     /// </summary>
     public static IReadOnlyList<string> GetSearchRoots(
@@ -42,6 +84,7 @@ public static class AppPathResolver
         }
 
         AddIfExists(explicitRoot);
+        AddIfExists(InstallRoot);
         AddIfExists(AppContext.BaseDirectory);
         AddIfExists(Directory.GetCurrentDirectory());
 
@@ -111,7 +154,7 @@ public static class AppPathResolver
     /// </summary>
     public static string ConfigPath(string relativePath, string? baseRoot = null)
     {
-        string root = string.IsNullOrWhiteSpace(baseRoot) ? AppContext.BaseDirectory : Path.GetFullPath(baseRoot);
+        string root = string.IsNullOrWhiteSpace(baseRoot) ? InstallRoot : Path.GetFullPath(baseRoot);
         return Path.Combine(root, "config", NormalizeRelativePath(relativePath));
     }
 
@@ -120,7 +163,7 @@ public static class AppPathResolver
     /// </summary>
     public static string StatePath(string relativePath, string? baseRoot = null)
     {
-        string root = string.IsNullOrWhiteSpace(baseRoot) ? AppContext.BaseDirectory : Path.GetFullPath(baseRoot);
+        string root = string.IsNullOrWhiteSpace(baseRoot) ? InstallRoot : Path.GetFullPath(baseRoot);
         return Path.Combine(root, "data", "state", NormalizeRelativePath(relativePath));
     }
 

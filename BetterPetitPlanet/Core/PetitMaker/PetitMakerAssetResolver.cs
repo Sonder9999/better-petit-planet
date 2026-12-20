@@ -2,12 +2,13 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using BetterPetitPlanet.Core.Config;
 
 namespace BetterPetitPlanet.Core.PetitMaker;
 
 /// <summary>
 /// Default filesystem resolver for decoupled PetitMaker Lite dist and artwork directories.
-/// Resolves <c>data/petitmaker-dist/</c> and <c>data/petitmaker-assets/</c> relative to <see cref="AppContext.BaseDirectory"/>,
+/// Resolves <c>data/petitmaker-dist/</c> and <c>data/petitmaker-assets/</c> relative to <see cref="AppPathResolver.InstallRoot"/>,
 /// with optional environment variable overrides (<c>BPP_PETITMAKER_DIST_DIR</c>, <c>BPP_PETITMAKER_ASSETS_DIR</c>).
 /// </summary>
 public sealed class PetitMakerAssetResolver : IPetitMakerAssetResolver
@@ -31,7 +32,7 @@ public sealed class PetitMakerAssetResolver : IPetitMakerAssetResolver
         Func<string, string?>? envLookup = null)
     {
         _baseDirectory = Path.GetFullPath(
-            string.IsNullOrWhiteSpace(baseDirectory) ? AppContext.BaseDirectory : baseDirectory);
+            string.IsNullOrWhiteSpace(baseDirectory) ? AppPathResolver.InstallRoot : baseDirectory);
         _envLookup = envLookup ?? Environment.GetEnvironmentVariable;
     }
 

@@ -17,7 +17,10 @@ public sealed class WindowsInstallation(
             if (updateOnly && !IsRegisteredHere(target)) return;
 
             var exe = Path.Combine(target, "BetterPetitPlanet.exe");
-            var updater = Path.Combine(target, "BetterPetitPlanet.Updater.exe");
+            var uninstallExe = Path.Combine(target, "Uninstall.exe");
+            var updater = File.Exists(uninstallExe)
+                ? uninstallExe
+                : Path.Combine(target, "BetterPetitPlanet.Updater.exe");
             if (!File.Exists(exe) || !File.Exists(updater)) return;
 
             using var key = Registry.CurrentUser.CreateSubKey(registryPath);

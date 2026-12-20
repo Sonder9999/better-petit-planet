@@ -12,6 +12,7 @@ using BetterPetitPlanet.GameTask.Navigation.V2.Input;
 using BetterPetitPlanet.GameTask.Navigation.V2.Planning;
 using BetterPetitPlanet.GameTask.Navigation.V2.Recovery;
 using BetterPetitPlanet.GameTask.Navigation.V2.Runtime;
+using BetterPetitPlanet.Core.Config;
 
 namespace BetterPetitPlanet.GameTask.Navigation.V2.Diagnostics;
 
@@ -91,7 +92,7 @@ public sealed class NavEventWriter : IDisposable
     {
         _runId = string.IsNullOrWhiteSpace(runId) ? Guid.NewGuid().ToString("N") : runId;
         string root = string.IsNullOrWhiteSpace(diagnosticsRoot)
-            ? Path.Combine(AppContext.BaseDirectory, "data", "navigation", "diagnostics")
+            ? Path.Combine(AppPathResolver.InstallRoot, "data", "navigation", "diagnostics")
             : diagnosticsRoot;
         EvidenceDir = Path.Combine(root, _runId);
 

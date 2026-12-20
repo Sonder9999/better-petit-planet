@@ -45,11 +45,11 @@ public sealed class UpdateService
     public bool TryLaunchUpdater(out string? errorMessage)
     {
         errorMessage = null;
-        var baseDir = AppContext.BaseDirectory;
+        var baseDir = AppPathResolver.InstallRoot;
         var updaterSourceExe = ResolveUpdaterExecutable(baseDir);
         if (updaterSourceExe is null)
         {
-            errorMessage = "未在程序目录中找到 BetterPetitPlanet.Updater.exe，请先使用发布脚本构建或重新安装。";
+            errorMessage = "未在程序目录中找到 Uninstall.exe（更新/卸载程序），请先使用发布脚本构建或重新安装。";
             return false;
         }
 
@@ -111,6 +111,9 @@ public sealed class UpdateService
 
     private static string? ResolveUpdaterExecutable(string baseDir)
     {
+        var uninstallAlias = Path.Combine(baseDir, "Uninstall.exe");
+        if (File.Exists(uninstallAlias)) return uninstallAlias;
+
         var primary = Path.Combine(baseDir, "BetterPetitPlanet.Updater.exe");
         if (File.Exists(primary)) return primary;
 

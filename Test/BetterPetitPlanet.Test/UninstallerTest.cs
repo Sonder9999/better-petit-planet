@@ -144,4 +144,55 @@ public sealed class UninstallerTest : IDisposable
             Registry.CurrentUser.DeleteSubKey(path, throwOnMissingSubKey: false);
         }
     }
+
+    [Fact]
+    public void NestedAppLayout_PreservesUserDataAndRemovesAppDirectory()
+    {
+        var nestedRoot = Path.Combine(_root, "nested-install");
+        Directory.CreateDirectory(Path.Combine(nestedRoot, "app", "Assets"));
+        Directory.CreateDirectory(Path.Combine(nestedRoot, "config"));
+        Directory.CreateDirectory(Path.Combine(nestedRoot, "data"));
+        File.WriteAllText(Path.Combine(nestedRoot, "BetterPetitPlanet.exe"), "launcher");
+        File.WriteAllText(Path.Combine(nestedRoot, "Uninstall.exe"), "uninstaller");
+        File.WriteAllText(Path.Combine(nestedRoot, "app", "BetterPetitPlanet.exe"), "app");
+        File.WriteAllText(Path.Combine(nestedRoot, "app", "BetterPetitPlanet.dll"), "dll");
+        File.WriteAllText(Path.Combine(nestedRoot, "config", "config.json"), "{}");
+        File.WriteAllText(Path.Combine(nestedRoot, "data", "song.json"), "{}");
+
+        var plan = new UninstallPlan(nestedRoot, removeUserData: false);
+        Assert.True(plan.IsNestedLayout);
+        Assert.Equal(Path.Combine(nestedRoot, "Uninstall.exe"), plan.UpdaterPath);
+
+        plan.RemoveFiles();
+
+        Assert.False(Directory.Exists(Path.Combine(nestedRoot, "app")));
+        Assert.False(File.Exists(Path.Combine(nestedRoot, "BetterPetitPlanet.exe")));
+        Assert.True(File.Exists(Path.Combine(nestedRoot, "Uninstall.exe")));
+        Assert.True(File.Exists(Path.Combine(nestedRoot, "config", "config.json")));
+        Assert.True(File.Exists(Path.Combine(nestedRoot, "data", "song.json")));
+    }
+
+    [Fact]
+    public void UninstallExeName_DefaultsToUninstallModeWithoutArgs()
+    {
+        var parsed = UpdaterArguments.Parse([], executablePath: Path.Combine(_root, "Uninstall.exe"));
+        Assert.True(parsed.IsUninstallMode);
+        Assert.False(parsed.IsUpdateMode);
+
+        var explicitUpdate = UpdaterArguments.Parse(["--update", "--target", _root], executablePath: Path.Combine(_root, "Uninstall.exe"));
+        Assert.False(explicitUpdate.IsUninstallMode);
+        Assert.True(explicitUpdate.IsUpdateMode);
+    }
+
+    [Fact]
+    public void AppPathResolver_ResolveInstallRoot_UsesParentWhenRunningFromAppSubdir()
+    {
+        var nestedRoot = Path.Combine(_root, "resolver-check");
+        var appDir = Path.Combine(nestedRoot, "app");
+        Directory.CreateDirectory(appDir);
+        File.WriteAllText(Path.Combine(nestedRoot, "BetterPetitPlanet.exe"), "launcher");
+
+        Assert.Equal(nestedRoot, BetterPetitPlanet.Core.Config.AppPathResolver.ResolveInstallRoot(appDir, envOverride: null));
+        Assert.Equal(appDir, BetterPetitPlanet.Core.Config.AppPathResolver.ResolveInstallRoot(appDir, envOverride: appDir));
+    }
 }

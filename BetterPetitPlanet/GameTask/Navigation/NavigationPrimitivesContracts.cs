@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 using BetterPetitPlanet.Core.Beta;
 using BetterPetitPlanet.GameTask.MapScanner.Navigation;
 using OpenCvSharp;
+using BetterPetitPlanet.Core.Config;
 
 namespace BetterPetitPlanet.GameTask.Navigation;
 
@@ -107,7 +108,7 @@ public static class NavCalibrationStore
     private static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true };
 
     public static string DefaultFilePath =>
-        Path.Combine(AppContext.BaseDirectory, "data", "navigation", "nav_calibration.json");
+        Path.Combine(AppPathResolver.InstallRoot, "data", "navigation", "nav_calibration.json");
 
     public static NavCalibrationProfile Load(string? path = null)
     {
@@ -340,7 +341,7 @@ public sealed class NavDiagnosticSession
     }
 
     public static string DiagnosticsRoot =>
-        Path.Combine(AppContext.BaseDirectory, "data", "navigation", "diagnostics");
+        Path.Combine(AppPathResolver.InstallRoot, "data", "navigation", "diagnostics");
 
     public static NavDiagnosticSession Create(string tag)
     {

@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <AssemblyName>BetterPetitPlanet</AssemblyName>
+    <Version>0.6.1</Version>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Platforms>x64</Platforms>
+    <ApplicationIcon>..\BetterPetitPlanet\Assets\Brand\app.ico</ApplicationIcon>
+    <ApplicationManifest>..\BetterPetitPlanet\app.manifest</ApplicationManifest>
+  </PropertyGroup>
+
+</Project>

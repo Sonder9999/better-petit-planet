@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text.Json;
+using BetterPetitPlanet.Core.Config;
 
 namespace BetterPetitPlanet.Core.DataSources.Gameta;
 
@@ -29,7 +30,7 @@ public sealed class WikiUnlockStore
     public event Action<string, string, bool>? UnlockChanged;
 
     public WikiUnlockStore()
-        : this(Path.Combine(AppContext.BaseDirectory, "data", "wiki_unlocks.json"))
+        : this(Path.Combine(AppPathResolver.InstallRoot, "data", "wiki_unlocks.json"))
     {
     }
 

@@ -12,6 +12,7 @@ using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using Microsoft.Extensions.Logging;
 using OpenCvSharp;
+using BetterPetitPlanet.Core.Config;
 
 namespace BetterPetitPlanet.Core.DataSources.Gameta;
 
@@ -35,7 +36,7 @@ public sealed class GametaImageCacheService : IDisposable
     public static GametaImageCacheService? Current { get; private set; }
 
     public GametaImageCacheService(ILogger<GametaImageCacheService>? logger = null)
-        : this(Path.Combine(AppContext.BaseDirectory, "data", "cache", "gameta-images"), logger)
+        : this(Path.Combine(AppPathResolver.InstallRoot, "data", "cache", "gameta-images"), logger)
     {
     }
 

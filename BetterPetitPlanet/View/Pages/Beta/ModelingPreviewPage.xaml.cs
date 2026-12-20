@@ -10,6 +10,7 @@ using BetterPetitPlanet.Core.PetitMaker;
 using BetterPetitPlanet.ViewModel.Pages.Beta;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Win32;
+using BetterPetitPlanet.Core.Config;
 
 namespace BetterPetitPlanet.View.Pages.Beta;
 
@@ -89,7 +90,7 @@ public partial class ModelingPreviewPage : Page
             if (!_webViewInitialized)
             {
                 _initializing = true;
-                string userDataDir = Path.Combine(AppContext.BaseDirectory, "data", "webview2_petitmaker");
+                string userDataDir = Path.Combine(AppPathResolver.InstallRoot, "data", "webview2_petitmaker");
                 Directory.CreateDirectory(userDataDir);
 
                 var env = await CoreWebView2Environment.CreateAsync(userDataFolder: userDataDir);

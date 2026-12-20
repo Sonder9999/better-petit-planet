@@ -12,8 +12,9 @@ public sealed record UpdaterArguments(
     bool LaunchAfterComplete,
     bool IsUninstallMode = false)
 {
-    public static UpdaterArguments Parse(string[] args)
+    public static UpdaterArguments Parse(string[] args, string? executablePath = null)
     {
+        var isInstall = false;
         var isUpdate = false;
         var isUninstall = false;
         string? target = null;
@@ -28,6 +29,9 @@ public sealed record UpdaterArguments(
             var arg = args[i];
             switch (arg.ToLowerInvariant())
             {
+                case "--install":
+                    isInstall = true;
+                    break;
                 case "--update":
                     isUpdate = true;
                     break;
@@ -54,6 +58,16 @@ public sealed record UpdaterArguments(
                 case "--launch":
                     launchAfter = true;
                     break;
+            }
+        }
+
+        // Double-clicking Uninstall.exe with no explicit mode switches opens Uninstall UI directly.
+        if (!isInstall && !isUpdate && !isUninstall)
+        {
+            var exeName = Path.GetFileName(executablePath ?? Environment.ProcessPath ?? string.Empty);
+            if (string.Equals(exeName, "Uninstall.exe", StringComparison.OrdinalIgnoreCase))
+            {
+                isUninstall = true;
             }
         }
 

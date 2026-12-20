@@ -1,7 +1,12 @@
 # BetterPetitPlanet Release Publish Script
-# Default: builds local preview into ./release (fast local iteration).
-# With -PackageRelease: additionally builds ./release-dist with GitHub Release assets
-#   (BetterPetitPlanet-Installer.exe, app.zip, ocr-models.zip, songs.zip, music-skins.zip, manifest.json).
+# Default: builds clean nested local release into ../release:
+#   release/
+#     app/                    (app binaries, .NET runtime, locales, Assets)
+#     config/                 (user config.json, preserved across publishes)
+#     data/                   (user songs, skins, logs, cookies, preserved across publishes)
+#     BetterPetitPlanet.exe   (thin root launcher -> app\BetterPetitPlanet.exe)
+#     Uninstall.exe           (single-file uninstaller & updater)
+# With -PackageRelease: additionally builds ./release-dist with GitHub Release assets.
 [CmdletBinding()]
 param(
     [string]$CondaPrefix = $env:CONDA_PREFIX,
@@ -22,8 +27,10 @@ $ReleaseDir = if ([string]::IsNullOrWhiteSpace($OutputDir)) {
 } else {
     $OutputDir
 }
+$AppDir = Join-Path $ReleaseDir "app"
 $DistDir = Join-Path $ProjectRoot "release-dist"
 $ProjectPath = Join-Path $ProjectRoot "BetterPetitPlanet\BetterPetitPlanet.csproj"
+$LauncherProjectPath = Join-Path $ProjectRoot "BetterPetitPlanet.Launcher\BetterPetitPlanet.Launcher.csproj"
 $UpdaterProjectPath = Join-Path $ProjectRoot "BetterPetitPlanet.Updater\BetterPetitPlanet.Updater.csproj"
 $SongsSource = Join-Path $ProjectRoot "data\songs"
 $SongsDest = Join-Path $ReleaseDir "data\songs"
@@ -33,7 +40,7 @@ $TargetExe = Join-Path $ReleaseDir "BetterPetitPlanet.exe"
 [xml]$csprojXml = Get-Content -Path $ProjectPath -Raw
 $AppVersion = ($csprojXml.Project.PropertyGroup | ForEach-Object { $_.Version } | Where-Object { $_ } | Select-Object -First 1)
 if ([string]::IsNullOrWhiteSpace($AppVersion)) {
-    $AppVersion = "0.2.0"
+    $AppVersion = "0.6.1"
 }
 if ([string]::IsNullOrWhiteSpace($Tag)) {
     $Tag = "v$AppVersion"
@@ -43,43 +50,99 @@ Write-Host "==================================================" -ForegroundColor
 Write-Host "Compiling and publishing BetterPetitPlanet v$AppVersion (Win-x64 Release)..." -ForegroundColor Cyan
 Write-Host "==================================================" -ForegroundColor Cyan
 
-# 0. If files in release are locked by a running instance, rename them to .old
-if (Test-Path $ReleaseDir) {
-    @("BetterPetitPlanet.exe", "BetterPetitPlanet.dll", "BetterPetitPlanet.MusicOverlay.Gpu.dll", "BetterPetitPlanet.GameCapture.dll", "BetterPetitPlanet.HotkeyCapture.dll", "BetterPetitPlanet.WindowsInput.dll", "BetterPetitPlanet.UpdateCore.dll", "BetterPetitPlanet.Updater.exe") | ForEach-Object {
-        $filePath = Join-Path $ReleaseDir $PSItem
-        if (Test-Path $filePath) {
-            try {
-                $stream = [System.IO.File]::Open($filePath, 'Open', 'Write')
-                $stream.Close()
-            } catch {
-                $oldPath = "$filePath.old"
-                Remove-Item $oldPath -Force -ErrorAction SilentlyContinue
-                Move-Item $filePath $oldPath -Force -ErrorAction SilentlyContinue
-                Write-Host "Renamed locked file for update: $PSItem -> $PSItem.old" -ForegroundColor Yellow
-            }
+# 0. Clean legacy flat files/folders in ReleaseDir root (strictly preserving config/ and data/)
+New-Item -ItemType Directory -Path $ReleaseDir -Force | Out-Null
+New-Item -ItemType Directory -Path $AppDir -Force | Out-Null
+New-Item -ItemType Directory -Path (Join-Path $ReleaseDir "config") -Force | Out-Null
+New-Item -ItemType Directory -Path (Join-Path $ReleaseDir "data") -Force | Out-Null
+
+$KeepRootDirs = @("app", "config", "data")
+$KeepRootFiles = @("BetterPetitPlanet.exe", "Uninstall.exe")
+
+Get-ChildItem -Path $ReleaseDir -Directory -ErrorAction SilentlyContinue | ForEach-Object {
+    if ($KeepRootDirs -notcontains $_.Name) {
+        Write-Host "Cleaning legacy root directory: $($_.Name)" -ForegroundColor DarkYellow
+        Remove-Item -Path $_.FullName -Recurse -Force -ErrorAction SilentlyContinue
+    }
+}
+Get-ChildItem -Path $ReleaseDir -File -ErrorAction SilentlyContinue | ForEach-Object {
+    if ($KeepRootFiles -notcontains $_.Name) {
+        Remove-Item -Path $_.FullName -Force -ErrorAction SilentlyContinue
+    }
+}
+
+# Rename locked binaries to .old if currently running
+foreach ($pair in @(
+    @{ Dir = $ReleaseDir; Name = "BetterPetitPlanet.exe" },
+    @{ Dir = $ReleaseDir; Name = "Uninstall.exe" },
+    @{ Dir = $AppDir; Name = "BetterPetitPlanet.exe" },
+    @{ Dir = $AppDir; Name = "BetterPetitPlanet.dll" },
+    @{ Dir = $AppDir; Name = "BetterPetitPlanet.MusicOverlay.Gpu.dll" },
+    @{ Dir = $AppDir; Name = "BetterPetitPlanet.GameCapture.dll" },
+    @{ Dir = $AppDir; Name = "BetterPetitPlanet.HotkeyCapture.dll" },
+    @{ Dir = $AppDir; Name = "BetterPetitPlanet.WindowsInput.dll" },
+    @{ Dir = $AppDir; Name = "BetterPetitPlanet.UpdateCore.dll" }
+)) {
+    $filePath = Join-Path $pair.Dir $pair.Name
+    if (Test-Path $filePath) {
+        try {
+            $stream = [System.IO.File]::Open($filePath, 'Open', 'Write')
+            $stream.Close()
+        } catch {
+            $oldPath = "$filePath.old"
+            Remove-Item $oldPath -Force -ErrorAction SilentlyContinue
+            Move-Item $filePath $oldPath -Force -ErrorAction SilentlyContinue
+            Write-Host "Renamed locked file for update: $($pair.Name) -> $($pair.Name).old" -ForegroundColor Yellow
         }
     }
 }
 
-# 1. Self-contained + ReadyToRun ahead-of-time machine code compilation for main app
+# 1. Self-contained + ReadyToRun ahead-of-time machine code compilation for main app into release\app\
 dotnet publish $ProjectPath `
     -c Release `
     -r win-x64 `
     --self-contained true `
     -p:PublishReadyToRun=true `
-    -o $ReleaseDir
+    -o $AppDir
 
 if ($LASTEXITCODE -ne 0) {
     Write-Host "Main app publish failed with error code $LASTEXITCODE" -ForegroundColor Red
     exit $LASTEXITCODE
 }
 
-# 1.1 Publish lightweight single-file Updater/Installer
+# 1.1 Publish thin trimmed single-file root launcher -> release\BetterPetitPlanet.exe
+$LauncherTempDir = Join-Path $ProjectRoot ".temp_assets\launcher-publish"
+if (Test-Path $LauncherTempDir) {
+    Remove-Item -Path $LauncherTempDir -Recurse -Force -ErrorAction SilentlyContinue
+}
+Write-Host "Publishing thin root launcher BetterPetitPlanet.exe..." -ForegroundColor Cyan
+dotnet publish $LauncherProjectPath `
+    -c Release `
+    -r win-x64 `
+    --self-contained true `
+    -p:PublishSingleFile=true `
+    -p:PublishTrimmed=true `
+    -p:EnableCompressionInSingleFile=true `
+    -p:DebugType=None `
+    -p:DebugSymbols=false `
+    -o $LauncherTempDir
+
+if ($LASTEXITCODE -ne 0) {
+    Write-Host "Launcher publish failed with error code $LASTEXITCODE" -ForegroundColor Red
+    exit $LASTEXITCODE
+}
+
+$PublishedLauncherExe = Join-Path $LauncherTempDir "BetterPetitPlanet.exe"
+if (Test-Path $PublishedLauncherExe) {
+    Copy-Item -Path $PublishedLauncherExe -Destination $TargetExe -Force
+}
+
+# 1.2 Publish single-file Updater/Uninstaller -> release\Uninstall.exe
 $UpdaterTempDir = Join-Path $ProjectRoot ".temp_assets\updater-publish"
 if (Test-Path $UpdaterTempDir) {
     Remove-Item -Path $UpdaterTempDir -Recurse -Force -ErrorAction SilentlyContinue
 }
-Write-Host "Publishing single-file BetterPetitPlanet.Updater.exe..." -ForegroundColor Cyan
+Write-Host "Publishing single-file Uninstall.exe (Updater/Uninstaller)..." -ForegroundColor Cyan
 dotnet publish $UpdaterProjectPath `
     -c Release `
     -r win-x64 `
@@ -98,7 +161,7 @@ if ($LASTEXITCODE -ne 0) {
 
 $PublishedUpdaterExe = Join-Path $UpdaterTempDir "BetterPetitPlanet.Updater.exe"
 if (Test-Path $PublishedUpdaterExe) {
-    Copy-Item -Path $PublishedUpdaterExe -Destination (Join-Path $ReleaseDir "BetterPetitPlanet.Updater.exe") -Force
+    Copy-Item -Path $PublishedUpdaterExe -Destination (Join-Path $ReleaseDir "Uninstall.exe") -Force
 }
 
 # 2. Copy selected songs (dao_xiang.json, one_last_kiss.json, and see_you_again.json for release)
@@ -168,8 +231,8 @@ if (Test-Path $SkinsSource) {
     Write-Host "Warning: Music skins directory not found at $SkinsSource" -ForegroundColor DarkYellow
 }
 
-# 3. Copy OCR models (recognition & detection)
-$ModelDestDir = Join-Path $ReleaseDir "Assets\Models\Ocr"
+# 3. Copy OCR models (recognition & detection) into release\app\Assets\Models\Ocr
+$ModelDestDir = Join-Path $AppDir "Assets\Models\Ocr"
 New-Item -ItemType Directory -Path $ModelDestDir -Force | Out-Null
 
 $ocrSearchDirs = @(
@@ -207,9 +270,9 @@ foreach ($modelName in @("ch_PP-OCRv3_rec_infer.onnx", "ch_PP-OCRv3_det_infer.on
     }
 }
 
-# 3.1 Prune deprecated/unused YOLO models in release output (keep all local repo models untouched)
+# 3.1 Prune deprecated/unused YOLO models in release\app\Assets\Models\Yolo
 $ActiveYoloModels = @("fishing_v2.onnx", "tree_v2.onnx", "flower_v2.onnx")
-$YoloDestDir = Join-Path $ReleaseDir "Assets\Models\Yolo"
+$YoloDestDir = Join-Path $AppDir "Assets\Models\Yolo"
 if (Test-Path $YoloDestDir) {
     Get-ChildItem -Path $YoloDestDir -Filter "*.onnx" -File | ForEach-Object {
         if ($ActiveYoloModels -notcontains $_.Name) {
@@ -286,15 +349,17 @@ if ($PackageRelease) {
     $InstallerDistExe = Join-Path $DistDir "BetterPetitPlanet-Installer.exe"
     Copy-Item -Path $PublishedUpdaterExe -Destination $InstallerDistExe -Force
 
-    # Split core app patch (~5 MB) vs heavy runtime base (cached across minor updates)
+    # Split core app patch vs heavy runtime base (cached across minor updates)
     function Test-IsCoreAppPatchFile([string]$rel) {
-        if ($rel -match '^BetterPetitPlanet(\..+)?\.(exe|dll|deps\.json|runtimeconfig\.json)$' -and
-            $rel -notmatch '^BetterPetitPlanet\.Updater\.exe$') {
+        if ($rel -ieq "BetterPetitPlanet.exe") {
             return $true
         }
-        if ($rel.StartsWith("Assets/", [System.StringComparison]::OrdinalIgnoreCase) -and
-            -not $rel.StartsWith("Assets/Models/Ocr/", [System.StringComparison]::OrdinalIgnoreCase) -and
-            -not $rel.StartsWith("Assets/MusicOverlay/Reference/", [System.StringComparison]::OrdinalIgnoreCase)) {
+        if ($rel -match '^app/BetterPetitPlanet(\..+)?\.(exe|dll|deps\.json|runtimeconfig\.json)$') {
+            return $true
+        }
+        if ($rel.StartsWith("app/Assets/", [System.StringComparison]::OrdinalIgnoreCase) -and
+            -not $rel.StartsWith("app/Assets/Models/Ocr/", [System.StringComparison]::OrdinalIgnoreCase) -and
+            -not $rel.StartsWith("app/Assets/MusicOverlay/Reference/", [System.StringComparison]::OrdinalIgnoreCase)) {
             return $true
         }
         return $false
@@ -349,30 +414,35 @@ if ($PackageRelease) {
         "data/market_best_cache.json",
         "data/wiki_display_settings.json",
         "data/wiki_unlocks.json",
-        "Assets/Models/Ocr/",
-        "Assets/MusicOverlay/Reference/"
+        "app/Assets/Models/Ocr/",
+        "app/Assets/MusicOverlay/Reference/"
     )
 
     $RuntimeBaseZipPath = Join-Path $DistDir "runtime-base.zip"
-    New-FilteredZipFromDirectory -SourceDir $ReleaseDir -ZipPath $RuntimeBaseZipPath -ExcludePrefixes $GlobalExcludes -Predicate { param($r) -not (Test-IsCoreAppPatchFile $r) }
+    New-FilteredZipFromDirectory -SourceDir $ReleaseDir -ZipPath $RuntimeBaseZipPath -ExcludePrefixes $GlobalExcludes -Predicate {
+        param($r)
+        (-not (Test-IsCoreAppPatchFile $r)) -and ($r -ine "Uninstall.exe")
+    }
 
     $AppPatchZipPath = Join-Path $DistDir "app-patch.zip"
-    New-FilteredZipFromDirectory -SourceDir $ReleaseDir -ZipPath $AppPatchZipPath -ExcludePrefixes $GlobalExcludes -Predicate { param($r) Test-IsCoreAppPatchFile $r }
+    New-FilteredZipFromDirectory -SourceDir $ReleaseDir -ZipPath $AppPatchZipPath -ExcludePrefixes $GlobalExcludes -Predicate {
+        param($r)
+        Test-IsCoreAppPatchFile $r
+    }
 
     $packages = [ordered]@{
-        runtimeBase = Build-AssetEntry -FilePath $RuntimeBaseZipPath -TargetSubPath "" -AssetVersion "net8-rt-2"
+        runtimeBase = Build-AssetEntry -FilePath $RuntimeBaseZipPath -TargetSubPath "" -AssetVersion "net8-rt-3"
         app         = Build-AssetEntry -FilePath $AppPatchZipPath -TargetSubPath "" -AssetVersion $AppVersion
     }
 
-    # Package ocr-models.zip
+    # Package ocr-models.zip -> app/Assets/Models/Ocr
     if ((Test-Path $ModelDestDir) -and (Get-ChildItem -Path $ModelDestDir -Filter "*.onnx" -ErrorAction SilentlyContinue).Count -gt 0) {
         $OcrZipPath = Join-Path $DistDir "ocr-models.zip"
         New-ZipFromDirectory -SourceDir $ModelDestDir -ZipPath $OcrZipPath
-        $packages.ocrModels = Build-AssetEntry -FilePath $OcrZipPath -TargetSubPath "Assets/Models/Ocr" -AssetVersion "ppocr-v3"
+        $packages.ocrModels = Build-AssetEntry -FilePath $OcrZipPath -TargetSubPath "app/Assets/Models/Ocr" -AssetVersion "ppocr-v3"
     }
 
-    # Package standalone yolo-models.zip (active models only, for developer setup / manual download;
-    # active models are also included in app-patch.zip for smooth v0.3.0 -> v0.4.0 auto-upgrade)
+    # Package standalone yolo-models.zip
     if ((Test-Path $YoloDestDir) -and (Get-ChildItem -Path $YoloDestDir -Filter "*.onnx" -ErrorAction SilentlyContinue).Count -gt 0) {
         $YoloZipPath = Join-Path $DistDir "yolo-models.zip"
         New-ZipFromDirectory -SourceDir $YoloDestDir -ZipPath $YoloZipPath
@@ -392,7 +462,7 @@ if ($PackageRelease) {
         $packages.musicSkins = Build-AssetEntry -FilePath $SkinsZipPath -TargetSubPath "data/music-skins" -AssetVersion $AppVersion
     }
 
-    # Package all-in-one portable zip (ready to extract and run: app + runtime + OCR models + 3 songs + music skins)
+    # Package all-in-one portable zip
     $PortableExcludes = @(
         "config/",
         "data/logs/",
@@ -412,7 +482,7 @@ if ($PackageRelease) {
         "data/market_best_cache.json",
         "data/wiki_display_settings.json",
         "data/wiki_unlocks.json",
-        "Assets/MusicOverlay/Reference/"
+        "app/Assets/MusicOverlay/Reference/"
     )
     $PortableZipPath = Join-Path $DistDir "BetterPetitPlanet-$Tag-win-x64.zip"
     New-FilteredZipFromDirectory -SourceDir $ReleaseDir -ZipPath $PortableZipPath -ExcludePrefixes $PortableExcludes -Predicate {
@@ -453,12 +523,19 @@ if ($PackageRelease) {
     }
 }
 
-# Clean updater temp dir
-if (Test-Path $UpdaterTempDir) {
-    Remove-Item -Path $UpdaterTempDir -Recurse -Force -ErrorAction SilentlyContinue
+# Clean temp publish dirs
+foreach ($tmp in @($LauncherTempDir, $UpdaterTempDir)) {
+    if (Test-Path $tmp) {
+        Remove-Item -Path $tmp -Recurse -Force -ErrorAction SilentlyContinue
+    }
 }
 
 Write-Host "==================================================" -ForegroundColor Green
 Write-Host "Publish successful! Output directory: $ReleaseDir" -ForegroundColor Green
+Write-Host "Root layout:" -ForegroundColor Green
+Get-ChildItem -Path $ReleaseDir | ForEach-Object {
+    $kind = if ($_.PSIsContainer) { "[DIR] " } else { "[FILE]" }
+    Write-Host "  $kind $($_.Name)" -ForegroundColor White
+}
 Write-Host "Direct executable: $TargetExe" -ForegroundColor Green
 Write-Host "==================================================" -ForegroundColor Green

@@ -9,6 +9,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Media.Imaging;
 using Microsoft.Extensions.Logging;
+using BetterPetitPlanet.Core.Config;
 
 namespace BetterPetitPlanet.Core.Market;
 
@@ -27,7 +28,7 @@ public sealed class MarketImageCacheService : IDisposable
     private readonly ConcurrentDictionary<string, Task<BitmapImage?>> _inFlight = new(StringComparer.OrdinalIgnoreCase);
 
     public MarketImageCacheService(ILogger<MarketImageCacheService>? logger = null)
-        : this(Path.Combine(AppContext.BaseDirectory, "data", "cache", "market-icons"), logger)
+        : this(Path.Combine(AppPathResolver.InstallRoot, "data", "cache", "market-icons"), logger)
     {
     }
 

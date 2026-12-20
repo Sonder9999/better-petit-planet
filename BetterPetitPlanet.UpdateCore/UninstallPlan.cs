@@ -7,7 +7,8 @@ public sealed class UninstallPlan
 {
     private const string MainExe = "BetterPetitPlanet.exe";
     private const string MainDll = "BetterPetitPlanet.dll";
-    private const string UpdaterExe = "BetterPetitPlanet.Updater.exe";
+    private const string UninstallExe = "Uninstall.exe";
+    private const string LegacyUpdaterExe = "BetterPetitPlanet.Updater.exe";
     private static readonly StringComparer Names = StringComparer.OrdinalIgnoreCase;
     private static readonly HashSet<string> Locales = new(Names)
     {
@@ -17,15 +18,21 @@ public sealed class UninstallPlan
 
     public string TargetDirectory { get; }
     public bool RemoveUserData { get; }
-    public string UpdaterPath => Path.Combine(TargetDirectory, UpdaterExe);
+    public bool IsNestedLayout { get; }
+    public string UpdaterPath { get; }
 
     public UninstallPlan(string targetDirectory, bool removeUserData = false)
     {
-        TargetDirectory = ValidateTarget(targetDirectory);
+        TargetDirectory = ValidateTarget(targetDirectory, out var isNested, out var updaterPath);
         RemoveUserData = removeUserData;
+        IsNestedLayout = isNested;
+        UpdaterPath = updaterPath;
     }
 
-    public static string ValidateTarget(string path)
+    public static string ValidateTarget(string path) =>
+        ValidateTarget(path, out _, out _);
+
+    private static string ValidateTarget(string path, out bool isNested, out string updaterPath)
     {
         if (string.IsNullOrWhiteSpace(path) || !Path.IsPathFullyQualified(path))
             throw new InvalidOperationException("请指定完整的安装目录。");
@@ -50,11 +57,41 @@ public sealed class UninstallPlan
                 throw new InvalidOperationException("安装目录不存在或经过目录链接，无法安全卸载。");
         }
 
-        foreach (var name in new[] { MainExe, MainDll, UpdaterExe })
+        var rootExe = new FileInfo(Path.Combine(target, MainExe));
+        if (!rootExe.Exists || rootExe.Attributes.HasFlag(FileAttributes.ReparsePoint))
+            throw new InvalidOperationException($"未找到有效的 {MainExe}，请确认这是 BetterPetitPlanet 安装目录。");
+
+        var uninstallFile = new FileInfo(Path.Combine(target, UninstallExe));
+        var legacyUpdaterFile = new FileInfo(Path.Combine(target, LegacyUpdaterExe));
+        if (uninstallFile.Exists && !uninstallFile.Attributes.HasFlag(FileAttributes.ReparsePoint))
         {
-            var file = new FileInfo(Path.Combine(target, name));
-            if (!file.Exists || file.Attributes.HasFlag(FileAttributes.ReparsePoint))
-                throw new InvalidOperationException($"未找到有效的 {name}，请确认这是 BetterPetitPlanet 安装目录。");
+            updaterPath = uninstallFile.FullName;
+        }
+        else if (legacyUpdaterFile.Exists && !legacyUpdaterFile.Attributes.HasFlag(FileAttributes.ReparsePoint))
+        {
+            updaterPath = legacyUpdaterFile.FullName;
+        }
+        else
+        {
+            throw new InvalidOperationException($"未找到有效的 {UninstallExe}，请确认这是 BetterPetitPlanet 安装目录。");
+        }
+
+        var nestedAppDir = new DirectoryInfo(Path.Combine(target, "app"));
+        var nestedDll = new FileInfo(Path.Combine(target, "app", MainDll));
+        var flatDll = new FileInfo(Path.Combine(target, MainDll));
+
+        if (nestedAppDir.Exists && !nestedAppDir.Attributes.HasFlag(FileAttributes.ReparsePoint) &&
+            nestedDll.Exists && !nestedDll.Attributes.HasFlag(FileAttributes.ReparsePoint))
+        {
+            isNested = true;
+        }
+        else if (flatDll.Exists && !flatDll.Attributes.HasFlag(FileAttributes.ReparsePoint))
+        {
+            isNested = false;
+        }
+        else
+        {
+            throw new InvalidOperationException($"未找到有效的 {MainDll}，请确认这是 BetterPetitPlanet 安装目录。");
         }
 
         return target;
@@ -81,6 +118,8 @@ public sealed class UninstallPlan
 
     private bool IsAppRunning()
     {
+        var rootExe = Path.Combine(TargetDirectory, MainExe);
+        var nestedExe = Path.Combine(TargetDirectory, "app", MainExe);
         var processes = Process.GetProcessesByName("BetterPetitPlanet");
         try
         {
@@ -88,8 +127,12 @@ public sealed class UninstallPlan
             {
                 try
                 {
-                    if (!process.HasExited && Names.Equals(process.MainModule?.FileName, Path.Combine(TargetDirectory, MainExe)))
-                        return true;
+                    if (!process.HasExited)
+                    {
+                        var fileName = process.MainModule?.FileName;
+                        if (Names.Equals(fileName, rootExe) || Names.Equals(fileName, nestedExe))
+                            return true;
+                    }
                 }
                 catch (InvalidOperationException) when (process.HasExited) { }
             }
@@ -108,12 +151,14 @@ public sealed class UninstallPlan
         if (IsAppRunning()) throw new InvalidOperationException("请先退出 BetterPetitPlanet。");
 
         var root = new DirectoryInfo(TargetDirectory);
+        var activeUpdaterName = Path.GetFileName(UpdaterPath);
         var packageFiles = GetPackageFiles();
+
         foreach (var file in root.GetFiles())
         {
             var name = file.Name;
-            if (Names.Equals(name, MainExe) || Names.Equals(name, MainDll) || Names.Equals(name, UpdaterExe) ||
-                Names.Equals(name, "BetterPetitPlanet.deps.json"))
+            if (Names.Equals(name, MainExe) || Names.Equals(name, activeUpdaterName) ||
+                (!IsNestedLayout && (Names.Equals(name, MainDll) || Names.Equals(name, "BetterPetitPlanet.deps.json"))))
                 continue;
 
             if (name.EndsWith(".old", StringComparison.OrdinalIgnoreCase)) name = name[..^4];
@@ -139,8 +184,23 @@ public sealed class UninstallPlan
 
         // Leave the markers and dependency list in place if shell cleanup fails, so users can retry.
         beforeRemovingBinaries?.Invoke();
-        File.Delete(Path.Combine(TargetDirectory, "BetterPetitPlanet.deps.json"));
-        File.Delete(Path.Combine(TargetDirectory, MainDll));
+
+        if (IsNestedLayout)
+        {
+            var appDir = new DirectoryInfo(Path.Combine(TargetDirectory, "app"));
+            if (appDir.Exists && !appDir.Attributes.HasFlag(FileAttributes.ReparsePoint))
+            {
+                appDir.Delete(recursive: true);
+            }
+        }
+        else
+        {
+            var depsPath = Path.Combine(TargetDirectory, "BetterPetitPlanet.deps.json");
+            if (File.Exists(depsPath)) File.Delete(depsPath);
+            var dllPath = Path.Combine(TargetDirectory, MainDll);
+            if (File.Exists(dllPath)) File.Delete(dllPath);
+        }
+
         File.Delete(Path.Combine(TargetDirectory, MainExe));
     }
 
@@ -149,7 +209,7 @@ public sealed class UninstallPlan
         // Only compare basenames to actual top-level files. Never delete a path supplied by JSON.
         var files = new HashSet<string>(Names)
         {
-            MainExe, MainDll, UpdaterExe, "BetterPetitPlanet.Updater.dll",
+            MainExe, MainDll, UninstallExe, LegacyUpdaterExe, "BetterPetitPlanet.Updater.dll",
             "BetterPetitPlanet.runtimeconfig.json", "BetterPetitPlanet.deps.json",
             "BetterPetitPlanet.Updater.runtimeconfig.json", "BetterPetitPlanet.Updater.deps.json",
             "BetterPetitPlanet.UpdateCore.dll", "BetterPetitPlanet.GameCapture.dll",
@@ -161,7 +221,9 @@ public sealed class UninstallPlan
             "Microsoft.Web.WebView2.Wpf.xml", "onnxruntime.lib"
         };
 
-        var deps = Path.Combine(TargetDirectory, "BetterPetitPlanet.deps.json");
+        var deps = IsNestedLayout
+            ? Path.Combine(TargetDirectory, "app", "BetterPetitPlanet.deps.json")
+            : Path.Combine(TargetDirectory, "BetterPetitPlanet.deps.json");
         if (File.Exists(deps))
         {
             try

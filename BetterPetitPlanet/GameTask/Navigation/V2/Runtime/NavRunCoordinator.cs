@@ -14,6 +14,7 @@ using BetterPetitPlanet.GameTask.Navigation.V2.Twin;
 using BetterPetitPlanet.GameTask.Patrol.Coast;
 using BetterPetitPlanet.GameTask.Patrol.Fishing;
 using BetterPetitPlanet.GameTask.Patrol.Trees;
+using BetterPetitPlanet.Core.Config;
 
 namespace BetterPetitPlanet.GameTask.Navigation.V2.Runtime;
 
@@ -307,7 +308,7 @@ public sealed class NavRunCoordinator : INavRunCoordinator
         if (request.Mode == RunMode.Live)
         {
             string revTag = grid.Metadata.Key.Revision.Length > 12 ? grid.Metadata.Key.Revision[..12] : grid.Metadata.Key.Revision;
-            obstaclePath = System.IO.Path.Combine(AppContext.BaseDirectory, "data", "navigation", $"obstacles_{grid.Metadata.Key.Id}_{revTag}.json");
+            obstaclePath = System.IO.Path.Combine(AppPathResolver.InstallRoot, "data", "navigation", $"obstacles_{grid.Metadata.Key.Id}_{revTag}.json");
         }
         var overlay = new SessionObstacleOverlay(grid, persistencePath: obstaclePath);
         var twin = new NavigationDigitalTwin(grid, profile, BuildUnanchoredFrame(overlay.Snapshot(_clockMs()).Version));

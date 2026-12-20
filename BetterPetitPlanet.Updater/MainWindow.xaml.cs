@@ -63,6 +63,7 @@ public partial class MainWindow : FluentWindow
             TargetDirTextBox.IsEnabled = false;
             BrowseDirButton.IsEnabled = false;
             ShortcutCheckBox.IsChecked = false;
+            StartMenuShortcutCheckBox.IsChecked = false;
             OptionsCard.Visibility = Visibility.Collapsed;
             ActionButton.Content = "立即更新";
         }
@@ -190,7 +191,8 @@ public partial class MainWindow : FluentWindow
                 InstallMusicSkins: SkinsCheckBox.IsChecked == true,
                 CreateDesktopShortcut: ShortcutCheckBox.IsChecked == true,
                 UseMirror: MirrorCheckBox.IsChecked == true,
-                CustomMirror: _args.CustomMirror);
+                CustomMirror: _args.CustomMirror,
+                CreateStartMenuShortcut: !_args.IsUpdateMode && StartMenuShortcutCheckBox.IsChecked == true);
 
             var progress = new Progress<InstallProgress>(p =>
             {
@@ -207,8 +209,7 @@ public partial class MainWindow : FluentWindow
                 _workCts.Token);
 
             var installedDirectory = Path.TrimEndingDirectorySeparator(Path.GetFullPath(targetDir));
-            if (!_args.IsUpdateMode)
-                WindowsInstallation.CreateShortcut(installedDirectory, Environment.SpecialFolder.Programs);
+            DeployUninstallerBinary(installedDirectory);
             _windows.Register(installedDirectory, _loadedManifest.Version, updateOnly: _args.IsUpdateMode);
 
             _isCompleted = true;
@@ -277,6 +278,7 @@ public partial class MainWindow : FluentWindow
             SongsCheckBox.IsEnabled = !busy;
             SkinsCheckBox.IsEnabled = !busy;
             ShortcutCheckBox.IsEnabled = !busy;
+            StartMenuShortcutCheckBox.IsEnabled = !busy;
             MirrorCheckBox.IsEnabled = !busy;
         }
 
@@ -284,6 +286,32 @@ public partial class MainWindow : FluentWindow
         if (busy)
         {
             ActionButton.IsEnabled = false;
+        }
+    }
+
+    private static void DeployUninstallerBinary(string installedDirectory)
+    {
+        try
+        {
+            var currentExe = Environment.ProcessPath;
+            if (string.IsNullOrWhiteSpace(currentExe) || !File.Exists(currentExe)) return;
+
+            var dest = Path.Combine(installedDirectory, "Uninstall.exe");
+            if (!string.Equals(Path.GetFullPath(currentExe), Path.GetFullPath(dest), StringComparison.OrdinalIgnoreCase))
+            {
+                File.Copy(currentExe, dest, overwrite: true);
+            }
+
+            var legacyUpdater = Path.Combine(installedDirectory, "BetterPetitPlanet.Updater.exe");
+            if (File.Exists(legacyUpdater) &&
+                !string.Equals(Path.GetFullPath(currentExe), Path.GetFullPath(legacyUpdater), StringComparison.OrdinalIgnoreCase))
+            {
+                File.Delete(legacyUpdater);
+            }
+        }
+        catch
+        {
+            // Ignore self-copy errors (e.g. locked file); existing Uninstall.exe remains usable.
         }
     }
 

@@ -67,7 +67,7 @@ public sealed class MapScannerService : IMapScannerService
         _ocrEngine = ocrEngine;
         _logger = logger;
 
-        string baseDir = Path.Combine(AppContext.BaseDirectory, "data", "map_scanner");
+        string baseDir = Path.Combine(AppPathResolver.InstallRoot, "data", "map_scanner");
         CapturesDirectoryPath = Path.Combine(baseDir, "captures");
         OutputDirectoryPath = Path.Combine(baseDir, "output");
 
@@ -257,7 +257,7 @@ public sealed class MapScannerService : IMapScannerService
                 RecentLogs = GetRecentLogsSnapshot(),
             });
 
-            string snapDir = Path.Combine(AppContext.BaseDirectory, "data", "map_scanner", "cache_snapshot");
+            string snapDir = Path.Combine(AppPathResolver.InstallRoot, "data", "map_scanner", "cache_snapshot");
             string? gameExe = _configService.Config.General.GameExecutablePath;
             bool includeFootprints = _configService.Config.MapScanner.IncludeFootprintsInCacheExport;
 
@@ -579,7 +579,7 @@ public sealed class MapScannerService : IMapScannerService
         UseGameCacheTerrainFusion = cfg.ExposeDevCacheFusion,
         ExportTerrainAndPetitMaker = cfg.ExposeDevCacheFusion,
         GameExecutablePath = _configService.Config.General.GameExecutablePath,
-        CacheSnapshotDirectory = Path.Combine(AppContext.BaseDirectory, "data", "map_scanner", "cache_snapshot"),
+        CacheSnapshotDirectory = Path.Combine(AppPathResolver.InstallRoot, "data", "map_scanner", "cache_snapshot"),
     };
 
     private static byte[]? EncodeThumbnailPng(Mat mat)
