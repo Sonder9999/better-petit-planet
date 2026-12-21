@@ -215,7 +215,8 @@ public sealed class AutoPickTrigger : ITaskTrigger, IDisposable
                 var prescreenResult = AutoPickPrescreener.Evaluate(
                     roiFrame.Frame,
                     config.PickKey,
-                    config.PrescreenMinScore > 0 ? config.PrescreenMinScore : 0.60);
+                    config.PrescreenMinScore > 0 ? config.PrescreenMinScore : 0.60,
+                    frameHeight);
 
                 hasVisualPrompt = prescreenResult.CanContainPrompt;
                 prescreenScore = prescreenResult.Score;

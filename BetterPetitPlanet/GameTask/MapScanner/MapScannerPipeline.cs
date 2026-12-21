@@ -513,7 +513,7 @@ public sealed partial class MapScannerPipeline
         if (!state.RegionLoadEnabled)
         {
             frame.Dispose();
-            throw new InvalidOperationException("未能成功开启「区域负荷显示」开关（当前 UI 坐标仅在 2K 分辨率下验证）。");
+            throw new InvalidOperationException("未能成功开启「区域负荷显示」开关，请确认当前处于游戏 M 地图界面且窗口未被遮挡。");
         }
 
         if (_options.TargetZoomClicks > 0)

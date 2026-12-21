@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using OpenCvSharp;
 
 namespace BetterPetitPlanet.GameTask.AutoPick;
@@ -23,7 +24,39 @@ public static class AutoPickPrescreener
         return Cv2.ImDecode(pngBytes, ImreadModes.Grayscale);
     });
 
+    // 2560x1440 reference height for the embedded 35x37 F-key template.
+    private const double TemplateRefHeight = 1440.0;
+    private static readonly double TemplateRefRoiHeight = TemplateRefHeight * (PetitRoiCalculator.YMaxRatio - PetitRoiCalculator.YMinRatio);
+    private static readonly ConcurrentDictionary<(int W, int H), Mat> _scaledTemplates = new();
+
     public static Mat Template => _cachedTemplate.Value;
+
+    private static Mat GetTemplateForScale(int roiHeight, int frameHeight)
+    {
+        var baseTpl = Template;
+        if (baseTpl == null || baseTpl.Empty()) return baseTpl!;
+
+        double scale = frameHeight > 0
+            ? frameHeight / TemplateRefHeight
+            : roiHeight / TemplateRefRoiHeight;
+
+        // Keep original 1440p template untouched within +/- 8% (covers 1440p and 129px unit-test ROIs).
+        if (!double.IsFinite(scale) || scale <= 0.25 || Math.Abs(scale - 1.0) <= 0.08)
+            return baseTpl;
+
+        int targetW = Math.Clamp((int)Math.Round(baseTpl.Cols * scale), 12, 128);
+        int targetH = Math.Clamp((int)Math.Round(baseTpl.Rows * scale), 12, 128);
+        if (targetW == baseTpl.Cols && targetH == baseTpl.Rows)
+            return baseTpl;
+
+        return _scaledTemplates.GetOrAdd((targetW, targetH), key =>
+        {
+            var resized = new Mat();
+            var interp = key.W < baseTpl.Cols ? InterpolationFlags.Area : InterpolationFlags.Linear;
+            Cv2.Resize(baseTpl, resized, new Size(key.W, key.H), 0, 0, interp);
+            return resized;
+        });
+    }
 
     /// <summary>
     /// 对传入的候选 ROI 执行极速视觉预筛，返回详细诊断结果。
@@ -31,7 +64,8 @@ public static class AutoPickPrescreener
     /// <param name="roiMat">从游戏截图中裁取的候选 ROI（BGR/BGRA 或灰度）</param>
     /// <param name="pickKey">当前配置的拾取按键（默认 'F'）</param>
     /// <param name="minScore">归一化互相关匹配阈值（默认 0.60）</param>
-    public static PrescreenResult Evaluate(Mat roiMat, string pickKey = "F", double minScore = 0.60)
+    /// <param name="frameHeight">可选的原始游戏画面高度，用于按分辨率自适应缩放内置 1440p 模板</param>
+    public static PrescreenResult Evaluate(Mat roiMat, string pickKey = "F", double minScore = 0.60, int frameHeight = 0)
     {
         if (roiMat == null || roiMat.Empty() || roiMat.Cols < 40 || roiMat.Rows < 20)
         {
@@ -41,7 +75,7 @@ public static class AutoPickPrescreener
         // 1. 针对默认 'F' 键执行极速模板匹配（实机耗时 < 0.03ms）
         if (string.Equals(pickKey?.Trim(), "F", StringComparison.OrdinalIgnoreCase))
         {
-            var tpl = Template;
+            var tpl = GetTemplateForScale(roiMat.Rows, frameHeight);
             if (tpl != null && !tpl.Empty())
             {
                 int h = roiMat.Rows;
@@ -103,9 +137,9 @@ public static class AutoPickPrescreener
     /// <summary>
     /// 对传入的候选 ROI 执行极速视觉预筛（兼容旧布尔返回签名）。
     /// </summary>
-    public static bool CanContainPrompt(Mat roiMat, string pickKey = "F", double minScore = 0.60)
+    public static bool CanContainPrompt(Mat roiMat, string pickKey = "F", double minScore = 0.60, int frameHeight = 0)
     {
-        return Evaluate(roiMat, pickKey, minScore).CanContainPrompt;
+        return Evaluate(roiMat, pickKey, minScore, frameHeight).CanContainPrompt;
     }
 
     private static PrescreenResult DetectPromptPillFallback(Mat roiMat)

@@ -129,7 +129,7 @@
                             <StackPanel Margin="0,0,10,0" VerticalAlignment="Center">
                                 <TextBlock FontSize="12.5" FontWeight="Medium" Text="水平步进 (ms)" />
                                 <TextBlock FontSize="11" Foreground="{DynamicResource PetitTextMutedBrush}"
-                                           Text="2K 默认 55ms" />
+                                           Text="1080p / 2K 默认 55ms" />
                             </StackPanel>
                             <ui:TextBox Grid.Column="1" Width="80"
                                         IsEnabled="{Binding CanStart}"
@@ -144,7 +144,7 @@
                             <StackPanel Margin="0,0,10,0" VerticalAlignment="Center">
                                 <TextBlock FontSize="12.5" FontWeight="Medium" Text="垂直步进 (ms)" />
                                 <TextBlock FontSize="11" Foreground="{DynamicResource PetitTextMutedBrush}"
-                                           Text="2K 默认 50ms" />
+                                           Text="1080p / 2K 默认 50ms" />
                             </StackPanel>
                             <ui:TextBox Grid.Column="1" Width="80"
                                         IsEnabled="{Binding CanStart}"

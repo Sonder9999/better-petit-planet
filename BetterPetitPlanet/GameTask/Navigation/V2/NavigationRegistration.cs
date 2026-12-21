@@ -201,7 +201,7 @@ internal sealed class LiveNavigationRuntimeFactory(
             RunId: request.RunId,
             Window: windowId,
             Viewport: viewport,
-            Profile: ScreenMetricProfile.Cn2K,
+            Profile: ScreenMetricProfile.ForViewport(viewport),
             Registry: HardwareInputSimulator.Registry,
             Transport: transport,
             EmergencyStop: emergencyStop,

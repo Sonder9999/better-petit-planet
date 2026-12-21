@@ -85,9 +85,7 @@ public partial class MapScannerPageViewModel : ObservableObject
             DetectedWindowResolutionText = $"{w}×{h} ({suggested})";
             if (!IsRunning && _service.ResolutionPreset == "Auto")
             {
-                int targetH = suggested == "1080p" ? 160 : 55;
-                int targetV = suggested == "1080p" ? 140 : 50;
-                int targetSettle = suggested == "1080p" ? 420 : 400;
+                var (targetH, targetV, targetSettle) = MapScannerService.GetPresetTimings(suggested);
                 if (HorizontalHoldMs != targetH || VerticalHoldMs != targetV || PostMoveSettleMs != targetSettle)
                 {
                     _suppressPresetSync = true;

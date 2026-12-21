@@ -78,6 +78,34 @@ public class AutoPickOptimizationTest
     }
 
     [Fact]
+    public void Prescreener_WithScaled1080pFTemplate_ReturnsTrue()
+    {
+        var tpl = AutoPickPrescreener.Template;
+        Assert.NotNull(tpl);
+        Assert.False(tpl.Empty());
+
+        var roiRect = PetitRoiCalculator.Calculate(1920, 1080);
+        using var roi = new Mat(roiRect.Height, roiRect.Width, MatType.CV_8UC3, new Scalar(138, 189, 255));
+        using var scaledTpl = new Mat();
+        Cv2.Resize(tpl, scaledTpl, new OpenCvSharp.Size((int)Math.Round(tpl.Cols * 0.75), (int)Math.Round(tpl.Rows * 0.75)),
+            0, 0, InterpolationFlags.Area);
+        using var tplBgr = new Mat();
+        Cv2.CvtColor(scaledTpl, tplBgr, ColorConversionCodes.GRAY2BGR);
+
+        int y1 = (int)(roi.Rows * 0.32);
+        int x1 = (int)(roi.Cols * 0.25);
+        tplBgr.CopyTo(new Mat(roi, new OpenCvSharp.Rect(x1, y1, scaledTpl.Cols, scaledTpl.Rows)));
+
+        var resWithHeight = AutoPickPrescreener.Evaluate(roi, "F", 0.70, frameHeight: 1080);
+        Assert.True(resWithHeight.CanContainPrompt, resWithHeight.Reason);
+        Assert.True(resWithHeight.Score >= 0.90, $"Expected >= 0.90, got {resWithHeight.Score:F3}");
+
+        var resInferred = AutoPickPrescreener.Evaluate(roi, "F", 0.70);
+        Assert.True(resInferred.CanContainPrompt, resInferred.Reason);
+        Assert.True(resInferred.Score >= 0.90, $"Expected >= 0.90, got {resInferred.Score:F3}");
+    }
+
+    [Fact]
     public async Task InputChannel_ConcurrentTriggers_AreStrictlySerializedAndNonOverlapping()
     {
         int concurrentActive = 0;

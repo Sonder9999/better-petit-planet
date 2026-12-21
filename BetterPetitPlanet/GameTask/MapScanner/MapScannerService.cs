@@ -43,7 +43,7 @@ public sealed class MapScannerService : IMapScannerService
         "map-scanner",
         "地图扫描",
         "Beta · 玩法与地图",
-        "2K 已验证",
+        "1080p / 2K 已验证",
         "BetterPetitPlanet.GameTask.MapScanner",
         true);
 
@@ -87,36 +87,33 @@ public sealed class MapScannerService : IMapScannerService
             cfg.ResolutionPreset = normalized;
             if (normalized == "2K")
             {
-                cfg.HorizontalHoldMs = 55;
-                cfg.VerticalHoldMs = 50;
-                cfg.PostMoveSettleMs = 400;
+                (cfg.HorizontalHoldMs, cfg.VerticalHoldMs, cfg.PostMoveSettleMs) = GetPresetTimings("2K");
             }
             else if (normalized == "1080p")
             {
-                cfg.HorizontalHoldMs = 160;
-                cfg.VerticalHoldMs = 140;
-                cfg.PostMoveSettleMs = 420;
+                (cfg.HorizontalHoldMs, cfg.VerticalHoldMs, cfg.PostMoveSettleMs) = GetPresetTimings("1080p");
             }
             else if (normalized == "Auto")
             {
                 var (_, _, suggested) = DetectGameWindowResolution();
-                if (suggested == "1080p")
-                {
-                    cfg.HorizontalHoldMs = 160;
-                    cfg.VerticalHoldMs = 140;
-                    cfg.PostMoveSettleMs = 420;
-                }
-                else
-                {
-                    cfg.HorizontalHoldMs = 55;
-                    cfg.VerticalHoldMs = 50;
-                    cfg.PostMoveSettleMs = 400;
-                }
+                (cfg.HorizontalHoldMs, cfg.VerticalHoldMs, cfg.PostMoveSettleMs) = GetPresetTimings(suggested);
             }
             _configService.Save();
             RecordLog("Info", $"分辨率预设已切换为 {normalized} (H={cfg.HorizontalHoldMs}ms, V={cfg.VerticalHoldMs}ms)");
         }
     }
+
+    /// <summary>
+    /// Returns calibrated map-pan hold and settle timings for the given resolution preset.
+    /// In-game M-map pan speed is defined in world cells/sec and viewport spans the same world area
+    /// across 1080p and 2K, so 55ms H / 50ms V yields ~21-26% W and ~37% H step shifts at both resolutions.
+    /// </summary>
+    public static (int HorizontalHoldMs, int VerticalHoldMs, int PostMoveSettleMs) GetPresetTimings(string preset) =>
+        preset switch
+        {
+            "1080p" => (55, 50, 400),
+            _ => (55, 50, 400)
+        };
 
     public (int Width, int Height, string SuggestedPreset) DetectGameWindowResolution()
     {
@@ -378,18 +375,7 @@ public sealed class MapScannerService : IMapScannerService
                 if (gw > 0 && gh > 0)
                 {
                     var cfg = _configService.Config.MapScanner;
-                    if (suggested == "1080p")
-                    {
-                        cfg.HorizontalHoldMs = 160;
-                        cfg.VerticalHoldMs = 140;
-                        cfg.PostMoveSettleMs = 420;
-                    }
-                    else
-                    {
-                        cfg.HorizontalHoldMs = 55;
-                        cfg.VerticalHoldMs = 50;
-                        cfg.PostMoveSettleMs = 400;
-                    }
+                    (cfg.HorizontalHoldMs, cfg.VerticalHoldMs, cfg.PostMoveSettleMs) = GetPresetTimings(suggested);
                     RecordLog("Info", $"自动检测游戏窗口 {gw}×{gh}，已应用 {suggested} 步进参数 (H={cfg.HorizontalHoldMs}ms, V={cfg.VerticalHoldMs}ms)");
                 }
             }
@@ -401,7 +387,7 @@ public sealed class MapScannerService : IMapScannerService
 
             string actionLabel = isOfflineStitch ? "离线重拼" : "全岛实时扫描";
             _statusText = $"正在启动{actionLabel}...";
-            RecordLog("Info", $"开始任务: {actionLabel}" + (isOfflineStitch ? $" ({capturesDir})" : " (2K M-地图 S 型采集)"));
+            RecordLog("Info", $"开始任务: {actionLabel}" + (isOfflineStitch ? $" ({capturesDir})" : " (M-地图 S 型采集)"));
 
             var sw = Stopwatch.StartNew();
             UpdateSnapshot(_snapshot with

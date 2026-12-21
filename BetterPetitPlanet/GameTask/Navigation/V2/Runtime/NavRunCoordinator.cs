@@ -165,6 +165,15 @@ public sealed class NavRunCoordinator : INavRunCoordinator
                     return FinalizeAndCache(request, writer, "Failed", "RuntimeFactoryUnavailable", 0, 0, 0, 0, null, 0, NavCoordinatorState.Failed);
 
                 liveCtx = await _liveFactory.CreateAsync(request, grid, runCts.Token).ConfigureAwait(false);
+                var liveVp = liveCtx.Input.Viewport;
+                if (liveVp.IsValid)
+                {
+                    writer.WriteManifest(new NavRunManifest(
+                        request.RunId.ToString("N"), request.Case.ToString(), request.Mode.ToString(),
+                        grid.Metadata.Key.Id, grid.Metadata.Key.Revision, liveCtx.Input.Profile.Id,
+                        liveVp.Width, liveVp.Height, liveVp.Dpi,
+                        DateTime.UtcNow.ToString("O")));
+                }
                 double anchorMeters = (_options.MotionProfile ?? new MotionProfile()).AnchorMeters;
                 if (request.Case == NavCase.FishCoast)
                     anchorMeters = Math.Max(anchorMeters, 155.0);

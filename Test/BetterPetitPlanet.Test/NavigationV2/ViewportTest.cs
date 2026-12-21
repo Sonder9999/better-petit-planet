@@ -85,4 +85,32 @@ public sealed class ViewportTest
         Assert.True(profile.RequiresRecalibration(vp2K, profile with { EnhancedPrecision = false }));
         Assert.True(profile.RequiresRecalibration(vp2K, profile with { GameSensitivityId = "other" }));
     }
+
+    [Fact]
+    public void ScreenMetricProfile_ForViewport_PreservesRawCameraCountsAt1080p()
+    {
+        var vp2K = new NormalizedViewport(0, 0, 2560, 1440, 144, 1);
+        var vp1080 = new NormalizedViewport(312, 144, 1920, 1080, 144, 1);
+
+        Assert.Equal(ScreenMetricProfile.Cn2K, ScreenMetricProfile.ForViewport(vp2K));
+
+        var p1080 = ScreenMetricProfile.ForViewport(vp1080);
+        Assert.False(p1080.RequiresRecalibration(vp1080, p1080));
+        Assert.Equal(1920, p1080.BaseWidth);
+        Assert.Equal(1080, p1080.BaseHeight);
+
+        var steps2K = BetterPetitPlanet.GameTask.Navigation.V2.Runtime.ReversibleCamera.PlanSteps(360, vp2K, ScreenMetricProfile.Cn2K);
+        var steps1080 = BetterPetitPlanet.GameTask.Navigation.V2.Runtime.ReversibleCamera.PlanSteps(360, vp1080, p1080);
+        Assert.Equal(steps2K.Length, steps1080.Length);
+        int sum2K = 0, sum1080 = 0;
+        foreach (int s in steps2K) sum2K += s;
+        foreach (int s in steps1080) sum1080 += s;
+        Assert.Equal(sum2K, sum1080);
+        Assert.InRange(sum1080, 6713, 6715);
+
+        // Pitch step raw counts must also match across 2K and 1080p
+        double rawPitch2K = ScreenMetricProfile.Cn2K.StepDyPerHeight * vp2K.Height;
+        double rawPitch1080 = p1080.StepDyPerHeight * vp1080.Height;
+        Assert.InRange(Math.Abs(rawPitch1080 - rawPitch2K), 0.0, 0.001);
+    }
 }

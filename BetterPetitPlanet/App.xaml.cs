@@ -480,6 +480,12 @@ public partial class App : Application
             var hotkeyService = _host.Services.GetRequiredService<HotkeyService>();
             _hotkeys = hotkeyService;
             hotkeyService.Initialize();
+
+            if (_host.Services.GetService<BetterPetitPlanet.GameTask.Navigation.V2.Sources.Island.IIslandCacheSessionService>() is { } islandCache)
+            {
+                try { await islandCache.ReadAsync(confirm: true); }
+                catch (Exception ex) { Log.Warning(ex, "NavCase CLI 预加载岛屿缓存失败（将回退静态地图源）"); }
+            }
         }
 
         var runner = _host.Services.GetRequiredService<NavCaseRunner>();
