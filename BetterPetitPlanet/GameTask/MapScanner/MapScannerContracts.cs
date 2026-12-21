@@ -278,4 +278,23 @@ public interface IMapInputAdapter
     Task PressAndHoldAsync(string keyName, int holdMs, CancellationToken cancellationToken);
     Task ClickNormalizedAsync(MapClientRect rect, NormalizedPoint point, int hoverMs, CancellationToken cancellationToken);
     void ReleaseAllKeys();
+
+    /// <summary>
+    /// Waits briefly for user mouse buttons to be released and cursor motion to settle
+    /// before automated clicks begin (prevents launch-button hand drift from hijacking clicks).
+    /// </summary>
+    Task WaitForMouseSettledAsync(int maxWaitMs, CancellationToken cancellationToken) => Task.CompletedTask;
+
+    /// <summary>
+    /// Sends a vertical mouse-wheel scroll at a normalized point inside the game client area.
+    /// Returns true if the wheel event was delivered.
+    /// </summary>
+    Task<bool> ScrollWheelNormalizedAsync(MapClientRect rect, NormalizedPoint point, int wheelDelta, CancellationToken cancellationToken)
+        => Task.FromResult(false);
+
+    /// <summary>
+    /// Parks the cursor at a neutral non-interactive position inside the game client area.
+    /// </summary>
+    Task ParkCursorNormalizedAsync(MapClientRect rect, NormalizedPoint point, CancellationToken cancellationToken)
+        => Task.CompletedTask;
 }

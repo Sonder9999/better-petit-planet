@@ -118,4 +118,157 @@ public sealed class MapScannerIntegrationTest
         Assert.True((int)stats["beachCells"] > 0);
         Assert.True((int)stats["grassCells"] > 0);
     }
+
+    [Fact]
+    public async Task Pipeline_RecoversFromMissedToggleClicksAndUsesWheelZoom()
+    {
+        var uiCfg = new MapUiConfig();
+        var window = new SyntheticMapWindow(uiCfg, missFirstTwoToggleClicks: true);
+        var input = new SyntheticMapInput(window);
+        var options = new MapScannerOptions
+        {
+            PostMoveSettleMs = 1,
+            ClickHoverMs = 10,
+            StallConfirmSteps = 1,
+            MaxRows = 2,
+            MaxCols = 2,
+            CornerSeekMaxSteps = 2,
+            CornerSeekHoldMs = 10,
+            HorizontalHoldMs = 10,
+            VerticalHoldMs = 10,
+            EnableChunkGridRectification = false
+        };
+
+        var pipeline = new MapScannerPipeline(options, window, input);
+        string tempDir = Path.Combine(Path.GetTempPath(), "bpp_map_robust_" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var report = await pipeline.RunLiveScanAsync(Path.Combine(tempDir, "cap"), Path.Combine(tempDir, "out"));
+
+            Assert.Equal(1, report.FramesSampled);
+            Assert.True(input.WaitedForMouseSettled);
+            Assert.Equal(1, input.OpenMapTaps); // Auto-opened M from World HUD
+            Assert.Equal(3, input.ToggleClicks); // Recovered across 2 simulated mouse-miss clicks
+            Assert.True(input.WheelScrolls >= 1); // Used mouse-wheel zoom instead of blind '+' button clicks
+            Assert.Equal(0, input.ZoomPlusClicks); // Never needed fragile '+' fallback
+            Assert.True(input.CursorParked);
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir))
+                Directory.Delete(tempDir, recursive: true);
+        }
+    }
+
+    private sealed class SyntheticMapWindow(MapUiConfig ui, bool missFirstTwoToggleClicks) : IMapWindowAdapter
+    {
+        public bool MapOpen;
+        public bool GridEnabled;
+        public double ZoomFraction = 0.25;
+        public int ToggleAttempts;
+        public bool MissFirstTwo => missFirstTwoToggleClicks;
+
+        public bool TryFindWindow(out MapClientRect rect)
+        {
+            rect = new MapClientRect(0, 0, 1920, 1080);
+            return true;
+        }
+
+        public bool EnsureForeground(int timeoutMs) => true;
+        public bool IsForeground() => true;
+        public MapClientRect GetClientRect() => new(0, 0, 1920, 1080);
+
+        public Mat CaptureClientFrame()
+        {
+            var frame = new Mat(1080, 1920, MatType.CV_8UC3, new Scalar(150, 90, 20));
+            if (!MapOpen)
+            {
+                var gold = new Scalar(30, 190, 240);
+                frame[new Rect(45, 12, 46, 80)].SetTo(gold);
+                frame[new Rect(1497, 12, 42, 58)].SetTo(gold);
+                frame[new Rect(1589, 10, 51, 67)].SetTo(gold);
+                frame[new Rect(1696, 8, 51, 67)].SetTo(gold);
+                frame[new Rect(1801, 8, 53, 67)].SetTo(gold);
+                return frame;
+            }
+
+            frame[new Rect(384, 961, 1152, 86)].SetTo(new Scalar(72, 72, 72));
+            var tabRect = MapUiInspector.ToPixelRect(1920, 1080, ui.MapTabBarRoi);
+            frame[tabRect].SetTo(new Scalar(40, 200, 245));
+            if (GridEnabled)
+            {
+                var toggleRect = MapUiInspector.ToPixelRect(1920, 1080, ui.RegionLoadToggleRoi);
+                frame[toggleRect].SetTo(new Scalar(40, 200, 245));
+            }
+
+            // Draw yellow zoom slider fill matching MapZoomReader ROI (x: 0.020..0.055, track y: 0.3514..0.5202).
+            int trackTop = (int)Math.Round(1080 * BetterPetitPlanet.GameTask.Navigation.V2.Localization.MapZoomReader.TrackTopNormY);
+            int trackBot = (int)Math.Round(1080 * BetterPetitPlanet.GameTask.Navigation.V2.Localization.MapZoomReader.TrackBottomNormY);
+            int fillTop = trackBot - (int)Math.Round((trackBot - trackTop) * Math.Clamp(ZoomFraction, 0.0, 1.0));
+            if (fillTop < trackBot + 4)
+                frame[new Rect(55, fillTop, 28, (trackBot + 4) - fillTop)].SetTo(new Scalar(40, 210, 245));
+
+            return frame;
+        }
+    }
+
+    private sealed class SyntheticMapInput(SyntheticMapWindow window) : IMapInputAdapter
+    {
+        public bool WaitedForMouseSettled;
+        public int OpenMapTaps;
+        public int ToggleClicks;
+        public int ZoomPlusClicks;
+        public int WheelScrolls;
+        public bool CursorParked;
+
+        public Task WaitForMouseSettledAsync(int maxWaitMs, CancellationToken cancellationToken)
+        {
+            WaitedForMouseSettled = true;
+            return Task.CompletedTask;
+        }
+
+        public Task TapKeyAsync(string keyName, int holdMs, CancellationToken cancellationToken)
+        {
+            if (string.Equals(keyName, "M", StringComparison.OrdinalIgnoreCase))
+            {
+                OpenMapTaps++;
+                window.MapOpen = !window.MapOpen;
+            }
+            return Task.CompletedTask;
+        }
+
+        public Task PressAndHoldAsync(string keyName, int holdMs, CancellationToken cancellationToken) => Task.CompletedTask;
+
+        public Task ClickNormalizedAsync(MapClientRect rect, NormalizedPoint point, int hoverMs, CancellationToken cancellationToken)
+        {
+            if (point.X > 0.8)
+            {
+                ToggleClicks++;
+                window.ToggleAttempts++;
+                if (!window.MissFirstTwo || window.ToggleAttempts >= 3)
+                    window.GridEnabled = true;
+            }
+            else if (point.X < 0.1)
+            {
+                ZoomPlusClicks++;
+                window.ZoomFraction = Math.Min(1.0, window.ZoomFraction + 0.25);
+            }
+            return Task.CompletedTask;
+        }
+
+        public Task<bool> ScrollWheelNormalizedAsync(MapClientRect rect, NormalizedPoint point, int wheelDelta, CancellationToken cancellationToken)
+        {
+            WheelScrolls++;
+            window.ZoomFraction = Math.Min(1.0, window.ZoomFraction + 0.45);
+            return Task.FromResult(true);
+        }
+
+        public Task ParkCursorNormalizedAsync(MapClientRect rect, NormalizedPoint point, CancellationToken cancellationToken)
+        {
+            CursorParked = true;
+            return Task.CompletedTask;
+        }
+
+        public void ReleaseAllKeys() { }
+    }
 }

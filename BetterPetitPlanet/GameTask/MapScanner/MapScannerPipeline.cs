@@ -7,6 +7,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using BetterPetitPlanet.GameTask.AutoPick.Ocr;
 using BetterPetitPlanet.GameTask.MapScanner.Reconstruct;
+using BetterPetitPlanet.GameTask.Navigation.V2.Localization;
 using Microsoft.Extensions.Logging;
 using Newtonsoft.Json;
 using OpenCvSharp;
@@ -117,9 +118,8 @@ public sealed partial class MapScannerPipeline
                 for (int attempt = 0; attempt < _options.StallConfirmSteps; attempt++)
                 {
                     cancellationToken.ThrowIfCancellationRequested();
-                    using var nextFrame = await PanStepAsync(key, holdMs, cancellationToken).ConfigureAwait(false);
-                    if (!_window.IsForeground() || !MapUiInspector.InspectMapUi(nextFrame, _options.Ui).RegionLoadEnabled)
-                        throw new InvalidOperationException("扫描被中断（游戏失去焦点或区域加载网格已关闭）。");
+                    using var rawNextFrame = await PanStepAsync(key, holdMs, cancellationToken).ConfigureAwait(false);
+                    using var nextFrame = await EnsureActiveScanFrameAsync(rawNextFrame, cancellationToken).ConfigureAwait(false);
 
                     var tile = MapUiInspector.CropSafeMap(nextFrame, _options.Ui);
                     if (!MapUiInspector.IsStalled(previous, tile, _options.StallMadThreshold))
@@ -479,14 +479,35 @@ public sealed partial class MapScannerPipeline
         return _window!.CaptureClientFrame();
     }
 
+    private static readonly NormalizedPoint MapCenterZoomPoint = new(0.50, 0.45);
+    private static readonly NormalizedPoint NeutralCursorParkPoint = new(0.50, 0.015);
+    private const double MaxZoomConfirmedThreshold = 0.94;
+
     private async Task<Mat> EnsureMapAndGridOpenAsync(
         MapClientRect rect,
         Action<MapScannerProgressUpdate>? onProgress,
         CancellationToken cancellationToken)
     {
+        // Let the user's Start-button click release and hand drift settle before touching the mouse.
+        await _input!.WaitForMouseSettledAsync(900, cancellationToken).ConfigureAwait(false);
+
         var frame = _window!.CaptureClientFrame();
         var (isMap, evidence) = MapUiInspector.VerifyMapScreenWithOcr(frame, _options.Ui, _ocrEngine);
         _logger?.LogInformation("Map screen check: isMap={IsMap}, evidence={Evidence}", isMap, evidence);
+
+        // If user clicked Start from the 3D world HUD without pressing M first, open the M map automatically.
+        if (!isMap && MapUiInspector.InspectMapUi(frame, _options.Ui).HasWorldHud && !string.IsNullOrWhiteSpace(_options.OpenMapKey))
+        {
+            onProgress?.Invoke(new MapScannerProgressUpdate(MapScannerStage.PreparingMap, 2.5, $"检测到游戏主界面，正在自动按 {_options.OpenMapKey} 打开大地图..."));
+            await _input.TapKeyAsync(_options.OpenMapKey, 80, cancellationToken).ConfigureAwait(false);
+            for (int wait = 0; wait < 6 && !isMap; wait++)
+            {
+                await Task.Delay(250, cancellationToken).ConfigureAwait(false);
+                frame.Dispose();
+                frame = _window.CaptureClientFrame();
+                (isMap, evidence) = MapUiInspector.VerifyMapScreenWithOcr(frame, _options.Ui, _ocrEngine);
+            }
+        }
 
         if (!isMap)
         {
@@ -497,16 +518,65 @@ public sealed partial class MapScannerPipeline
         onProgress?.Invoke(new MapScannerProgressUpdate(MapScannerStage.PreparingMap, 3, $"已确认大地图界面：{evidence}"));
         var state = MapUiInspector.InspectMapUi(frame, _options.Ui);
 
-        if (!state.RegionLoadEnabled)
+        frame = await EnsureRegionLoadEnabledAsync(frame, state, onProgress, cancellationToken).ConfigureAwait(false);
+
+        if (_options.TargetZoomClicks > 0)
         {
-            for (int attempt = 0; attempt < 2 && !state.RegionLoadEnabled; attempt++)
+            frame = await EnsureMaxZoomAsync(frame, onProgress, cancellationToken).ConfigureAwait(false);
+            // Re-verify region-load toggle after zoom in case a stray mouse bump toggled it off.
+            state = MapUiInspector.InspectMapUi(frame, _options.Ui);
+            if (!state.RegionLoadEnabled)
             {
+                frame = await EnsureRegionLoadEnabledAsync(frame, state, onProgress, cancellationToken).ConfigureAwait(false);
+            }
+        }
+
+        // Park cursor at an inert top-center margin so it never hovers pins/buttons during WASD panning.
+        var latestRect = _window.GetClientRect();
+        await _input.ParkCursorNormalizedAsync(latestRect, NeutralCursorParkPoint, cancellationToken).ConfigureAwait(false);
+        return frame;
+    }
+
+    private async Task<Mat> EnsureRegionLoadEnabledAsync(
+        Mat initialFrame,
+        MapUiState initialState,
+        Action<MapScannerProgressUpdate>? onProgress,
+        CancellationToken cancellationToken)
+    {
+        var frame = initialFrame;
+        var state = initialState;
+
+        for (int attempt = 0; attempt < 4 && !state.RegionLoadEnabled; attempt++)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (!_window!.IsForeground())
+                _window.EnsureForeground(1500);
+
+            // If a stray mouse bump accidentally closed the map back to World HUD, reopen M before retrying.
+            if (!state.IsMapScreen && state.HasWorldHud && !string.IsNullOrWhiteSpace(_options.OpenMapKey))
+            {
+                await _input!.TapKeyAsync(_options.OpenMapKey, 80, cancellationToken).ConfigureAwait(false);
+                await Task.Delay(700, cancellationToken).ConfigureAwait(false);
                 frame.Dispose();
-                onProgress?.Invoke(new MapScannerProgressUpdate(MapScannerStage.PreparingMap, 4, "正在开启右上角「区域负荷显示」开关..."));
-                await _input!.ClickNormalizedAsync(rect, _options.Ui.RegionLoadToggleClick, _options.ClickHoverMs, cancellationToken).ConfigureAwait(false);
-                await Task.Delay(500, cancellationToken).ConfigureAwait(false);
                 frame = _window.CaptureClientFrame();
                 state = MapUiInspector.InspectMapUi(frame, _options.Ui);
+                if (state.RegionLoadEnabled) break;
+            }
+
+            var liveRect = _window.GetClientRect();
+            onProgress?.Invoke(new MapScannerProgressUpdate(
+                MapScannerStage.PreparingMap, 4,
+                attempt == 0 ? "正在开启右上角「区域负荷显示」开关..." : $"正在重试开启「区域负荷显示」开关（第 {attempt + 1} 次）..."));
+
+            await _input!.ClickNormalizedAsync(liveRect, _options.Ui.RegionLoadToggleClick, _options.ClickHoverMs, cancellationToken).ConfigureAwait(false);
+
+            for (int poll = 0; poll < 5; poll++)
+            {
+                await Task.Delay(120, cancellationToken).ConfigureAwait(false);
+                frame.Dispose();
+                frame = _window.CaptureClientFrame();
+                state = MapUiInspector.InspectMapUi(frame, _options.Ui);
+                if (state.RegionLoadEnabled) break;
             }
         }
 
@@ -516,22 +586,133 @@ public sealed partial class MapScannerPipeline
             throw new InvalidOperationException("未能成功开启「区域负荷显示」开关，请确认当前处于游戏 M 地图界面且窗口未被遮挡。");
         }
 
-        if (_options.TargetZoomClicks > 0)
+        return frame;
+    }
+
+    private async Task<Mat> EnsureMaxZoomAsync(
+        Mat initialFrame,
+        Action<MapScannerProgressUpdate>? onProgress,
+        CancellationToken cancellationToken)
+    {
+        var frame = initialFrame;
+        double? zoom = MapZoomReader.EstimateZoomFraction(frame);
+        if (zoom is >= MaxZoomConfirmedThreshold)
         {
-            onProgress?.Invoke(new MapScannerProgressUpdate(
-                MapScannerStage.PreparingMap, 6, $"正在将大地图放大至最大倍率（{_options.TargetZoomClicks}× 点击）..."));
-            for (int i = 0; i < _options.TargetZoomClicks; i++)
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-                await _input!.ClickNormalizedAsync(rect, _options.Ui.ZoomPlusClick, _options.ClickHoverMs, cancellationToken).ConfigureAwait(false);
-                await Task.Delay(180, cancellationToken).ConfigureAwait(false);
-            }
-            await Task.Delay(250, cancellationToken).ConfigureAwait(false);
-            frame.Dispose();
-            frame = _window.CaptureClientFrame();
+            _logger?.LogInformation("Map already at max zoom (fraction={Zoom:F3}), skipping zoom input.", zoom.Value);
+            return frame;
         }
 
-        return frame;
+        onProgress?.Invoke(new MapScannerProgressUpdate(
+            MapScannerStage.PreparingMap, 6, "正在将大地图放大至最大倍率..."));
+
+        // Prefer mouse-wheel zoom over the large map area: immune to small user cursor nudges
+        // and verified visually via MapZoomReader instead of blind button clicking.
+        // Live PetitPlanet advances ~0.14 zoom fraction per wheel notch, so up to 12 notches reaches 1.0 cleanly.
+        bool wheelEffective = false;
+        double bestZoom = zoom ?? -1.0;
+        for (int notch = 0; notch < 12; notch++)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (!_window!.IsForeground())
+                _window.EnsureForeground(1500);
+
+            var liveRect = _window.GetClientRect();
+            bool delivered = await _input!.ScrollWheelNormalizedAsync(liveRect, MapCenterZoomPoint, 120, cancellationToken).ConfigureAwait(false);
+            if (!delivered) break;
+
+            await Task.Delay(90, cancellationToken).ConfigureAwait(false);
+            frame.Dispose();
+            frame = _window.CaptureClientFrame();
+            double? updated = MapZoomReader.EstimateZoomFraction(frame);
+            if (updated.HasValue)
+            {
+                if (updated.Value > bestZoom + 0.02)
+                    wheelEffective = true;
+                bestZoom = Math.Max(bestZoom, updated.Value);
+                if (updated.Value >= MaxZoomConfirmedThreshold)
+                {
+                    _logger?.LogInformation("Confirmed max map zoom via scroll wheel after {Notches} notch(es) (fraction={Zoom:F3}).",
+                        notch + 1, updated.Value);
+                    await Task.Delay(180, cancellationToken).ConfigureAwait(false);
+                    frame.Dispose();
+                    return _window.CaptureClientFrame();
+                }
+            }
+            // If wheel had zero effect after 2 notches, fall back to '+' button clicks immediately.
+            if (notch >= 1 && !wheelEffective)
+                break;
+        }
+
+        // Fallback: hardened '+' button clicks with early exit as soon as max zoom is visually confirmed.
+        int clicks = _options.TargetZoomClicks;
+        for (int i = 0; i < clicks; i++)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (!_window!.IsForeground())
+                _window.EnsureForeground(1500);
+
+            var liveRect = _window.GetClientRect();
+            await _input!.ClickNormalizedAsync(liveRect, _options.Ui.ZoomPlusClick, _options.ClickHoverMs, cancellationToken).ConfigureAwait(false);
+            await Task.Delay(160, cancellationToken).ConfigureAwait(false);
+
+            frame.Dispose();
+            frame = _window.CaptureClientFrame();
+            double? updated = MapZoomReader.EstimateZoomFraction(frame);
+            if (updated is >= MaxZoomConfirmedThreshold)
+            {
+                _logger?.LogInformation("Confirmed max map zoom via '+' click {Click}/{Total} (fraction={Zoom:F3}).",
+                    i + 1, clicks, updated.Value);
+                break;
+            }
+        }
+
+        await Task.Delay(200, cancellationToken).ConfigureAwait(false);
+        frame.Dispose();
+        return _window!.CaptureClientFrame();
+    }
+
+    /// <summary>
+    /// Validates that the game window is still foreground and the region-load grid is enabled.
+    /// Tolerates transient glitches (e.g. user bumping the mouse over the toggle or brief focus dip)
+    /// by attempting bounded recovery instead of discarding all captured tiles on a single bad frame.
+    /// </summary>
+    private async Task<Mat> EnsureActiveScanFrameAsync(Mat capturedFrame, CancellationToken cancellationToken)
+    {
+        if (_window!.IsForeground() && MapUiInspector.InspectMapUi(capturedFrame, _options.Ui).RegionLoadEnabled)
+            return capturedFrame.Clone();
+
+        _logger?.LogWarning("[MapScanner] 扫描过程中检测到焦点波动或区域负荷网格关闭，尝试自动恢复...");
+        for (int attempt = 0; attempt < 2; attempt++)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (!_window.IsForeground())
+            {
+                if (!_window.EnsureForeground(1500))
+                    break;
+            }
+
+            await Task.Delay(180, cancellationToken).ConfigureAwait(false);
+            using var checkFrame = _window.CaptureClientFrame();
+            var state = MapUiInspector.InspectMapUi(checkFrame, _options.Ui);
+            if (state.RegionLoadEnabled && _window.IsForeground())
+                return checkFrame.Clone();
+
+            if (state.IsMapScreen && !state.RegionLoadEnabled)
+            {
+                var liveRect = _window.GetClientRect();
+                await _input!.ClickNormalizedAsync(liveRect, _options.Ui.RegionLoadToggleClick, _options.ClickHoverMs, cancellationToken).ConfigureAwait(false);
+                await Task.Delay(350, cancellationToken).ConfigureAwait(false);
+                using var afterToggle = _window.CaptureClientFrame();
+                if (_window.IsForeground() && MapUiInspector.InspectMapUi(afterToggle, _options.Ui).RegionLoadEnabled)
+                {
+                    await _input.ParkCursorNormalizedAsync(liveRect, NeutralCursorParkPoint, cancellationToken).ConfigureAwait(false);
+                    _logger?.LogInformation("[MapScanner] 已自动重新开启区域负荷网格，继续采集。");
+                    return afterToggle.Clone();
+                }
+            }
+        }
+
+        throw new InvalidOperationException("扫描被中断（游戏失去焦点或区域加载网格已关闭）。");
     }
 
     private async Task<Mat> SeekAxisBoundaryAsync(Mat startFrame, string key, CancellationToken cancellationToken)
@@ -545,7 +726,8 @@ public sealed partial class MapScannerPipeline
             for (int step = 0; step < _options.CornerSeekMaxSteps; step++)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                var nextFrame = await PanStepAsync(key, _options.CornerSeekHoldMs, cancellationToken).ConfigureAwait(false);
+                using var rawNextFrame = await PanStepAsync(key, _options.CornerSeekHoldMs, cancellationToken).ConfigureAwait(false);
+                var nextFrame = await EnsureActiveScanFrameAsync(rawNextFrame, cancellationToken).ConfigureAwait(false);
                 var nextCrop = MapUiInspector.CropSafeMap(nextFrame, _options.Ui);
                 bool stalled = MapUiInspector.IsStalled(prevCrop, nextCrop, _options.StallMadThreshold);
 
@@ -553,9 +735,6 @@ public sealed partial class MapScannerPipeline
                 prevCrop.Dispose();
                 currFrame = nextFrame;
                 prevCrop = nextCrop;
-
-                if (!_window!.IsForeground() || !MapUiInspector.InspectMapUi(nextFrame, _options.Ui).RegionLoadEnabled)
-                    throw new InvalidOperationException("在归位地图左下角边界时被中断。");
 
                 if (stalled)
                 {
