@@ -10,7 +10,8 @@ public enum PackageKind
     App,
     OcrModels,
     Songs,
-    MusicSkins
+    MusicSkins,
+    BackpackAssets
 }
 
 public sealed record InstallOptions(
@@ -21,7 +22,8 @@ public sealed record InstallOptions(
     bool CreateDesktopShortcut = false,
     bool UseMirror = true,
     string? CustomMirror = null,
-    bool CreateStartMenuShortcut = true);
+    bool CreateStartMenuShortcut = true,
+    bool InstallBackpackAssets = true);
 
 public sealed record InstallProgress(
     string Stage,
@@ -148,6 +150,10 @@ public sealed class InstallApplier
                 !string.Equals(state.MusicSkinsSha256, asset.Sha256, StringComparison.OrdinalIgnoreCase)
                 || !Directory.Exists(Path.Combine(targetDirectory, "data", "music-skins")),
 
+            PackageKind.BackpackAssets =>
+                !string.Equals(state.BackpackAssetsSha256, asset.Sha256, StringComparison.OrdinalIgnoreCase)
+                || !File.Exists(Path.Combine(targetDirectory, "data", "backpack_assets", "recognition_dataset", "dataset_index.json")),
+
             _ => true
         };
     }
@@ -192,6 +198,12 @@ public sealed class InstallApplier
             ShouldDownloadComponent(PackageKind.MusicSkins, manifest.Packages.MusicSkins, state, targetDir))
         {
             plan.Add((PackageKind.MusicSkins, "演奏皮肤资源", manifest.Packages.MusicSkins!));
+        }
+
+        if (options.InstallBackpackAssets &&
+            ShouldDownloadComponent(PackageKind.BackpackAssets, manifest.Packages.BackpackAssets, state, targetDir))
+        {
+            plan.Add((PackageKind.BackpackAssets, "背包图标资源", manifest.Packages.BackpackAssets!));
         }
 
         if (plan.Count == 0)
@@ -265,6 +277,9 @@ public sealed class InstallApplier
                         break;
                     case PackageKind.MusicSkins:
                         state.MusicSkinsSha256 = asset.Sha256;
+                        break;
+                    case PackageKind.BackpackAssets:
+                        state.BackpackAssetsSha256 = asset.Sha256;
                         break;
                 }
 

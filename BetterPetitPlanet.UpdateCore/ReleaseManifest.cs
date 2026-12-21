@@ -44,6 +44,9 @@ public sealed class ReleasePackages
 
     [JsonPropertyName("musicSkins")]
     public PackageAsset? MusicSkins { get; set; }
+
+    [JsonPropertyName("backpackAssets")]
+    public PackageAsset? BackpackAssets { get; set; }
 }
 
 public sealed class PackageAsset
@@ -83,6 +86,9 @@ public sealed class InstalledState
 
     [JsonPropertyName("musicSkinsSha256")]
     public string MusicSkinsSha256 { get; set; } = string.Empty;
+
+    [JsonPropertyName("backpackAssetsSha256")]
+    public string BackpackAssetsSha256 { get; set; } = string.Empty;
 
     [JsonPropertyName("updatedAt")]
     public DateTimeOffset UpdatedAt { get; set; }

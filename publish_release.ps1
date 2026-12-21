@@ -485,6 +485,13 @@ if ($PackageRelease) {
         $packages.musicSkins = Build-AssetEntry -FilePath $SkinsZipPath -TargetSubPath "data/music-skins" -AssetVersion $AppVersion
     }
 
+    # Package backpack-assets.zip -> data/backpack_assets
+    if ((Test-Path $BackpackAssetsDest) -and (Test-Path (Join-Path $BackpackAssetsDest "recognition_dataset\dataset_index.json"))) {
+        $BackpackZipPath = Join-Path $DistDir "backpack-assets.zip"
+        New-ZipFromDirectory -SourceDir $BackpackAssetsDest -ZipPath $BackpackZipPath
+        $packages.backpackAssets = Build-AssetEntry -FilePath $BackpackZipPath -TargetSubPath "data/backpack_assets" -AssetVersion "backpack-v1"
+    }
+
     # Package all-in-one portable zip
     $PortableExcludes = @(
         "config/",
@@ -496,7 +503,6 @@ if ($PackageRelease) {
         "data/snapshots/",
         "data/validation/",
         "data/backpack_icons/",
-        "data/backpack_assets/",
         "data/backpack_scanner/",
         "data/fishing_samples/",
         "data/navigation/",
