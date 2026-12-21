@@ -82,6 +82,32 @@ public static class BackpackNumbers
         if (confidence >= .76 && Parse(digits, coins) is int number)
             return new(true, number, digits.EndsWith('+'));
 
+        // Stems and other dark artwork can merge with a digit under adaptive
+        // thresholding. Retry the brown foreground inside the cream outline.
+        if (!coins)
+        {
+            using var brown = new Mat();
+            Cv2.InRange(roi, new Scalar(26, 52, 74), new Scalar(86, 112, 137), brown);
+            Cv2.FindContours(brown, out Point[][] parts, out _, RetrievalModes.External, ContourApproximationModes.ApproxSimple);
+            var digitsOnly = parts.Select(p => Cv2.BoundingRect(p))
+                .Where(r => r.Height >= roi.Height * .32 && r.Height <= roi.Height * .5 &&
+                    r.Width >= roi.Width * .09 && r.Width <= roi.Width * .32 && Math.Abs(r.Bottom - boxes[^1].Bottom) <= 2)
+                .OrderBy(r => r.Left).ToArray();
+            if (digitsOnly.Length is > 0 and <= 3 && Math.Abs(digitsOnly[^1].Right - boxes[^1].Right) <= 2)
+            {
+                string retry = "";
+                foreach (var box in digitsOnly)
+                {
+                    using var glyph = new Mat(brown, box);
+                    var best = Classify(glyph);
+                    if (best.Error > .24) break;
+                    retry += best.Digit;
+                }
+                if (retry.Length == digitsOnly.Length && Parse(retry, false) is int count)
+                    return new(true, count, retry.EndsWith('+'));
+            }
+        }
+
         using var span = new Mat(ink, new Rect(boxes[0].X, 0, boxes[^1].Right - boxes[0].X, ink.Height));
         digits = await NumericOcrAsync(span, token).ConfigureAwait(false);
         return new(true, Parse(digits, coins), digits.EndsWith('+'), true);

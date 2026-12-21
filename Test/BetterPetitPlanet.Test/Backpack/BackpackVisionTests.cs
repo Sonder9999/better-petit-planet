@@ -11,28 +11,49 @@ public sealed class BackpackVisionTests
     public void DetectsCurvedRowsAndFractionalScroll(int width, int height)
     {
         using var first = Grid(width, height, .138, 0);
-        using var next = Grid(width, height, .169, 5);
+        // Single wheel detent moves ~105px at 1080p (~1.02 rows).
+        using var next = Grid(width, height, .136, 1);
         var oldRows = BackpackLayout.DetectRows(first);
         var rows = BackpackLayout.DetectRows(next);
         Assert.InRange(oldRows[0], .136, .14);
-        Assert.InRange(rows[0], .167, .171);
+        Assert.InRange(rows[0], .134, .138);
         Assert.All(rows, y => Assert.InRange(y, BackpackLayout.First, BackpackLayout.Last));
         Assert.InRange(BackpackLayout.X0(.138), .730, .734);
         Assert.InRange(BackpackLayout.X0(.52), .716, .720);
         Assert.InRange(BackpackLayout.X0(.81), .721, .725);
         var shift = ScrollRowAligner.Align(first, oldRows, next, rows);
-        Assert.Equal(5, shift.RowsAdvanced);
-        Assert.InRange(shift.DeltaY, .443, .45);
+        Assert.Equal(1, shift.RowsAdvanced);
+        Assert.InRange(shift.DeltaY, .095, .100);
         Assert.False(shift.AtBottom);
         Assert.True(ScrollRowAligner.Align(next, rows, next, rows).AtBottom);
-        using var slight = Grid(width, height, .166, 5);
-        Assert.True(ScrollRowAligner.Align(next, rows, slight, BackpackLayout.DetectRows(slight)).AtBottom);
+        // A multi-row jump exceeds a single detent and must be rejected.
+        using var jumped = Grid(width, height, .169, 5);
+        Assert.Throws<InvalidDataException>(() => ScrollRowAligner.Align(first, oldRows, jumped, BackpackLayout.DetectRows(jumped)));
+    }
+
+    internal static void DrawScrollArrows(Mat frame, bool canScrollUp, bool canScrollDown)
+    {
+        void Arrow(int y)
+        {
+            using var area = new RelativeRegion(1385d / 1920, (y - 9d) / 1080, 22d / 1920, 18d / 1080).Crop(frame);
+            area.SetTo(new Scalar(120, 146, 158));
+        }
+        if (canScrollUp) Arrow(25);
+        if (canScrollDown) Arrow(1055);
+    }
+
+    internal static void DrawSelectionHalo(Mat frame, Point2d point)
+    {
+        using var area = new RelativeRegion(point.X - .028, point.Y - .05, .056, .10).Crop(frame);
+        var center = new Point(area.Width / 2, area.Height / 2);
+        area.Circle(center, (int)(area.Height * .45), new Scalar(235, 248, 248), Math.Max(3, area.Height / 18));
     }
 
     internal static Mat Grid(int width, int height, double anchor, int firstRow, bool sparse = false,
         bool repeated = false)
     {
-        var frame = new Mat(height, width, MatType.CV_8UC3, Scalar.All(245));
+        // Use warm cream panel tone (B < 210) so only an explicit pale selection halo triggers HasSelection.
+        var frame = new Mat(height, width, MatType.CV_8UC3, new Scalar(202, 224, 234));
         for (int i = -1; i <= 8; i++)
         for (int col = 0; col < 4; col++)
         {
@@ -91,13 +112,22 @@ public sealed class BackpackVisionTests
         slot.Circle(new Point(43, 43), 24, Scalar.All(35), -1);
         var one = new IconPreprocessor(slot);
         var library = new BackpackIconLibrary(data.Path);
-        var a = new ItemIdentity(BackpackTab.Planting, "黄瓜种子", StarRating.None);
+        var a = new ItemIdentity(BackpackTab.Planting, "黄瓜", StarRating.None);
         Assert.False(library.Learn(a, one));
         Assert.True(library.Match(a.Tab, a.Rating, one).Accepted);
         Assert.False(library.Match(BackpackTab.Consumables, a.Rating, one).Accepted);
+        using (var seedData = new ScanDirectory())
+        {
+            var seedLib = new BackpackIconLibrary(seedData.Path);
+            var seed = new ItemIdentity(BackpackTab.Planting, "黄瓜种子", StarRating.None);
+            Assert.False(seedLib.Learn(seed, one));
+            var seedMatch = seedLib.Match(seed.Tab, seed.Rating, one);
+            Assert.True(seedMatch.RequiresDetail);
+            Assert.False(seedMatch.Accepted);
+        }
         slot.Circle(new Point(15, 43), 4, Scalar.All(55), -1);
         var two = new IconPreprocessor(slot);
-        var b = a with { Name = "番茄种子" };
+        var b = a with { Name = "番茄" };
         Assert.True(library.Learn(b, two));
         library.Learn(a, one);
         var reloaded = new BackpackIconLibrary(data.Path);
@@ -106,7 +136,7 @@ public sealed class BackpackVisionTests
         {
             var hit = reloaded.Match(a.Tab, a.Rating, icon);
             Assert.True(hit.Hardened);
-            Assert.Equal(.96, hit.THigh);
+            Assert.Equal(.97, hit.THigh);
             Assert.Equal(.09, hit.MSafe);
             Assert.NotNull(hit.Top2);
             Assert.False(hit.Accepted);

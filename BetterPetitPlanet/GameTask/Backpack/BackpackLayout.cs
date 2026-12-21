@@ -15,15 +15,15 @@ public readonly record struct RelativeRegion(double X, double Y, double Width, d
 
 public static class BackpackLayout
 {
-    public static readonly RelativeRegion Title = new(.727, .017, .099, .042);
+    public static readonly RelativeRegion Title = new(.728, .025, .096, .031);
     public static readonly RelativeRegion Coins = new(.855, .021, .059, .035);
     public static readonly RelativeRegion Detail = new(.484, .293, .177, .044);
     public static readonly RelativeRegion Preview = new(.51, .12, .124, .148);
-    public static readonly RelativeRegion Grid = new(.686, .07, .234, .81);
+    public static readonly RelativeRegion Grid = new(.686, .07, .234, .82);
     private static readonly double[] TabHeights = [.30, .379, .4583, .5398, .6157, .7019];
     public static Point2d TabCenter(BackpackTab tab) => new(.9547, TabHeights[(int)tab]);
     public const double Pitch = .095463;
-    public const double First = .11574, Last = .837963;
+    public const double First = .11574, Last = .845;
     public static double X0(double y) => .0812835 * y * y - .0882 * y + .74145833;
     public static Point2d Center(double y, int column) => new(X0(y) + column * .05453125,
         y + column * (.00075 + .0035 * Math.Max(0, 1 - y / .46)));
@@ -82,35 +82,18 @@ public static class BackpackLayout
         return Enumerable.Range(0, 9).Select(i => anchor + Pitch * i).TakeWhile(y => y <= Last).ToArray();
     }
 
-    internal static bool GainedSelection(Mat before, Mat after, Point2d point)
-    {
-        using var oldSlot = Slot(point).Crop(before);
-        using var newSlot = Slot(point).Crop(after);
-        using var rim = new Mat(oldSlot.Size(), MatType.CV_8UC1, Scalar.Black);
-        int radius = oldSlot.Height / 2;
-        rim.Circle(new Point(oldSlot.Width / 2, radius), (int)(radius * .95), Scalar.White, Math.Max(2, radius / 7));
-        int Gold(Mat slot)
-        {
-            using var hsv = slot.CvtColor(ColorConversionCodes.BGR2HSV);
-            using var mask = new Mat();
-            Cv2.InRange(hsv, new Scalar(12, 80, 185), new Scalar(36, 255, 255), mask);
-            Cv2.BitwiseAnd(mask, rim, mask);
-            return Cv2.CountNonZero(mask);
-        }
-        return Gold(newSlot) - Gold(oldSlot) > Cv2.CountNonZero(rim) * .2;
-    }
-
     internal static bool HasSelection(Mat frame, Point2d point)
     {
-        using var slot = Slot(point).Crop(frame);
-        using var rim = new Mat(slot.Size(), MatType.CV_8UC1, Scalar.Black);
-        int radius = slot.Height / 2;
-        rim.Circle(new Point(slot.Width / 2, radius), (int)(radius * .95), Scalar.White, Math.Max(2, radius / 7));
-        using var hsv = slot.CvtColor(ColorConversionCodes.BGR2HSV);
+        // Selected cells have a pale outer halo (radius 44..53 at 1080p).
+        // The yellow artwork inside the slot is not selection evidence.
+        using var area = new RelativeRegion(point.X - .028, point.Y - .05, .056, .10).Crop(frame);
+        using var ring = new Mat(area.Size(), MatType.CV_8UC1, Scalar.Black);
+        var center = new Point(area.Width / 2, area.Height / 2);
+        ring.Circle(center, (int)(area.Height * .45), Scalar.White, Math.Max(2, area.Height / 20));
         using var mask = new Mat();
-        Cv2.InRange(hsv, new Scalar(12, 80, 185), new Scalar(36, 255, 255), mask);
-        Cv2.BitwiseAnd(mask, rim, mask);
-        return Cv2.CountNonZero(mask) > Cv2.CountNonZero(rim) * .2;
+        Cv2.InRange(area, new Scalar(210, 242, 242), new Scalar(255, 255, 255), mask);
+        Cv2.BitwiseAnd(mask, ring, mask);
+        return Cv2.CountNonZero(mask) > Cv2.CountNonZero(ring) * .45;
     }
 
     public static bool IsEmpty(Mat slot)
@@ -118,6 +101,13 @@ public static class BackpackLayout
         using var interior = new RelativeRegion(.2, .2, .6, .6).Crop(slot);
         Cv2.MeanStdDev(interior, out _, out Scalar deviation);
         return Math.Max(deviation.Val0, Math.Max(deviation.Val1, deviation.Val2)) < 9;
+    }
+
+    internal static double Difference(Mat a, Mat b, RelativeRegion region)
+    {
+        using var left = region.Crop(a);
+        using var right = region.Crop(b);
+        return Difference(left, right);
     }
 
     internal static double Difference(Mat a, Mat b) =>
@@ -129,14 +119,19 @@ public readonly record struct ScrollAlignment(int RowsAdvanced, double DeltaY, d
 public static class ScrollRowAligner
 {
     public static ScrollAlignment Align(Mat before, double[] oldRows, Mat after, double[] newRows)
-        => Align(before, oldRows, after, newRows, null, out _);
+        => Align(before, oldRows, after, newRows, null, false);
 
     internal static ScrollAlignment Align(Mat before, double[] oldRows, Mat after, double[] newRows,
-        Func<double?>? track, out bool needsProbe)
+        Func<double?>? track, bool rewind)
     {
-        needsProbe = false;
         if (oldRows.Length < 2 || newRows.Length < 2 || before.Size() != after.Size())
             throw new InvalidDataException("Incompatible backpack row strips.");
+        var from = ScrollbarThumbTracker.Read(before);
+        var to = ScrollbarThumbTracker.Read(after);
+        double? thumbDelta = to.ThumbCenterNorm - from.ThumbCenterNorm;
+        if (thumbDelta < -.002) throw new InvalidDataException("Backpack moved backwards.");
+        bool reached = rewind ? from.AtTop : to.AtBottom;
+        bool wasAtEdge = rewind ? to.AtTop : from.AtBottom;
         using var first = BackpackLayout.Grid.Crop(before);
         using var second = BackpackLayout.Grid.Crop(after);
         bool stationary = BackpackLayout.Difference(first, second) < .65;
@@ -158,34 +153,37 @@ public static class ScrollRowAligner
                 score += w * BackpackLayout.Difference(a, b);
                 weight += w;
             }
-            candidates.Add(new(advance, dy, score / weight, Math.Abs(dy) < .00463));
+            candidates.Add(new(advance, dy, score / weight, false));
         }
         if (candidates.Count == 0) throw new InvalidDataException("No forward backpack alignment.");
-        var best = candidates.MinBy(c => c.Error);
-        if (best.Error > 18) throw new InvalidDataException("No reliable backpack row overlap.");
-        bool ambiguous = candidates.Any(c => c.RowsAdvanced != best.RowsAdvanced && c.Error <= best.Error + .75);
-        if (!ambiguous && stationary && best.AtBottom)
-            return best;
-        if (ambiguous || stationary)
+        // One detent translates 105 px at 1080p (pitch 103.1).
+        // An identical grid may alias to zero or several rows. Use overlap
+        // only within the physical travel of this detent, including a clipped
+        // final step. The caller must probe again before declaring a boundary.
+        const double tick = 105d / 1080;
+        const double tolerance = .006;
+        var plausible = candidates.Where(c => c.DeltaY <= tick + tolerance && c.Error <= 18).ToArray();
+        if (plausible.Length == 0) throw new InvalidDataException("No reliable backpack row overlap.");
+        var best = plausible.MinBy(c => c.Error);
+        if (reached && wasAtEdge && thumbDelta is null or <= .0005 && stationary &&
+            Math.Abs(oldRows[0] - newRows[0]) < .001 && !(track?.Invoke() > .00463))
+            return new(0, 0, plausible[0].Error, true);
+
+        var moving = plausible.Where(c => c.DeltaY > 0).ToArray();
+        if (moving.Length > 1 && track?.Invoke() is > .00463 and var motion)
         {
-            double? motion = track?.Invoke();
-            if (motion is > .00463)
-            {
-                var consistent = candidates.Where(c => Math.Abs(c.DeltaY - motion.Value) < BackpackLayout.Pitch * .2
-                    && c.Error <= best.Error + 2 && c.Error <= 18).ToArray();
-                if (consistent.Length == 1) return consistent[0];
-            }
-            // A zero phase shift on a periodic grid needs an independent boundary probe.
-            if (ambiguous && stationary && motion is > -.00463 and < .00463 &&
-                candidates[0].AtBottom && candidates[0].Error <= best.Error + .75)
-            {
-                needsProbe = true;
-                return candidates[0];
-            }
-            if (ambiguous || !best.AtBottom || motion is > .00463 || (track != null && motion == null))
-                throw new InvalidDataException("Uncertain backpack scroll alignment.");
+            var tracked = moving.Where(c => Math.Abs(c.DeltaY - motion) < tolerance).ToArray();
+            if (tracked.Length == 1) return tracked[0];
         }
-        return best;
+        if (moving.Length > 0)
+        {
+            var step = moving.MinBy(c => Math.Abs(c.DeltaY - tick));
+            if (Math.Abs(step.DeltaY - tick) <= tolerance && (!reached || !stationary || thumbDelta > .0005 || reached != wasAtEdge))
+                return step;
+            if (reached && !stationary) return best;
+        }
+        if (reached && !wasAtEdge && Math.Abs(best.DeltaY) < tolerance) return best;
+        throw new InvalidDataException("Uncertain backpack scroll alignment.");
     }
 
     // Unwrap the periodic first-row phase in the commanded direction. A jump

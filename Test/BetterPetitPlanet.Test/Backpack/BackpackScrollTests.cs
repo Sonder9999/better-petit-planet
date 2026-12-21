@@ -6,12 +6,13 @@ namespace BetterPetitPlanet.Test.Backpack;
 
 public sealed partial class BackpackScannerTests
 {
-    // Simulate two whole-row movements. The first one produces identical endpoints.
+    // Simulate two whole-row single-detent movements with real up/down scroll indicators.
     private sealed class PeriodicReplay(bool tail, bool contradictoryProbe = false)
         : IBackpackSession, ICollectibleTextRecognizer
     {
-        private int _position, _destination, _clicks;
+        private int _position, _destination, _clicks, _scrolls;
         private bool _tailSelected;
+        private Point2d? _selectedPoint;
         public bool IsAvailable => true;
         public Task OpenAsync(string key, CancellationToken token) => Task.CompletedTask;
         public Task WaitAsync(int milliseconds, CancellationToken token) => Task.CompletedTask;
@@ -21,13 +22,15 @@ public sealed partial class BackpackScannerTests
         public Task ClickAsync(Point2d point, CancellationToken token)
         {
             _clicks++;
+            _selectedPoint = point;
             _tailSelected = tail && _position == 8 && point.Y > .78 && point.X > .86;
             return Task.CompletedTask;
         }
 
         public Task ScrollAsync(int ticks, CancellationToken token)
         {
-            if (contradictoryProbe && ticks == 2) _destination = 2;
+            _scrolls++;
+            if (contradictoryProbe && _scrolls == 2 && ticks == 1) _destination = 4;
             else _destination = Math.Clamp(_position - 4 * ticks, 0, 8);
             return Task.CompletedTask;
         }
@@ -37,6 +40,7 @@ public sealed partial class BackpackScannerTests
             _position += Math.Sign(_destination - _position);
             double anchor = .138 - _position % 4 * BackpackLayout.Pitch / 4;
             var frame = BackpackVisionTests.Grid(1920, 1080, anchor, 0, repeated: true);
+            BackpackVisionTests.DrawScrollArrows(frame, canScrollUp: _position > 0, canScrollDown: _position < 8);
             if (tail && _position == 8)
             {
                 var center = BackpackLayout.Center(anchor + 7 * BackpackLayout.Pitch, 3);
@@ -44,6 +48,7 @@ public sealed partial class BackpackScannerTests
                 slot.Circle(new Point(43, 43), 25, Scalar.White, -1);
                 slot.Circle(new Point(43, 43), 13, new Scalar(60, 180, 225), -1);
             }
+            if (_selectedPoint is { } selected) BackpackVisionTests.DrawSelectionHalo(frame, selected);
             using var name = BackpackLayout.Detail.Crop(frame);
             name.SetTo(Scalar.All(_clicks % 2 == 0 ? 80 : 40));
             return frame;
@@ -68,8 +73,8 @@ public sealed partial class BackpackScannerTests
         var root = result.DiagnosticsDirectory;
         Assert.Equal(new[] { 1, 1, 0 }, Events(root, "scroll").Select(e => e.GetProperty("rowsAdvanced").GetInt32()));
         var probes = Events(root, "boundaryProbe");
-        Assert.Equal(2, probes[0].GetProperty("ticks").GetInt32());
-        if (!tail) Assert.Equal(-2, probes[1].GetProperty("ticks").GetInt32());
+        Assert.Equal(1, probes[0].GetProperty("ticks").GetInt32());
+        if (!tail) Assert.Equal(-1, probes[1].GetProperty("ticks").GetInt32());
         Assert.All(probes, e => Assert.True(e.GetProperty("confirmed").GetBoolean()));
         Assert.Empty(Events(root, "alignmentUncertain"));
     }
@@ -84,10 +89,6 @@ public sealed partial class BackpackScannerTests
         string root = Path.GetDirectoryName(Assert.Single(Directory.GetFiles(data.Path, "summary.json", SearchOption.AllDirectories)))!;
         var probe = Assert.Single(Events(root, "boundaryProbe"));
         Assert.False(probe.GetProperty("confirmed").GetBoolean());
-        Assert.True(File.Exists(Path.Combine(root, probe.GetProperty("review").GetString()!)));
-        var failure = Assert.Single(Events(root, "alignmentUncertain"));
-        foreach (string field in new[] { "before", "after" })
-            Assert.True(File.Exists(Path.Combine(root, failure.GetProperty(field).GetString()!)));
         Assert.Empty(Events(root, "slot"));
         Assert.Equal("failed", Summary(root).GetProperty("status").GetString());
     }

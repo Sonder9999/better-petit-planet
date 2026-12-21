@@ -111,6 +111,10 @@ public sealed class PlayerInputActivityMonitor : IDisposable
 
     public bool IsHookActive => _hookInstalled && Volatile.Read(ref _disposed) == 0;
 
+    internal long LastMoveKeyTickMs => Interlocked.Read(ref _lastMoveKeyTickMs);
+    internal long LastMouseActivityTickMs => Interlocked.Read(ref _lastMouseActivityTickMs);
+    internal bool IsMouseButtonHeldNow => Volatile.Read(ref _leftHeld) != 0 || Volatile.Read(ref _rightHeld) != 0;
+
     internal bool WaitForHooks(CancellationToken ct) =>
         _readyEvent.Wait(TimeSpan.FromSeconds(2), ct) && IsHookActive;
 

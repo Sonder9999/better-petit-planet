@@ -69,7 +69,7 @@ public sealed class BackpackCatalog : IBackpackCatalogProvider
         Load(richDirectory ?? Path.Combine(cache, "gameta-rich"), false);
         if (richDirectory == null || legacyDirectory != null)
             Load(legacyDirectory ?? Path.Combine(cache, "gameta"), true);
-        LoadItemTable(itemTablePath ?? ResolveDefaultItemTablePath(dataRoot));
+        LoadItemTable(itemTablePath ?? ResolveDefaultItemTablePath(richDirectory));
         foreach (var (tab, name) in Supplements) _names[tab].Add(name);
         foreach (var (tab, names) in _names)
         foreach (string name in names)
@@ -80,12 +80,15 @@ public sealed class BackpackCatalog : IBackpackCatalogProvider
         }
     }
 
-    private static string? ResolveDefaultItemTablePath(string dataRoot)
+    private static string? ResolveDefaultItemTablePath(string? explicitDataDirectory)
     {
-        string direct = Path.Combine(dataRoot, "backpack_assets", "items_full.json");
-        if (File.Exists(direct)) return direct;
-        string cwd = Path.Combine(Directory.GetCurrentDirectory(), "data", "backpack_assets", "items_full.json");
-        return File.Exists(cwd) ? cwd : null;
+        if (!string.IsNullOrWhiteSpace(explicitDataDirectory))
+        {
+            string scoped = Path.Combine(explicitDataDirectory, "backpack_assets", "items_full.json");
+            return File.Exists(scoped) ? scoped : null;
+        }
+        string direct = Path.Combine(AppPathResolver.BackpackAssetsDirectory, "items_full.json");
+        return File.Exists(direct) ? direct : null;
     }
 
     private void LoadItemTable(string? path)
@@ -102,7 +105,13 @@ public sealed class BackpackCatalog : IBackpackCatalogProvider
                 string name = row.ZhHans.Trim();
                 if (name.Contains("测试", StringComparison.Ordinal) || name.Contains("占位", StringComparison.Ordinal))
                     continue;
-                if (MapGameItemTab(row.BagType, row.Category) is not { } tab) continue;
+                var category = row.BagType switch
+                {
+                    110 when name == "露卡" => BackpackTab.Consumables,
+                    110 or 6 when name.EndsWith("券") || name.EndsWith("礼盒") => BackpackTab.Other,
+                    _ => MapGameItemTab(row.BagType, row.Category)
+                };
+                if (category is not { } tab) continue;
                 _names[tab].Add(name);
                 GameTableItemsLoaded++;
                 var identity = new ItemIdentity(tab, name, StarRating.None);
@@ -127,12 +136,14 @@ public sealed class BackpackCatalog : IBackpackCatalogProvider
     internal static BackpackTab? MapGameItemTab(int bagType, string? category)
     {
         string cat = category ?? string.Empty;
-        if (bagType is 204 or 300 or 37 or 81 or 852 or 853
+        if (bagType is 18 or 19) return BackpackTab.Consumables;
+        if (bagType is 59 or 80 || cat.Contains("抽奖券")) return BackpackTab.Other;
+        if (bagType is 44 or 60 or 204 or 300 or 37 or 81 or 852 or 853
             || cat.Contains("食物") || cat.Contains("菜谱") || cat.Contains("特饮")
             || cat.Contains("烟花") || cat.Contains("礼包") || cat.Contains("肥")
             || cat.Contains("漂流星") || cat.Contains("宝箱") || cat.Contains("扩容券"))
             return BackpackTab.Consumables;
-        if (bagType is 7 or 50 or 26 or 66
+        if (bagType is 7 or 50 or 63 or 26 or 66
             || cat.Contains("河鱼") || cat.Contains("海鱼") || cat.Contains("螃蟹")
             || cat.Contains("蝴蝶") || cat.Contains("甲虫") || cat.Contains("飞蛾")
             || cat.Contains("龙虾") || cat.Contains("虾") || cat.Contains("贝壳")
@@ -154,14 +165,14 @@ public sealed class BackpackCatalog : IBackpackCatalogProvider
             || cat.Contains("衬衫") || cat.Contains("卫衣") || cat.Contains("毛衣")
             || cat.Contains("饰品") || cat.Contains("眼镜") || cat.Contains("头盔"))
             return BackpackTab.Clothes;
-        if (bagType is 9 or 500 or 800 or 29 or 35 or 19 or 31
+        if (bagType is 9 or 500 or 800 or 29 or 35 or 31
             || cat.Contains("家具") || cat.Contains("盆栽") || cat.Contains("椅")
             || cat.Contains("桌") || cat.Contains("柜") || cat.Contains("灯")
             || cat.Contains("床") || cat.Contains("地板") || cat.Contains("墙面")
             || cat.Contains("地毯") || cat.Contains("装饰") || cat.Contains("建筑")
             || cat.Contains("创想卡") || cat.Contains("图纸"))
             return BackpackTab.Furniture;
-        if (bagType is 10 or 80 or 101 or 18 or 82 or 83 or 84 or 320 or 41)
+        if (bagType is 10 or 101 or 82 or 83 or 84 or 320 or 41)
             return BackpackTab.Other;
         return null;
     }

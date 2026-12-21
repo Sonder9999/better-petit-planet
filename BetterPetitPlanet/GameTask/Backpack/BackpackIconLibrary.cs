@@ -14,7 +14,13 @@ public sealed record ItemIdentity(BackpackTab Tab, string Name, StarRating Ratin
 public sealed record IconCandidate(ItemIdentity Item, double Score);
 public sealed record IconMatch(IconCandidate? Top1, IconCandidate? Top2, double THigh, double MSafe, bool Hardened)
 {
-    public bool Accepted => Top1 != null && Top1.Score >= THigh && Top1.Score - (Top2?.Score ?? 0) >= MSafe;
+    // Color variants of the same bag/flower can share nearly all pixels
+    // inside the safe mask, even when their labels are different.
+    public bool RequiresDetail => Top1?.Item is { Tab: BackpackTab.Planting, Name: var name } &&
+        (name.EndsWith("种子", StringComparison.Ordinal) || name.EndsWith("花苞", StringComparison.Ordinal) ||
+         name.EndsWith("花苗", StringComparison.Ordinal));
+    public bool Accepted => Top1 != null && !RequiresDetail && Top1.Score >= THigh &&
+        Top1.Score - (Top2?.Score ?? 0) >= MSafe;
 }
 
 public sealed class BackpackIconLibrary
@@ -78,7 +84,7 @@ public sealed class BackpackIconLibrary
     public int DatasetTemplateCount { get; private set; }
     public int SeededCount => _loadedTabSeeds.Values.Sum(v => v.Length);
 
-    public BackpackIconLibrary(string dataDirectory, bool useRecognitionDataset = true)
+    public BackpackIconLibrary(string dataDirectory, bool useRecognitionDataset = true, string? assetsDirectory = null)
     {
         string root = Path.Combine(dataDirectory, "backpack_icons");
         _path = Path.Combine(root, "index.json");
@@ -87,7 +93,7 @@ public sealed class BackpackIconLibrary
         _index = File.Exists(_path) ? JsonSerializer.Deserialize<LibraryIndex>(File.ReadAllBytes(_path), Json)
             ?? throw new InvalidDataException("Invalid backpack icon index.") : new();
         if (useRecognitionDataset)
-            LoadRecognitionDatasetManifest(dataDirectory);
+            LoadRecognitionDatasetManifest(assetsDirectory ?? Path.Combine(dataDirectory, "backpack_assets"));
         // Legacy indexes may contain unlisted OCR guesses. Retain them on disk only.
         foreach (var entry in _index.Items.Where(p => p.Verified))
         foreach (var id in entry.Images)
@@ -102,10 +108,9 @@ public sealed class BackpackIconLibrary
 
     public IconPreprocessor ExtractFeature(Mat slot) => new(slot, false, CoreSafeMask, QualityRingMask);
 
-    private void LoadRecognitionDatasetManifest(string dataDirectory)
+    private void LoadRecognitionDatasetManifest(string assetsDirectory)
     {
-        string? datasetDir = ResolveDatasetDirectory(dataDirectory);
-        if (datasetDir == null) return;
+        string datasetDir = Path.Combine(assetsDirectory, "recognition_dataset");
         string indexPath = Path.Combine(datasetDir, "dataset_index.json");
         if (!File.Exists(indexPath)) return;
         try
@@ -121,19 +126,19 @@ public sealed class BackpackIconLibrary
                 string fullPath = Path.Combine(datasetDir, row.CompositeRel.Replace('/', Path.DirectorySeparatorChar));
                 if (!File.Exists(fullPath)) continue;
                 var quality = Enum.IsDefined((ItemQuality)row.Quality) ? (ItemQuality)row.Quality : ItemQuality.Unknown;
+                DatasetTemplateCount++;
                 var resolvedTabs = ResolveTemplateTabs(row);
                 foreach (var (tab, name, ambiguousInTab) in resolvedTabs)
                 {
                     if (!_seedManifest.TryGetValue(tab, out var list))
                         _seedManifest[tab] = list = [];
                     list.Add(new(new ItemIdentity(tab, name, StarRating.None), quality, fullPath, ambiguousInTab));
-                    DatasetTemplateCount++;
                 }
             }
         }
         catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException)
         {
-            // Keep runtime library operational even if optional local dataset is unreadable.
+            System.Diagnostics.Trace.TraceWarning("Backpack dataset unavailable: {0}", ex.Message);
         }
     }
 
@@ -151,12 +156,11 @@ public sealed class BackpackIconLibrary
         var tabs = new HashSet<BackpackTab>();
         foreach (int bt in bagTypes)
         {
-            if (BackpackCatalog.MapGameItemTab(bt, categories.FirstOrDefault()) is { } t) tabs.Add(t);
+            if (BackpackCatalog.MapGameItemTab(bt, null) is { } t) tabs.Add(t);
         }
-        foreach (string cat in categories)
-        {
-            if (BackpackCatalog.MapGameItemTab(-1, cat) is { } t) tabs.Add(t);
-        }
+        if (tabs.Count == 0)
+            foreach (string cat in categories)
+                if (BackpackCatalog.MapGameItemTab(-1, cat) is { } t) tabs.Add(t);
         foreach (var tab in tabs)
         {
             string picked = PickNameForTab(tab, names, row.PrimaryZh);
@@ -176,18 +180,12 @@ public sealed class BackpackIconLibrary
         }
         if (tab == BackpackTab.Consumables)
         {
+            var card = names.FirstOrDefault(n => n.StartsWith("创想卡", StringComparison.Ordinal));
+            if (card != null) return card;
             var nonRecipe = names.FirstOrDefault(n => !n.StartsWith("菜谱", StringComparison.Ordinal));
             if (nonRecipe != null) return nonRecipe;
         }
         return !string.IsNullOrWhiteSpace(primary) ? primary.Trim() : names[0];
-    }
-
-    private static string? ResolveDatasetDirectory(string dataDirectory)
-    {
-        string direct = Path.Combine(dataDirectory, "backpack_assets", "recognition_dataset");
-        if (Directory.Exists(direct)) return direct;
-        string cwd = Path.Combine(Directory.GetCurrentDirectory(), "data", "backpack_assets", "recognition_dataset");
-        return Directory.Exists(cwd) ? cwd : null;
     }
 
     private static byte[]? LoadMask72(string datasetDir, string? relPath)
@@ -226,7 +224,7 @@ public sealed class BackpackIconLibrary
                 }
                 catch (Exception ex) when (ex is IOException or OpenCVException or UnauthorizedAccessException)
                 {
-                    // Skip broken local image files.
+                    System.Diagnostics.Trace.TraceWarning("Backpack icon unavailable: {0}", ex.Message);
                 }
             });
             var array = loaded.ToArray();
@@ -241,7 +239,10 @@ public sealed class BackpackIconLibrary
         foreach (var entry in _index.Items.Where(p => p.Item.Tab == tab && p.Item.Rating == rating && p.Features.Count > 0))
         {
             double score = entry.Features.Max(icon.Score);
-            scores[entry.Item] = (score, entry.THigh, entry.MSafe, entry.THigh >= .96);
+            // Seed packets and flower variants share most of their artwork.
+            // A single learned prototype must not override the next similar slot.
+            double minimum = tab == BackpackTab.Planting ? Math.Max(.97, entry.THigh) : entry.THigh;
+            scores[entry.Item] = (score, minimum, entry.MSafe, minimum >= .96);
         }
 
         var seeds = EnsureTabSeedsLoaded(tab);

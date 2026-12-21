@@ -47,6 +47,7 @@ public sealed partial class BackpackScanner(IBackpackSession session, IBackpackC
 
     private static int _active;
     private readonly string _data = dataDirectory ?? Path.Combine(AppPathResolver.InstallRoot, "data");
+    private readonly string? _assetsDirectory = dataDirectory == null ? AppPathResolver.BackpackAssetsDirectory : null;
     private readonly IBackpackClickOcrResolver _clickOcr = new BackpackClickOcrResolver(session, catalog, ocr);
 
     public BackpackScanner(GameProcessDetector detector)
@@ -71,7 +72,7 @@ public sealed partial class BackpackScanner(IBackpackSession session, IBackpackC
                 if (!ocr.IsAvailable) throw new InvalidOperationException("Backpack OCR unavailable.");
                 progress?.Report(new("初始化", "正在加载图标识别模板与道具目录..."));
                 bool loadSeeds = options.ScanMode != BackpackScanMode.ClickAllOcr && options.UseGameAssetSeeds;
-                var iconRecognizer = new BackpackIconRecognizer(new BackpackIconLibrary(_data, loadSeeds));
+                var iconRecognizer = new BackpackIconRecognizer(new BackpackIconLibrary(_data, loadSeeds, _assetsDirectory));
                 if (catalog is BackpackCatalog cache)
                     log.Event("catalog", new { cache.FilesScanned, cache.FilesUsed, cache.GameTableItemsLoaded,
                         cache.Counts, cache.Errors, datasetTemplates = iconRecognizer.DatasetTemplateCount,
@@ -81,7 +82,6 @@ public sealed partial class BackpackScanner(IBackpackSession session, IBackpackC
                     : $"已就绪（{iconRecognizer.DatasetTemplateCount} 个模板），正在切回游戏并打开背包...";
                 progress?.Report(new("打开背包", readyNote));
                 await session.OpenAsync(options.OpenKey, token).ConfigureAwait(false);
-                await session.WaitAsync(450, token).ConfigureAwait(false);
 
                 if (options.ScanMode == BackpackScanMode.CaptureFirstOffline)
                     await ScanCaptureFirstOfflineAsync(options, iconRecognizer, log, progress, token).ConfigureAwait(false);
@@ -104,7 +104,11 @@ public sealed partial class BackpackScanner(IBackpackSession session, IBackpackC
                 log.Event("error", new { exception = ex.GetType().Name, ex.Message });
                 throw;
             }
-            finally { log.Finish(status); }
+            finally
+            {
+                if (session is IBackpackLifecycle lifecycle) lifecycle.EndSession();
+                log.Finish(status);
+            }
         }
         finally { Volatile.Write(ref _active, 0); }
     }
@@ -172,7 +176,15 @@ public sealed partial class BackpackScanner(IBackpackSession session, IBackpackC
         if (locked != target)
         {
             await session.ClickAsync(BackpackLayout.TabCenter(target), token).ConfigureAwait(false);
-            await session.WaitAsync(420, token).ConfigureAwait(false);
+            await session.WaitAsync(250, token).ConfigureAwait(false);
+            for (int attempt = 0; attempt < 8; attempt++)
+            {
+                using var frame = session.Capture(token);
+                using var title = BackpackLayout.Title.Crop(frame);
+                if (options.ResolveTitle(await ocr.RecognizeAsync(title, token).ConfigureAwait(false)) == target) return;
+                await session.WaitAsync(90, token).ConfigureAwait(false);
+            }
+            throw new TimeoutException($"Backpack tab did not settle: {target}.");
         }
     }
 
@@ -221,11 +233,7 @@ public sealed partial class BackpackScanner(IBackpackSession session, IBackpackC
     }
 
     private static double Difference(Mat a, Mat b, RelativeRegion region)
-    {
-        using var left = region.Crop(a);
-        using var right = region.Crop(b);
-        return BackpackLayout.Difference(left, right);
-    }
+        => BackpackLayout.Difference(a, b, region);
 
     private async Task<Mat> StablePageAsync(BackpackTab tab, BackpackScanOptions options,
         BackpackDiagnostics log, CancellationToken token)
@@ -245,58 +253,63 @@ public sealed partial class BackpackScanner(IBackpackSession session, IBackpackC
     private async Task ConfirmBoundaryAsync(Mat frame, int ticks, BackpackTab tab, int page,
         BackpackScanOptions options, BackpackDiagnostics log, CancellationToken token)
     {
-        using var reference = BackpackLayout.GrayGrid(frame);
+        var before = ScrollbarThumbTracker.Read(frame);
         await session.ScrollAsync(ticks, token).ConfigureAwait(false);
-        double peak = 0;
-        for (int i = 0; i < 16; i++)
-        {
-            await session.WaitAsync(12, token).ConfigureAwait(false);
-            using var sample = session.Capture(token);
-            using var grid = BackpackLayout.GrayGrid(sample);
-            peak = Math.Max(peak, BackpackLayout.Difference(reference, grid));
-        }
+        await session.WaitAsync(350, token).ConfigureAwait(false);
         using var after = await StablePageAsync(tab, options, log, token).ConfigureAwait(false);
-        using var probe = BackpackLayout.Grid.Crop(after);
-        bool confirmed = peak < .65 && Difference(frame, after, BackpackLayout.Grid) < .65;
-        log.Event("boundaryProbe", new { tab, page, ticks, peak, confirmed,
-            review = confirmed ? null : log.Review("probe", probe) });
+        var current = ScrollbarThumbTracker.Read(after);
+        double phase = BackpackLayout.DetectRows(after)[0] - BackpackLayout.DetectRows(frame)[0];
+        bool confirmed = (ticks > 0 ? current.AtTop : current.AtBottom) &&
+            current.HasScrollbar == before.HasScrollbar &&
+            Math.Abs((current.ThumbCenterNorm - before.ThumbCenterNorm) ?? 0) < .0005 &&
+            Math.Abs(phase) < .00463 && BackpackLayout.Difference(frame, after, BackpackLayout.Grid) < .65;
+        log.Event("boundaryProbe", new { tab, page, ticks, phase, before, current, confirmed });
         if (!confirmed) throw new InvalidDataException("Backpack moved during boundary probe.");
     }
 
     private async Task<(double[] Rows, ScrollAlignment Alignment)> ScrollAsync(Mat frame, double[] rows,
         int page, BackpackTab tab, BackpackScanOptions options, BackpackDiagnostics log, CancellationToken token)
     {
+        int advanced = 0;
+        ScrollAlignment alignment = default;
+        for (int i = 0; i < options.WheelTicks && !alignment.AtBottom; i++)
+        {
+            (rows, alignment) = await ScrollDetentAsync(frame, rows, page, tab, options, log, token).ConfigureAwait(false);
+            advanced += alignment.RowsAdvanced;
+        }
+        return (rows, alignment with { RowsAdvanced = advanced });
+    }
+
+    private async Task<(double[] Rows, ScrollAlignment Alignment)> ScrollDetentAsync(Mat frame, double[] rows,
+        int page, BackpackTab tab, BackpackScanOptions options, BackpackDiagnostics log, CancellationToken token)
+    {
         bool rewind = page < 0;
+        int direction = rewind ? 1 : -1;
+        var from = ScrollbarThumbTracker.Read(frame);
         var samples = new List<Mat>();
         try
         {
-            await session.ScrollAsync(rewind ? options.WheelTicks : -options.WheelTicks, token).ConfigureAwait(false);
-            for (int i = 0; i < 12; i++)
+            await session.ScrollAsync(direction, token).ConfigureAwait(false);
+            for (int i = 0; i < 6; i++)
             {
                 await session.WaitAsync(15, token).ConfigureAwait(false);
                 using var sample = session.Capture(token);
                 samples.Add(BackpackLayout.GrayGrid(sample));
             }
+            await session.WaitAsync(150, token).ConfigureAwait(false);
             using var after = await StablePageAsync(tab, options, log, token).ConfigureAwait(false);
             double? motion = null;
             try
             {
                 var next = BackpackLayout.DetectRows(after);
                 double? Track() => motion = ScrollRowAligner.Track(samples, frame.Size(), rows[0], next[0], rewind, token);
-                bool needsProbe;
-                var alignment = rewind ? ScrollRowAligner.Align(after, next, frame, rows, Track, out needsProbe)
-                    : ScrollRowAligner.Align(frame, rows, after, next, Track, out needsProbe);
-                if (needsProbe)
-                {
-                    using var reference = BackpackLayout.GrayGrid(frame);
-                    if (samples.Any(sample => BackpackLayout.Difference(reference, sample) >= .65))
-                        throw new InvalidDataException("Unresolved motion on periodic backpack grid.");
-                    int ticks = options.WheelTicks == 1 ? 2 : 1;
-                    await ConfirmBoundaryAsync(after, rewind ? ticks : -ticks, tab, page, options, log, token)
-                        .ConfigureAwait(false);
-                }
+                var alignment = rewind ? ScrollRowAligner.Align(after, next, frame, rows, Track, true)
+                    : ScrollRowAligner.Align(frame, rows, after, next, Track, false);
+                var to = ScrollbarThumbTracker.Read(after);
+                if (alignment.AtBottom)
+                    await ConfirmBoundaryAsync(after, direction, tab, page, options, log, token).ConfigureAwait(false);
                 log.Event(rewind ? "rewind" : "scroll", new { tab, page, alignment.RowsAdvanced,
-                    alignment.DeltaY, alignment.Error, alignment.AtBottom, motion });
+                    alignment.DeltaY, alignment.Error, alignment.AtBottom, motion, from, to });
                 after.CopyTo(frame);
                 return (next, alignment);
             }
@@ -304,7 +317,8 @@ public sealed partial class BackpackScanner(IBackpackSession session, IBackpackC
             {
                 using var oldGrid = BackpackLayout.Grid.Crop(frame);
                 using var newGrid = BackpackLayout.Grid.Crop(after);
-                log.Event("alignmentUncertain", new { tab, page, rewind, motion, ex.Message,
+                log.Event("alignmentUncertain", new { tab, page, rewind, motion, ex.Message, from, to = ScrollbarThumbTracker.Read(after),
+                    oldY = rows[0], diff = BackpackLayout.Difference(frame, after, BackpackLayout.Grid),
                     before = log.Review("before", oldGrid), after = log.Review("after", newGrid) });
                 throw;
             }

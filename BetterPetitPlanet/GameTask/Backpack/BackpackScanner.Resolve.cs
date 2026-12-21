@@ -25,11 +25,15 @@ public sealed partial class BackpackScanner
     public static BackpackAssetSummary InspectAssets(string? dataDirectory = null)
     {
         string root = dataDirectory ?? Path.Combine(AppPathResolver.InstallRoot, "data");
-        var icons = new BackpackIconLibrary(root, useRecognitionDataset: true);
+        string? assetsDir = dataDirectory == null ? AppPathResolver.BackpackAssetsDirectory : null;
+        var icons = new BackpackIconLibrary(root, useRecognitionDataset: true, assetsDirectory: assetsDir);
+        string itemsPath = dataDirectory == null
+            ? Path.Combine(AppPathResolver.BackpackAssetsDirectory, "items_full.json")
+            : Path.Combine(root, "backpack_assets", "items_full.json");
         var catalog = new BackpackCatalog(
             richDirectory: Path.Combine(root, "cache", "gameta-rich"),
             legacyDirectory: Path.Combine(root, "cache", "gameta"),
-            itemTablePath: Path.Combine(root, "backpack_assets", "items_full.json"));
+            itemTablePath: itemsPath);
         return new(
             DatasetTemplates: icons.DatasetTemplateCount,
             CatalogItems: catalog.GameTableItemsLoaded,
@@ -61,10 +65,9 @@ public sealed partial class BackpackScanner
                 if (!ocr.IsAvailable) throw new InvalidOperationException("Backpack OCR unavailable.");
                 progress?.Report(new("准备补充识别", $"共有 {previous.UnknownCount} 格待补充，正在加载图标库...",
                     null, 0, log.IdentifiedCount, log.UnknownCount));
-                var icons = new BackpackIconLibrary(_data, options.UseGameAssetSeeds);
+                var icons = new BackpackIconLibrary(_data, options.UseGameAssetSeeds, _assetsDirectory);
                 log.Event("resolveStart", new { pendingCount = previous.UnknownCount, tabs = pendingByTab.Keys.ToArray() });
                 await session.OpenAsync(options.OpenKey, token).ConfigureAwait(false);
-                await session.WaitAsync(450, token).ConfigureAwait(false);
 
                 var orderedTabs = options.Tabs.Where(pendingByTab.ContainsKey)
                     .Concat(pendingByTab.Keys.Where(t => !options.Tabs.Contains(t)))
@@ -95,7 +98,11 @@ public sealed partial class BackpackScanner
                 log.Event("error", new { exception = ex.GetType().Name, ex.Message });
                 throw;
             }
-            finally { log.Finish(status); }
+            finally
+            {
+                if (session is IBackpackLifecycle lifecycle) lifecycle.EndSession();
+                log.Finish(status);
+            }
         }
         finally { Volatile.Write(ref _active, 0); }
     }
@@ -150,13 +157,12 @@ public sealed partial class BackpackScanner
             if (BackpackLayout.IsEmpty(slot)) continue;
 
             var rating = tab == BackpackTab.Creatures ? CreatureRating.Read(slot) : StarRating.None;
-            bool missingRating = tab == BackpackTab.Creatures && rating == StarRating.None;
             var icon = icons.ExtractFeature(slot);
             string tag = $"{key.TabId}-{key.LogicalRow}-{key.Col}";
 
             // Re-check icon library first in case an earlier click in this pass already learned this item.
             var match = icons.Match(tab, rating, icon);
-            if (match.Accepted && !missingRating)
+            if (match.Accepted)
             {
                 var item = match.Top1!.Item;
                 log.ReplaceOrRecord(new(key, item, prevSlot.Quantity,
@@ -173,7 +179,7 @@ public sealed partial class BackpackScanner
             var detail = await ReadDetailAsync(frame, slot, point, key, icon, guard, log, token).ConfigureAwait(false);
             ItemIdentity? learned = null;
             bool confusion = match.Hardened;
-            if (!missingRating && detail.Confirmed && detail.Name.CalibratedName is { } label)
+            if (detail.Confirmed && detail.Name.CalibratedName is { } label)
             {
                 learned = new(tab, label, rating);
                 confusion |= icons.Learn(learned, icon);

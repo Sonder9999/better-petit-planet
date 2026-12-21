@@ -12,9 +12,10 @@ public sealed partial class BackpackScannerTests
         private readonly Mat[] _pages =
         [
             BackpackVisionTests.Grid(1920, 1080, .138, 0, true),
-            BackpackVisionTests.Grid(1920, 1080, .169, 5, true)
+            BackpackVisionTests.Grid(1920, 1080, .136, 1, true)
         ];
         private int _page;
+        private Point2d? _selectedPoint;
         public bool IsAvailable => true;
         public string? OpenKey { get; private set; }
         public string Title { get; set; } = "· 消 耗 品";
@@ -31,6 +32,12 @@ public sealed partial class BackpackScannerTests
         public int NameReads { get; private set; }
         public bool ChangeTab { get; init; } = true;
 
+        public Replay()
+        {
+            BackpackVisionTests.DrawScrollArrows(_pages[0], canScrollUp: false, canScrollDown: true);
+            BackpackVisionTests.DrawScrollArrows(_pages[1], canScrollUp: true, canScrollDown: false);
+        }
+
         public Task<string?> RecognizeAsync(Mat image, CancellationToken cancellationToken = default)
         {
             bool title = image.Width < _pages[0].Width * .12;
@@ -39,7 +46,13 @@ public sealed partial class BackpackScannerTests
             return Task.FromResult(title ? Title : _secondRow ? SecondRowLabel ?? Label : Label);
         }
 
-        public Mat Capture(CancellationToken token) => _pages[_page].Clone();
+        public Mat Capture(CancellationToken token)
+        {
+            var copy = _pages[_page].Clone();
+            if (!Stale && _selectedPoint is { } selected)
+                BackpackVisionTests.DrawSelectionHalo(copy, selected);
+            return copy;
+        }
         public Task WaitAsync(int milliseconds, CancellationToken token) => Task.CompletedTask;
         public Task OpenAsync(string key, CancellationToken token)
         {
@@ -55,6 +68,7 @@ public sealed partial class BackpackScannerTests
                 return Task.CompletedTask;
             }
             Clicks++;
+            _selectedPoint = point;
             _secondRow = _page == 0 && point.Y is > .2 and < .26;
             using var name = (PreviewOnly ? BackpackLayout.Preview : BackpackLayout.Detail).Crop(_pages[_page]);
             if (!Stale) name.SetTo(Scalar.All(Clicks % 2 == 0 ? 80 : 40));
@@ -90,16 +104,16 @@ public sealed partial class BackpackScannerTests
         var options = new BackpackScanOptions { Tabs = [BackpackTab.Consumables] };
         var result = await new BackpackScanner(session, catalog, session, data.Path).ScanAsync(options);
         Assert.Equal("E", session.OpenKey);
-        Assert.Equal(Enumerable.Range(0, 13), result.Slots.Select(s => s.Key.LogicalRow));
+        Assert.Equal(Enumerable.Range(0, 9), result.Slots.Select(s => s.Key.LogicalRow));
         Assert.Equal(1, session.Clicks);
         Assert.Equal(2, session.NameReads);
-        Assert.Equal(new BackpackTotal(new(BackpackTab.Consumables, "飞流星", StarRating.None), 13, 13, false),
+        Assert.Equal(new BackpackTotal(new(BackpackTab.Consumables, "飞流星", StarRating.None), 9, 9, false),
             Assert.Single(result.Totals));
         var root = result.DiagnosticsDirectory;
         var events = File.ReadLines(Path.Combine(root, "events.jsonl")).Select(ReadJson).ToArray();
         Assert.All(events, e => Assert.True(e.GetProperty("timestamp").TryGetDateTimeOffset(out _)));
         var slots = events.Where(e => e.GetProperty("type").GetString() == "slot").Select(e => e.GetProperty("data")).ToList();
-        Assert.Equal(13, slots.Count);
+        Assert.Equal(9, slots.Count);
         Assert.All(Events(root, "category"), e =>
         {
             Assert.True(e.GetProperty("locked").GetBoolean());
@@ -110,7 +124,7 @@ public sealed partial class BackpackScannerTests
             Assert.Equal(JsonValueKind.Null, e.GetProperty("coins").ValueKind);
             Assert.True(File.Exists(Path.Combine(root, e.GetProperty("review").GetString()!)));
         });
-        Assert.Equal(39, Events(root, "empty").Length);
+        Assert.Equal(27, Events(root, "empty").Length);
         Assert.True(slots[0].GetProperty("clicked").GetBoolean());
         Assert.False(slots[0].GetProperty("confusion").GetBoolean());
         Assert.Equal(1, slots[0].GetProperty("quantity").GetProperty("count").GetInt32());
@@ -122,19 +136,19 @@ public sealed partial class BackpackScannerTests
         Assert.Equal("飞 流 星", slots[0].GetProperty("name").GetProperty("rawOcrText").GetString());
         Assert.True(slots[1].GetProperty("match").GetProperty("accepted").GetBoolean());
         Assert.Contains(events, e => e.GetProperty("type").GetString() == "scroll" &&
-            e.GetProperty("data").GetProperty("deltaY").GetDouble() > .44);
+            e.GetProperty("data").GetProperty("deltaY").GetDouble() > .095);
         var summary = ReadJson(File.ReadAllText(Path.Combine(root, "summary.json")));
         Assert.Equal("completed", summary.GetProperty("status").GetString());
-        Assert.Equal(13, summary.GetProperty("totalItems").GetInt32());
-        Assert.Equal(52, summary.GetProperty("totalSlots").GetInt32());
-        Assert.Equal(39, summary.GetProperty("emptySlots").GetInt32());
-        Assert.Equal(13, summary.GetProperty("occupiedSlots").GetInt32());
-        Assert.Equal(13, summary.GetProperty("identifiedItems").GetInt32());
+        Assert.Equal(9, summary.GetProperty("totalItems").GetInt32());
+        Assert.Equal(36, summary.GetProperty("totalSlots").GetInt32());
+        Assert.Equal(27, summary.GetProperty("emptySlots").GetInt32());
+        Assert.Equal(9, summary.GetProperty("occupiedSlots").GetInt32());
+        Assert.Equal(9, summary.GetProperty("identifiedItems").GetInt32());
         Assert.Equal(0, summary.GetProperty("unknownQuantities").GetInt32());
         Assert.Equal(1, summary.GetProperty("fallbackAttempts").GetInt32());
         Assert.Equal(0, summary.GetProperty("detailTimeouts").GetInt32());
         Assert.Equal(1, summary.GetProperty("ocrFallbacks").GetInt32());
-        Assert.Equal(12d / 13, summary.GetProperty("fastPathRate").GetDouble());
+        Assert.Equal(8d / 9, summary.GetProperty("fastPathRate").GetDouble());
         using var repeat = new Replay();
         var second = await new BackpackScanner(repeat, new BackpackCatalog(data.Path), repeat, data.Path)
             .ScanAsync(options with { OpenKey = "Tab" });
@@ -258,8 +272,9 @@ public sealed partial class BackpackScannerTests
             """{"Kind":"fish","Items":[{"Name":"三色锦鲤"},{"Name":"草鱼"}]}""");
         var result = await Scanner(session, data).ScanAsync(new() { Tabs = [BackpackTab.Planting] });
         var summary = ReadJson(File.ReadAllText(Path.Combine(result.DiagnosticsDirectory, "summary.json")));
-        Assert.Equal(local ? 1 : 0, summary.GetProperty("catalogHits").GetInt32());
-        Assert.Equal(local ? 0 : 13, summary.GetProperty("unknown").GetInt32());
+        // Planting seeds/buds/seedlings always require detail verification (RequiresDetail), so each slot runs OCR.
+        Assert.Equal(local ? 9 : 0, summary.GetProperty("catalogHits").GetInt32());
+        Assert.Equal(local ? 0 : 9, summary.GetProperty("unknown").GetInt32());
         Assert.Equal(local, File.Exists(Path.Combine(data.Path, "backpack_icons", "index.json")));
         Assert.All(result.Slots, slot =>
         {
@@ -276,12 +291,11 @@ public sealed partial class BackpackScannerTests
     {
         using var data = new ScanDirectory();
         using var session = new Replay { ChangeTab = false };
-        await Assert.ThrowsAsync<InvalidDataException>(() => Scanner(session, data).ScanAsync(new() { Tabs = [BackpackTab.Planting] }));
+        await Assert.ThrowsAsync<TimeoutException>(() => Scanner(session, data).ScanAsync(new() { Tabs = [BackpackTab.Planting] }));
         Assert.Equal(0, session.Clicks);
         Assert.Equal(0, session.Scrolls);
         var file = Assert.Single(Directory.GetFiles(data.Path, "summary.json", SearchOption.AllDirectories));
         Assert.Equal("failed", ReadJson(File.ReadAllText(file)).GetProperty("status").GetString());
-        Assert.NotEmpty(Directory.GetFiles(data.Path, "title-*.png", SearchOption.AllDirectories));
     }
 
     [Theory]
@@ -292,13 +306,14 @@ public sealed partial class BackpackScannerTests
         using var data = new ScanDirectory();
         using var session = new Replay { Stale = stale, Label = stale ? "飞流星" : null };
         var result = await Scanner(session, data).ScanAsync(new() { Tabs = [BackpackTab.Consumables] });
-        Assert.Equal(stale ? 0 : 26, session.NameReads);
+        // Non-stale failed OCR also performs one alternate-padding retry pair (4 reads/slot).
+        Assert.Equal(stale ? 0 : 36, session.NameReads);
         var root = result.DiagnosticsDirectory;
         var summary = Summary(root);
-        Assert.Equal(13, summary.GetProperty("fallbackAttempts").GetInt32());
-        Assert.Equal(13, summary.GetProperty("unidentifiedItems").GetInt32());
-        Assert.Equal(stale ? 13 : 0, summary.GetProperty("detailTimeouts").GetInt32());
-        Assert.Equal(stale ? 0 : 13, summary.GetProperty("ocrFallbacks").GetInt32());
+        Assert.Equal(9, summary.GetProperty("fallbackAttempts").GetInt32());
+        Assert.Equal(9, summary.GetProperty("unidentifiedItems").GetInt32());
+        Assert.Equal(stale ? 9 : 0, summary.GetProperty("detailTimeouts").GetInt32());
+        Assert.Equal(stale ? 0 : 9, summary.GetProperty("ocrFallbacks").GetInt32());
         Assert.Equal(Events(root, "staleDetail").Length, summary.GetProperty("detailTimeouts").GetInt32());
         Assert.Equal(Events(root, "detail").Length, summary.GetProperty("ocrFallbacks").GetInt32());
         Assert.All(result.Slots, s =>

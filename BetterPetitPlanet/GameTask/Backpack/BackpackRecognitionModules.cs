@@ -60,6 +60,19 @@ internal sealed class BackpackClickOcrResolver(
     private bool IsCatalogEmpty =>
         catalog is BackpackCatalog c && c.GameTableItemsLoaded == 0 && c.Counts.Values.All(v => v == 0);
 
+    private static Mat NameLine(Mat frame, int paddingDivisor = 8)
+    {
+        using var area = BackpackLayout.Detail.Crop(frame);
+        using var gray = area.CvtColor(ColorConversionCodes.BGR2GRAY);
+        using var ink = gray.Threshold(143, 255, ThresholdTypes.BinaryInv);
+        var text = Cv2.BoundingRect(ink);
+        if (text.Width == 0) return area.Clone();
+        int padding = Math.Max(2, area.Height / paddingDivisor);
+        int left = Math.Max(0, text.Left - padding);
+        int right = Math.Min(area.Width, text.Right + padding);
+        return new Mat(area, new Rect(left, 0, right - left, area.Height));
+    }
+
     public async Task<ClickOcrResult> ResolveByClickAsync(
         Mat frame,
         Mat slot,
@@ -75,7 +88,8 @@ internal sealed class BackpackClickOcrResolver(
         if (Difference(frame, before, BackpackLayout.Title) > 2 || Difference(frame, before, region) > 10)
             throw new InvalidDataException("Backpack changed before selection.");
         log.Fallback(key);
-        await session.ClickAsync(point, token).ConfigureAwait(false);
+        bool alreadySelected = BackpackLayout.HasSelection(before, point);
+        if (!alreadySelected) await session.ClickAsync(point, token).ConfigureAwait(false);
         await session.WaitAsync(150, token).ConfigureAwait(false);
 
         for (int attempt = 0; attempt < 8; attempt++)
@@ -91,14 +105,14 @@ internal sealed class BackpackClickOcrResolver(
             bool changedName = Difference(before, b, BackpackLayout.Detail) >= 1;
             bool changedPreview = Difference(before, b, BackpackLayout.Preview) >= 4 &&
                 Difference(a, b, BackpackLayout.Preview) <= 1;
-            bool selected = BackpackLayout.GainedSelection(before, b, point);
-            bool hasSelection = selected || BackpackLayout.HasSelection(b, point);
-            bool sameItemSelection = hasSelection && guard.LastClickedIcon != null && icon.Score(guard.LastClickedIcon) >= .82;
-            bool detailReady = changedName || changedPreview || (!guard.HasOpenDetail && hasSelection) || sameItemSelection;
+            bool selected = BackpackLayout.HasSelection(b, point);
+            bool sameItemSelection = guard.LastClickedIcon != null && icon.Score(guard.LastClickedIcon) >= .82;
+            bool detailReady = selected && (alreadySelected || changedName || changedPreview ||
+                !guard.HasOpenDetail || sameItemSelection || (attempt >= 3 && Difference(before, b, BackpackLayout.Preview) < 1));
             if (!detailReady) continue;
 
-            using var first = BackpackLayout.Detail.Crop(a);
-            using var second = BackpackLayout.Detail.Crop(b);
+            using var first = NameLine(a);
+            using var second = NameLine(b);
             log.NameOcr(key);
 
             string? rawFirst = await log.ReadAsync("detail", first,
@@ -111,12 +125,27 @@ internal sealed class BackpackClickOcrResolver(
             bool confirmed = name.VerifiedFor(key.TabId) && check.VerifiedFor(key.TabId) &&
                 name.CalibratedName == check.CalibratedName;
 
+            // A narrow glyph can disappear at a particular resampling phase.
+            // Only prefer the second crop when both reads name an exact catalog entry.
+            if (!confirmed || name.MatchDistance > 0)
+            {
+                using var alternateA = NameLine(a, 3);
+                using var alternateB = NameLine(b, 3);
+                var retry = catalog.Calibrate(key.TabId, await ocr.RecognizeAsync(alternateA, token).ConfigureAwait(false));
+                var retryCheck = catalog.Calibrate(key.TabId, await ocr.RecognizeAsync(alternateB, token).ConfigureAwait(false));
+                if (retry.VerifiedFor(key.TabId) && retryCheck.VerifiedFor(key.TabId) &&
+                    retry.MatchDistance == 0 && retryCheck.MatchDistance == 0 &&
+                    retry.CalibratedName == retryCheck.CalibratedName)
+                    (name, check, confirmed) = (retry, retryCheck, true);
+            }
+
             // Decoupled fallback: when no offline catalog is loaded, accept clean two-frame agreed OCR text directly.
             if (!confirmed && IsCatalogEmpty)
             {
                 string clean1 = CleanRawOcrName(rawFirst);
                 string clean2 = CleanRawOcrName(rawSecond);
-                if (clean1.Length >= 2 && string.Equals(clean1, clean2, StringComparison.Ordinal))
+                if (clean1.Length is >= 2 and <= 40 && string.Equals(clean1, clean2, StringComparison.Ordinal) &&
+                    clean1.Any(char.IsLetter) && clean1.All(c => char.IsLetterOrDigit(c) || "·「」《》（）()-：:".Contains(c)))
                 {
                     name = new NameMatch(rawFirst, clean1, key.TabId, 0, MatchSource.Unlisted);
                     confirmed = true;
@@ -138,8 +167,7 @@ internal sealed class BackpackClickOcrResolver(
     internal static string CleanRawOcrName(string? raw)
     {
         if (string.IsNullOrWhiteSpace(raw)) return string.Empty;
-        string normalized = CollectibleOcrCorrectionMap.Empty.Normalize(raw).Trim('·', '•', '.', '。', ':', '：', '-', '_');
-        return normalized.Trim();
+        return CollectibleOcrCorrectionMap.Empty.Normalize(raw).Trim(' ', '·', '•', '.', '。', ':', '：');
     }
 
     private static double Difference(Mat a, Mat b, RelativeRegion region)

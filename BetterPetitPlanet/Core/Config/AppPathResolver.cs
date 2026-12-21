@@ -56,6 +56,23 @@ public static class AppPathResolver
     }
 
     /// <summary>
+    /// Resolves the backpack assets directory (<c>data/backpack_assets</c>).
+    /// Prefers the 5-item release root (<see cref="InstallRoot"/>), then the app base directory,
+    /// then ancestor repository directories for development and test runs.
+    /// </summary>
+    public static string BackpackAssetsDirectory
+    {
+        get
+        {
+            string local = Path.Combine(InstallRoot, "data", "backpack_assets");
+            if (Directory.Exists(local)) return local;
+            string bundled = Path.Combine(AppContext.BaseDirectory, "data", "backpack_assets");
+            if (Directory.Exists(bundled)) return bundled;
+            return FindDirectory(Path.Combine("data", "backpack_assets")) ?? local;
+        }
+    }
+
+    /// <summary>
     /// Returns unique existing candidate root directories in priority order.
     /// </summary>
     public static IReadOnlyList<string> GetSearchRoots(
@@ -243,6 +260,7 @@ public static class AppPathResolver
     private static bool IsRepositoryRoot(string dir)
     {
         return Directory.Exists(Path.Combine(dir, ".git"))
-            || File.Exists(Path.Combine(dir, "BetterPetitPlanet.sln"));
+            || File.Exists(Path.Combine(dir, "BetterPetitPlanet.sln"))
+            || File.Exists(Path.Combine(dir, "better_petit_planet.slnx"));
     }
 }

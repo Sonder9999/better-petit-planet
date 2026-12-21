@@ -132,7 +132,7 @@ internal sealed class BackpackDiagnostics : IDisposable
             fallbackAttempts = _attempts, ocrFallbacks = _nameOcr, detailTimeouts = _timeouts,
             badgeOcrFallbacks = _badgeOcr, coinOcrFallbacks = _coinOcr,
             catalogHits = _slots.Count(s => s.UsedNameOcr && s.Item != null
-                && s.Name.CatalogCategory == s.Key.TabId), unknown = _slots.Count(s => s.Item == null || s.Quantity.Count == null),
+                && s.Name.VerifiedFor(s.Key.TabId)), unknown = _slots.Count(s => s.Item == null || s.Quantity.Count == null),
             elapsedMs = _timer.ElapsedMilliseconds, totals
         };
         File.WriteAllBytes(Path.Combine(_root, "summary.json"), JsonSerializer.SerializeToUtf8Bytes(summary, BackpackIconLibrary.Json));
