@@ -380,6 +380,23 @@ public partial class HomePageViewModel : ObservableObject
     }
 
     [RelayCommand]
+    private void GoToOfficialWebsite()
+    {
+        try
+        {
+            Process.Start(new ProcessStartInfo
+            {
+                FileName = "https://bpp.hodaru.com",
+                UseShellExecute = true
+            });
+        }
+        catch
+        {
+            // Ignored
+        }
+    }
+
+    [RelayCommand]
     private void GoToWikiUrl()
     {
         try

@@ -4,6 +4,8 @@
 
 # BetterPetitPlanet
 
+**官方网站与文档**：[https://bpp.hodaru.com](https://bpp.hodaru.com)
+
 针对游戏《星布谷地》（Petit Planet）开发的免费开源桌面辅助工具箱，基于纯原生 **.NET 8 + WPF (Fluent UI) + DirectComposition + OpenCV + DirectML ONNX** 构建。
 
 项目的界面设计、截图捕获框架以及触发器机制主要参考了 [BetterGI (Better Genshin Impact)](https://github.com/babalae/better-genshin-impact)，窗口布局与登录态交互参考了 [Starward](https://github.com/Scighost/Starward)，整体视觉与百科数据参考了 [Gameta.gg](https://gameta.gg/petit-planet/zh-hans/) 与官方「好星友市集」，地图导出格式参考了 [谷地工坊 (PetitMaker)](https://petitmaker.com.cn/)。现已包含**自动拾取**、**好星友市集（扫码登录 / 市集助手 / 菜市看板）**、**四大百科图鉴（菜谱 / 友邻 / 星海地图 / 鲜花杂交）**、**自动演奏（支持 JSON/MIDI）与硬件加速悬浮谱面**、**在线安装与增量更新器**，以及**音游助手、地图扫描、自动钓鱼（YOLO11）、半自动捉虫/赶海、自动砍树/采花（YOLO11）、视觉 Lab** 等多项 Beta 实验功能。
