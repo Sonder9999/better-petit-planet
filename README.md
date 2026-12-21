@@ -17,30 +17,27 @@
 
 项目的界面设计、截图捕获框架以及触发器机制主要参考了 [BetterGI (Better Genshin Impact)](https://github.com/babalae/better-genshin-impact)，窗口布局与登录态交互参考了 [Starward](https://github.com/Scighost/Starward)，整体视觉与百科数据参考了 [Gameta.gg](https://gameta.gg/petit-planet/zh-hans/) 与官方「好星友市集」，地图导出格式参考了 [谷地工坊 (PetitMaker)](https://petitmaker.com.cn/)。现已包含**自动拾取**、**好星友市集（扫码登录 / 市集助手 / 菜市看板）**、**四大百科图鉴（菜谱 / 友邻 / 星海地图 / 鲜花杂交）**、**蓝图施工与迷你悬浮窗**、**自动演奏（支持 JSON/MIDI）与硬件加速悬浮谱面**、**在线安装与增量更新/卸载器**，以及**共享岛屿缓存与 Nav V2 寻路、自动钓鱼（YOLO11 V2）、自动砍树（YOLO11 V2）、地图扫描、音游助手、半自动捉虫/赶海**等功能。
 
-![BetterPetitPlanet 程序展示](https://github.com/user-attachments/assets/5795ac1c-dd1e-44d0-87a4-654a872ef89a)
-
 ---
 
 ## 实机展示与原理演示
 
-> 点击下方预览图可前往官网查看对应模块的完整实机演示视频与图文文档（[https://bpp.hodaru.com](https://bpp.hodaru.com)）。
+> 点击下方 GIF 可前往官网查看对应模块的完整图文文档（[https://bpp.hodaru.com](https://bpp.hodaru.com)）。
 
 | 全自动寻路实机 + GPS 轨迹（Nav V2） | YOLO11 自动钓鱼实机（DirectML） |
 | :---: | :---: |
-| [<img src="https://bpp.hodaru.com/media/showcase/03_nav_live_with_gps_radar_poster.jpg" width="420" alt="全自动寻路实机" />](https://bpp.hodaru.com/docs?doc=auto-nav) | [<img src="https://bpp.hodaru.com/media/showcase/05_auto_fishing_yolo_poster.jpg" width="420" alt="YOLO11 自动钓鱼实机" />](https://bpp.hodaru.com/docs?doc=auto-fishing) |
-| 连续多点导航、阶梯跳跃与大地图纠偏 · [演示视频](https://bpp.hodaru.com/media/showcase/03_nav_live_with_gps_radar_low.mp4) | 自动转盘切竿、鱼影与浮漂双框追踪 · [演示视频](https://bpp.hodaru.com/media/showcase/05_auto_fishing_yolo_low.mp4) |
+| [<img src="https://bpp.hodaru.com/media/showcase/03_nav_live_with_gps_radar.gif" width="420" alt="全自动寻路实机" />](https://bpp.hodaru.com/docs?doc=auto-nav) | [<img src="https://bpp.hodaru.com/media/showcase/05_auto_fishing_yolo.gif" width="420" alt="YOLO11 自动钓鱼实机" />](https://bpp.hodaru.com/docs?doc=auto-fishing) |
+| 连续多点导航、阶梯跳跃与大地图纠偏 · [查看文档](https://bpp.hodaru.com/docs?doc=auto-nav) | 自动转盘切竿、鱼影与浮漂双框追踪 · [查看文档](https://bpp.hodaru.com/docs?doc=auto-fishing) |
 
 | 蓝图施工与迷你悬浮窗（只读地形比对） | 大地图自动平移拼接（全景建图） |
 | :---: | :---: |
-| [<img src="https://bpp.hodaru.com/media/showcase/04_blueprint_live_overlay_poster.jpg" width="420" alt="蓝图施工与迷你悬浮窗" />](https://bpp.hodaru.com/docs?doc=blueprint-overlay) | [<img src="https://bpp.hodaru.com/media/showcase/07_map_scanner_stitching_poster.jpg" width="420" alt="大地图自动平移拼接" />](https://bpp.hodaru.com/docs?doc=map-scanner) |
-| 堆山挖湖实时刷新高差与水体差异 · [演示视频](https://bpp.hodaru.com/media/showcase/04_blueprint_live_overlay_low.mp4) | 自动拖拽 M 键大地图无缝拼接全岛 · [演示视频](https://bpp.hodaru.com/media/showcase/07_map_scanner_stitching_low.mp4) |
+| [<img src="https://bpp.hodaru.com/media/showcase/04_blueprint_live_overlay.gif" width="420" alt="蓝图施工与迷你悬浮窗" />](https://bpp.hodaru.com/docs?doc=blueprint-overlay) | [<img src="https://bpp.hodaru.com/media/showcase/07_map_scanner_stitching.gif" width="420" alt="大地图自动平移拼接" />](https://bpp.hodaru.com/docs?doc=map-scanner) |
+| 堆山挖湖实时刷新高差与水体差异 · [查看文档](https://bpp.hodaru.com/docs?doc=blueprint-overlay) | 自动拖拽 M 键大地图无缝拼接全岛 · [查看文档](https://bpp.hodaru.com/docs?doc=map-scanner) |
 
 | 只读地形缓存扫描与水体识别 | 多状态 A* 寻路演算可视化 |
 | :---: | :---: |
-| [<img src="https://bpp.hodaru.com/media/showcase/01_cache_terrain_lake_map.png" width="420" alt="只读地形缓存扫描" />](https://bpp.hodaru.com/docs?doc=terrain-pathfinding) | [<img src="https://bpp.hodaru.com/media/showcase/02_astar_pathfinding_process_poster.jpg" width="420" alt="多状态 A* 寻路演算" />](https://bpp.hodaru.com/docs?doc=terrain-pathfinding) |
-| 只读解析本地缓存区分外海与高低湖泊 · [演示视频](https://bpp.hodaru.com/media/showcase/01_cache_terrain_lake_scan_low.mp4) | 避障波前扩展与 8 方向航段编译 · [演示视频](https://bpp.hodaru.com/media/showcase/02_astar_pathfinding_process_low.mp4) |
+| [<img src="https://bpp.hodaru.com/media/showcase/01_cache_terrain_lake_scan.gif" width="420" alt="只读地形缓存扫描" />](https://bpp.hodaru.com/docs?doc=terrain-pathfinding) | [<img src="https://bpp.hodaru.com/media/showcase/02_astar_pathfinding_process.gif" width="420" alt="多状态 A* 寻路演算" />](https://bpp.hodaru.com/docs?doc=terrain-pathfinding) |
+| 只读解析本地缓存区分外海与高低湖泊 · [查看文档](https://bpp.hodaru.com/docs?doc=terrain-pathfinding) | 避障波前扩展与 8 方向航段编译 · [查看文档](https://bpp.hodaru.com/docs?doc=terrain-pathfinding) |
 
-- **Bilibili 项目整体功能展示**：[点击前往观看 (BV1PkHp6bEpo)](https://www.bilibili.com/video/BV1PkHp6bEpo/)
 - **Bilibili 自动演奏《One Last Kiss》演示**：[点击前往观看 (BV1wVHL6KEEA)](https://www.bilibili.com/video/BV1wVHL6KEEA/)
 - **在线 7 键竖笛演奏与 MIDI 转换器**：[petit-flute.hodaru.com](https://petit-flute.hodaru.com/)
 
