@@ -4,20 +4,45 @@
 
 # BetterPetitPlanet
 
-**官方网站与文档**：[https://bpp.hodaru.com](https://bpp.hodaru.com)
+<p align="center">
+  <a href="https://bpp.hodaru.com"><strong>官方网站</strong></a> ·
+  <a href="https://bpp.hodaru.com/docs">使用文档</a> ·
+  <a href="https://bpp.hodaru.com/models">模型对比与在线测试</a> ·
+  <a href="https://bpp.hodaru.com/flows">执行流程图</a> ·
+  <a href="https://bpp.hodaru.com/todo">开发计划</a> ·
+  <a href="https://github.com/Sonder9999/better-petit-planet/releases/latest">最新下载 (v0.7.0)</a>
+</p>
 
-针对游戏《星布谷地》（Petit Planet）开发的免费开源桌面辅助工具箱，基于纯原生 **.NET 8 + WPF (Fluent UI) + DirectComposition + OpenCV + DirectML ONNX** 构建。
+针对游戏《星布谷地》（Petit Planet）开发的免费开源桌面辅助工具箱，基于纯原生 **.NET 8 + WPF (Fluent UI) + DirectComposition + OpenCV + DirectML ONNX** 构建。纯本地只读运行，不修改游戏文件或内存。
 
-项目的界面设计、截图捕获框架以及触发器机制主要参考了 [BetterGI (Better Genshin Impact)](https://github.com/babalae/better-genshin-impact)，窗口布局与登录态交互参考了 [Starward](https://github.com/Scighost/Starward)，整体视觉与百科数据参考了 [Gameta.gg](https://gameta.gg/petit-planet/zh-hans/) 与官方「好星友市集」，地图导出格式参考了 [谷地工坊 (PetitMaker)](https://petitmaker.com.cn/)。现已包含**自动拾取**、**好星友市集（扫码登录 / 市集助手 / 菜市看板）**、**四大百科图鉴（菜谱 / 友邻 / 星海地图 / 鲜花杂交）**、**自动演奏（支持 JSON/MIDI）与硬件加速悬浮谱面**、**在线安装与增量更新器**，以及**音游助手、地图扫描、自动钓鱼（YOLO11）、半自动捉虫/赶海、自动砍树/采花（YOLO11）、视觉 Lab** 等多项 Beta 实验功能。
+项目的界面设计、截图捕获框架以及触发器机制主要参考了 [BetterGI (Better Genshin Impact)](https://github.com/babalae/better-genshin-impact)，窗口布局与登录态交互参考了 [Starward](https://github.com/Scighost/Starward)，整体视觉与百科数据参考了 [Gameta.gg](https://gameta.gg/petit-planet/zh-hans/) 与官方「好星友市集」，地图导出格式参考了 [谷地工坊 (PetitMaker)](https://petitmaker.com.cn/)。现已包含**自动拾取**、**好星友市集（扫码登录 / 市集助手 / 菜市看板）**、**四大百科图鉴（菜谱 / 友邻 / 星海地图 / 鲜花杂交）**、**蓝图施工与迷你悬浮窗**、**自动演奏（支持 JSON/MIDI）与硬件加速悬浮谱面**、**在线安装与增量更新/卸载器**，以及**共享岛屿缓存与 Nav V2 寻路、自动钓鱼（YOLO11 V2）、自动砍树（YOLO11 V2）、地图扫描、音游助手、半自动捉虫/赶海**等功能。
 
 ![BetterPetitPlanet 程序展示](https://github.com/user-attachments/assets/5795ac1c-dd1e-44d0-87a4-654a872ef89a)
 
 ---
 
-## 演示视频
+## 实机展示与原理演示
 
-- **项目整体功能展示**：[点击前往 Bilibili 观看 (BV1PkHp6bEpo)](https://www.bilibili.com/video/BV1PkHp6bEpo/)
-- **自动演奏《One Last Kiss》演示**：[点击前往 Bilibili 观看 (BV1wVHL6KEEA)](https://www.bilibili.com/video/BV1wVHL6KEEA/)
+> 点击下方预览图可前往官网查看对应模块的完整实机演示视频与图文文档（[https://bpp.hodaru.com](https://bpp.hodaru.com)）。
+
+| 全自动寻路实机 + GPS 轨迹（Nav V2） | YOLO11 自动钓鱼实机（DirectML） |
+| :---: | :---: |
+| [<img src="https://bpp.hodaru.com/media/showcase/03_nav_live_with_gps_radar_poster.jpg" width="420" alt="全自动寻路实机" />](https://bpp.hodaru.com/docs?doc=auto-nav) | [<img src="https://bpp.hodaru.com/media/showcase/05_auto_fishing_yolo_poster.jpg" width="420" alt="YOLO11 自动钓鱼实机" />](https://bpp.hodaru.com/docs?doc=auto-fishing) |
+| 连续多点导航、阶梯跳跃与大地图纠偏 · [演示视频](https://bpp.hodaru.com/media/showcase/03_nav_live_with_gps_radar_low.mp4) | 自动转盘切竿、鱼影与浮漂双框追踪 · [演示视频](https://bpp.hodaru.com/media/showcase/05_auto_fishing_yolo_low.mp4) |
+
+| 蓝图施工与迷你悬浮窗（只读地形比对） | 大地图自动平移拼接（全景建图） |
+| :---: | :---: |
+| [<img src="https://bpp.hodaru.com/media/showcase/04_blueprint_live_overlay_poster.jpg" width="420" alt="蓝图施工与迷你悬浮窗" />](https://bpp.hodaru.com/docs?doc=blueprint-overlay) | [<img src="https://bpp.hodaru.com/media/showcase/07_map_scanner_stitching_poster.jpg" width="420" alt="大地图自动平移拼接" />](https://bpp.hodaru.com/docs?doc=map-scanner) |
+| 堆山挖湖实时刷新高差与水体差异 · [演示视频](https://bpp.hodaru.com/media/showcase/04_blueprint_live_overlay_low.mp4) | 自动拖拽 M 键大地图无缝拼接全岛 · [演示视频](https://bpp.hodaru.com/media/showcase/07_map_scanner_stitching_low.mp4) |
+
+| 只读地形缓存扫描与水体识别 | 多状态 A* 寻路演算可视化 |
+| :---: | :---: |
+| [<img src="https://bpp.hodaru.com/media/showcase/01_cache_terrain_lake_map.png" width="420" alt="只读地形缓存扫描" />](https://bpp.hodaru.com/docs?doc=terrain-pathfinding) | [<img src="https://bpp.hodaru.com/media/showcase/02_astar_pathfinding_process_poster.jpg" width="420" alt="多状态 A* 寻路演算" />](https://bpp.hodaru.com/docs?doc=terrain-pathfinding) |
+| 只读解析本地缓存区分外海与高低湖泊 · [演示视频](https://bpp.hodaru.com/media/showcase/01_cache_terrain_lake_scan_low.mp4) | 避障波前扩展与 8 方向航段编译 · [演示视频](https://bpp.hodaru.com/media/showcase/02_astar_pathfinding_process_low.mp4) |
+
+- **Bilibili 项目整体功能展示**：[点击前往观看 (BV1PkHp6bEpo)](https://www.bilibili.com/video/BV1PkHp6bEpo/)
+- **Bilibili 自动演奏《One Last Kiss》演示**：[点击前往观看 (BV1wVHL6KEEA)](https://www.bilibili.com/video/BV1wVHL6KEEA/)
+- **在线 7 键竖笛演奏与 MIDI 转换器**：[petit-flute.hodaru.com](https://petit-flute.hodaru.com/)
 
 > **关于自动演奏效果**：
 > 演示视频里的《One Last Kiss》谱子是用 [@指尖灬旋律丿](https://space.bilibili.com/76052941) 大佬原本给原神风物之诗琴扒的谱子改过来的。因为目前《星布谷地》里的基础音域有限，跨八度的音需要往有限键位上映射，实际效果仅供图一乐。
@@ -60,29 +85,33 @@
   - **星海地图**：三大星域 36 座星屿交互式地图，支持点击查看特产/生物/技能友邻并记录解锁进度。
   - **鲜花杂交**：按花种快速筛选，可视化展示全花种杂交谱系树。
 
-#### 5. 暖色/深可可双主题与 GPU 动态封面
+#### 5. 蓝图施工与迷你悬浮窗（Blueprint Guide）
 
-- 采用暖色浅色 / 深可可暗色双主题视觉体系，支持跟随系统热切换与紧凑窗口自适应（参考 Starward 侧边栏折叠布局）；首页 Banner 内置 GitHub 仓库入口。
+- 实时只读比对本地静态地形缓存（`NVDB + BTID`）与目标施工蓝图，支持 Litematica 风格 2D 分层高差与水体差异提示，支持导出 PetitMaker v3 存档。
+- 提供可缩放、可鼠标穿透的迷你悬浮窗，施工过程中实时刷新堆山与挖湖进度。
+
+#### 6. 暖色/深可可双主题与 GPU 动态封面
+
+- 采用暖色浅色 / 深可可暗色双主题视觉体系，支持跟随系统热切换与紧凑窗口自适应（参考 Starward 侧边栏折叠布局）；首页 Banner 内置官网与 GitHub 仓库入口。
 - 支持全局快捷键自定义与冲突检测；首页动态封面已切换至 HoYoPlay 1080p 视频源并采用 **WinRT MediaPlayer GPU 硬件渲染管线**，大幅降低解码与渲染占用。
 
-#### 6. 一键安装与增量更新系统（Installer & Updater）
+#### 7. 一键安装、增量更新与卸载系统（Installer & Updater）
 
-- 提供独立单文件安装/更新器 `BetterPetitPlanet-Installer.exe`，支持按需勾选组件（OCR 模型、精选曲谱、演奏皮肤）并内置国内 GitHub 镜像加速（失败自动回退直连）。
-- 采用基础运行时（`runtime-base.zip`）与轻量主程序补丁（`app-patch.zip`，约 5 MB）分离机制，后续小版本更新无需重复下载大包，且更新过程自动保留本地用户配置与自定义曲谱。
-- 支持启动自动检查更新弹窗与跳过指定版本。
+- 提供独立单文件安装/更新器 `BetterPetitPlanet-Installer.exe` 与干净的 `app/` 嵌套目录布局（根目录仅保留轻量化 `BetterPetitPlanet.exe` 与 `Uninstall.exe`），支持 Windows“添加或删除程序”注册与应用内卸载入口。
+- 支持按需勾选组件（OCR 模型、精选曲谱、演奏皮肤）并内置国内 GitHub 镜像加速（失败自动回退直连）；基础运行时（`runtime-base.zip`）与主程序补丁（`app-patch.zip`）分离，更新自动保留本地配置与自定义曲谱。
 
 ---
 
 ### Beta 实验功能
 
-> 以下功能可在软件左侧底部 **“设置与主题” → “显示 Beta 实验功能”** 中随时开启或隐藏。
+> 以下功能可在软件左侧底部 **“设置与主题” → “显示 Beta 实验功能”** 中随时开启或隐藏。详细原理与评测见 [官网文档](https://bpp.hodaru.com/docs) 与 [模型对比页](https://bpp.hodaru.com/models)。
 
-- **音游助手（RhythmGame）**：采用原生进程级 WASAPI 音频回环（`Process_Loopback`，自动回退系统回环）+ 视觉双通道判定，支持首拍恢复、延迟偏移微调与按键时长配置（注：高难度密集谱面受限于判定机制仍有一定上限）。
-- **地图扫描（MapScanner）**：在大地图（`M` 键）界面自动控制平移与缩放并拼接整岛高清地图，支持 Auto / 2K / 1080p 预设、抗雪地停滞检测、区块网格校正、预览区滚轮缩放拖拽，以及导出 PetitMaker v3 格式数据。
-- **自动钓鱼（AutoFishing）**：接入基于 DirectML ONNX 的 **YOLO11 鱼影与目标检测（`fishing_v1`，6 类）**，结合 Tab 9 槽轮盘动态匹配切鱼竿、双通道咬钩 8ms 高频自动提竿、四层几何张力线识别与单轮蓝框 ROI 锁定，提供**常规收杆**与**快速收杆（Beta）**两种控线策略。
-- **自动砍树 / 自动采花（AutoTree & AutoFlower，YOLO11 预览）**：拆分为独立极简 Beta 页面，分别接入 `tree_v2` 与 `flower_v2` YOLO11 模型进行实时目标框预览（当前识别精度仍在持续迭代优化中）。
-- **半自动捉虫 / 自动赶海（BugCatching & Beachcombing）**：手持捕虫网或赶海夹跑图时，实时识别目标黄色高亮标并毫秒级自动挥网 / 下钳；右侧提供实时画框预览（工具 / 高亮标 / 力气 / 疾跑 / 跳跃状态），支持力气归零按 `Z` 自动补食（带 10 秒冷却防连吃）。
-- **视觉 Lab（VisionLab）**：面向开发与调试的实时视觉检测面板，集成 YOLO11 三模型（鱼影 / 树木 / 花朵）实时检测开关，以及力气条、疾跑/跳跃状态、场景识别与收集品弹窗 OCR 追踪等基础检测器。
+- **共享岛屿缓存会话与自动钓鱼（AutoFishing + Nav V2）**：基于只读地形缓存重建全岛水体与钓位，集成 DirectML ONNX **YOLO11 鱼影与目标检测（`fishing_v2.onnx`，6 类）**、Tab 9 槽轮盘切竿、双通道 8ms 高频咬钩提竿、黄昏 R 通道 Top-Hat 控线与偏心鱼影横向微调，支持内陆河湖与海岸线自动巡逻。
+- **自动砍树（AutoTree，YOLO11 V2）**：接入 `tree_v2.onnx`（5 类）与共享导航会话，支持复杂地形巡逻、阶梯跳跃与体力自动补食。
+- **地图扫描（MapScanner）**：在大地图（`M` 键）界面自动控制平移与缩放并拼接整岛高清地图，支持 Auto / 2K / 1080p 预设、区块网格校正、滚轮缩放拖拽，以及导出 PetitMaker v3 格式数据。
+- **音游助手（RhythmGame）**：采用原生进程级 WASAPI 音频回环（`Process_Loopback`，自动回退系统回环）+ 视觉双通道判定，支持首拍恢复、延迟偏移微调与按键时长配置。
+- **半自动捉虫 / 自动赶海（BugCatching & Beachcombing）**：手持捕虫网或赶海夹跑图时，实时识别目标黄色高亮标并毫秒级自动挥网 / 下钳，支持力气归零按 `Z` 自动补食（带冷却防连吃）。
+- **暂隐藏打磨模块**：背包自动扫描（BackpackScanner）、自动采花（AutoFlower）与视觉 Lab（VisionLab）在 `v0.7.0` 中临时隐藏侧边栏入口，待稳定性与精度进一步完善后重新开放。
 
 ---
 
@@ -133,7 +162,7 @@
   ```
 - **方式二（手动下载并放置）**：前往 [Releases 页面](https://github.com/Sonder9999/better-petit-planet/releases) 下载对应附件并放入本地相对路径：
   - `ch_PP-OCRv3_rec_infer.onnx` 与 `ch_PP-OCRv3_det_infer.onnx`（或解压 `ocr-models.zip`） -> 放入 `BetterPetitPlanet/Assets/Models/Ocr/`
-  - `yolo-models.zip`（含 `fishing_v1.onnx` / `tree_v2.onnx` / `flower_v2.onnx`） -> 解压至 `BetterPetitPlanet/Assets/Models/Yolo/`
+  - `yolo-models.zip`（含 `fishing_v2.onnx` / `tree_v2.onnx`） -> 解压至 `BetterPetitPlanet/Assets/Models/Yolo/`
   - `songs.zip` -> 解压至 `data/songs/`
   - `music-skins.zip` -> 解压至 `data/music-skins/`
 
@@ -155,9 +184,11 @@
 - [X] **首页动态封面性能优化**：已切换至 HoYoPlay 1080p 视频源并采用 WinRT MediaPlayer GPU 硬件渲染管线。
 - [X] **好星友市集原生查询页面**：已对接官方市集数据，支持动态筛选、智能排序与图片缓存。
 - [X] **MIDI 曲谱解析与通用曲谱目录**：已支持 `.mid` 自动移调、主旋律简化（Skyline）及 `common/` 通用目录路由。
+- [X] **官方网站、在线文档与浏览器模型对比测试**：已上线 [bpp.hodaru.com](https://bpp.hodaru.com)，支持 V1 / V2 / V4 基准评测、浏览器端 ONNX 实时对比、双语文档与核心执行流程图谱。
+- [X] **蓝图施工与只读岛屿缓存会话**：已落地 `BlueprintGuidePage`、可穿透迷你悬浮窗及跨模块共享的只读 `NVDB + BTID` 岛屿缓存会话。
 - [ ] **引入 YOLO 目标检测模型**（基于 DirectML ONNX 推理引擎，替代易受反光与复杂背景干扰的传统视觉检测）：
-  - [X] **鱼影检测（`fishing_v1`）**：已基本完成并接入自动钓鱼模块（6 类目标识别）。
-  - [X] **树木检测（`tree_v2`）**：已升级至 v2 模型并接入独立 Beta 页面（5 类识别，持续迭代泛化能力）。
+  - [X] **鱼影检测（`fishing_v2`）**：已升级至 V2 模型并接入自动钓鱼与 Nav V2 巡逻模块（6 类目标识别，支持黄昏控线优化）。
+  - [X] **树木检测（`tree_v2`）**：已升级至 V2 模型并接入自动砍树与共享导航巡逻（5 类识别）。
   - [X] **花朵检测（`flower_v2`）**：已升级至 v2 模型并接入独立 Beta 页面（4 类识别，持续优化密集花田场景）。
   - [ ] **昆虫检测**：待采集样本、标注训练并接入捉虫模块。
   - [ ] **赶海检测**：待采集海滩/潮间带样本、标注训练并接入赶海模块。
