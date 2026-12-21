@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
@@ -35,6 +36,7 @@ public interface IMapScannerService : IBetaModuleService
     string CapturesDirectoryPath { get; }
     MapScannerSnapshot CurrentSnapshot { get; }
     Task Completion { get; }
+    event EventHandler<MapScanReport>? ScanCompleted;
     (int Width, int Height, string SuggestedPreset) DetectGameWindowResolution();
     Task<string> StitchDirectoryAsync(string capturesDirectory, CancellationToken cancellationToken = default);
     Task<string> ExportFromGameCacheAsync(string? customJsonOutputPath = null, CancellationToken cancellationToken = default);

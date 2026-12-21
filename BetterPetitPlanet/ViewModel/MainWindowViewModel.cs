@@ -16,6 +16,9 @@ public partial class MainWindowViewModel : ObservableObject
     public static IRelayCommand OpenIslandCacheCommand { get; } = new RelayCommand(() =>
         App.GetService<MainWindowViewModel>().NavigateByKeyCommand.Execute("MinimapNavigation"));
 
+    public static IRelayCommand OpenMapScannerCommand { get; } = new RelayCommand(() =>
+        App.GetService<MainWindowViewModel>().NavigateByKeyCommand.Execute("MapScanner"));
+
     private readonly IConfigService _configService;
     private readonly IThemeService _themeService;
     private bool _isInitializing;

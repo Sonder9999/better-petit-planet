@@ -2,7 +2,7 @@
 
   <PropertyGroup>
     <AssemblyName>BetterPetitPlanet</AssemblyName>
-    <Version>0.7.0</Version>
+    <Version>0.7.1</Version>
     <OutputType>WinExe</OutputType>
     <TargetFramework>net8.0-windows</TargetFramework>
     <Nullable>enable</Nullable>

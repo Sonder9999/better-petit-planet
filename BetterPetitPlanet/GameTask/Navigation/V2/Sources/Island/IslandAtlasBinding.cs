@@ -5,6 +5,7 @@ using System.Linq;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Threading;
+using BetterPetitPlanet.Core.Config;
 using BetterPetitPlanet.GameTask.Navigation.V2.Contracts;
 using Newtonsoft.Json;
 using OpenCvSharp;
@@ -24,11 +25,16 @@ public sealed record IslandAtlasBinding(string Directory, string SnapshotDigest,
     public const string StitchedSquareFileName = "live_stitched_square.png";
     public const string StitchedImageFileName = "live_stitched.png";
     public const string ValidMaskFileName = "live_valid_mask.png";
+    private static readonly object AlignmentLock = new();
 
     public static string? ResolveAtlasDirectory(string? preferredOutputDir = null)
     {
         if (HasAtlasPair(preferredOutputDir))
             return Path.GetFullPath(preferredOutputDir!);
+
+        string installDefault = Path.Combine(AppPathResolver.InstallRoot, "data", "map_scanner", "output");
+        if (HasAtlasPair(installDefault))
+            return Path.GetFullPath(installDefault);
 
         string baseDir = AppContext.BaseDirectory;
         string localDefault = Path.Combine(baseDir, "data", "map_scanner", "output");
@@ -56,13 +62,20 @@ public sealed record IslandAtlasBinding(string Directory, string SnapshotDigest,
     {
         string? dir = ResolveAtlasDirectory(preferredOutputDir);
         if (!string.IsNullOrEmpty(dir))
-            return Path.Combine(dir, StitchedSquareFileName);
+        {
+            string squareInDir = Path.Combine(dir, StitchedSquareFileName);
+            if (File.Exists(squareInDir))
+                return squareInDir;
+        }
 
         if (!string.IsNullOrWhiteSpace(preferredOutputDir))
         {
             string directImg = Path.Combine(preferredOutputDir, StitchedSquareFileName);
             if (File.Exists(directImg)) return Path.GetFullPath(directImg);
         }
+
+        string installImg = Path.Combine(AppPathResolver.InstallRoot, "data", "map_scanner", "output", StitchedSquareFileName);
+        if (File.Exists(installImg)) return Path.GetFullPath(installImg);
 
         string? cursor = AppContext.BaseDirectory;
         for (int depth = 0; depth < 9 && !string.IsNullOrEmpty(cursor); depth++)
@@ -84,91 +97,171 @@ public sealed record IslandAtlasBinding(string Directory, string SnapshotDigest,
         CancellationToken ct = default,
         double maxErrorCells = 0.5)
     {
-        var existing = TryCreateWorldAligned(directory, snapshotDigest, spec, maxErrorCells);
-        if (existing is not null)
-        {
-            try
-            {
-                existing.Read(snapshotDigest, spec);
-                return existing;
-            }
-            catch (InvalidDataException)
-            {
-                // Existing alignment does not match the current cache spec; re-align from raw scan below.
-            }
-        }
-
-        if (fusion is null || string.IsNullOrWhiteSpace(directory) || string.IsNullOrWhiteSpace(snapshotDigest))
+        if (string.IsNullOrWhiteSpace(directory) || string.IsNullOrWhiteSpace(snapshotDigest))
             return null;
 
-        try
+        lock (AlignmentLock)
         {
             string fullDir = Path.GetFullPath(directory);
             string regPath = Path.Combine(fullDir, RegistrationFileName);
-            string stitchedPath = Path.Combine(fullDir, StitchedImageFileName);
-            if (!File.Exists(regPath) || !File.Exists(stitchedPath))
-                return null;
+            string expectedMapKey = fusion?.Snapshot.MapKey.Prefix ?? string.Empty;
 
-            var summary = JsonConvert.DeserializeObject<Scanner.RegistrationSummary>(File.ReadAllText(regPath));
-            if (summary?.ChunkGrid is not { } measuredGrid)
-                return null;
-
-            using var stitched = Cv2.ImRead(stitchedPath, ImreadModes.Color);
-            if (stitched.Empty())
-                return null;
-
-            using var validMask = LoadOrBuildValidMask(fullDir, stitched);
-            var alignment = Scanner.MapWorldRegistration.Align(
-                stitched, validMask, measuredGrid, fusion.Grid, fusion.CoastGround, fusion.Layers, ct);
-            if (alignment is null)
+            bool existingMapKeyMatches = true;
+            if (!string.IsNullOrEmpty(expectedMapKey) && File.Exists(regPath))
             {
-                Serilog.Log.Warning(
-                    "On-demand map scan alignment could not match island cache {Width}x{Height} in {Dir}",
-                    fusion.Grid.Width, fusion.Grid.Height, fullDir);
-                return null;
-            }
-
-            const int rectCellPx = 32;
-            var (squareBgr, squareValid, gridLineMask) = Scanner.MapChunkGridDetector.RectifyToSquareChunks(
-                stitched, alignment.Grid, cellPx: rectCellPx, validMask: validMask);
-            using (squareBgr)
-            using (squareValid)
-            using (gridLineMask)
-            {
-                string squarePath = Path.Combine(fullDir, StitchedSquareFileName);
-                string tempSquarePath = Path.Combine(fullDir, $".{StitchedSquareFileName}.{Guid.NewGuid():N}.png");
-                string tempRegPath = Path.Combine(fullDir, $".{RegistrationFileName}.{Guid.NewGuid():N}.tmp");
                 try
                 {
-                    if (!Cv2.ImWrite(tempSquarePath, squareBgr))
-                        return null;
-                    var updated = summary with { ChunkGrid = alignment.Grid, WorldAlignment = alignment };
-                    File.WriteAllText(tempRegPath, JsonConvert.SerializeObject(updated, Formatting.Indented));
-                    File.Move(tempSquarePath, squarePath, overwrite: true);
-                    File.Move(tempRegPath, regPath, overwrite: true);
+                    using var checkDoc = JsonDocument.Parse(File.ReadAllBytes(regPath));
+                    if (checkDoc.RootElement.TryGetProperty("WorldAlignment", out var wa) &&
+                        wa.ValueKind == JsonValueKind.Object &&
+                        wa.TryGetProperty("MapKeyPrefix", out var mkEl) &&
+                        mkEl.ValueKind == JsonValueKind.String &&
+                        mkEl.GetString() is { Length: > 0 } recordedKey &&
+                        !string.Equals(recordedKey, expectedMapKey, StringComparison.OrdinalIgnoreCase))
+                    {
+                        existingMapKeyMatches = false;
+                        Serilog.Log.Information(
+                            "Existing map scan alignment targets {RecordedMap}, re-aligning on demand for {ExpectedMap} in {Dir}",
+                            recordedKey, expectedMapKey, fullDir);
+                    }
                 }
-                finally
+                catch (Exception ex)
                 {
-                    if (File.Exists(tempSquarePath)) try { File.Delete(tempSquarePath); } catch { }
-                    if (File.Exists(tempRegPath)) try { File.Delete(tempRegPath); } catch { }
+                    Serilog.Log.Warning(ex, "Could not inspect existing registration metadata in {Dir}", fullDir);
                 }
             }
 
-            Serilog.Log.Information(
-                "Aligned pure map scan on demand: grid={ChunksX}x{ChunksY} iou={IoU:F3} cov={Cov:F3} res=({Rx},{Ry})",
-                alignment.Grid.ChunksX, alignment.Grid.ChunksY, alignment.LandIoU, alignment.Coverage,
-                alignment.ResidualX, alignment.ResidualY);
-            return TryCreateWorldAligned(fullDir, snapshotDigest, spec, maxErrorCells);
+            if (existingMapKeyMatches)
+            {
+                var existing = TryCreateWorldAligned(fullDir, snapshotDigest, spec, maxErrorCells);
+                if (existing is not null)
+                {
+                    try
+                    {
+                        existing.Read(snapshotDigest, spec);
+                        return existing;
+                    }
+                    catch (InvalidDataException ex)
+                    {
+                        Serilog.Log.Information(
+                            "Existing map scan alignment does not match current cache {Width}x{Height} ({Reason}); re-aligning from raw scan in {Dir}",
+                            spec.Width, spec.Height, ex.Message, fullDir);
+                    }
+                }
+            }
+
+            if (fusion is null)
+                return null;
+
+            try
+            {
+                string stitchedPath = Path.Combine(fullDir, StitchedImageFileName);
+                if (!File.Exists(regPath) || !File.Exists(stitchedPath))
+                {
+                    Serilog.Log.Warning(
+                        "On-demand map scan alignment skipped: missing {RegExists}/{StitchedExists} in {Dir}",
+                        File.Exists(regPath) ? "ok" : RegistrationFileName,
+                        File.Exists(stitchedPath) ? "ok" : StitchedImageFileName,
+                        fullDir);
+                    return null;
+                }
+
+                var summary = JsonConvert.DeserializeObject<Scanner.RegistrationSummary>(File.ReadAllText(regPath));
+                if (summary is null)
+                {
+                    Serilog.Log.Warning("On-demand map scan alignment failed: empty registration json in {Dir}", fullDir);
+                    return null;
+                }
+
+                using var stitched = DecodeColorImage(stitchedPath);
+                if (stitched is null || stitched.Empty())
+                {
+                    Serilog.Log.Warning("On-demand map scan alignment failed: could not decode {Path}", stitchedPath);
+                    return null;
+                }
+
+                Scanner.ChunkGrid? measuredGrid = summary.ChunkGrid;
+                if (measuredGrid is null)
+                {
+                    Serilog.Log.Information("On-demand map scan alignment: ChunkGrid missing in {Dir}, detecting from raw stitched scan", fullDir);
+                    measuredGrid = Scanner.MapChunkGridDetector.DetectChunkGrid(stitched);
+                    if (measuredGrid is null)
+                    {
+                        Serilog.Log.Warning("On-demand map scan alignment failed: could not detect 16x16 chunk grid in {Dir}", fullDir);
+                        return null;
+                    }
+                }
+
+                using var validMask = LoadOrBuildValidMask(fullDir, stitched);
+                var alignment = Scanner.MapWorldRegistration.Align(
+                    stitched, validMask, measuredGrid, fusion.Grid, fusion.CoastGround, fusion.Layers, ct);
+                if (alignment is null)
+                {
+                    Serilog.Log.Warning(
+                        "On-demand map scan alignment could not match island cache {MapKey} ({Width}x{Height}) in {Dir}",
+                        fusion.Snapshot.MapKey.Prefix, fusion.Grid.Width, fusion.Grid.Height, fullDir);
+                    return null;
+                }
+
+                alignment = alignment with { MapKeyPrefix = fusion.Snapshot.MapKey.Prefix };
+                const int rectCellPx = 32;
+                var (squareBgr, squareValid, gridLineMask) = Scanner.MapChunkGridDetector.RectifyToSquareChunks(
+                    stitched, alignment.Grid, cellPx: rectCellPx, validMask: validMask);
+                using (squareBgr)
+                using (squareValid)
+                using (gridLineMask)
+                {
+                    string squarePath = Path.Combine(fullDir, StitchedSquareFileName);
+                    string tempSquarePath = Path.Combine(fullDir, $".{StitchedSquareFileName}.{Guid.NewGuid():N}.png");
+                    string tempRegPath = Path.Combine(fullDir, $".{RegistrationFileName}.{Guid.NewGuid():N}.tmp");
+                    try
+                    {
+                        if (!Cv2.ImEncode(".png", squareBgr, out byte[] squareBytes))
+                        {
+                            Serilog.Log.Warning("On-demand map scan alignment failed to encode rectified atlas for {Dir}", fullDir);
+                            return null;
+                        }
+                        File.WriteAllBytes(tempSquarePath, squareBytes);
+                        var updated = summary with { ChunkGrid = alignment.Grid, WorldAlignment = alignment };
+                        File.WriteAllText(tempRegPath, JsonConvert.SerializeObject(updated, Formatting.Indented));
+                        File.Move(tempSquarePath, squarePath, overwrite: true);
+                        File.Move(tempRegPath, regPath, overwrite: true);
+                    }
+                    finally
+                    {
+                        if (File.Exists(tempSquarePath)) try { File.Delete(tempSquarePath); } catch { }
+                        if (File.Exists(tempRegPath)) try { File.Delete(tempRegPath); } catch { }
+                    }
+                }
+
+                Serilog.Log.Information(
+                    "Aligned pure map scan on demand for {MapKey}: grid={ChunksX}x{ChunksY} iou={IoU:F3} cov={Cov:F3} res=({Rx},{Ry})",
+                    fusion.Snapshot.MapKey.Prefix, alignment.Grid.ChunksX, alignment.Grid.ChunksY,
+                    alignment.LandIoU, alignment.Coverage, alignment.ResidualX, alignment.ResidualY);
+                return TryCreateWorldAligned(fullDir, snapshotDigest, spec, maxErrorCells);
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                Serilog.Log.Warning(ex, "On-demand map scan alignment failed in {Dir}", directory);
+                return null;
+            }
         }
-        catch (OperationCanceledException)
+    }
+
+    private static Mat? DecodeColorImage(string path)
+    {
+        var bytes = File.ReadAllBytes(path);
+        var mat = Cv2.ImDecode(bytes, ImreadModes.Color);
+        if (mat.Empty())
         {
-            throw;
-        }
-        catch (Exception ex)
-        {
-            Serilog.Log.Warning(ex, "On-demand map scan alignment failed in {Dir}", directory);
+            mat.Dispose();
             return null;
         }
+        return mat;
     }
 
     private static Mat LoadOrBuildValidMask(string directory, Mat stitched)
@@ -176,7 +269,7 @@ public sealed record IslandAtlasBinding(string Directory, string SnapshotDigest,
         string maskPath = Path.Combine(directory, ValidMaskFileName);
         if (File.Exists(maskPath))
         {
-            var loaded = Cv2.ImRead(maskPath, ImreadModes.Grayscale);
+            var loaded = Cv2.ImDecode(File.ReadAllBytes(maskPath), ImreadModes.Grayscale);
             if (!loaded.Empty() && loaded.Width == stitched.Width && loaded.Height == stitched.Height)
                 return loaded;
             loaded.Dispose();
@@ -212,12 +305,25 @@ public sealed record IslandAtlasBinding(string Directory, string SnapshotDigest,
                 return null;
 
             int chunk = grid.GetProperty("ChunkSize").GetInt32();
-            if (chunk <= 0 || spec.Width < chunk * 2 || spec.Height < chunk * 2)
+            int chunksX = grid.GetProperty("ChunksX").GetInt32();
+            int chunksY = grid.GetProperty("ChunksY").GetInt32();
+            if (chunk <= 0 || spec.Width < chunk * 2 || spec.Height < chunk * 2 ||
+                (long)chunksX * chunk != spec.Width || (long)chunksY * chunk != spec.Height)
+            {
+                Serilog.Log.Warning(
+                    "World-aligned atlas dimensions {CellsX}x{CellsY} do not match cache spec {Width}x{Height} in {Dir}",
+                    (long)chunksX * chunk, (long)chunksY * chunk, spec.Width, spec.Height, fullDir);
                 return null;
+            }
 
-            using var image = OpenCvSharp.Cv2.ImRead(imgPath, OpenCvSharp.ImreadModes.Grayscale);
+            using var image = Cv2.ImDecode(File.ReadAllBytes(imgPath), ImreadModes.Grayscale);
             if (image.Empty() || (long)image.Width * spec.Height != (long)image.Height * spec.Width)
+            {
+                Serilog.Log.Warning(
+                    "World-aligned atlas image size {ImgW}x{ImgH} does not match cache spec {Width}x{Height} in {Dir}",
+                    image.Width, image.Height, spec.Width, spec.Height, fullDir);
                 return null;
+            }
 
             double scale = (double)image.Width / spec.Width;
             double origin = .5 / scale - .5;
@@ -233,8 +339,9 @@ public sealed record IslandAtlasBinding(string Directory, string SnapshotDigest,
 
             return new IslandAtlasBinding(fullDir, snapshotDigest, points, maxErrorCells);
         }
-        catch
+        catch (Exception ex)
         {
+            Serilog.Log.Warning(ex, "Failed to load world-aligned atlas metadata from {Dir}", directory);
             return null;
         }
     }
@@ -292,7 +399,7 @@ public sealed record IslandAtlasBinding(string Directory, string SnapshotDigest,
         int chunk = grid.GetProperty("ChunkSize").GetInt32();
         double score = alignment.GetProperty("Score").GetDouble();
         if (chunk <= 0 || !CheckAxis("X", spec.Width) || !CheckAxis("Y", spec.Height) ||
-            alignment.GetProperty("MetersPerCell").GetDouble() != spec.MetersPerCell ||
+            Math.Abs(alignment.GetProperty("MetersPerCell").GetDouble() - spec.MetersPerCell) > 1e-6 ||
             !double.IsFinite(score) || score <= 0 || score > 2.0)
             throw new InvalidDataException("Inconsistent world alignment.");
         var bytes = File.ReadAllBytes(square);

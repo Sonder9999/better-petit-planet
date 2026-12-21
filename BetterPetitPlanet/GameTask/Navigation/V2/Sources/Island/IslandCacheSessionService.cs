@@ -33,7 +33,7 @@ public sealed record IslandCacheState(bool Consented = false, bool Loading = fal
     public bool HasAtlas => Map?.Grid.Metadata.Atlas is not null;
     public bool Ready => CacheLoaded && HasAtlas;
     public string Status => Loading ? "读取中" : Ready ? "已就绪" : CacheLoaded ? "缓存已读取" : "未读取";
-    public string? Hint => Error ?? (CacheLoaded && !HasAtlas ? "如需实机巡逻定位，请扫描地图后刷新" : null);
+    public string? Hint => Error ?? (CacheLoaded && !HasAtlas ? "缓存已读取，实机巡逻需先完成地图扫描（完成后自动对齐）" : null);
 }
 
 public interface IIslandCacheSessionService
@@ -42,6 +42,7 @@ public interface IIslandCacheSessionService
     event Action? Changed;
     event Action? TrailChanged;
     Task ReadAsync(bool confirm = false, CancellationToken ct = default, DiscoveredCacheSet? target = null);
+    Task RefreshAtlasAsync(string? atlasDir = null, CancellationToken ct = default) => Task.CompletedTask;
     Mat? Render(IslandPreview options);
     bool HasTrail(int? layer) => false;
 }
@@ -105,8 +106,35 @@ public sealed class IslandMap : INavMapSource, IObjectAnchorSource
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             // Blueprint terrain can still be read when navigation needs additional layers.
-            Serilog.Log.Warning(ex, "Island navigation map unavailable");
-            return new(true, Error: "导航地图不可用，请刷新缓存", Snapshot: snapshot, Source: target);
+            Serilog.Log.Warning(ex, "Island navigation map unavailable for {MapKey}", snapshot.MapKey.Prefix);
+            string error = ex is InvalidDataException && ex.Message.Contains("BTID layers", StringComparison.OrdinalIgnoreCase)
+                ? "当前缓存缺少核心地形层，请回到主岛后刷新"
+                : "导航地图不可用，请刷新缓存";
+            return new(true, Error: error, Snapshot: snapshot, Source: target);
+        }
+    }
+
+    internal static IslandCacheState RealignAtlas(
+        GameCacheSnapshot snapshot,
+        DiscoveredCacheSet? source,
+        IslandMap? previous,
+        string? atlasDir,
+        CancellationToken ct)
+    {
+        try
+        {
+            var map = BuildMap(snapshot, atlasDir, ct);
+            if (map.Grid.Metadata.Atlas is not null)
+                return new(true, Map: map, Snapshot: snapshot, Source: source);
+            Serilog.Log.Warning(
+                "Atlas refresh completed without world alignment for {MapKey} (dir={AtlasDir})",
+                snapshot.MapKey.Prefix, atlasDir ?? "(auto)");
+            return new(true, Map: previous ?? map, Snapshot: snapshot, Source: source);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            Serilog.Log.Warning(ex, "Atlas refresh failed for {MapKey}; preserving loaded cache", snapshot.MapKey.Prefix);
+            return new(true, Map: previous, Snapshot: snapshot, Source: source);
         }
     }
 
@@ -186,7 +214,8 @@ public sealed class IslandMap : INavMapSource, IObjectAnchorSource
 
 internal sealed class IslandCacheSessionService(
     Func<DiscoveredCacheSet?, CancellationToken, IslandCacheState> load,
-    MinimapRenderer renderer) : IIslandCacheSessionService, IObjectAnchorSource
+    MinimapRenderer renderer,
+    Func<GameCacheSnapshot, DiscoveredCacheSet?, IslandMap?, string?, CancellationToken, IslandCacheState>? realignAtlas = null) : IIslandCacheSessionService, IObjectAnchorSource
 {
     internal IslandCacheSessionService(Func<CancellationToken, IslandMap> loadMap, MinimapRenderer renderer)
         : this((_, ct) => new(true, Map: loadMap(ct)), renderer) { }
@@ -195,6 +224,7 @@ internal sealed class IslandCacheSessionService(
     private volatile IslandCacheState _state = new();
     private readonly Queue<TrailPoint> _trail = new();
     private Guid _run;
+    private string? _pendingAtlasRefreshDir;
     public IslandCacheState State => _state;
     public event Action? Changed;
     public event Action? TrailChanged;
@@ -207,6 +237,7 @@ internal sealed class IslandCacheSessionService(
             if (_state.Loading || !confirm && !_state.Consented) return;
             _state = new(Consented: true, Loading: true);
             _trail.Clear();
+            _pendingAtlasRefreshDir = null;
         }
         Changed?.Invoke();
         IslandCacheState next;
@@ -217,7 +248,11 @@ internal sealed class IslandCacheSessionService(
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
-            _state = new(true);
+            lock (_gate)
+            {
+                _state = new(true);
+                _pendingAtlasRefreshDir = null;
+            }
             Changed?.Invoke();
             throw;
         }
@@ -226,8 +261,81 @@ internal sealed class IslandCacheSessionService(
             Serilog.Log.Warning(ex, "Island cache read failed");
             next = new(true, Error: "读取失败，请进入岛屿后重试");
         }
-        _state = next;
+
+        bool hasPendingRefresh = false;
+        string? followUpAtlasDir = null;
+        lock (_gate)
+        {
+            _state = next;
+            if (_pendingAtlasRefreshDir is not null)
+            {
+                hasPendingRefresh = true;
+                followUpAtlasDir = _pendingAtlasRefreshDir.Length == 0 ? null : _pendingAtlasRefreshDir;
+                _pendingAtlasRefreshDir = null;
+            }
+        }
         Changed?.Invoke();
+
+        if (hasPendingRefresh && next.Snapshot is not null && !next.HasAtlas)
+            await RefreshAtlasAsync(followUpAtlasDir, ct).ConfigureAwait(false);
+    }
+
+    public async Task RefreshAtlasAsync(string? atlasDir = null, CancellationToken ct = default)
+    {
+        ct.ThrowIfCancellationRequested();
+        IslandCacheState snapshotState;
+        lock (_gate)
+        {
+            if (!_state.Consented)
+                return;
+            if (_state.Loading)
+            {
+                _pendingAtlasRefreshDir = atlasDir ?? string.Empty;
+                return;
+            }
+            if (_state.Snapshot is null && _state.Map is null)
+                return;
+            snapshotState = _state;
+        }
+
+        IslandCacheState next;
+        try
+        {
+            next = await Task.Run(() =>
+            {
+                if (snapshotState.Snapshot is { } snap && realignAtlas is not null)
+                    return realignAtlas(snap, snapshotState.Source, snapshotState.Map, atlasDir, ct);
+                if (snapshotState.Snapshot is { } defaultSnap)
+                    return IslandMap.RealignAtlas(defaultSnap, snapshotState.Source, snapshotState.Map, atlasDir, ct);
+                return load(snapshotState.Source, ct);
+            }, ct).ConfigureAwait(false);
+            ct.ThrowIfCancellationRequested();
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            Serilog.Log.Warning(ex, "Island atlas refresh failed");
+            return;
+        }
+
+        bool changed = false;
+        lock (_gate)
+        {
+            if (!ReferenceEquals(_state, snapshotState))
+                return;
+            if (!ReferenceEquals(next.Map, snapshotState.Map) || next.Error != snapshotState.Error || next.HasAtlas != snapshotState.HasAtlas)
+            {
+                if (!ReferenceEquals(next.Map, snapshotState.Map))
+                    _trail.Clear();
+                _state = next;
+                changed = true;
+            }
+        }
+        if (changed)
+            Changed?.Invoke();
     }
 
     public ImmutableArray<TreeCandidate> FindCandidates(MapKey map, CancellationToken ct)

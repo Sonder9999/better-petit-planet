@@ -532,9 +532,9 @@
             <StackPanel>
                 <TextBlock Text="{Binding IslandCacheStatus}" FontSize="12" Margin="0,0,0,6" />
                 <UniformGrid Columns="2">
-                    <ui:Button Style="{StaticResource PetitPrimaryPillButtonStyle}" Content="读取缓存" Margin="0,0,4,0"
+                    <ui:Button Style="{StaticResource PetitPrimaryPillButtonStyle}" Content="{Binding CacheActionLabel}" Margin="0,0,4,0"
                                IsEnabled="{Binding CanReadCache}" Command="{Binding RequestCacheReadCommand}" />
-                    <ui:Button Style="{StaticResource PetitSecondaryPillButtonStyle}" Content="查看预览" Margin="4,0,0,0"
+                    <ui:Button x:Name="SecondaryAction" Style="{StaticResource PetitSecondaryPillButtonStyle}" Content="查看预览" Margin="4,0,0,0"
                                Command="{x:Static vm:MainWindowViewModel.OpenIslandCacheCommand}" />
                 </UniformGrid>
                 <StackPanel x:Name="Notice" Visibility="Collapsed" Margin="0,10,0,0">
@@ -567,6 +567,10 @@
         <DataTemplate.Triggers>
             <DataTrigger Binding="{Binding ShowReadNotice}" Value="True">
                 <Setter TargetName="Notice" Property="Visibility" Value="Visible" />
+            </DataTrigger>
+            <DataTrigger Binding="{Binding NeedsMapScan}" Value="True">
+                <Setter TargetName="SecondaryAction" Property="Content" Value="前往扫图" />
+                <Setter TargetName="SecondaryAction" Property="Command" Value="{x:Static vm:MainWindowViewModel.OpenMapScannerCommand}" />
             </DataTrigger>
         </DataTemplate.Triggers>
     </DataTemplate>

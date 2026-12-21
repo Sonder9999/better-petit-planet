@@ -352,6 +352,7 @@ public sealed partial class MapScannerPipeline
                     else
                     {
                         chunkGrid = alignment.Grid;
+                        alignment = alignment with { MapKeyPrefix = fusedCache.Snapshot.MapKey.Prefix };
                         regSummary = regSummary with { ChunkGrid = chunkGrid, WorldAlignment = alignment };
                         notes.Add($"world_alignment=iou:{alignment.LandIoU:F3},cov:{alignment.Coverage:F3},res:({alignment.ResidualX},{alignment.ResidualY})");
                     }
@@ -430,7 +431,8 @@ public sealed partial class MapScannerPipeline
 
                 if (!Cv2.ImWrite(stitchedPath, stitched))
                     throw new IOException($"无法保存输出图像: {stitchedPath}");
-                Cv2.ImWrite(validMaskPath, validMask);
+                if (!Cv2.ImWrite(validMaskPath, validMask))
+                    _logger?.LogWarning("[MapScanner] 无法保存有效区域掩码: {Path}", validMaskPath);
 
                 if (exportTerrainAndPetitMaker && preview is not null && model is not null)
                 {

@@ -201,4 +201,117 @@ public class IslandCacheSessionTest
         Assert.NotNull(fresh);
         Assert.Equal(0, Cv2.Norm(fresh, hidden));
     }
+
+    [Fact]
+    public async Task CacheLoadedWithoutAtlas_DistinguishesNeedsMapScan_AndAutoAlignsOnRefresh()
+    {
+        var snap = new BetterPetitPlanet.GameTask.MapScanner.Reconstruct.GameCacheSnapshot(
+            "fixture", "100022524", "navmesh_2_10000030_0.nav",
+            new Dictionary<string, string>(), new BetterPetitPlanet.GameTask.MapScanner.Reconstruct.MapKey(2, 10000030));
+        var noAtlas = new IslandMap(Fixture.Terrace().Island, DateTime.UnixEpoch, []);
+        var aligned = Map();
+        int realignCalls = 0;
+        var cache = new IslandCacheSessionService(
+            (_, _) => new(true, Map: noAtlas, Snapshot: snap),
+            new(),
+            (_, source, _, _, _) =>
+            {
+                realignCalls++;
+                return new(true, Map: aligned, Snapshot: snap, Source: source);
+            });
+
+        var fishing = new AutoFishingPageViewModel(new StubAutoFishingService(), cache);
+        Assert.True(fishing.CanStart); // Stationary needs no cache or scan.
+
+        fishing.SelectedPatrolModeIndex = 1; // Coastal patrol
+        Assert.False(fishing.CanStart);
+        Assert.True(fishing.CacheMissing);
+        Assert.False(fishing.NeedsMapScan);
+        Assert.Equal("读取缓存", fishing.CacheActionLabel);
+
+        // RefreshAtlas before consent must do nothing.
+        await cache.RefreshAtlasAsync("unused");
+        Assert.False(cache.State.Consented);
+        Assert.Equal(0, realignCalls);
+
+        // Read cache without any map scan.
+        await cache.ReadAsync(confirm: true);
+        Assert.True(cache.State.CacheLoaded);
+        Assert.False(cache.State.HasAtlas);
+        Assert.False(cache.State.Ready);
+        Assert.False(fishing.CacheMissing);
+        Assert.True(fishing.NeedsMapScan);
+        Assert.Equal("刷新对齐", fishing.CacheActionLabel);
+        Assert.Contains("地图扫描", fishing.IslandCacheStatus);
+        Assert.False(fishing.CanStart);
+
+        // Stationary remains completely decoupled even when HasAtlas is false.
+        fishing.SelectedPatrolModeIndex = 0;
+        Assert.True(fishing.CanStart);
+        fishing.SelectedPatrolModeIndex = 1;
+
+        // Post-scan atlas refresh promotes CacheLoaded -> Ready.
+        await cache.RefreshAtlasAsync("scan_output");
+        Assert.Equal(1, realignCalls);
+        Assert.True(cache.State.Ready);
+        Assert.True(cache.State.HasAtlas);
+        Assert.False(fishing.NeedsMapScan);
+        Assert.True(fishing.CanStart);
+    }
+
+    [Fact]
+    public async Task ScanCompletionDuringRead_TriggersFollowUpAtlasRefresh()
+    {
+        var snap = new BetterPetitPlanet.GameTask.MapScanner.Reconstruct.GameCacheSnapshot(
+            "fixture", "100022524", "navmesh_2_10000030_0.nav",
+            new Dictionary<string, string>(), new BetterPetitPlanet.GameTask.MapScanner.Reconstruct.MapKey(2, 10000030));
+        var noAtlas = new IslandMap(Fixture.Terrace().Island, DateTime.UnixEpoch, []);
+        var aligned = Map();
+        using var gate = new ManualResetEventSlim();
+        string? observedAtlasDir = null;
+
+        var cache = new IslandCacheSessionService(
+            (_, ct) =>
+            {
+                Assert.True(gate.Wait(TimeSpan.FromSeconds(5), ct));
+                return new(true, Map: noAtlas, Snapshot: snap);
+            },
+            new(),
+            (_, source, _, dir, _) =>
+            {
+                observedAtlasDir = dir;
+                return new(true, Map: aligned, Snapshot: snap, Source: source);
+            });
+
+        var readTask = cache.ReadAsync(confirm: true);
+        Assert.True(cache.State.Loading);
+        await cache.RefreshAtlasAsync("post_scan_dir");
+        gate.Set();
+        await readTask;
+
+        Assert.Equal("post_scan_dir", observedAtlasDir);
+        Assert.True(cache.State.Ready);
+        Assert.True(cache.State.HasAtlas);
+    }
+
+    [Fact]
+    public void ResolveAtlasDirectory_PrefersBppInstallRoot()
+    {
+        string tempRoot = Path.Combine(Path.GetTempPath(), $"bpp_atlas_root_{Guid.NewGuid():N}");
+        string outDir = Path.Combine(tempRoot, "data", "map_scanner", "output");
+        Directory.CreateDirectory(outDir);
+        File.WriteAllText(Path.Combine(outDir, IslandAtlasBinding.RegistrationFileName), "{}");
+        File.WriteAllBytes(Path.Combine(outDir, IslandAtlasBinding.StitchedImageFileName), [1, 2, 3]);
+        string? prev = Environment.GetEnvironmentVariable("BPP_INSTALL_ROOT");
+        try
+        {
+            Environment.SetEnvironmentVariable("BPP_INSTALL_ROOT", tempRoot);
+            Assert.Equal(Path.GetFullPath(outDir), IslandAtlasBinding.ResolveAtlasDirectory(null));
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("BPP_INSTALL_ROOT", prev);
+            try { Directory.Delete(tempRoot, true); } catch { }
+        }
+    }
 }

@@ -185,7 +185,8 @@ public sealed record MapWorldAlignment(
     int ResidualY,
     double Score,
     double LandIoU,
-    double Coverage);
+    double Coverage,
+    string? MapKeyPrefix = null);
 
 public sealed record MapScanReport(
     string Mode,

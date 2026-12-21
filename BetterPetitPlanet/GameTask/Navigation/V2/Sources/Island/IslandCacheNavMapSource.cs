@@ -7,6 +7,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
+using BetterPetitPlanet.Core.Config;
 using BetterPetitPlanet.GameTask.MapScanner.Navigation;
 using BetterPetitPlanet.GameTask.Navigation.V2.Contracts;
 
@@ -63,9 +64,10 @@ public sealed class IslandCacheNavMapSource(
             {
                 atlas = effectiveBinding.Read(before, spec);
             }
-            catch (InvalidDataException) when (binding is null)
+            catch (InvalidDataException ex) when (binding is null)
             {
                 // Non-explicit auto-discovered atlas did not match this map's dimensions/alignment.
+                Serilog.Log.Warning(ex, "Auto-discovered atlas in {Dir} rejected for map {MapKey}", resolvedAtlasDir, key.Prefix);
                 atlas = null;
             }
         }
@@ -221,6 +223,20 @@ public sealed class IslandCacheNavMapSource(
     private static IEnumerable<string> ProbeSnapshotParents()
     {
         var yielded = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var results = new List<string>();
+        foreach (string rel in new[]
+        {
+            Path.Combine(AppPathResolver.InstallRoot, "data", "blueprint_guide", "cache_snapshot"),
+            Path.Combine(AppPathResolver.InstallRoot, "data", "map_scanner", "cache_snapshot"),
+            Path.Combine(AppPathResolver.InstallRoot, "data", "navigation", "cache_snapshot")
+        })
+        {
+            if (Directory.Exists(rel))
+            {
+                string full = Path.GetFullPath(rel);
+                if (yielded.Add(full)) results.Add(full);
+            }
+        }
         string? cursor = AppContext.BaseDirectory;
         for (int depth = 0; depth < 8 && !string.IsNullOrEmpty(cursor); depth++)
         {
@@ -236,11 +252,12 @@ public sealed class IslandCacheNavMapSource(
                 if (Directory.Exists(candidate))
                 {
                     string full = Path.GetFullPath(candidate);
-                    if (yielded.Add(full)) yield return full;
+                    if (yielded.Add(full)) results.Add(full);
                 }
             }
             cursor = Directory.GetParent(cursor)?.FullName;
         }
+        return results;
     }
 
     private static string Fingerprint(Cache.DiscoveredCacheSet set, CancellationToken ct)

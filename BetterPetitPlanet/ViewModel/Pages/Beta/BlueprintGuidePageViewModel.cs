@@ -761,6 +761,11 @@ public partial class BlueprintGuidePageViewModel : ObservableObject
 
         var state = _cache.State;
         if (!state.Consented || ReferenceEquals(_observedState, state)) return;
+        if (state.Snapshot is not null && ReferenceEquals(_observedState?.Snapshot, state.Snapshot) && HasLiveCache && !state.Loading)
+        {
+            _observedState = state;
+            return;
+        }
         _observedState = state;
         IsDisclaimerVisible = false;
         HasLiveCache = false;

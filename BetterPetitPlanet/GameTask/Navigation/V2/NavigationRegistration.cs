@@ -394,10 +394,32 @@ public static class NavigationRegistration
         services.AddSingleton<ITreeDiscovery>(sp => new AtlasCanopyFilter(
             sp.GetService<CompositeNavMapSource>(), sp.GetService<ICaptureFrameSource>(), sp.GetService<YoloModelManager>()));
         services.AddSingleton<MinimapRenderer>();
-        services.AddSingleton(sp => new IslandCacheSessionService(
-            (target, ct) => IslandMap.Read(sp.GetService<IConfigService>()?.Config.General.GameExecutablePath,
-                sp.GetService<IMapScannerService>()?.OutputDirectoryPath, target, ct),
-            sp.GetRequiredService<MinimapRenderer>()));
+        services.AddSingleton(sp =>
+        {
+            var scanner = sp.GetService<IMapScannerService>();
+            var service = new IslandCacheSessionService(
+                (target, ct) => IslandMap.Read(sp.GetService<IConfigService>()?.Config.General.GameExecutablePath,
+                    scanner?.OutputDirectoryPath, target, ct),
+                sp.GetRequiredService<MinimapRenderer>());
+            if (scanner is not null)
+            {
+                scanner.ScanCompleted += (_, report) =>
+                {
+                    _ = Task.Run(async () =>
+                    {
+                        try
+                        {
+                            await service.RefreshAtlasAsync(report.OutputDirectory).ConfigureAwait(false);
+                        }
+                        catch (Exception ex)
+                        {
+                            Serilog.Log.Warning(ex, "Post-scan automatic island atlas refresh failed");
+                        }
+                    });
+                };
+            }
+            return service;
+        });
         services.AddSingleton<IIslandCacheSessionService>(sp => sp.GetRequiredService<IslandCacheSessionService>());
         services.AddSingleton<CompositeNavMapSource>(sp => new CompositeNavMapSource(
             cache: sp.GetRequiredService<IIslandCacheSessionService>()));

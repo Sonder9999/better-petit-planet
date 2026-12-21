@@ -55,6 +55,7 @@ public sealed class MapScannerService : IMapScannerService
     public MapScannerSnapshot CurrentSnapshot => Volatile.Read(ref _snapshot);
 
     public event EventHandler? StateChanged;
+    public event EventHandler<MapScanReport>? ScanCompleted;
 
     public MapScannerService(
         IConfigService configService,
@@ -481,6 +482,7 @@ public sealed class MapScannerService : IMapScannerService
                         PetitMakerSavePath = report.PetitMakerSavePath,
                         RecentLogs = GetRecentLogsSnapshot(),
                     });
+                    NotifyScanCompleted(report);
                 }
                 catch (OperationCanceledException)
                 {
@@ -677,5 +679,17 @@ public sealed class MapScannerService : IMapScannerService
     {
         Volatile.Write(ref _snapshot, snapshot);
         StateChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    private void NotifyScanCompleted(MapScanReport report)
+    {
+        try
+        {
+            ScanCompleted?.Invoke(this, report);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "[MapScanner] 扫描完成事件订阅处理异常");
+        }
     }
 }

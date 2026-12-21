@@ -115,7 +115,16 @@ public partial class AutoFishingPageViewModel : IslandAwareViewModel
     [RelayCommand]
     private async Task StartFishingAsync()
     {
-        if (!CanStart) { if (NeedsCache) StatusMessage = "请先读取本地缓存"; return; }
+        if (!CanStart)
+        {
+            if (NeedsCache)
+            {
+                StatusMessage = CacheState.Hint ?? (CacheState.CacheLoaded
+                    ? "缓存已读取，实机巡逻需先完成地图扫描（完成后自动对齐）"
+                    : "请先读取本地缓存");
+            }
+            return;
+        }
         IsStarting = true;
         try
         {

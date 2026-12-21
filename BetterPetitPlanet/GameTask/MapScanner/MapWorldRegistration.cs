@@ -28,7 +28,14 @@ internal static class MapWorldRegistration
         if (measured.ChunkSize != Chunk || measured.ChunksX < 2 || measured.ChunksY < 2 ||
             width % Chunk != 0 || height % Chunk != 0 ||
             measured.ChunkWidthPx <= 0 || measured.ChunkHeightPx <= 0 ||
-            width != ground.GetLength(1) || height != ground.GetLength(0)) return null;
+            width != ground.GetLength(1) || height != ground.GetLength(0))
+        {
+            Serilog.Log.Warning(
+                "MapWorldRegistration rejected input: measured={Cx}x{Cy}(chunk={Cs},pitch={Px:F1}x{Py:F1}) world={W}x{H} ground={Gw}x{Gh}",
+                measured.ChunksX, measured.ChunksY, measured.ChunkSize, measured.ChunkWidthPx, measured.ChunkHeightPx,
+                width, height, ground.GetLength(1), ground.GetLength(0));
+            return null;
+        }
 
         var wide = measured with
         {
@@ -40,14 +47,26 @@ internal static class MapWorldRegistration
         using var coverage = mask;
         using var gridMask = lines;
         var cells = Classify(view, coverage, wide);
-        if (cells is null) return null;
+        if (cells is null)
+        {
+            Serilog.Log.Warning(
+                "MapWorldRegistration rejected scan: could not classify valid rim water mask (measured={Cx}x{Cy}, world={W}x{H})",
+                measured.ChunksX, measured.ChunksY, width, height);
+            return null;
+        }
         var edges = Structure(ground, layers);
         var best = new Match(0, 0, -1, 0, 0);
         for (int y = -5; y <= 5; y++)
             for (int x = -6; x <= 6; x++)
                 Evaluate((Margin + x) * Chunk, (Margin + y) * Chunk);
 
-        if (best.Score < 0) return null;
+        if (best.Score < 0)
+        {
+            Serilog.Log.Warning(
+                "MapWorldRegistration found no valid overlap candidate (measured={Cx}x{Cy}, world={W}x{H})",
+                measured.ChunksX, measured.ChunksY, width, height);
+            return null;
+        }
         // The measured lattice is authoritative. Sub-chunk offsets diagnose mismatched cache or bad scans.
         var coarse = best;
         for (int y = -4; y <= 4; y++)
@@ -56,7 +75,13 @@ internal static class MapWorldRegistration
 
         int dx = best.X - coarse.X, dy = best.Y - coarse.Y;
         if (coarse.IoU < LandAlignmentMin || Math.Abs(dx) > 2 || Math.Abs(dy) > 2)
+        {
+            Serilog.Log.Warning(
+                "MapWorldRegistration rejected alignment: iou={IoU:F3}(min={Min:F2}) cov={Cov:F3} score={Score:F3} residual=({Dx},{Dy}) measured={Cx}x{Cy} world={W}x{H}",
+                coarse.IoU, LandAlignmentMin, coarse.Coverage, coarse.Score, dx, dy,
+                measured.ChunksX, measured.ChunksY, width, height);
             return null;
+        }
 
         int col = coarse.X / Chunk, row = coarse.Y / Chunk;
         var aligned = measured with

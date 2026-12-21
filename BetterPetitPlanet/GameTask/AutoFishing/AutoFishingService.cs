@@ -353,7 +353,10 @@ public sealed class AutoFishingService : IAutoFishingService, IFishingPatrolActi
             }
 
             if (PatrolMode != patrolMode || request is not null && request.PreparedSource != _cache?.State.Map)
+            {
+                _sceneCoordinator?.NotifySceneStopped(Descriptor.ModuleId);
                 return "模式或缓存已变化，请重试";
+            }
             _cts?.Dispose();
             _cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             _stamina.SuspendConfirmation(recheckFood: true);

@@ -14,6 +14,9 @@ public abstract partial class IslandAwareViewModel : ObservableObject
     public abstract bool RequiresIsland { get; }
     public abstract bool CanChangePatrol { get; }
     public bool NeedsCache => RequiresIsland && !CacheState.Ready;
+    public bool CacheMissing => RequiresIsland && !CacheState.CacheLoaded;
+    public bool NeedsMapScan => RequiresIsland && CacheState.CacheLoaded && !CacheState.HasAtlas;
+    public string CacheActionLabel => CacheState.CacheLoaded ? "刷新对齐" : "读取缓存";
     public bool CanReadCache => CanChangePatrol && NeedsCache && !CacheState.Loading && !ShowReadNotice;
     public bool CanStart => CanChangePatrol && !NeedsCache;
     public string IslandCacheStatus => CacheState.Hint ?? CacheState.Status;
@@ -47,6 +50,9 @@ public abstract partial class IslandAwareViewModel : ObservableObject
     {
         OnPropertyChanged(nameof(RequiresIsland));
         OnPropertyChanged(nameof(NeedsCache));
+        OnPropertyChanged(nameof(CacheMissing));
+        OnPropertyChanged(nameof(NeedsMapScan));
+        OnPropertyChanged(nameof(CacheActionLabel));
         OnPropertyChanged(nameof(CanChangePatrol));
         OnPropertyChanged(nameof(CanStart));
         OnPropertyChanged(nameof(CanReadCache));
@@ -65,8 +71,8 @@ public abstract partial class IslandAwareViewModel : ObservableObject
             dispatcher.BeginInvoke(OnCacheChanged);
             return;
         }
-        RefreshGate();
         OnPropertyChanged(nameof(CacheState));
+        RefreshGate();
         OnCacheSummaryChanged();
         OnPropertyChanged(nameof(IslandCacheStatus));
     }
