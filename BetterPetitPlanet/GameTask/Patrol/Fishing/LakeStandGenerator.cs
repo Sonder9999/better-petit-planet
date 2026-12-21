@@ -66,7 +66,7 @@ internal sealed class LakeStandGenerator(INavGridProvider grid, ObstacleView obs
             UnknownWaterCells += body.RemoveAll(c => c.Surface == Surface.Unknown &&
                 c.WaterSurfaceM is null && c.BankLayer is null);
             if (body.Count == 0) continue;
-            var banks = NearbyBanks(body);
+            var banks = NearbyBanks(body, 2);
             double? surface = body.Min(c => c.WaterSurfaceM);
             // At waterfall mouths the reported surface can belong to the upper pool.
             // Never let that label promote a terrace over the lowest surveyed shore.
@@ -93,17 +93,17 @@ internal sealed class LakeStandGenerator(INavGridProvider grid, ObstacleView obs
         foreach (var (x, y) in Axes) yield return new(p.Col + x, p.Row + y, p.Layer);
     }
 
-    private HashSet<NavCell> NearbyBanks(List<NavCell> body)
+    private HashSet<NavCell> NearbyBanks(List<NavCell> body, int radius)
     {
         var banks = new HashSet<NavCell>();
         // Include the second row behind an unsupported lip (1.2 m on the island grid).
         foreach (var c in body)
         {
             ct.ThrowIfCancellationRequested();
-            for (int y = -2; y <= 2; y++)
-            for (int x = -2; x <= 2; x++)
+            for (int y = -radius; y <= radius; y++)
+            for (int x = -radius; x <= radius; x++)
             {
-                if (x * x + y * y > 4) continue;
+                if (x * x + y * y > radius * radius) continue;
                 foreach (var n in grid.At(c.Id.Col + x, c.Id.Row + y))
                     if (CoastContour.Dry(n)) banks.Add(n);
             }
@@ -113,49 +113,47 @@ internal sealed class LakeStandGenerator(INavGridProvider grid, ObstacleView obs
 
     internal IEnumerable<Cast> Casts(Lake lake, CastSectorModel model, Dictionary<CellId, double> reachable)
     {
-        if (model.PreferNorthOnly)
-        {
-            var northCasts = new List<Cast>();
-            BigInteger northCovered = 0;
-            double midX = lake.Targets.Average(t => t.Col);
-            foreach (var stand in lake.Banks)
-            {
-                if (!reachable.ContainsKey(stand)) continue;
-                double clearancePenalty = grid.TryGet(stand, out var sc) && sc.ClearanceM < grid.Metadata.Spec.MetersPerCell
-                    ? 0.80 : 0.0;
-                double centerPenalty = Math.Abs(stand.Col - midX) * 0.02;
-                foreach (int yaw in new[] { 0, 45, 315 })
-                {
-                    var bits = model.Covered(stand, yaw, lake.Targets, ct);
-                    if (bits.IsZero) continue;
-                    northCovered |= bits;
-                    double yawPenalty = yaw == 0 ? 0.0 : 0.15;
-                    northCasts.Add(new(stand, yaw, bits, Profile.PulseMs / 1000 + clearancePenalty + centerPenalty + yawPenalty));
-                }
-            }
-            // If due-North (0 deg camera) south-bank stands cover all (or nearly all) of this pond,
-            // return only those zero-camera-turn stands so FishInland never spins the camera needlessly.
-            int total = lake.Targets.Length;
-            int coveredCount = 0;
-            for (var b = northCovered; !b.IsZero; b &= b - 1) coveredCount++;
-            if (northCasts.Count > 0 && coveredCount * 10 >= total * 9)
-            {
-                foreach (var c in northCasts) yield return c;
-                yield break;
-            }
-        }
-
+        var pond = lake.Targets.Select(p => (p.Col, p.Row)).ToHashSet();
         foreach (var stand in lake.Banks)
         {
             if (!reachable.ContainsKey(stand)) continue;
-            for (int yaw = 0; yaw < 360; yaw += 45)
+            for (int yaw = 0; yaw < 360; yaw += model.Live ? 90 : 45)
             {
+                if (model.Live)
+                {
+                    // Face the first water directly. Allow one lip cell, never another pond or a diagonal over a corner.
+                    var (dx, dy) = NavMath.Unit(yaw);
+                    int x = (int)Math.Round(dx), y = (int)Math.Round(dy);
+                    if (!pond.Contains((stand.Col + x, stand.Row + y)) &&
+                        !pond.Contains((stand.Col + 2 * x, stand.Row + 2 * y))) continue;
+                }
                 var bits = model.Covered(stand, yaw, lake.Targets, ct);
                 if (bits.IsZero) continue;
                 double view = CastSectorModel.ViewYawDeg(yaw);
-                yield return new(stand, yaw, bits, 2 * Profile.CameraSeconds(view) + Profile.PulseMs / 1000);
+                double occlusionPenalty = model.Live && HasRearCliffOcclusion(stand, yaw) ? 12.0 : 0.0;
+                yield return new(stand, yaw, bits, 2 * Profile.CameraSeconds(view) + Profile.PulseMs / 1000 + occlusionPenalty);
             }
         }
+    }
+
+    // Penalize stands where a higher cliff sits directly behind the player (between the overhead camera and avatar),
+    // which obscures the character and aiming ring during casting.
+    private bool HasRearCliffOcclusion(CellId stand, int yaw)
+    {
+        if (!grid.TryGet(stand, out var bank) || bank.ElevationM is not double baseElev) return false;
+        var (dx, dy) = NavMath.Unit(yaw);
+        int bx = -(int)Math.Round(dx), by = -(int)Math.Round(dy);
+        for (int step = 1; step <= 2; step++)
+        {
+            foreach (var c in grid.At(stand.Col + bx * step, stand.Row + by * step))
+            {
+                if ((c.Tags & Region.Cliff) != 0 && (c.Id.Layer > stand.Layer || c.ElevationM > baseElev + MaxBankRiseM))
+                    return true;
+                if (c.Id.Layer > stand.Layer && c.ElevationM > baseElev + MaxBankRiseM)
+                    return true;
+            }
+        }
+        return false;
     }
 
     // Estimate graph travel time using the navigation engine's clearance and sweep rules.

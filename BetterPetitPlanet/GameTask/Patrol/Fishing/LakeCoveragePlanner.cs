@@ -70,7 +70,7 @@ public sealed class LakeCoveragePlanner : ILakeCoveragePlanner
             {
                 var covered = Indices(cast.Bits).Select(i => targets[i]).ToImmutableHashSet();
                 int body = bodies[targets[(int)BigInteger.TrailingZeroCount(cast.Bits)]];
-                selected.Add(new(new(cast.Stand, 1.15, false, null), cast.Yaw, body, covered,
+                selected.Add(new(new(cast.Stand, sector.IsCalibrated ? .7 : 1.15, false, null), cast.Yaw, body, covered,
                     ViewYawDeg: CastSectorModel.ViewYawDeg(cast.Yaw)));
             }
         }

@@ -12,7 +12,7 @@ internal sealed class CastSectorModel(INavGridProvider grid, ObstacleView obstac
     private readonly double _near = sector.RMinM + sector.AimErrorM;
     private readonly double _far = sector.RMaxM - sector.AimErrorM;
     private readonly double _halfAngle = sector.FovDeg / 2 - sector.HeadingErrorDeg;
-    internal bool PreferNorthOnly => sector.IsCalibrated;
+    internal bool Live => sector.IsCalibrated;
 
     // Half-cell units keep corner ties exact, including on diagonal rays.
     private static readonly (int X, int Y)[] Samples =
@@ -39,20 +39,22 @@ internal sealed class CastSectorModel(INavGridProvider grid, ObstacleView obstac
             (target.Tags & (Region.Waterfall | Region.Ocean | Region.Cliff)) != 0 ||
             obstacles.Blocked.Contains(water)) return false;
 
-        foreach (var (x, y) in Samples)
+        // Live stops aim at a detected center, not every corner of the grid cell.
+        // Beyond the single bank lip every traversed cell must belong to this pond.
+        foreach (var (x, y) in Samples.AsSpan(0, Live ? 1 : Samples.Length))
         {
             int dx = 2 * (water.Col - stand.Col) + x, dy = 2 * (water.Row - stand.Row) + y;
             double meters = NavMath.Distance(dx, dy) * .5 * _scale;
             if (meters < _near || meters > _far ||
                 Math.Abs(NavMath.Wrap180(NavMath.Bearing(dx, dy) - bodyYawDeg)) > _halfAngle ||
-                !ClearRay(stand, dx, dy)) return false;
+                !ClearRay(stand, dx, dy, target)) return false;
         }
         return true;
     }
 
     // Visit every crossed square, including both sides of an interior corner.
     // A boundary sample ends at the edge and never enters the square beyond it.
-    private bool ClearRay(CellId stand, int dx, int dy)
+    private bool ClearRay(CellId stand, int dx, int dy, NavCell water)
     {
         int x = stand.Col, y = stand.Row, sx = Math.Sign(dx), sy = Math.Sign(dy);
         int width = Math.Abs(dx), height = Math.Abs(dy);
@@ -71,19 +73,26 @@ internal sealed class CastSectorModel(INavGridProvider grid, ObstacleView obstac
         {
             var cells = grid.At(col, row);
             if (cells.IsEmpty) return true;
+            bool wet = false;
             foreach (var c in cells)
             {
                 if (obstacles.Blocked.Contains(c.Id) ||
                     (c.Tags & (Region.Cliff | Region.Waterfall)) != 0) return true;
                 // Water and surveyed low bank lips forbid walking, not casting.
-                if ((c.Tags & (Region.Water | Region.Ocean)) != 0) continue;
+                if ((c.Tags & (Region.Water | Region.Ocean)) != 0)
+                {
+                    if (Live && (c.Id.Layer != water.Id.Layer || (c.Tags & Region.Ocean) != 0 ||
+                        c.WaterBodyId != water.WaterBodyId)) return true;
+                    wet = true;
+                    continue;
+                }
                 if (c.Id.Layer > stand.Layer) return true;
                 if (c.Id.Layer < stand.Layer) continue;
                 if (!grid.TryGet(stand, out var bank) || c.ElevationM - bank.ElevationM >= .45) return true;
                 if (c.StepSeam && (c.Tags & Region.RiverBank) != 0) continue;
                 if (c.Surface is Surface.Blocked or Surface.Unknown) return true;
             }
-            return false;
+            return Live && !wet && Math.Max(Math.Abs(col - stand.Col), Math.Abs(row - stand.Row)) > 1;
         }
     }
 }

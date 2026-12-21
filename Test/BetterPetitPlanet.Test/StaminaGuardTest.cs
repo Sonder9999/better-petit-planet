@@ -5,12 +5,31 @@ using BetterPetitPlanet.GameTask.Common;
 using Microsoft.Extensions.Logging.Abstractions;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
+using OpenCvSharp;
 using Xunit;
 
 namespace BetterPetitPlanet.Test;
 
 public sealed class StaminaGuardTest
 {
+    [Theory]
+    [InlineData(1920, 1080)]
+    [InlineData(2560, 1440)]
+    public void FoodBannerAndZeroGlyphSurviveHudScaling(int width, int height)
+    {
+        using var template = Cv2.ImRead(Path.Combine(AppContext.BaseDirectory, "Assets", "Common", "Templates", "stamina", "NoFood.png"));
+        Assert.False(template.Empty());
+        using var frame = new Mat(1080, 1920, MatType.CV_8UC3, Scalar.All(45));
+        Assert.False(StaminaWarningDetector.Detect(frame).IsNoFoodToast);
+        using var banner = new Mat(frame, new Rect(870, 258, template.Width, template.Height));
+        template.CopyTo(banner);
+        Cv2.Ellipse(frame, new Point(1540, 862), new Size(7, 12), 0, 0, 360, Scalar.Red, 2);
+        using var scaled = frame.Resize(new Size(width, height));
+        var detected = StaminaWarningDetector.Detect(scaled);
+        Assert.True(detected.IsNoFoodToast, detected.ToString());
+        Assert.True(detected.IsPouchEmptyIcon, detected.ToString());
+    }
+
     private static readonly StaminaWarningResult Zero = new(false, true, false, 0, 60, 0);
 
     [Theory]

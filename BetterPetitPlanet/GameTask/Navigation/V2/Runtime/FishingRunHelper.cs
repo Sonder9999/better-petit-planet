@@ -87,8 +87,9 @@ internal static class FishingRunHelper
             }
             else if (request.Case == NavCase.FishInland)
             {
-                live.MaxDriftCells = 12.0;
+                live.MaxDriftCells = 5.0;
                 live.IsInland = true;
+                live.RequestPositionCheck = executor.RequestPositionCheck;
             }
         }
         var runner = new FishingPatrolRunner(lakePlanner, coastPlanner, session, overlay, context.FishingRunner);
@@ -103,7 +104,7 @@ internal static class FishingRunHelper
         var summary = await patrol.ConfigureAwait(false);
         Serilog.Log.Information("Fishing patrol loops={Loops} visited={Visited} skipped={Skipped} caught={Caught} empty={Empty} rejected={Rejected}",
             summary.CompletedLoops, summary.VisitedStops, summary.SkippedStops, summary.CaughtCount, summary.NoFishCount, summary.RejectedCount);
-        var outcome = summary.FailureCode switch { null => "Completed", "Interrupted" => "Cancelled", _ => "Failed" };
+        var outcome = summary.FailureCode switch { null => "Completed", "Interrupted" or "OutOfFood" => "Cancelled", _ => "Failed" };
         return (outcome, summary.FailureCode, summary.VisitedStops, null, session.MapOpens);
     }
 }

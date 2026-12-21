@@ -63,10 +63,52 @@ public sealed class AutoFishingPageTest
         var map = new IslandMap(grid, DateTime.UtcNow, []);
         var run = map.CreateRun(mode.NavigationCase());
         Assert.Equal(expected, run.Case);
+        Assert.Equal(0, run.MaxLoops);
+        Assert.Equal(Timeout.InfiniteTimeSpan, run.Timeout);
         Assert.Equal(RunMode.Live, run.Mode);
         Assert.Equal(grid.Metadata.Key.Id, run.MapId);
         Assert.Same(grid, await run.PreparedSource!.LoadAsync(run.MapId, default));
         await Assert.ThrowsAsync<InvalidDataException>(async () => await map.LoadAsync("other"));
+    }
+
+    [Theory]
+    [InlineData("FishInland", "Live", true)]
+    [InlineData("FishCoast", "Live", true)]
+    [InlineData("FishInland", "Replay", false)]
+    [InlineData("CoastV2", "Live", false)]
+    public void UnboundedCliIsExplicitAndLimitedToLiveFishing(string kind, string mode, bool accepted)
+    {
+        string json = $$"""
+            { "case":"{{kind}}", "mode":"{{mode}}", "mapId":"auto", "maxLoops":0, "timeoutSeconds":0 }
+            """;
+        Assert.Equal(accepted, NavCaseRunner.TryParseSpec(json, true, out var run, out _));
+        if (accepted) Assert.True(run!.IsContinuousFishing);
+        Assert.False(NavCaseRunner.TryParseSpec(json, false, out _, out _));
+    }
+
+    [Fact]
+    public void FoodPauseSurvivesPageFormattingAndReleaseFaultTakesPriority()
+    {
+        var page = new AutoFishingPageViewModel(new StubAutoFishingService(), IslandCacheSessionTest.Session());
+        var result = new NavRunResult(Guid.NewGuid(), "Cancelled", "OutOfFood", "", 0, 0, 0, 0, null, 1);
+        page.StatusMessage = AutoFishingService.PatrolStatus(result, 1);
+        Assert.Equal("无食物，已暂停自动钓鱼", page.Activity);
+        Assert.Equal(page.Activity, page.StateMachineStage);
+        page.StatusMessage = AutoFishingService.PatrolStatus(result with { Outcome = "ReleaseFault" }, 1);
+        Assert.Equal("任务中止，请检查游戏状态", page.Activity);
+    }
+
+    [Fact]
+    public async Task ReturningFromSettlementRestoresPatrolStageEvenWhenCancelled()
+    {
+        var config = new ConfigStub();
+        using var models = new YoloModelManager();
+        using var service = new AutoFishingService(config, new GameProcessDetector(config), models,
+            NullLogger<AutoFishingService>.Instance);
+        IFishingPatrolActions actions = service;
+        actions.ReportPatrolStage("收杆结算", 2);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => actions.FishAtStopAsync(new(true)));
+        Assert.Equal("第 2 圈 · 巡逻移动中", service.StateMachineStage);
     }
 
     private sealed class ConfigStub : IConfigService

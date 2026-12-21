@@ -38,8 +38,10 @@ public sealed class LiveFishingStopRunner(
     private readonly MotionProfile _profile = profile ?? new();
     private readonly RecoveryPolicy _recovery = new();
     public int LastCaughtCount { get; private set; }
+    public void BeginLoop(int loop) => actions?.ReportPatrolStage("巡逻移动中", loop);
     internal double MaxDriftCells { get; set; } = 6.0;
     internal bool IsInland { get; set; }
+    internal Action? RequestPositionCheck { get; set; }
     internal Action<StopResult, int>? OnOpportunisticStop { get; set; }
     private INavigationDigitalTwin? _twin;
     private GroundMotion? _ground;
@@ -182,7 +184,9 @@ public sealed class LiveFishingStopRunner(
             stand.Goal.Cell, source, stand.ErrorCells, state.EstimatedDriftCells, stop.WaterYawDeg);
         LastCaughtCount = 0;
         long started = System.Diagnostics.Stopwatch.GetTimestamp();
-        var result = await RunRoundsAsync(stand, stop, source, ct).ConfigureAwait(false);
+        StopResult result;
+        try { result = await RunRoundsAsync(stand, stop, source, ct).ConfigureAwait(false); }
+        finally { actions?.ReportPatrolStage("巡逻移动中"); }
         double elapsedMs = System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds;
         if (LastCaughtCount > 0)
         {
@@ -213,16 +217,21 @@ public sealed class LiveFishingStopRunner(
     {
         _lastPreflightRejected = false;
         bool allowNearCoast = string.Equals(source, "move_scan", StringComparison.Ordinal);
-        if (!CanFishFrom(stand, stop, allowNearCoast))
-        {
-            _lastPreflightRejected = true;
-            var pose = _twin?.Current ?? stand.Pose;
-            double error = NavMath.Distance(pose.State.Col - stand.Goal.Cell.Col, pose.State.Row - stand.Goal.Cell.Row);
-            Log.Information("Fishing preflight rejected safe={Safe} sameGoal={Same} phase={Phase} valid={Valid} keys={Keys} speed={Speed} pose=({Col:F2},{Row:F2},{Layer}) error={Error:F2} drift={Drift:F2}",
-                stand.IsSafeStand, stand.Goal.Cell == stop.Goal.Cell, pose.Phase, pose.PositionValid, pose.State.ActiveKeys,
-                pose.State.SpeedMps, pose.State.Col, pose.State.Row, pose.State.Layer, error, pose.State.EstimatedDriftCells);
-            return StopResult.Rejected;
-        }
+            if (!CanFishFrom(stand, stop, allowNearCoast))
+            {
+                _lastPreflightRejected = true;
+                var pose = _twin?.Current ?? stand.Pose;
+                double error = NavMath.Distance(pose.State.Col - stand.Goal.Cell.Col, pose.State.Row - stand.Goal.Cell.Row);
+                Log.Information("Fishing preflight rejected safe={Safe} sameGoal={Same} phase={Phase} valid={Valid} keys={Keys} speed={Speed} pose=({Col:F2},{Row:F2},{Layer}) error={Error:F2} drift={Drift:F2}",
+                    stand.IsSafeStand, stand.Goal.Cell == stop.Goal.Cell, pose.Phase, pose.PositionValid, pose.State.ActiveKeys,
+                    pose.State.SpeedMps, pose.State.Col, pose.State.Row, pose.State.Layer, error, pose.State.EstimatedDriftCells);
+                if (IsInland && double.IsFinite(pose.State.EstimatedDriftCells) && pose.State.EstimatedDriftCells > MaxDriftCells)
+                {
+                    RequestPositionCheck?.Invoke();
+                    return StopResult.BankTooFar;
+                }
+                return StopResult.Rejected;
+            }
         if (!SafeToAct()) return StopResult.Interrupted;
         if (maxRoundsPerStop < 1) return StopResult.Unknown;
 
@@ -232,9 +241,8 @@ public sealed class LiveFishingStopRunner(
         {
             if (input is { IsPausedForFocus: true })
                 await input.WaitForFocusAsync(ct).ConfigureAwait(false);
-            StopResult? abort;
-            try { abort = await CheckReadyAsync(ct).ConfigureAwait(false); }
-            catch (TimeoutException) { abort = StopResult.OutOfFood; }
+            actions?.ReportPatrolStage("体力检查中");
+            var abort = await CheckReadyAsync(ct).ConfigureAwait(false);
             Log.Information("Fishing round {Round} stamina/HUD={Readiness}", round + 1,
                 abort?.ToString() ?? (frames is null ? "Unchecked" : "Ready"));
             if (abort.HasValue)
@@ -256,17 +264,44 @@ public sealed class LiveFishingStopRunner(
                 }
                 return StopResult.Interrupted;
             }
-            // Fast sea-facing fish check before body-turn pulse or heavy FishAtStopAsync startup:
-            // round 0 uses 2 frames (~0.25s) to avoid wave occlusion; follow-up rounds use 1 frame (~40ms)
-            // so single-fish stops exit immediately after a catch without re-entering AutoFishingService.
+            Func<double, double, bool>? targetFilter = null;
+            if (IsInland)
+            {
+                if (!await FaceAsync(stop.WaterYawDeg, ct).ConfigureAwait(false)) return StopResult.Rejected;
+                var state = (_twin?.Current ?? stand.Pose).State;
+                if (Math.Abs(NavMath.Wrap180(stop.WaterYawDeg - state.CameraYawDeg)) > MotionProfile.TurnToleranceDeg)
+                    return StopResult.Rejected;
+                if (round == 0 && _ground is not null && grid is not null &&
+                    Math.Abs(NavMath.Wrap180(state.BodyYawDeg - state.CameraYawDeg)) <= MotionProfile.TurnToleranceDeg)
+                {
+                    // Approach only within the planned dry cell, leaving margin for key-up latency.
+                    var (x, y) = NavMath.Unit(state.CameraYawDeg);
+                    double behind = (stop.Goal.Cell.Col - state.Col) * x + (stop.Goal.Cell.Row - state.Row) * y;
+                    int ms = (int)((behind + .25) * grid.Metadata.Spec.MetersPerCell / _profile.Walk * 1000);
+                    if (ms >= MotionProfile.PulseMinMs && SafeToAct())
+                    {
+                        await _ground.NudgeAsync(KeyMask.W, Math.Min(ms, 125), ct).ConfigureAwait(false);
+                        if (!StillDry(stand)) return StopResult.Rejected;
+                        state = _twin!.Current.State;
+                    }
+                }
+                if (round == 0) await Task.Delay(180, ct).ConfigureAwait(false);
+                Log.Information("Inland bank lake={Lake} pose=({Col:F2},{Row:F2}) camera={Camera:F1} body={Body:F1}",
+                    stop.WaterBodyId, state.Col, state.Row, state.CameraYawDeg, state.BodyYawDeg);
+                targetFilter = (nx, ny) => InCastWindow(stop, state, nx, ny, grid);
+            }
+            // Allow the arrival camera and wave occlusion to settle before declaring a stop empty.
             AutoFishingService.QuickScanResult lastScan = default;
             if (fishRound is null && frames is not null && actions is AutoFishingService quickFishing)
             {
-                int scans = round == 0 ? (source == "move_scan" ? 1 : 2) : 1;
+                actions.ReportPatrolStage("到岸扫鱼中");
+                int scans = source == "move_scan" ? 1 : round == 0 ? 3 : 2;
+                int captured = 0, farFrames = 0;
                 bool foundFish = false;
                 for (int scan = 0; scan < scans && !foundFish; scan++)
                 {
-                    if (scan > 0) await Task.Delay(60, ct).ConfigureAwait(false);
+                    if (scan > 0) await Task.Delay(220, ct).ConfigureAwait(false);
+                    if (!SafeToAct()) return StopResult.Interrupted;
                     using var shot = await frames.CaptureAsync(ct).ConfigureAwait(false);
                     if (shot is not null && !shot.Image.Empty())
                     {
@@ -276,7 +311,16 @@ public sealed class LiveFishingStopRunner(
                             st.Col, st.Row, st.Layer,
                             stop.WaterYawDeg, st.CameraYawDeg,
                             source);
-                        var res = quickFishing.QuickScanFishShadowDetailed(shot.Image, scanSampleCtx, IsInland ? 0.85 : null);
+                        captured++;
+                        if (IsInland && DistantBank(shot.Image))
+                        {
+                            if (++farFrames < 2) continue;
+                            Log.Warning("Inland bank too far lake={Lake} goal={Goal}, requesting position fix",
+                                stop.WaterBodyId, stop.Goal.Cell);
+                            RequestPositionCheck?.Invoke();
+                            return LastCaughtCount > 0 ? StopResult.Caught : StopResult.BankTooFar;
+                        }
+                        var res = quickFishing.QuickScanFishShadowDetailed(shot.Image, scanSampleCtx, targetFilter);
                         lastScan = res;
                         if (res.RawCount > 0 && source != "move_scan")
                         {
@@ -289,26 +333,25 @@ public sealed class LiveFishingStopRunner(
                                 source);
                         }
                         if (res.HasCastable) foundFish = true;
-                        else if (res.RawCount == 0) break;
                     }
                 }
+                if (!foundFish && captured < Math.Min(2, scans)) return StopResult.Interrupted;
                 if (!foundFish) return LastCaughtCount > 0 ? StopResult.Caught : StopResult.NoFish;
             }
-            if (round == 0 && !await FaceAsync(stop.WaterYawDeg, ct).ConfigureAwait(false))
+            if (!IsInland && round == 0 && !await FaceAsync(stop.WaterYawDeg, ct).ConfigureAwait(false))
                 return StopResult.Rejected;
             ct.ThrowIfCancellationRequested();
             if (!SafeToAct()) return StopResult.Interrupted;
             if (!StillDry(stand, allowNearCoast)) return StopResult.Rejected;
             bool steppedCloser = false;
-            if (round == 0 && fishRound is null && lastScan.HasCastable &&
-                (!IsInland
-                    ? (lastScan.BestNormY is > 0 and < 0.26 || lastScan.BestDist > 0.34)
-                    : (lastScan.BestNormY is > 0 and < 0.18)))
+            if (!IsInland && round == 0 && fishRound is null && lastScan.HasCastable &&
+                (lastScan.BestNormY is > 0 and < 0.26 || lastScan.BestDist > 0.34))
             {
-                int holdMs = IsInland ? 220 : (lastScan.BestNormY is > 0 and < 0.16 ? 520 : 380);
+                int holdMs = lastScan.BestNormY is > 0 and < 0.16 ? 520 : 380;
                 steppedCloser = await TryStepTowardWaterAsync(stop.WaterYawDeg, holdMs, "pre-cast-far", ct).ConfigureAwait(false);
                 ct.ThrowIfCancellationRequested();
                 if (!SafeToAct()) return StopResult.Interrupted;
+                if (steppedCloser && !StillDry(stand, allowNearCoast)) return StopResult.Rejected;
             }
             if (fishRound is null && service is { AutoCastEnabled: false })
             {
@@ -339,10 +382,10 @@ public sealed class LiveFishingStopRunner(
                             stop.WaterYawDeg, st.CameraYawDeg,
                             source);
                         await using var controls = new FishingInputs(input);
-                        result = await fishing.FishAtStopAsync(ct, controls.SendAsync, roundSampleCtx).ConfigureAwait(false);
+                        result = await fishing.FishAtStopAsync(ct, controls.SendAsync, roundSampleCtx, targetFilter).ConfigureAwait(false);
                         // If casting failed due to out-of-range aim and a fish shadow is still visible,
                         // sidestep left/right toward an off-center fish (or step closer if centered and far) and retry once.
-                        if (result == StopResult.Rejected &&
+                        if (!IsInland && result == StopResult.Rejected &&
                             fishing.LastStopRejectReason == "AimFailed" &&
                             round == 0 && frames is not null && SafeToAct())
                         {
@@ -350,7 +393,7 @@ public sealed class LiveFishingStopRunner(
                             if (retryShot is not null && !retryShot.Image.Empty())
                             {
                                 var retryScan = fishing.QuickScanFishShadowDetailed(retryShot.Image, roundSampleCtx);
-                                if (retryScan.RawCount > 0)
+                                if (retryScan.HasCastable)
                                 {
                                     bool moved = false;
                                     if (retryScan.BestNormX is > 0.0 and < 0.38 or > 0.62 and < 1.0)
@@ -362,10 +405,10 @@ public sealed class LiveFishingStopRunner(
                                         moved = await TryStepTowardWaterAsync(stop.WaterYawDeg, 420, "retry-aim-failed", ct).ConfigureAwait(false);
                                         if (moved) steppedCloser = true;
                                     }
-                                    if (moved)
+                                    if (moved && SafeToAct() && StillDry(stand, allowNearCoast))
                                     {
                                         Log.Information("Fishing round {Round} retrying FishAtStopAsync after reposition", round + 1);
-                                        result = await fishing.FishAtStopAsync(ct, controls.SendAsync, roundSampleCtx).ConfigureAwait(false);
+                                        result = await fishing.FishAtStopAsync(ct, controls.SendAsync, roundSampleCtx, targetFilter).ConfigureAwait(false);
                                     }
                                 }
                             }
@@ -484,6 +527,124 @@ public sealed class LiveFishingStopRunner(
     internal bool CanFishFrom(Arrival stand, PatrolStop stop) =>
         CanFishFrom(stand, stop, allowNearCoastFallback: false);
 
+    // At locked pitch the near lip of a flush pond bank sits around normY = 0.44..0.55 (y = 88..110 in 200px).
+    // Only flag DistantBank when the horizontal water/land edge recedes far up the screen (y <= 82, normY <= 0.41)
+    // with no closer bank edge in y = 86..122.
+    internal static bool DistantBank(Mat frame)
+    {
+        if (frame.Width < 200 || frame.Height < 200 || frame.Channels() is not (3 or 4)) return false;
+        using var small = new Mat();
+        Cv2.Resize(frame, small, new Size(200, 200), interpolation: InterpolationFlags.Area);
+        using var bgr = new Mat();
+        if (small.Channels() == 4) Cv2.CvtColor(small, bgr, ColorConversionCodes.BGRA2BGR);
+        var pixels = (bgr.Empty() ? small : bgr).GetGenericIndexer<Vec3b>();
+        int near = 0, far = 0;
+        for (int y = 46; y <= 122; y++)
+        {
+            int votes = 0;
+            for (int x = 70; x <= 130; x++)
+            {
+                if (x is > 90 and < 110) continue;
+                var above = pixels[y - 2, x];
+                var below = pixels[y + 2, x];
+                if (above.Item0 - above.Item2 < 12 || above.Item1 - above.Item2 < 12) continue;
+                if (Math.Abs(above.Item0 - below.Item0) > 14 || Math.Abs(above.Item1 - below.Item1) > 14 ||
+                    Math.Abs(above.Item2 - below.Item2) > 14) votes++;
+            }
+            if (y >= 86) near = Math.Max(near, votes);
+            else if (y <= 82) far = Math.Max(far, votes);
+        }
+        return near < 16 && far >= 21;
+    }
+
+    // Fixed overhead pitch before aiming. Accept shadows belonging to the current pond without
+    // casting across a dry dike or into a neighbouring pond.
+    internal static bool InCastWindow(PatrolStop stop, TwinState pose, double nx, double ny) =>
+        InCastWindow(stop, pose, nx, ny, grid: null);
+
+    internal static bool InCastWindow(PatrolStop stop, TwinState pose, double nx, double ny, INavGridProvider? grid)
+    {
+        if (stop.WaterBodyId is not int bodyId) return false;
+        if (grid is null)
+        {
+            if (ny is < .24 or > .56 || Math.Abs(nx - .5) > .18) return false;
+            double side0 = (nx - .5) / .067, forward0 = (.63 - ny) / .085;
+            var (x0, y0) = NavMath.Unit(pose.CameraYawDeg);
+            double col0 = pose.Col + forward0 * x0 - side0 * y0;
+            double row0 = pose.Row + forward0 * y0 + side0 * x0;
+            foreach (var cell in stop.Covered)
+                if (NavMath.Distance(cell.Col - col0, cell.Row - row0) <= .9) return true;
+            return false;
+        }
+
+        if (ny is < .18 or > .58 || Math.Abs(nx - .5) > .28) return false;
+        double side = (nx - .5) / .067, forward = (.63 - ny) / .085;
+        if (forward is < 0.7 or > 5.8) return false;
+        var (ux, uy) = NavMath.Unit(pose.CameraYawDeg);
+        double col = pose.Col + forward * ux - side * uy;
+        double row = pose.Row + forward * uy + side * ux;
+        double distCells = NavMath.Distance(col - pose.Col, row - pose.Row);
+        if (distCells is < 0.8 or > 6.2) return false;
+
+        // Trace the cast ray from the standing pose to the projected fish cell.
+        // Reject if we cross another pond, a cliff, or a dry dike separating two ponds.
+        int steps = Math.Max(4, (int)Math.Ceiling(distCells * 2.5));
+        bool enteredTargetPond = false;
+        double dryRunBeforeWater = 0;
+        for (int i = 1; i <= steps; i++)
+        {
+            double t = i / (double)steps;
+            int sc = (int)Math.Round(pose.Col + (col - pose.Col) * t);
+            int sr = (int)Math.Round(pose.Row + (row - pose.Row) * t);
+            var cells = grid.At(sc, sr);
+            if (cells.IsEmpty) return false;
+            bool hasTargetWater = false, hasOtherWater = false, hasDryLand = false;
+            foreach (var c in cells)
+            {
+                if ((c.Tags & (Region.Cliff | Region.Waterfall | Region.Ocean)) != 0)
+                    return false;
+                if ((c.Tags & Region.Water) != 0)
+                {
+                    if (c.WaterBodyId == bodyId) hasTargetWater = true;
+                    else hasOtherWater = true;
+                }
+                else if (c.Id.Layer == pose.Layer)
+                {
+                    hasDryLand = true;
+                }
+            }
+            if (hasOtherWater && !hasTargetWater) return false;
+            if (hasTargetWater)
+            {
+                enteredTargetPond = true;
+            }
+            else if (enteredTargetPond && hasDryLand && i < steps)
+            {
+                // Left the target pond and crossed onto a dry dike before reaching the shadow.
+                return false;
+            }
+            else if (!enteredTargetPond)
+            {
+                dryRunBeforeWater = distCells * t;
+                if (dryRunBeforeWater > 2.3) return false;
+            }
+        }
+
+        // Confirm the projected landing point (allowing ~1 cell projection/pose jitter) hits this pond.
+        int tc = (int)Math.Round(col), tr = (int)Math.Round(row);
+        for (int dr = -1; dr <= 1; dr++)
+        for (int dc = -1; dc <= 1; dc++)
+        {
+            if (NavMath.Distance(tc + dc - col, tr + dr - row) > 1.15) continue;
+            foreach (var c in grid.At(tc + dc, tr + dr))
+            {
+                if ((c.Tags & Region.Water) != 0 && c.WaterBodyId == bodyId)
+                    return true;
+            }
+        }
+        return false;
+    }
+
     private bool CanFishFrom(Arrival stand, PatrolStop stop, bool allowNearCoastFallback) =>
         stand.IsSafeStand && stand.Goal.Cell == stop.Goal.Cell && StillDry(stand, allowNearCoastFallback);
 
@@ -492,7 +653,7 @@ public sealed class LiveFishingStopRunner(
         var pose = _twin?.Current ?? stand.Pose;
         var s = pose.State;
         double error = NavMath.Distance(s.Col - stand.Goal.Cell.Col, s.Row - stand.Goal.Cell.Row);
-        double maxErr = Math.Max(stand.Goal.ToleranceCells, IsInland ? 2.8 : 2.0);
+        double maxErr = IsInland ? Math.Max(stand.Goal.ToleranceCells + 0.35, 1.15) : Math.Max(stand.Goal.ToleranceCells, 2.0);
         if (pose.Phase != MotionPhase.Idle || !pose.PositionValid || s.ActiveKeys != KeyMask.None ||
             s.SpeedMps != 0 || s.Layer != stand.Goal.Cell.Layer ||
             !(error <= maxErr) ||
@@ -501,7 +662,7 @@ public sealed class LiveFishingStopRunner(
         if (grid is null) return true;
         if (_recovery.IsSafeDryStandingCell(grid, CoastSweepRunner.StartCell(grid, s), expectedElevationM: null, allowPerimeterStop: true))
             return true;
-        if (stand.IsSafeStand && error <= maxErr &&
+        if (!IsInland && stand.IsSafeStand && error <= maxErr &&
             _recovery.IsSafeDryStandingCell(grid, stand.Goal.Cell, expectedElevationM: null, allowPerimeterStop: true))
             return true;
         // During move_scan opportunistic stops, the player is already physically stopped on live 3D shoreline;
@@ -524,6 +685,8 @@ public sealed class LiveFishingStopRunner(
         if (aheadCol < 0 || aheadCol >= spec.Width || aheadRow < 0 || aheadRow >= spec.Height)
             return false;
         var ahead = NavMath.Round(new(aheadCol, aheadRow), state.Layer, spec);
+        if (IsInland && !_recovery.IsSafeDryStandingCell(grid, ahead, state.ElevationM, allowPerimeterStop: true))
+            return false;
         if (grid.TryGet(ahead, out var aheadCell) && (aheadCell.Tags & (Region.Dock | Region.Cliff)) != 0)
             return false;
 
@@ -607,10 +770,12 @@ public sealed class LiveFishingStopRunner(
     private async Task<StopResult?> CheckReadyAsync(CancellationToken ct)
     {
         if (frames is null) return stamina is null ? null : StopResult.Interrupted;
-        // Covers the guard's maximum configured trigger delay plus a bounded recovery window.
-        long deadline = Environment.TickCount64 + 45_000;
-        int attempts = 0;
-        while (Environment.TickCount64 < deadline)
+        // One owned Z and a short confirmation fit inside the shared 10 s cooldown.
+        long started = Environment.TickCount64;
+        long? submittedAt = null;
+        int zeroSamples = 0;
+        StaminaGuardResult? previous = null;
+        while (Environment.TickCount64 - started < 8500)
         {
             ct.ThrowIfCancellationRequested();
             if (!SafeToAct()) return StopResult.Interrupted;
@@ -621,35 +786,50 @@ public sealed class LiveFishingStopRunner(
                 if (stamina is null) return ready ? null : StopResult.Interrupted;
                 var sample = stamina.Observe(hwnd, frame.Image);
                 var warning = sample.Observation;
-                if (!warning.IsNoFoodToast && !warning.IsPouchEmptyIcon && readText is not null)
+                if (!warning.IsNoFoodToast && readText is not null &&
+                    (!warning.IsPouchEmptyIcon || warning.HasTopDarkToast || submittedAt.HasValue))
                 {
                     using var roi = StaminaWarningDetector.TopToastRoi.CropView(frame.Image, out _);
-                    string? text = readText(roi)?.Replace(" ", "");
-                    if (text?.Contains("没有力气") == true || text?.Contains("力气不足") == true)
-                        sample = sample with { Observation = warning with { IsPouchEmptyIcon = true } };
+                    string? text = readText(roi)?.Replace(" ", "").Replace("\n", "").Replace("\r", "");
+                    if (text?.Contains("暂无食物") == true || text?.Contains("没有可用食物") == true)
+                        warning = warning with { IsNoFoodToast = true };
+                    else if (text?.Contains("没有力气") == true || text?.Contains("力气不足") == true)
+                        warning = warning with { IsPouchEmptyIcon = true };
+                    sample = sample with { Observation = warning };
                 }
 
                 if (!SafeToAct()) return StopResult.Interrupted;
-                Func<IntPtr, bool>? tapOverride = input is null
-                    ? null
-                    : _ => TryTapStaminaKey(input, ct);
+                ct.ThrowIfCancellationRequested();
+                // Borrow the scene lease renewed by AutomationPriorityGate throughout the patrol.
                 var state = ready
-                    ? stamina.Evaluate("navigation-fishing", sample, attempts < 2, ct, tapOverride: tapOverride)
+                    ? stamina.Evaluate(AutoFishingService.FishingSceneId, sample, !submittedAt.HasValue, ct,
+                        tapOverride: input is null ? null : _ => TryTapStaminaKey(input, ct), maxTriggerDelayMs: 3000)
                     : stamina.SuspendConfirmation();
+                if (previous != state)
+                {
+                    Log.Information("Fishing stamina state={State} hud={Hud} zero={Zero} toast={Toast} score={Score} elapsedMs={Ms}",
+                        state, ready, warning.IsPouchEmptyIcon, warning.IsNoFoodToast, warning.NoFoodMatchScore,
+                        Environment.TickCount64 - started);
+                    previous = state;
+                    actions?.ReportPatrolStage(StaminaGuardController.StatusText(state) ?? "体力检查中");
+                }
                 if (state == StaminaGuardResult.OutOfFoodAbort || warning.IsNoFoodToast)
                     return StopResult.OutOfFood;
-                if (!ready && attempts == 0) return StopResult.Interrupted;
+                if (!ready && !submittedAt.HasValue) return StopResult.Interrupted;
                 if (ready && state == StaminaGuardResult.Ready)
                     return sample.Observation.IsPouchEmptyIcon ? StopResult.OutOfFood : null;
-                if (state == StaminaGuardResult.EatSubmitted)
-                {
-                    attempts++;
-                    if (attempts == 2) deadline = Math.Min(deadline, Environment.TickCount64 + 3000);
-                }
+                zeroSamples = ready && warning.IsPouchEmptyIcon ? zeroSamples + 1 : 0;
+                if (state == StaminaGuardResult.EatSubmitted) submittedAt = sample.TickMs;
+                if (submittedAt is long sent && sample.TickMs - sent >= 3200 && zeroSamples >= 2)
+                    return StopResult.OutOfFood;
             }
             await Task.Delay(StaminaSampler.IntervalMs, ct).ConfigureAwait(false);
         }
-        return StopResult.OutOfFood;
+        // A lost HUD or blocked input alone is not evidence of an empty pouch.
+        ct.ThrowIfCancellationRequested();
+        Log.Warning("Fishing stamina confirmation expired state={State} zeros={Count}", previous, zeroSamples);
+        return zeroSamples >= 2 && (submittedAt.HasValue || previous == StaminaGuardResult.CooldownActive)
+            ? StopResult.OutOfFood : StopResult.Interrupted;
     }
 
     private static bool TryTapStaminaKey(INavInput navInput, CancellationToken ct)
@@ -664,8 +844,9 @@ public sealed class LiveFishingStopRunner(
         {
             return false;
         }
-        catch (InvalidOperationException)
+        catch (InvalidOperationException ex)
         {
+            Log.Warning(ex, "Fishing stamina Z rejected by navigation input");
             return false;
         }
     }

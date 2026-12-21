@@ -45,7 +45,8 @@ public partial class AutoFishingPageViewModel : IslandAwareViewModel
     [ObservableProperty, NotifyPropertyChangedFor(nameof(CanChangePatrol), nameof(CanStart), nameof(CanReadCache), nameof(Activity))]
     private bool _isRunning;
 
-    public string StateMachineStage => IsRunning ? _service.StateMachineStage.Split('·')[0].Trim() : Activity;
+    public string StateMachineStage => IsRunning ? (RequiresIsland ? _service.StateMachineStage :
+        _service.StateMachineStage.Split('·')[0].Trim()) : Activity;
     public string TensionStatusText => IsRunning ? _service.TensionStatusText.Split('·')[0].Trim() : "—";
     public string DetectedToolText => IsRunning ? _service.DetectedToolText.Split('(')[0].Trim() : "—";
     public string ShadowStatusText => IsRunning ? _service.ShadowStatusText.Split('(')[0].Trim() : "—";

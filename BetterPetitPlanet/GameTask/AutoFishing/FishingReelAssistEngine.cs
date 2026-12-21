@@ -1171,6 +1171,8 @@ public sealed class FishingReelAssistEngine
         _edgeStallStreak = 0;
     }
 
+    internal Func<double, double, bool>? StopTargetFilter { get; init; }
+
     internal FishingPoint2f? SelectTargetShadow(FishingFrameObservation obs, long nowMs)
     {
         PruneUnreachableTargets(nowMs);
@@ -1201,6 +1203,7 @@ public sealed class FishingReelAssistEngine
 
     private bool IsWithinCastRange(double normX, double normY)
     {
+        if (StopTargetFilter?.Invoke(normX, normY) == false) return false;
         if (normY < _options.MinCastNormY || normY > _options.MaxCastNormY)
             return false;
         if (_options.BankPatrol && (normX < BankPatrolMinNormX || normX > BankPatrolMaxNormX))
@@ -1224,7 +1227,9 @@ public sealed class FishingReelAssistEngine
         {
             // On the first live frame after the aiming camera locks, re-anchor from the current frame
             // (allowing a wider match radius since the aiming camera pans/zooms when LMB is pressed).
-            double maxRadius = !_aimCameraAnchored ? 0.28 : 0.16;
+            // The zoom changes screen coordinates. Track the chosen fish locally, never
+            // reacquire an unrelated shadow from a neighbouring pool after zoom.
+            double maxRadius = _aimCameraAnchored ? 0.16 : StopTargetFilter is null ? 0.28 : 0.18;
             double bestDistSq = maxRadius * maxRadius;
             ShadowCandidate? closest = null;
 
@@ -1294,7 +1299,7 @@ public sealed class FishingReelAssistEngine
             }
         }
 
-        if (!_aimCameraAnchored && SelectTargetShadow(obs, nowMs) is { } fresh)
+        if (StopTargetFilter is null && !_aimCameraAnchored && SelectTargetShadow(obs, nowMs) is { } fresh)
         {
             var updated = new FishingPoint2f(
                 (float)ToNormX(fresh.X, obs.FrameWidth),

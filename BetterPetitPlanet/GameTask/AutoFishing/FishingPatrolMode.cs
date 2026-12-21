@@ -37,4 +37,5 @@ public interface IFishingPatrolActions
 {
     Task FishAtStopAsync(CancellationToken ct);
     void ReleaseInputs();
+    void ReportPatrolStage(string stage, int? loop = null) { }
 }

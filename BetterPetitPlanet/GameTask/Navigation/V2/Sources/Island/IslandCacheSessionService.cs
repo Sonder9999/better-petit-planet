@@ -206,10 +206,14 @@ public sealed class IslandMap : INavMapSource, IObjectAnchorSource
         return Trees;
     }
 
-    internal NavRunRequest CreateRun(NavCase task) =>
-        new(Guid.NewGuid(), task, RunMode.Live, Summary.Key.Id, new MotionProfile().Id, [],
-            task == NavCase.CoastV2 ? 100 : 1, TimeSpan.FromMinutes(70), null, null)
+    internal NavRunRequest CreateRun(NavCase task)
+    {
+        bool fishing = task is NavCase.FishCoast or NavCase.FishInland;
+        return new(Guid.NewGuid(), task, RunMode.Live, Summary.Key.Id, new MotionProfile().Id, [],
+            fishing ? 0 : task == NavCase.CoastV2 ? 100 : 1,
+            fishing ? Timeout.InfiniteTimeSpan : TimeSpan.FromMinutes(70), null, null)
         { PreparedSource = this };
+    }
 }
 
 internal sealed class IslandCacheSessionService(

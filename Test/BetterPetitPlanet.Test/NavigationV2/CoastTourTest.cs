@@ -164,6 +164,7 @@ internal sealed class CoastSession(INavGridProvider grid) : INavigationSession
 {
     public INavGridProvider Grid => grid;
     public TwinFrame Current { get; private set; } = Fixture.Frame(CoastFixture.Pier);
+    public bool SupportsViewTravel { get; init; }
     public List<NavGoal> Singles { get; } = [];
     public List<RouteRequest> Batches { get; } = [];
     public List<NavGoal> Arrived { get; } = [];

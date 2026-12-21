@@ -32,6 +32,36 @@ public class SetCoverSearchTest
     }
 
     [Fact]
+    public void LiveTinyPondUsesClosestBankOutsideNearBlindZone()
+    {
+        var grid = Grid(11, 11, (x, y) => x == 5 && y == 5);
+        var plan = new LakeCoveragePlanner().Solve(grid, Fixture.Empty(grid), default, CastSector.InlandLive, default);
+        Assert.Single(plan.WaterBodyIds);
+        Assert.Empty(plan.Uncovered);
+        var stand = Assert.Single(plan.Stops).Goal.Cell;
+        Assert.Equal(2, Math.Abs(stand.Col - 5) + Math.Abs(stand.Row - 5));
+    }
+
+    [Fact]
+    public void LiveCastCannotCrossDikeToSecondPond()
+    {
+        var grid = Grid(13, 13, (x, y) => x is >= 4 and <= 8 && y is 4 or 5 or 7);
+        var model = new CastSectorModel(grid, Fixture.Empty(grid), CastSector.InlandLive);
+        Assert.True(model.Covers(new(6, 9, 0), 0, new(6, 7, 0)));
+        Assert.False(model.Covers(new(6, 9, 0), 0, new(6, 5, 0)));
+        var plan = new LakeCoveragePlanner().Solve(grid, Fixture.Empty(grid), default, CastSector.InlandLive, default);
+        Assert.Equal(2, plan.Stops.Select(s => s.WaterBodyId).Distinct().Count());
+        Assert.All(plan.Stops, s =>
+        {
+            Assert.Equal(0, s.WaterYawDeg % 90);
+            var (x, y) = NavMath.Unit(s.WaterYawDeg);
+            var bank = s.Goal.Cell;
+            Assert.Contains(new[] { 1, 2 }, d => grid.At(bank.Col + (int)Math.Round(x * d), bank.Row + (int)Math.Round(y * d))
+                .Any(c => (c.Tags & Region.Water) != 0));
+        });
+    }
+
+    [Fact]
     public void InterruptedSearchKeepsFeasibleCoverWithoutClaimingOptimality()
     {
         var grid = Grid(13, 13, (x, y) => x is >= 4 and <= 8 && y is >= 4 and <= 8);

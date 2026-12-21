@@ -54,6 +54,7 @@ public sealed class RouteExecutor
 
     public int MapOpens => _anchorPolicy.MapOpens;
     internal Func<TwinFrame, CancellationToken, Task>? OnTargetInterrupt { get; set; }
+    internal void RequestPositionCheck() => _recheckAfterView = true;
     private bool _recheckAfterView;
     private bool _allowMapFixInView;
 

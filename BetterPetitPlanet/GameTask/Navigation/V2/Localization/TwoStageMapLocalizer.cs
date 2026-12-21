@@ -203,6 +203,20 @@ public sealed class TwoStageMapLocalizer : IPositionFixProvider, IDisposable
                     ? cachedProj
                     : _projectionResolver(grid.Metadata.Key, maxFrame.Viewport);
 
+                GridPoint? atlasPrior = prior;
+                if (prior is { } pr)
+                {
+                    int pc = Math.Clamp((int)Math.Round(pr.Col), 0, grid.Metadata.Spec.Width - 1);
+                    int prow = Math.Clamp((int)Math.Round(pr.Row), 0, grid.Metadata.Spec.Height - 1);
+                    var pcells = grid.At(pc, prow);
+                    if (pcells.Length == 1)
+                    {
+                        int pLayer = Math.Max(pcells[0].Id.Layer, pcells[0].BankLayer ?? pcells[0].Id.Layer);
+                        if (pLayer > 0)
+                            atlasPrior = new GridPoint(pr.Col, pr.Row - pLayer * ElevationParallaxCellsPerLayer);
+                    }
+                }
+
                 async Task<RegistrationResult> CalibrateViaLoadGridAsync()
                 {
                     await _input.ClickAsync(MapZoomReader.LoadGridTogglePoint, ct).ConfigureAwait(false);
@@ -216,7 +230,7 @@ public sealed class TwoStageMapLocalizer : IPositionFixProvider, IDisposable
                     AtlasRegistration.TryCalibrateProjectionFromGridDiff(maxFrame.Image, gridFrame.Image, grid.Metadata.Key, atlasMeta, out var calibrated);
                     var scale = calibrated ?? projection
                         ?? throw Failure(LocalizationFailure.ProjectionMissing, "No calibrated max-zoom projection for viewport.");
-                    var coarse = _registration.Register(maxFrame.Image, atlasBgr, atlasMeta, scale, detection.Anchor, detection.LabelBox, null, prior);
+                    var coarse = _registration.Register(maxFrame.Image, atlasBgr, atlasMeta, scale, detection.Anchor, detection.LabelBox, null, atlasPrior);
                     if (calibrated is not null)
                         _calibratedProjections[projCacheKey] = calibrated;
 
@@ -224,7 +238,7 @@ public sealed class TwoStageMapLocalizer : IPositionFixProvider, IDisposable
                         _registration.Register(maxFrame.Image, atlasBgr, atlasMeta, scale, uv, detection.LabelBox, null, coarse.Point).Point,
                         out var gridFit);
                     return fitted && gridFit is not null
-                        ? _registration.Register(maxFrame.Image, atlasBgr, atlasMeta, scale, detection.Anchor, detection.LabelBox, gridFit, prior)
+                        ? _registration.Register(maxFrame.Image, atlasBgr, atlasMeta, scale, detection.Anchor, detection.LabelBox, gridFit, atlasPrior)
                         : coarse;
                 }
 
@@ -232,10 +246,20 @@ public sealed class TwoStageMapLocalizer : IPositionFixProvider, IDisposable
                 {
                     _lastStages.Add(MapLocalizeStage.Registered);
 
-                    var (layer, elevation) = ResolveLayer(grid, reg.Point);
+                    var (point, layer, elevation) = ResolveWithElevationParallax(grid, reg.Point, reg.UsedPerspectiveGrid, prior);
+                    if (reason == FixReason.LongDistance && prior is { } expected)
+                    {
+                        double jump = NavMath.Distance(point.Col - expected.Col, point.Row - expected.Row);
+                        if (jump > 14.0)
+                        {
+                            Serilog.Log.Warning("Localization: rejecting implausible LongDistance jump {Jump:F1} cells from ({PCol:F1},{PRow:F1}) to ({Col:F1},{Row:F1}) score={Score:F3}",
+                                jump, expected.Col, expected.Row, point.Col, point.Row, reg.Score);
+                            throw Failure(LocalizationFailure.WeakTexture, $"Implausible LongDistance jump ({jump:F1} cells).");
+                        }
+                    }
                     return new PositionFix(
                         grid.Metadata.Key,
-                        reg.Point,
+                        point,
                         layer,
                         elevation,
                         detection.OrangeQuadrantDeg,
@@ -251,7 +275,7 @@ public sealed class TwoStageMapLocalizer : IPositionFixProvider, IDisposable
                     {
                         try
                         {
-                            return Finish(_registration.Register(maxFrame.Image, atlasBgr, atlasMeta, projection, detection.Anchor, detection.LabelBox, null, prior));
+                            return Finish(_registration.Register(maxFrame.Image, atlasBgr, atlasMeta, projection, detection.Anchor, detection.LabelBox, null, atlasPrior));
                         }
                         catch (LocalizationException ex) when (ex.Failure == LocalizationFailure.ProjectionMissing)
                         {
@@ -658,6 +682,65 @@ public sealed class TwoStageMapLocalizer : IPositionFixProvider, IDisposable
             if (mapHits < 3) break;
         }
         throw Failure(LocalizationFailure.HudNotRestored, "3D HUD not restored after closing M map.");
+    }
+
+    // The M-map camera views the island at an oblique angle (~27 deg from vertical, Y/X aspect ~0.89).
+    // Elevated plateaus project northward on the stitched atlas relative to the orthogonal NavGrid
+    // (~0.765 cells per elevation layer: ~0.0 cells on Layer 0, ~1.53 cells on Layer 2).
+    internal const double ElevationParallaxCellsPerLayer = 0.765;
+
+    internal (GridPoint Point, int? Layer, double? ElevationM) ResolveWithElevationParallax(
+        INavGridProvider grid, GridPoint rawPoint, bool usedPerspectiveGrid, GridPoint? prior)
+    {
+        var (rawLayer, rawElev) = ResolveLayer(grid, rawPoint);
+        if (usedPerspectiveGrid || rawLayer is null)
+            return (rawPoint, rawLayer, rawElev);
+
+        int rawCol = (int)Math.Round(rawPoint.Col);
+        int rawRow = (int)Math.Round(rawPoint.Row);
+        var rawCells = grid.At(rawCol, rawRow);
+        int effectiveLayer = rawCells.Length == 1
+            ? Math.Max(rawCells[0].Id.Layer, rawCells[0].BankLayer ?? rawCells[0].Id.Layer)
+            : rawLayer.Value;
+
+        // If the player stands on the very north rim of a Layer 2 plateau, the northward projection
+        // can land on Layer 0/1 cells just north of the cliff. Only lift when prior is already on that plateau.
+        if (effectiveLayer == 0 && prior is { } p && p.Row > rawPoint.Row + 0.8)
+        {
+            int pCol = Math.Clamp((int)Math.Round(p.Col), 0, grid.Metadata.Spec.Width - 1);
+            int pRow = Math.Clamp((int)Math.Round(p.Row), 0, grid.Metadata.Spec.Height - 1);
+            var pCells = grid.At(pCol, pRow);
+            if (pCells.Length == 1 && pCells[0].Id.Layer > 0)
+            {
+                int candLayer = pCells[0].Id.Layer;
+                var lifted = new GridPoint(rawPoint.Col, rawPoint.Row + candLayer * ElevationParallaxCellsPerLayer);
+                int lRow = (int)Math.Round(lifted.Row);
+                if (lRow >= 0 && lRow < grid.Metadata.Spec.Height)
+                {
+                    var lCells = grid.At(rawCol, lRow);
+                    if (lCells.Length == 1 && lCells[0].Id.Layer == candLayer)
+                        return (lifted, lCells[0].Id.Layer, lCells[0].ElevationM);
+                }
+            }
+        }
+
+        if (effectiveLayer <= 0)
+            return (rawPoint, rawLayer, rawElev);
+
+        var shifted = new GridPoint(rawPoint.Col, rawPoint.Row + effectiveLayer * ElevationParallaxCellsPerLayer);
+        int sRow = (int)Math.Round(shifted.Row);
+        if (sRow < 0 || sRow >= grid.Metadata.Spec.Height)
+            return (rawPoint, rawLayer, rawElev);
+
+        var shiftedCells = grid.At(rawCol, sRow);
+        if (shiftedCells.Length == 1)
+        {
+            int shiftedEffective = Math.Max(shiftedCells[0].Id.Layer, shiftedCells[0].BankLayer ?? shiftedCells[0].Id.Layer);
+            if (shiftedEffective >= effectiveLayer)
+                return (shifted, shiftedCells[0].Id.Layer, shiftedCells[0].ElevationM);
+        }
+
+        return (rawPoint, rawLayer, rawElev);
     }
 
     private (int? Layer, double? ElevationM) ResolveLayer(INavGridProvider grid, GridPoint pt)

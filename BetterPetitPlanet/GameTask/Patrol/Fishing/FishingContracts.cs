@@ -19,7 +19,7 @@ public sealed record CastSector(double RMinM, double RMaxM, double FovDeg,
     public static CastSector InlandLive { get; } = new(0.6, 3.6, 85, .35, 5, "CN-0.2-inland", IsCalibrated: true);
 }
 
-/// <summary>Discrete whole-cell coverage, independent of live calibration. LowerBound counts stands.</summary>
+/// <summary>Discrete model coverage (live centers or offline whole cells). LowerBound counts stands.</summary>
 public sealed record CoveragePlan(ImmutableArray<PatrolStop> Stops,
     ImmutableHashSet<CellId> Uncovered, bool ProvenMinimal, int LowerBound,
     double ModelCoverageRatio, int TotalWaterTargets, ImmutableArray<int> WaterBodyIds)
@@ -34,10 +34,11 @@ public interface ILakeCoveragePlanner
         CastSector sector, CancellationToken ct);
 }
 
-public enum StopResult { Caught, NoFish, Rejected, OutOfFood, Interrupted, Unknown }
+public enum StopResult { Caught, NoFish, Rejected, OutOfFood, Interrupted, Unknown, BankTooFar }
 
 public interface IFishingStopRunner
 {
     int LastCaughtCount => 0;
+    void BeginLoop(int loop) { }
     Task<StopResult> FishAsync(Arrival stand, PatrolStop stop, CancellationToken ct);
 }

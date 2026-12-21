@@ -26,6 +26,10 @@ public sealed record NavRunRequest(Guid RunId, NavCase Case, RunMode Mode,
     string MapId, string ProfileId, ImmutableArray<NavGoal> Goals,
     int MaxLoops, TimeSpan Timeout, double? TurnDeg, int? StepCount)
 {
+    // Only live fishing accepts the explicit unbounded pair. Diagnostics can still request finite laps.
+    internal bool IsContinuousFishing => Mode == RunMode.Live && Case is NavCase.FishCoast or NavCase.FishInland &&
+        MaxLoops == 0 && Timeout == System.Threading.Timeout.InfiniteTimeSpan;
+
     // A UI-confirmed snapshot belongs to this run only. Never replace the global map registration.
     internal INavMapSource? PreparedSource { get; init; }
     internal Func<CancellationToken, Task>? CoastStop { get; init; }

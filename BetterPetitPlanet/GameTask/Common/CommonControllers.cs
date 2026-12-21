@@ -97,7 +97,8 @@ public sealed class StaminaGuardController
     }
 
     internal StaminaGuardResult Evaluate(string sceneId, StaminaSample sample, bool canAct, CancellationToken ct,
-        Func<bool>? tryBegin = null, Action<int>? end = null, Func<IntPtr, bool>? tapOverride = null)
+        Func<bool>? tryBegin = null, Action<int>? end = null, Func<IntPtr, bool>? tapOverride = null,
+        int? maxTriggerDelayMs = null)
     {
         lock (_sync)
         {
@@ -163,7 +164,7 @@ public sealed class StaminaGuardController
             if (_lastAttempt is long attempt && now - attempt < EatCooldownMs)
                 return StaminaGuardResult.CooldownActive;
             _firstZero ??= now;
-            if (now - _firstZero.Value < DelayMs) return StaminaGuardResult.WaitingTriggerDelay;
+            if (now - _firstZero.Value < Math.Min(DelayMs, maxTriggerDelayMs ?? int.MaxValue)) return StaminaGuardResult.WaitingTriggerDelay;
             if (!canAct || _scenes?.IsExclusiveCaptureActive == true)
                 return StaminaGuardResult.Deferred;
 

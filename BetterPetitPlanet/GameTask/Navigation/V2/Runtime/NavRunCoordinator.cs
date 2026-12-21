@@ -81,7 +81,8 @@ public sealed class NavRunCoordinator : INavRunCoordinator
         ArgumentNullException.ThrowIfNull(request);
         if (request.RunId == Guid.Empty)
             return Task.FromResult(FailImmediate(request, "InvalidRunId"));
-        if (request.Timeout <= TimeSpan.Zero || request.MaxLoops < 1 || request.MaxLoops > 100)
+        if (!request.IsContinuousFishing && (request.Timeout <= TimeSpan.Zero ||
+            request.Timeout.TotalMilliseconds > uint.MaxValue - 1 || request.MaxLoops is < 1 or > 100))
             return Task.FromResult(FailImmediate(request, "InvalidParameters"));
 
         lock (_gate)
@@ -99,7 +100,7 @@ public sealed class NavRunCoordinator : INavRunCoordinator
                 !Sources.Island.IslandMap.TryPrepare(request, cache.State, out request, out _))
                 return Task.FromResult(FailImmediate(request, "IslandCacheRequired"));
             var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            cts.CancelAfter(request.Timeout);
+            if (!request.IsContinuousFishing) cts.CancelAfter(request.Timeout);
             _activeRunId = request.RunId;
             _activeCts = cts;
             _activeTask = ExecuteRunCoreAsync(request, cts);
@@ -168,7 +169,7 @@ public sealed class NavRunCoordinator : INavRunCoordinator
                 if (request.Case == NavCase.FishCoast)
                     anchorMeters = Math.Max(anchorMeters, 155.0);
                 else if (request.Case == NavCase.FishInland)
-                    anchorMeters = Math.Min(anchorMeters, 45.0);
+                    anchorMeters = Math.Min(anchorMeters, 24.0);
                 anchorPolicy = new AnchorPolicy(grid.Metadata.SupportsMapUi, anchorMeters, anchored: false);
                 (outcome, failureCode, completedGoals, arrivalError, mapOpens) =
                     await ExecuteLiveOrReplayAsync(request, grid, liveCtx, anchorPolicy, writer, runCts.Token).ConfigureAwait(false);
@@ -409,7 +410,12 @@ public sealed class NavRunCoordinator : INavRunCoordinator
         camera = new ReversibleCamera(ctx.Input, twin, clockMs: _clockMs);
         PublishState(request, NavCoordinatorState.Anchored, $"Anchored:({startFix.Point.Col:F1},{startFix.Point.Row:F1})", null, writer.EvidenceDir, anchorPolicy.MapOpens);
 
-        var ground = new GroundMotion(ctx.Input, twin, ctx.Frames, clockMs: _clockMs);
+        // A short dike traversal needs faster wall detection than open coastal sprints,
+        // without triggering false stops on normal acceleration frames.
+        var bankCollision = request.Case == NavCase.FishInland
+            ? new CollisionClassifier(new() { StartupGraceSeconds = .26, MinLowFlowSamples = 3 })
+            : null;
+        var ground = new GroundMotion(ctx.Input, twin, ctx.Frames, classifier: bankCollision, clockMs: _clockMs);
         var stepExec = ctx.SpaceDetector is not null ? new StepSequenceExecutor(ctx.Input, ctx.Frames, ctx.SpaceDetector, twin, clockMs: _clockMs) : null;
         var executor = new RouteExecutor(grid, _planner, overlay, twin, ground, camera, anchorPolicy,
             stepExec, ctx.Localizer, new RecoveryPolicy(), ctx.Unstuck, writer, _clockMs,

@@ -22,7 +22,6 @@ public static class StaminaWarningDetector
 {
     public static readonly FishingNormalizedRect TopToastRoi = new(0.370, 0.220, 0.630, 0.285);
     public static readonly FishingNormalizedRect StaminaZeroTextRoi = new(0.785, 0.770, 0.822, 0.825);
-    private static readonly FishingNormalizedRect NoFoodSearchRoi = FishingNormalizedRect.From1080p(728, 252, 894, 302);
 
     private static readonly Lazy<Mat?> NoFoodTemplate = new(() =>
     {
@@ -52,10 +51,10 @@ public static class StaminaWarningDetector
         bool isNoFoodToast = false;
         if (hasTopDarkToast && NoFoodTemplate.Value is { } tpl)
         {
-            using var patch = NoFoodSearchRoi.CropView(bgr, out _);
+            // Search the whole banner: the text shifts with the length of the toast.
             using var gray = new Mat();
-            Cv2.CvtColor(patch, gray, ColorConversionCodes.BGR2GRAY);
-            var targetRect = NoFoodSearchRoi.ToPixelRect(1920, 1080);
+            Cv2.CvtColor(toastRoi, gray, ColorConversionCodes.BGR2GRAY);
+            var targetRect = TopToastRoi.ToPixelRect(1920, 1080);
             Cv2.Resize(gray, gray, new Size(targetRect.Width, targetRect.Height));
             Cv2.Threshold(gray, gray, 175, 255, ThresholdTypes.Binary);
             if (gray.Width >= tpl.Width && gray.Height >= tpl.Height)
@@ -247,6 +246,24 @@ public static class SceneStateDetector
             hasTopHud ? GameSceneState.WorldPlayable : GameSceneState.Unknown,
             Math.Round(effectiveDialogueRatio, 3),
             hasTopHud);
+    }
+
+    // A two-line rare catch card exceeds the normal menu panel height threshold.
+    // Only the fishing settlement handler may use this narrower exception.
+    internal static bool IsCatchCard(Mat frame, SceneStateResult scene)
+    {
+        if (scene.State != GameSceneState.MenuOrConfig || scene.HasTopHud || scene.DialogueBoxRatio < .78)
+            return false;
+        using var scaled = new Mat();
+        Cv2.Resize(frame, scaled, new Size(480, 270));
+        using var hsv = new Mat();
+        Cv2.CvtColor(scaled, hsv, ColorConversionCodes.BGR2HSV);
+        using var mask = new Mat();
+        double Cream(FishingNormalizedRect roi) =>
+            Ratio(hsv, roi, new Scalar(14, 9, 200), new Scalar(37, 65, 255), mask);
+        return Cream(new(.31, .71, .69, .76)) > .8 && Cream(DialogueRoi) is >= .78 and < .99 &&
+            Cream(new(.31, .60, .69, .68)) < .25 &&
+            Cream(new(.16, .80, .23, .91)) < .25 && Cream(new(.77, .80, .84, .91)) < .25;
     }
 
     private static bool HasMenuPanel(Mat frame)

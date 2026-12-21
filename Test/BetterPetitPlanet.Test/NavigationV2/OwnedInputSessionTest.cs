@@ -18,7 +18,7 @@ namespace BetterPetitPlanet.Test.NavigationV2;
 
 public sealed class OwnedInputSessionTest
 {
-    private sealed class FakeTransport : INativeInputTransport
+    internal sealed class FakeTransport : INativeInputTransport
     {
         public List<OwnedKeyCommand[]> KeyBatches { get; } = [];
         public List<OwnedKeyCommand[]> ButtonBatches { get; } = [];
@@ -88,7 +88,7 @@ public sealed class OwnedInputSessionTest
         public void Reload() { }
     }
 
-    private static (OwnedInputSession Session, FakeTransport Transport, InputOwnershipRegistry Registry, EmergencyStop Stop) CreateSession(
+    internal static (OwnedInputSession Session, FakeTransport Transport, InputOwnershipRegistry Registry, EmergencyStop Stop) CreateSession(
         Func<Guid, InputWindowIdentity, NormalizedViewport, InputMode, InputGuardCheck>? guard = null,
         FakeTransport? transport = null,
         Func<TimeSpan, CancellationToken, Task>? delay = null)

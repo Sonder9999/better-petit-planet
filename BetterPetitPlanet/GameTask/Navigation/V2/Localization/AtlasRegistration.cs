@@ -203,14 +203,18 @@ public sealed class AtlasRegistration
         using var template = new Mat();
         Cv2.Resize(viewCrop, template, new Size(tplW, tplH), 0, 0, InterpolationFlags.Area);
 
-        var (bestVal, secondVal, bestLoc) = MatchSingleScale(workAtlas, template, atlasMeta, atlasDownsample, priorCell);
-        double margin = bestVal - secondVal;
-        double effectiveMinMargin = bestVal >= 0.78 ? Math.Min(minPeakMargin, 0.025) : minPeakMargin;
-        if (bestVal < minScore || margin < effectiveMinMargin)
-            throw Rejected("Registration rejected", bestVal, secondVal);
-
         double anchorInViewX = (anchorUv.X * maxZoomFrameBgr.Width - viewRect.X) / viewRect.Width;
         double anchorInViewY = (anchorUv.Y * maxZoomFrameBgr.Height - viewRect.Y) / viewRect.Height;
+        var (bestVal, secondVal, bestLoc) = MatchSingleScale(
+            workAtlas, template, atlasMeta, atlasDownsample, priorCell, anchorInViewX, anchorInViewY);
+        double margin = bestVal - secondVal;
+        double effectiveMinMargin = bestVal >= 0.78 ? Math.Min(minPeakMargin, 0.025) : minPeakMargin;
+        // Under nighttime lighting vs a daytime stitched atlas, NCC scores drop ~0.04-0.08 while
+        // the true location still stands out with a very large peak margin (>= 0.18).
+        bool strongDistinctPeak = bestVal >= 0.56 && margin >= 0.18;
+        if (!strongDistinctPeak && (bestVal < minScore || margin < effectiveMinMargin))
+            throw Rejected("Registration rejected", bestVal, secondVal);
+
         double atlasX = (bestLoc.X + anchorInViewX * tplW) / atlasDownsample;
         double atlasY = (bestLoc.Y + anchorInViewY * tplH) / atlasDownsample;
 
@@ -373,22 +377,40 @@ public sealed class AtlasRegistration
     }
 
     private static (double Best, double Second, Point Loc) MatchSingleScale(
-        Mat workAtlas, Mat template, Atlas atlasMeta, double downsample, GridPoint? priorCell)
+        Mat workAtlas, Mat template, Atlas atlasMeta, double downsample, GridPoint? priorCell,
+        double anchorInViewX = 0.5, double anchorInViewY = 0.5)
     {
         using var scores = new Mat();
         Cv2.MatchTemplate(workAtlas, template, scores, TemplateMatchModes.CCoeffNormed);
 
         if (priorCell is { } prior)
         {
-            int px = (int)Math.Round((prior.Col - atlasMeta.GridAtPixelZero.Col) * atlasMeta.PixelsPerCell * downsample) - template.Width / 2;
-            int py = (int)Math.Round((prior.Row - atlasMeta.GridAtPixelZero.Row) * atlasMeta.PixelsPerCell * downsample) - template.Height / 2;
+            double priorAtlasX = (prior.Col - atlasMeta.GridAtPixelZero.Col) * atlasMeta.PixelsPerCell * downsample;
+            double priorAtlasY = (prior.Row - atlasMeta.GridAtPixelZero.Row) * atlasMeta.PixelsPerCell * downsample;
+            int px = (int)Math.Round(priorAtlasX - anchorInViewX * template.Width);
+            int py = (int)Math.Round(priorAtlasY - anchorInViewY * template.Height);
+
+            // Check a tight neighborhood around prior first so symmetric/repetitive pond grids
+            // 12-70 cells away cannot hijack a strong match near the dead-reckoned position.
+            int nearRad = Math.Max(10, (int)Math.Round(10.0 * atlasMeta.PixelsPerCell * downsample));
+            var near = new Rect(px - nearRad, py - nearRad, nearRad * 2, nearRad * 2) & new Rect(0, 0, scores.Cols, scores.Rows);
+            if (near.Width > 4 && near.Height > 4)
+            {
+                using var nearScores = new Mat(scores, near);
+                Cv2.MinMaxLoc(nearScores, out _, out double nv, out _, out Point npt);
+                Cv2.MinMaxLoc(scores, out _, out double globalBest);
+                if (double.IsFinite(nv) && nv >= DefaultMinScore && nv >= globalBest - 0.06)
+                    return (nv, nv - DefaultMinPeakMargin, new Point(near.X + npt.X, near.Y + npt.Y));
+            }
+
             int rad = Math.Max(16, Math.Min(template.Width, template.Height) / 2);
             var local = new Rect(px - rad, py - rad, rad * 2, rad * 2) & new Rect(0, 0, scores.Cols, scores.Rows);
             if (local.Width > 8 && local.Height > 8)
             {
                 using var localScores = new Mat(scores, local);
                 var (lv, l2, lpt) = TopTwoPeaks(localScores, Math.Max(4, Math.Min(template.Width, template.Height) / 6));
-                if (lv >= DefaultMinScore && lv - l2 >= DefaultMinPeakMargin)
+                double localMargin = lv >= 0.78 ? Math.Min(DefaultMinPeakMargin, 0.025) : DefaultMinPeakMargin;
+                if (lv >= DefaultMinScore && lv - l2 >= localMargin)
                     return (lv, l2, new Point(local.X + lpt.X, local.Y + lpt.Y));
             }
         }

@@ -141,16 +141,16 @@ public sealed class NavCaseRunner
             return false;
         }
 
-        if (dto.MaxLoops < 1 || dto.MaxLoops > 100)
+        bool fishing = mode == RunMode.Live && navCase is NavCase.FishCoast or NavCase.FishInland;
+        bool continuous = fishing && dto.MaxLoops == 0 && dto.TimeoutSeconds == 0;
+        if (!continuous && (dto.MaxLoops < 1 || dto.MaxLoops > 100))
         {
             error = $"MaxLoopsOutOfRange:{dto.MaxLoops}";
             return false;
         }
 
-        int maxSeconds = navCase is NavCase.FishCoast or NavCase.FishInland && mode == RunMode.Live
-            ? Math.Clamp(dto.MaxLoops * 4200, 4200, 14400)
-            : 1800;
-        if (!double.IsFinite(dto.TimeoutSeconds) || dto.TimeoutSeconds < 1 || dto.TimeoutSeconds > maxSeconds)
+        double maxSeconds = fishing ? (uint.MaxValue - 1) / 1000d : 1800;
+        if (!continuous && (!double.IsFinite(dto.TimeoutSeconds) || dto.TimeoutSeconds < 1 || dto.TimeoutSeconds > maxSeconds))
         {
             error = $"TimeoutOutOfRange:{dto.TimeoutSeconds}";
             return false;
@@ -193,7 +193,7 @@ public sealed class NavCaseRunner
         request = new NavRunRequest(
             runId, navCase, mode, dto.MapId.Trim(), profileId,
             goalsBuilder.ToImmutable(), dto.MaxLoops,
-            TimeSpan.FromSeconds(dto.TimeoutSeconds), dto.TurnDeg, dto.StepCount);
+            continuous ? Timeout.InfiniteTimeSpan : TimeSpan.FromSeconds(dto.TimeoutSeconds), dto.TurnDeg, dto.StepCount);
         return true;
     }
 

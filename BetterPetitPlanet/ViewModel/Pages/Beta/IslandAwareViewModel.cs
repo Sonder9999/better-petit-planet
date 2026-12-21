@@ -1,6 +1,7 @@
 using System;
 using System.Threading.Tasks;
 using System.Windows;
+using BetterPetitPlanet.GameTask.AutoFishing;
 using BetterPetitPlanet.GameTask.Navigation.V2.Sources.Island;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -32,6 +33,7 @@ public abstract partial class IslandAwareViewModel : ObservableObject
 
     protected static string DisplayStatus(string status, bool running, string activity)
     {
+        if (status == AutoFishingService.NoFoodStatus) return status;
         if (status.Contains("截图失败")) return "截图失败";
         if (status.StartsWith("已保存")) return "截图已保存";
         if (status.Contains("模型") && (status.Contains("未") || status.Contains("失败") || status.Contains("安装")))

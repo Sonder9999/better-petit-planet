@@ -13,7 +13,8 @@ public sealed record CoastSweepSummary(int CompletedLoops, int VisitedStops,
 
 public sealed class CoastSweepRunner(ICoastPatrolPlanner planner, INavigationSession session,
     IObstacleOverlay overlay, Func<Arrival, PatrolStop, CancellationToken, Task>? onStop = null,
-    Func<Arrival, PatrolStop, bool>? needsView = null, bool keepNorthView = false)
+    Func<Arrival, PatrolStop, bool>? needsView = null, bool keepNorthView = false,
+    Action<int, int>? onLoopStarted = null)
 {
     internal static CellId StartCell(INavGridProvider grid, TwinState pose) =>
         NavMath.Round(new(pose.Col, pose.Row), pose.Layer, grid.Metadata.Spec);
@@ -41,7 +42,7 @@ public sealed class CoastSweepRunner(ICoastPatrolPlanner planner, INavigationSes
     public async Task<CoastSweepSummary> RunAsync(CoastMode mode, bool clockwise, int maxLoops, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
-        ArgumentOutOfRangeException.ThrowIfLessThan(maxLoops, 1);
+        ArgumentOutOfRangeException.ThrowIfNegative(maxLoops);
         var obstacles = overlay.Snapshot(Environment.TickCount64);
         var snapped = PositionFixSupport.SnapStartFrameToSupported(session.Grid, obstacles, session.Current);
         var start = StartCell(session.Grid, snapped.State);
@@ -54,8 +55,10 @@ public sealed class CoastSweepRunner(ICoastPatrolPlanner planner, INavigationSes
 
         int visited = 0, skipped = 0, consecutiveSkips = 0;
         double? previousYaw = null;
-        for (int loop = 0; loop < maxLoops; loop++)
+        for (int loop = 0; maxLoops == 0 || loop < maxLoops; loop++)
         {
+            ct.ThrowIfCancellationRequested();
+            onLoopStarted?.Invoke(loop, skipped);
             int retryUntil = 0;
             for (int i = 0; i < tour.Stops.Length;)
             {
