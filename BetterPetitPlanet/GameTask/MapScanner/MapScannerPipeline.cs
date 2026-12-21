@@ -425,10 +425,12 @@ public sealed partial class MapScannerPipeline
             using (preview)
             {
                 string stitchedPath = Path.Combine(outputDir, "live_stitched.png");
+                string validMaskPath = Path.Combine(outputDir, "live_valid_mask.png");
                 string regPath = Path.Combine(outputDir, "live_registration.json");
 
                 if (!Cv2.ImWrite(stitchedPath, stitched))
                     throw new IOException($"无法保存输出图像: {stitchedPath}");
+                Cv2.ImWrite(validMaskPath, validMask);
 
                 if (exportTerrainAndPetitMaker && preview is not null && model is not null)
                 {

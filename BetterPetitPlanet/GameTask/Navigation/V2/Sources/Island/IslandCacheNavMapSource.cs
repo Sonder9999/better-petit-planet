@@ -51,7 +51,8 @@ public sealed class IslandCacheNavMapSource(
         if (effectiveBinding is null)
         {
             resolvedAtlasDir = IslandAtlasBinding.ResolveAtlasDirectory(atlasOutputDir);
-            effectiveBinding = IslandAtlasBinding.TryCreateWorldAligned(resolvedAtlasDir, before, spec);
+            effectiveBinding = IslandAtlasBinding.TryEnsureWorldAligned(
+                resolvedAtlasDir, before, spec, map.Fusion, ct);
         }
         ResolvedAtlasDirectory = resolvedAtlasDir;
 

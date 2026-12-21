@@ -29,9 +29,11 @@ public sealed record IslandCacheState(bool Consented = false, bool Loading = fal
     GameCacheSnapshot? Snapshot = null, DiscoveredCacheSet? Source = null)
 {
     public IslandSummary? Summary => Map?.Summary;
-    public bool Ready => Consented && !Loading && Map?.Grid.Metadata.Atlas is not null;
-    public string Status => Loading ? "读取中" : Ready ? "已就绪" : Map is null ? "未读取" : "仅预览";
-    public string? Hint => Error ?? (Map is not null && !Ready ? "请先扫描地图，再刷新缓存" : null);
+    public bool CacheLoaded => Consented && !Loading && Map is not null;
+    public bool HasAtlas => Map?.Grid.Metadata.Atlas is not null;
+    public bool Ready => CacheLoaded && HasAtlas;
+    public string Status => Loading ? "读取中" : Ready ? "已就绪" : CacheLoaded ? "缓存已读取" : "未读取";
+    public string? Hint => Error ?? (CacheLoaded && !HasAtlas ? "如需实机巡逻定位，请扫描地图后刷新" : null);
 }
 
 public interface IIslandCacheSessionService
