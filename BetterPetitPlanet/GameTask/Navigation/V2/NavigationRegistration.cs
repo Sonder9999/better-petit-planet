@@ -106,7 +106,7 @@ public sealed class CompositeNavMapSource : INavMapSource
 
         if (_cache is not null)
         {
-            if (_cache.State is not { Ready: true, Map: { } map } || !map.Matches(mapId))
+            if (_cache.State is not { CacheLoaded: true, Map: { } map } || !map.Matches(mapId))
                 throw new InvalidOperationException("IslandCacheRequired");
             return map.Grid;
         }

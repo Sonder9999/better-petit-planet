@@ -186,7 +186,9 @@ public sealed record MapWorldAlignment(
     double Score,
     double LandIoU,
     double Coverage,
-    string? MapKeyPrefix = null);
+    string? MapKeyPrefix = null,
+    string AlignmentMode = "FullFourEdge",
+    double? AnchorIoU = null);
 
 public sealed record MapScanReport(
     string Mode,

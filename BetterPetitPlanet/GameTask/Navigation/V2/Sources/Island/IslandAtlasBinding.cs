@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.IO;
 using System.Linq;
@@ -6,6 +7,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using System.Threading;
 using BetterPetitPlanet.Core.Config;
+using BetterPetitPlanet.GameTask.MapScanner.Navigation;
 using BetterPetitPlanet.GameTask.Navigation.V2.Contracts;
 using Newtonsoft.Json;
 using OpenCvSharp;
@@ -95,7 +97,8 @@ public sealed record IslandAtlasBinding(string Directory, string SnapshotDigest,
         GridSpec spec,
         Reconstruct.GameCacheFusionResult? fusion,
         CancellationToken ct = default,
-        double maxErrorCells = 0.5)
+        double maxErrorCells = 0.5,
+        IReadOnlySet<GridCell>? dockMask = null)
     {
         if (string.IsNullOrWhiteSpace(directory) || string.IsNullOrWhiteSpace(snapshotDigest))
             return null;
@@ -201,8 +204,11 @@ public sealed record IslandAtlasBinding(string Directory, string SnapshotDigest,
                 }
 
                 using var validMask = LoadOrBuildValidMask(fullDir, stitched);
+                var effectiveDockMask = dockMask ?? (fusion.Perception is not null
+                    ? Reconstruct.CoastGeometry.Extract(fusion.Model, fusion.Nav, fusion.Perception, fusion.Grid.MetersPerCell).DockMask
+                    : null);
                 var alignment = Scanner.MapWorldRegistration.Align(
-                    stitched, validMask, measuredGrid, fusion.Grid, fusion.CoastGround, fusion.Layers, ct);
+                    stitched, validMask, measuredGrid, fusion.Grid, fusion.CoastGround, fusion.Layers, ct, effectiveDockMask);
                 if (alignment is null)
                 {
                     Serilog.Log.Warning(
@@ -243,9 +249,9 @@ public sealed record IslandAtlasBinding(string Directory, string SnapshotDigest,
                 }
 
                 Serilog.Log.Information(
-                    "Aligned pure map scan on demand for {MapKey}: grid={ChunksX}x{ChunksY} iou={IoU:F3} cov={Cov:F3} res=({Rx},{Ry})",
-                    fusion.Snapshot.MapKey.Prefix, alignment.Grid.ChunksX, alignment.Grid.ChunksY,
-                    alignment.LandIoU, alignment.Coverage, alignment.ResidualX, alignment.ResidualY);
+                    "Aligned pure map scan on demand for {MapKey}: mode={Mode} grid={ChunksX}x{ChunksY} iou={IoU:F3} anchorIoU={AnchorIoU:F3} cov={Cov:F3} res=({Rx},{Ry})",
+                    fusion.Snapshot.MapKey.Prefix, alignment.AlignmentMode, alignment.Grid.ChunksX, alignment.Grid.ChunksY,
+                    alignment.LandIoU, alignment.AnchorIoU ?? alignment.LandIoU, alignment.Coverage, alignment.ResidualX, alignment.ResidualY);
                 return TryCreateWorldAligned(fullDir, snapshotDigest, spec, maxErrorCells);
             }
             catch (OperationCanceledException)
@@ -408,7 +414,7 @@ public sealed record IslandAtlasBinding(string Directory, string SnapshotDigest,
         double score = alignment.GetProperty("Score").GetDouble();
         if (chunk <= 0 || !CheckAxis("X", spec.Width) || !CheckAxis("Y", spec.Height) ||
             Math.Abs(alignment.GetProperty("MetersPerCell").GetDouble() - spec.MetersPerCell) > 1e-6 ||
-            !double.IsFinite(score) || score <= 0 || score > 2.0)
+            !double.IsFinite(score) || score <= 0 || score > 3.0)
             throw new InvalidDataException("Inconsistent world alignment.");
         var bytes = File.ReadAllBytes(square);
         using var image = OpenCvSharp.Cv2.ImDecode(bytes, OpenCvSharp.ImreadModes.Grayscale);
@@ -437,7 +443,7 @@ public sealed record IslandAtlasBinding(string Directory, string SnapshotDigest,
             int chunks = grid.GetProperty("Chunks" + axis).GetInt32();
             var lines = grid.GetProperty(axis + "Lines").EnumerateArray().Select(e => e.GetDouble()).ToArray();
             return (long)chunks * chunk == count && grid.GetProperty("Cells" + axis).GetInt32() == count &&
-                Math.Abs(alignment.GetProperty("Residual" + axis).GetDouble()) <= Math.Max(MaxErrorCells, 2.0) &&
+                Math.Abs(alignment.GetProperty("Residual" + axis).GetDouble()) <= Math.Max(MaxErrorCells, 3.0) &&
                 lines.Length == chunks + 1 && lines.All(double.IsFinite) &&
                 lines.Zip(lines.Skip(1)).All(pair => pair.First < pair.Second);
         }
@@ -445,6 +451,24 @@ public sealed record IslandAtlasBinding(string Directory, string SnapshotDigest,
         static bool NonCollinear(AtlasPoint o, AtlasPoint a, AtlasPoint b) =>
             Math.Abs((a.PixelX - o.PixelX) * (b.PixelY - o.PixelY) -
                      (b.PixelX - o.PixelX) * (a.PixelY - o.PixelY)) > 1;
+    }
+
+    internal static string? TryReadAlignmentMode(string? directory)
+    {
+        if (string.IsNullOrWhiteSpace(directory)) return null;
+        string regPath = Path.Combine(directory, RegistrationFileName);
+        if (!File.Exists(regPath)) return null;
+        try
+        {
+            using var doc = JsonDocument.Parse(File.ReadAllBytes(regPath));
+            if (doc.RootElement.TryGetProperty("WorldAlignment", out var wa) &&
+                wa.ValueKind == JsonValueKind.Object &&
+                wa.TryGetProperty("AlignmentMode", out var modeEl) &&
+                modeEl.ValueKind == JsonValueKind.String)
+                return modeEl.GetString();
+        }
+        catch { }
+        return null;
     }
 
     private static bool HasAtlasPair(string? dir) =>

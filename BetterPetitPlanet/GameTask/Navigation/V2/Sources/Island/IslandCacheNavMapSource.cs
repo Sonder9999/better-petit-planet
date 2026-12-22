@@ -15,10 +15,19 @@ using Cache = BetterPetitPlanet.GameTask.MapScanner.Reconstruct;
 
 namespace BetterPetitPlanet.GameTask.Navigation.V2.Sources.Island;
 
+public enum AtlasAlignmentStatus
+{
+    NotChecked = 0,
+    Aligned = 1,
+    ScanMissing = 2,
+    AlignmentFailed = 3
+}
+
 /// <summary>
 /// Read-only island navigation map source discovering live game caches via GameCacheSnapshotService
 /// (preferred) or local cache_snapshot subdirectories, binding live_stitched_square + live_registration
 /// and default entrance anchor without ever writing to game directories.
+/// Cache topology (NVDB + BTID) loads independently and is never blocked by missing or unaligned scans.
 /// </summary>
 public sealed class IslandCacheNavMapSource(
     string? snapshotRoot = null,
@@ -29,6 +38,8 @@ public sealed class IslandCacheNavMapSource(
     string? atlasOutputDir = null) : INavMapSource
 {
     public string? ResolvedAtlasDirectory { get; private set; }
+    public AtlasAlignmentStatus AtlasStatus { get; private set; } = AtlasAlignmentStatus.NotChecked;
+    public string? AtlasAlignmentMode { get; private set; }
 
     public ValueTask<INavGridProvider> LoadAsync(string mapId, CancellationToken ct = default) =>
         new(Task.Run(() => LoadWithEvidence(mapId, ct).Grid, ct));
@@ -49,30 +60,52 @@ public sealed class IslandCacheNavMapSource(
 
         IslandAtlasBinding? effectiveBinding = binding;
         string? resolvedAtlasDir = binding?.Directory;
+        Atlas? atlas = null;
+        AtlasAlignmentMode = null;
+
         if (effectiveBinding is null)
         {
-            resolvedAtlasDir = IslandAtlasBinding.ResolveAtlasDirectory(atlasOutputDir);
-            effectiveBinding = IslandAtlasBinding.TryEnsureWorldAligned(
-                resolvedAtlasDir, before, spec, map.Fusion, ct);
+            try
+            {
+                resolvedAtlasDir = IslandAtlasBinding.ResolveAtlasDirectory(atlasOutputDir);
+                effectiveBinding = IslandAtlasBinding.TryEnsureWorldAligned(
+                    resolvedAtlasDir, before, spec, map.Fusion, ct, dockMask: map.Coast?.DockMask);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                Serilog.Log.Warning(ex, "Optional map scan alignment failed for {MapKey}; continuing with cache-only topology", key.Prefix);
+                effectiveBinding = null;
+            }
         }
         ResolvedAtlasDirectory = resolvedAtlasDir;
 
-        Atlas? atlas = null;
         if (effectiveBinding is not null)
         {
             try
             {
                 atlas = effectiveBinding.Read(before, spec);
+                AtlasStatus = AtlasAlignmentStatus.Aligned;
+                AtlasAlignmentMode = IslandAtlasBinding.TryReadAlignmentMode(effectiveBinding.Directory)
+                    ?? MapScanner.MapWorldRegistration.ModeFullFourEdge;
             }
-            catch (InvalidDataException ex) when (binding is null)
+            catch (Exception ex) when (binding is null && ex is not OperationCanceledException)
             {
                 // Non-explicit auto-discovered atlas did not match this map's dimensions/alignment.
-                Serilog.Log.Warning(ex, "Auto-discovered atlas in {Dir} rejected for map {MapKey}", resolvedAtlasDir, key.Prefix);
+                Serilog.Log.Warning(ex, "Auto-discovered atlas in {Dir} rejected for map {MapKey}; continuing with cache-only topology", resolvedAtlasDir, key.Prefix);
                 atlas = null;
+                AtlasStatus = AtlasAlignmentStatus.AlignmentFailed;
             }
         }
+        else
+        {
+            AtlasStatus = string.IsNullOrWhiteSpace(resolvedAtlasDir)
+                ? AtlasAlignmentStatus.ScanMissing
+                : AtlasAlignmentStatus.AlignmentFailed;
+        }
 
-        Anchor resolvedEntrance = entrance ?? IslandAtlasBinding.ResolveEntrance(resolvedAtlasDir, spec,
+        Anchor resolvedEntrance = entrance ?? IslandAtlasBinding.ResolveEntrance(
+            atlas is not null ? resolvedAtlasDir : null,
+            spec,
             map.Fusion is { } fusion && Cache.IslandTerrainDiagnostics.CheckHexiaAlignment(fusion));
         if (entrance is null)
         {
@@ -82,7 +115,7 @@ public sealed class IslandCacheNavMapSource(
             if (entCell is not null && entCell.Layer != resolvedEntrance.Layer)
                 resolvedEntrance = resolvedEntrance with { Layer = entCell.Layer };
         }
-        var landmarks = effectiveBinding is not null
+        var landmarks = atlas is not null && effectiveBinding is not null
             ? effectiveBinding.Points.Select(p => p.Landmark).ToImmutableArray()
             : ImmutableArray<Anchor>.Empty;
 

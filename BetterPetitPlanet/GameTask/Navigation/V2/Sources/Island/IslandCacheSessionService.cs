@@ -52,6 +52,8 @@ public sealed class IslandMap : INavMapSource, IObjectAnchorSource
 {
     internal OfflineNavigationMap? Evidence { get; private init; }
     internal string? AtlasPath { get; private init; }
+    public AtlasAlignmentStatus AtlasStatus { get; private init; } = AtlasAlignmentStatus.NotChecked;
+    public string? AtlasAlignmentMode { get; private init; }
     internal INavGridProvider Grid { get; }
     internal ImmutableArray<CellId> Coast { get; }
     internal ImmutableArray<CellId> Inland { get; }
@@ -149,8 +151,10 @@ public sealed class IslandMap : INavMapSource, IObjectAnchorSource
         return new(grid, updated, trees, ct)
         {
             Evidence = evidence,
-            AtlasPath = source.ResolvedAtlasDirectory is { } dir
-                ? Path.Combine(dir, IslandAtlasBinding.StitchedSquareFileName) : null
+            AtlasPath = grid.Metadata.Atlas is not null && source.ResolvedAtlasDirectory is { } dir
+                ? Path.Combine(dir, IslandAtlasBinding.StitchedSquareFileName) : null,
+            AtlasStatus = source.AtlasStatus,
+            AtlasAlignmentMode = source.AtlasAlignmentMode
         };
     }
 
@@ -175,7 +179,10 @@ public sealed class IslandMap : INavMapSource, IObjectAnchorSource
         if (!IsAlias(id) && !id.StartsWith("2_", StringComparison.Ordinal) && !id.All(char.IsDigit)
             && request.PreparedSource is null && !(patrol && request.Mode == RunMode.Live))
             return true; // Explicit static map.
-        if (!state.Ready || state.Map is not { } map)
+        bool requiresAtlas = request.Mode == RunMode.Live &&
+            request.Case is not (NavCase.NorthReset or NavCase.EntranceReset or NavCase.ReversibleTurn);
+        bool usable = requiresAtlas ? state.Ready : state.CacheLoaded;
+        if (!usable || state.Map is not { } map)
         {
             reason = state.Hint ?? "请先读取岛屿缓存";
             return false;
@@ -345,7 +352,7 @@ internal sealed class IslandCacheSessionService(
     public ImmutableArray<TreeCandidate> FindCandidates(MapKey map, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
-        return State is { Ready: true, Map: { } current } && current.Summary.Key == map
+        return State is { CacheLoaded: true, Map: { } current } && current.Summary.Key == map
             ? current.Trees : [];
     }
 

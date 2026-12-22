@@ -341,8 +341,11 @@ public sealed partial class MapScannerPipeline
                     : null;
                 if (fusedCache is not null)
                 {
+                    var dockMask = fusedCache.Perception is not null
+                        ? CoastGeometry.Extract(fusedCache.Model, fusedCache.Nav, fusedCache.Perception, fusedCache.Grid.MetersPerCell).DockMask
+                        : null;
                     var alignment = MapWorldRegistration.Align(
-                        stitched, validMask, chunkGrid, fusedCache.Grid, fusedCache.CoastGround, fusedCache.Layers, cancellationToken);
+                        stitched, validMask, chunkGrid, fusedCache.Grid, fusedCache.CoastGround, fusedCache.Layers, cancellationToken, dockMask);
                     if (alignment is null)
                     {
                         _logger?.LogWarning("[MapScanner] 本地缓存网格与扫描拼接画布未能确认对齐，已回退纯视觉建模");
@@ -354,7 +357,7 @@ public sealed partial class MapScannerPipeline
                         chunkGrid = alignment.Grid;
                         alignment = alignment with { MapKeyPrefix = fusedCache.Snapshot.MapKey.Prefix };
                         regSummary = regSummary with { ChunkGrid = chunkGrid, WorldAlignment = alignment };
-                        notes.Add($"world_alignment=iou:{alignment.LandIoU:F3},cov:{alignment.Coverage:F3},res:({alignment.ResidualX},{alignment.ResidualY})");
+                        notes.Add($"world_alignment=mode:{alignment.AlignmentMode},iou:{alignment.LandIoU:F3},anchor:{(alignment.AnchorIoU ?? alignment.LandIoU):F3},cov:{alignment.Coverage:F3},res:({alignment.ResidualX},{alignment.ResidualY})");
                     }
                 }
 
