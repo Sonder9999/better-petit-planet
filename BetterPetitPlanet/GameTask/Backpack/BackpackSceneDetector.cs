@@ -74,10 +74,10 @@ public static class BackpackSceneDetector
         if (bgr is null || bgr.Empty() || bgr.Width < 160 || bgr.Height < 90)
             return new(BackpackSceneState.Unknown, false, false, false, false, false, false, false, false, 0, 0);
 
-        bool wheelOpen = IsToolWheelOpen(bgr);
         double leftGold = GoldRatio(bgr, TopLeft);
         int rightHudCount = TopRight.Count(roi => GoldRatio(bgr, roi) >= 0.12);
         bool hasTopHud = leftGold >= 0.18 && rightHudCount >= 3;
+        bool rawWheel = !hasTopHud && IsToolWheelOpen(bgr);
 
         using var dialog = ReadResized(bgr, Dialogue, new Size(360, 98));
         using var chat = ReadResized(bgr, Chat, new Size(200, 135));
@@ -98,14 +98,14 @@ public static class BackpackSceneDetector
             dialogueContour = HasDialogueContour(panel);
         }
 
-        bool chatPanel = HasPanel(chat, local: true);
+        bool chatPanel = HasPanel(chat, local: true, includeLight: !hasTopHud);
         bool inventoryPanel = HasPanel(inventory, local: true) || (!hasTopHud && HasInventoryTabs(inventory));
 
         double mapCloseScore = MatchTemplate(mapClose, MapCloseTemplate.Value);
         bool mapCloseVisible = mapCloseScore >= 0.78;
 
         bool isMap = false;
-        if (mapCloseVisible && !hasTopHud && !dialogueContour && !wheelOpen && !(rightHudCount >= 4 || (leftGold >= 0.12 && rightHudCount >= 3)))
+        if (mapCloseVisible && !hasTopHud && !dialogueContour && !rawWheel && !(rightHudCount >= 4 || (leftGold >= 0.12 && rightHudCount >= 3)))
         {
             using var fullHsv = new Mat();
             Cv2.CvtColor(bgr, fullHsv, ColorConversionCodes.BGR2HSV);
@@ -119,17 +119,20 @@ public static class BackpackSceneDetector
         double inventoryCloseScore = MatchTemplate(inventory, InventoryCloseTemplate.Value);
         bool inventoryCloseVisible = inventoryPanel && inventoryCloseScore >= 0.85;
         bool localMenu = (!inventoryCloseVisible && mapCloseVisible) || inventoryCloseVisible;
-        bool ambiguous = chatPanel || inventoryPanel || dialogueCream;
+        bool ambiguous = chatPanel || (!hasTopHud && (inventoryPanel || dialogueCream));
 
         bool centerPanel = false;
-        if (!hasTopHud || (!wheelOpen && !dialogueContour && !localMenu && ambiguous))
+        if (!hasTopHud || (!rawWheel && !dialogueContour && !localMenu && ambiguous))
         {
             using var center = ReadResized(bgr, Centered, new Size(480, 270));
             centerPanel = HasPanel(center, local: false, excludeDialogue: dialogueContour);
         }
 
         // Inventory is strictly panel + independent close marker, rejecting world map and dialogues.
+        // Sunlit snow on the left half of the 3D world behind an open backpack can match IsToolWheelOpen's
+        // cream color heuristic, so a confirmed Inventory close marker always takes precedence over wheelOpen.
         bool isInventory = inventoryPanel && inventoryCloseVisible && !isMap && !dialogueContour;
+        bool wheelOpen = rawWheel && !isInventory;
         bool settingsOrModal = !isInventory && centerPanel && !hasTopHud;
         bool genericMenu = (!isInventory && mapCloseVisible) || settingsOrModal;
 
@@ -245,13 +248,13 @@ public static class BackpackSceneDetector
         return false;
     }
 
-    private static bool HasPanel(Mat sample, bool local, bool excludeDialogue = false)
+    private static bool HasPanel(Mat sample, bool local, bool excludeDialogue = false, bool includeLight = true)
     {
         using var hsv = new Mat();
         Cv2.CvtColor(sample, hsv, ColorConversionCodes.BGR2HSV);
         using var flat = new Mat();
         FindFlatPixels(sample, flat, 20);
-        return FindPanel(hsv, flat, local, excludeDialogue, dark: false) ||
+        return (includeLight && FindPanel(hsv, flat, local, excludeDialogue, dark: false)) ||
             FindPanel(hsv, flat, local, excludeDialogue, dark: true);
     }
 

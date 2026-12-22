@@ -262,7 +262,7 @@ public sealed partial class BackpackScanner(IBackpackSession session, IBackpackC
         bool confirmed = (ticks > 0 ? current.AtTop : current.AtBottom) &&
             current.HasScrollbar == before.HasScrollbar &&
             Math.Abs((current.ThumbCenterNorm - before.ThumbCenterNorm) ?? 0) < .0005 &&
-            Math.Abs(phase) < .00463 && BackpackLayout.Difference(frame, after, BackpackLayout.Grid) < .65;
+            Math.Abs(phase) < .00463 && BackpackLayout.Difference(frame, after, BackpackLayout.Grid) < 1.8;
         log.Event("boundaryProbe", new { tab, page, ticks, phase, before, current, confirmed });
         if (!confirmed) throw new InvalidDataException("Backpack moved during boundary probe.");
     }

@@ -134,7 +134,8 @@ public static class ScrollRowAligner
         bool wasAtEdge = rewind ? to.AtTop : from.AtBottom;
         using var first = BackpackLayout.Grid.Crop(before);
         using var second = BackpackLayout.Grid.Crop(after);
-        bool stationary = BackpackLayout.Difference(first, second) < .65;
+        // Semi-translucent backpack grid sits over the live 3D world (where snow/particles can drift ~0.7..1.6 L1).
+        bool stationary = BackpackLayout.Difference(first, second) < 1.8;
         using var oldStrip = Strips(before, oldRows);
         using var newStrip = Strips(after, newRows);
         var candidates = new List<ScrollAlignment>();
@@ -166,7 +167,7 @@ public static class ScrollRowAligner
         if (plausible.Length == 0) throw new InvalidDataException("No reliable backpack row overlap.");
         var best = plausible.MinBy(c => c.Error);
         if (reached && wasAtEdge && thumbDelta is null or <= .0005 && stationary &&
-            Math.Abs(oldRows[0] - newRows[0]) < .001 && !(track?.Invoke() > .00463))
+            Math.Abs(oldRows[0] - newRows[0]) < .0025 && !(track?.Invoke() > .00463))
             return new(0, 0, plausible[0].Error, true);
 
         var moving = plausible.Where(c => c.DeltaY > 0).ToArray();
@@ -183,6 +184,9 @@ public static class ScrollRowAligner
             if (reached && !stationary) return best;
         }
         if (reached && !wasAtEdge && Math.Abs(best.DeltaY) < tolerance) return best;
+        if (reached && wasAtEdge && thumbDelta is null or <= .0005 && best.RowsAdvanced == 0 &&
+            Math.Abs(best.DeltaY) < .00463 && best.Error < 4.5 && !(track?.Invoke() > .00463))
+            return new(0, 0, best.Error, true);
         throw new InvalidDataException("Uncertain backpack scroll alignment.");
     }
 

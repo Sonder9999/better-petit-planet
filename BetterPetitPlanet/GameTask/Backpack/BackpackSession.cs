@@ -28,6 +28,7 @@ internal interface IBackpackLifecycle
 public sealed class BackpackSession(GameProcessDetector detector) : IBackpackSession, IBackpackLifecycle, IDisposable
 {
     private const int ActionSettleMs = 220;
+    private const int OpenKeySettleMs = 750;
     private const int MaxTransitionAttempts = 6;
     private const int RequiredStableWorldFrames = 2;
     private const int RequiredStableInventoryFrames = 2;
@@ -164,7 +165,8 @@ public sealed class BackpackSession(GameProcessDetector detector) : IBackpackSes
             }
 
             stableInventoryFrames = 0;
-            bool settling = lastActionMs > 0 && Environment.TickCount64 - lastActionMs < ActionSettleMs;
+            int settleWindowMs = openAttempted ? OpenKeySettleMs : ActionSettleMs;
+            bool settling = lastActionMs > 0 && Environment.TickCount64 - lastActionMs < settleWindowMs;
 
             if (observation.State == BackpackSceneState.WorldPlayable && observation.HasTopHud)
             {

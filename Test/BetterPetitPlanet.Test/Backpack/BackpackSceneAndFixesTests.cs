@@ -102,5 +102,20 @@ public sealed class BackpackSceneAndFixesTests
             Cv2.Rectangle(world, rect, new Scalar(40, 200, 240), -1);
         }
         Assert.Equal(BackpackSceneState.WorldPlayable, BackpackSceneDetector.Detect(world).State);
+
+        // Bright sunlit snow terrain (warm cream-white HSV) with intact top world HUD must still be WorldPlayable.
+        using var snowyWorld = new Mat(1080, 1920, MatType.CV_8UC3, new Scalar(212, 232, 238));
+        foreach (var rect in new[]
+        {
+            new Rect(45, 12, 46, 80),
+            new Rect(1497, 12, 42, 58),
+            new Rect(1589, 10, 51, 67),
+            new Rect(1696, 8, 51, 67),
+            new Rect(1801, 8, 53, 67)
+        })
+        {
+            Cv2.Rectangle(snowyWorld, rect, new Scalar(40, 200, 240), -1);
+        }
+        Assert.Equal(BackpackSceneState.WorldPlayable, BackpackSceneDetector.Detect(snowyWorld).State);
     }
 }
