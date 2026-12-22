@@ -20,42 +20,50 @@ public sealed class DirectMLOCREngine(ModelManifest manifest, AppPathResolver pa
 
     public string? Recognize(CaptureFrame image, string locale, int deviceId, PixelRect? pixelBounds = null)
     {
+        var full = new PixelRect(0, 0, image.Width, image.Height);
+        var bounds = PixelRect.Intersect(full, pixelBounds ?? full);
+        if (bounds.Width <= 0 || bounds.Height <= 0) return null;
+        return RecognizeCore(locale, deviceId, image.FrameSeq, model =>
+        {
+            using var bgr = VisionPixels.Convert(image, ColorConversionCodes.BGRA2BGR);
+            using var crop = new Mat(bgr, new Rect(bounds.X, bounds.Y, bounds.Width, bounds.Height));
+            return RecognizeLine(model, crop);
+        });
+    }
+
+    public string? Recognize(Mat crop, string locale, int deviceId) =>
+        RecognizeCore(locale, deviceId, 0, model => RecognizeLine(model, crop));
+
+    private string? RecognizeCore(string locale, int deviceId, long frameSeq, Func<ONNXImageModel, string?> recognize)
+    {
         lock (_gate)
         {
-            if (_disposed)
-                return null;
+            if (_disposed) return null;
             Load(locale, deviceId);
-            if (_model is not { } model)
-                return null;
-
-            var full = new PixelRect(0, 0, image.Width, image.Height);
-            var bounds = PixelRect.Intersect(full, pixelBounds ?? full);
-            if (bounds.Width <= 0 || bounds.Height <= 0)
-                return null;
-
-            try
-            {
-                int height = model.InputHeight > 0 ? model.InputHeight : 48;
-                int maxWidth = model.InputWidth > 0 ? model.InputWidth : 640;
-                int width = Math.Clamp((int)Math.Round(bounds.Width * (double)height / bounds.Height), 1, maxWidth);
-                using var bgr = VisionPixels.Convert(image, ColorConversionCodes.BGRA2BGR);
-                using var crop = new Mat(bgr, new Rect(bounds.X, bounds.Y, bounds.Width, bounds.Height));
-                using var resized = new Mat();
-                Cv2.Resize(crop, resized, new Size(width, height));
-                int tensorWidth = model.InputWidth > 0 ? maxWidth : Math.Max(32, width);
-                using var padded = new Mat();
-                Cv2.CopyMakeBorder(resized, padded, 0, 0, 0, tensorWidth - width, BorderTypes.Constant, Scalar.All(127.5));
-
-                var input = ONNXImageTensor.Pack(padded, swapChannels: true, [0.5f, 0.5f, 0.5f], [0.5f, 0.5f, 0.5f]);
-                using var result = model.Run(input);
-                return DecodeCtc(result.First().AsTensor<float>(), _characters);
-            }
+            if (_model is not { } model) return null;
+            try { return recognize(model); }
             catch (Exception error) when (ONNXImageModel.IsModelFailure(error) || error is OpenCVException)
             {
-                Trace.TraceWarning("OCRRecognitionFailed FrameSeq={0} ErrorType={1}", image.FrameSeq, error.GetType().Name);
+                Trace.TraceWarning("OCRRecognitionFailed FrameSeq={0} ErrorType={1}", frameSeq, error.GetType().Name);
                 return null;
             }
         }
+    }
+
+    private string? RecognizeLine(ONNXImageModel model, Mat crop)
+    {
+        int height = model.InputHeight > 0 ? model.InputHeight : 48;
+        int maxWidth = model.InputWidth > 0 ? model.InputWidth : 640;
+        int width = Math.Clamp((int)Math.Round(crop.Width * (double)height / crop.Height), 1, maxWidth);
+        using var resized = new Mat();
+        Cv2.Resize(crop, resized, new Size(width, height));
+        int tensorWidth = model.InputWidth > 0 ? maxWidth : Math.Max(32, width);
+        using var padded = new Mat();
+        Cv2.CopyMakeBorder(resized, padded, 0, 0, 0, tensorWidth - width, BorderTypes.Constant, Scalar.All(127.5));
+
+        var input = ONNXImageTensor.Pack(padded, swapChannels: true, [0.5f, 0.5f, 0.5f], [0.5f, 0.5f, 0.5f]);
+        using var result = model.Run(input);
+        return DecodeCtc(result.First().AsTensor<float>(), _characters);
     }
 
     private void Load(string locale, int deviceId)

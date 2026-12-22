@@ -7,7 +7,10 @@ namespace BetterPetitPlanet.Automation.IslandCache;
 public enum IslandCacheState { Unloaded, ConsentRequired, Discovering, Loading, Ready, Stale, Failed }
 
 public sealed record MapRevision(Guid RevisionId, GameCacheSnapshot Snapshot,
-    GameCacheFusionResult FusedTerrain, IslandDiagnosticsReport Diagnostics);
+    GameCacheFusionResult FusedTerrain, IslandDiagnosticsReport Diagnostics)
+{
+    public IslandAtlasBinding? Atlas { get; init; }
+}
 
 public interface IIslandCacheSession
 {
@@ -18,12 +21,16 @@ public interface IIslandCacheSession
     event Action<IslandCacheState>? Changed;
     IReadOnlyList<GameCacheSnapshot> Discover(string? directory, CancellationToken stop);
     MapRevision Load(GameCacheSnapshot? selected, CancellationToken stop);
+    bool CacheLoaded => Current is not null;
+    bool AtlasReady => Current?.Atlas is not null;
+    Task<IslandAtlasBinding?> EnsureAtlasAsync(string? directory, CancellationToken stop);
     bool IsCurrent(Guid revisionId);
     void Publish(Guid revisionId, Action publish);
 }
 
 // Serialize discovery and fusion on the caller’s worker. Keep the state lock free for watcher events.
-internal sealed partial class IslandCacheSession(AppPathResolver paths, IConfigService config, TimeProvider clock)
+internal sealed partial class IslandCacheSession(AppPathResolver paths, IConfigService config, TimeProvider clock,
+    IslandAtlasAligner aligner)
     : IIslandCacheSession, IDisposable
 {
     private static readonly TimeSpan QuietPeriod = TimeSpan.FromMilliseconds(500);
@@ -63,6 +70,26 @@ internal sealed partial class IslandCacheSession(AppPathResolver paths, IConfigS
                 throw new InvalidOperationException("MapRevisionStale");
             publish();
         }
+    }
+
+    public async Task<IslandAtlasBinding?> EnsureAtlasAsync(string? directory, CancellationToken stop)
+    {
+        var requested = Current ?? throw new InvalidOperationException("MapCacheTerrainUnavailable");
+        await _reader.WaitAsync(stop).ConfigureAwait(false);
+        try
+        {
+            if (Current is not { } revision || revision.RevisionId != requested.RevisionId)
+                throw new InvalidOperationException("MapRevisionStale");
+            return await Task.Run(() => aligner.Align(directory, revision, (binding, publish) =>
+                Publish(revision.RevisionId, () =>
+                {
+                    stop.ThrowIfCancellationRequested();
+                    publish();
+                    _current = revision with { Atlas = binding };
+                    SetState(IslandCacheState.Ready);
+                }), stop), stop).ConfigureAwait(false);
+        }
+        finally { _reader.Release(); }
     }
 
     public void AcceptDisclaimer()

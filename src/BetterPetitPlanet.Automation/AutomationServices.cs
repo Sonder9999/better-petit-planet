@@ -1,3 +1,5 @@
+using BetterPetitPlanet.Automation.Primitives;
+using BetterPetitPlanet.Automation.Modules.Backpack;
 using BetterPetitPlanet.Automation.IslandCache;
 using BetterPetitPlanet.Automation.Modules.AutoDialogue;
 using BetterPetitPlanet.Automation.Modules.AutoFishing;
@@ -35,7 +37,10 @@ public static class AutomationServices
         services.TryAddSingleton(provider => new VisionOverrides(provider.GetRequiredService<Core.Vision.VisionOverrides>()));
         services.TryAddSingleton<ModelManifest>();
         services.TryAddSingleton<YOLOModelManager>();
-        services.TryAddSingleton<IOCREngine, DirectMLOCREngine>();
+        services.TryAddSingleton<DirectMLOCREngine>();
+        services.TryAddSingleton<IOCREngine>(provider => provider.GetRequiredService<DirectMLOCREngine>());
+        services.TryAddSingleton<BackpackTextRecognizer>();
+        services.TryAddSingleton<BackpackScanService>();
         services.TryAddSingleton<DirectMLDetEngine>();
         services.TryAddSingleton<PickupOCR>();
         services.TryAddSingleton<CollectibleOCRTracker>();
@@ -46,8 +51,11 @@ public static class AutomationServices
         services.TryAddSingleton<ISceneTransitionService, SceneTransitionService>();
         services.TryAddSingleton<IToolWheelService, ToolWheelService>();
         services.TryAddSingleton<VisionLabSnapshots>();
+        services.TryAddSingleton<IslandAtlasAligner>();
         services.TryAddSingleton<IIslandCacheSession, IslandCacheSession>();
         services.TryAddSingleton<MapScannerPipeline>();
+        services.TryAddSingleton<RescueDialogReader>();
+        services.TryAddSingleton<IUnstuckService, UnstuckService>();
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IAutomationModule, AutoFishingModule>());
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IAutomationModule, AutoPickModule>());
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IAutomationModule, AutoDialogueModule>());

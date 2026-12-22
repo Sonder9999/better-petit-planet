@@ -43,9 +43,13 @@ public interface IInputArbiter : IDisposable
     bool LeftDown(InputLease lease);
     bool LeftUp(InputLease lease);
     bool LeftClick(InputLease lease);
+    bool ScrollWheel(InputLease lease, int detents) => false;
     bool RightClick(InputLease lease);
     bool MoveCursorNormalized(InputLease lease, double x, double y);
     bool MoveCursorRelative(InputLease lease, int dx, int dy);
+    bool ConfineCursorNormalized(InputLease lease, double x, double y, int halfExtentPx) => true;
+    bool ReleaseCursorConfinement(InputLease lease) => true;
+    bool IsCursorNearNormalized(InputLease lease, double x, double y, int tolerancePx) => true;
 
     /// <summary>Revokes the lease and reports whether Windows accepted every pending release.</summary>
     bool ReleaseAll();

@@ -51,6 +51,7 @@ public partial class MainWindow : FluentWindow
             ["BugDetection"] = (typeof(BugCatchingPage), "UI.Page.BugCatching", "UI.Shell.Subtitle.BugCatching", NavBugCatching),
             ["DailyRoutine"] = (typeof(DailyRoutinePage), "UI.Page.DailyTodo", "UI.Shell.Subtitle.DailyRoutine", NavDaily),
             ["MapScanner"] = (typeof(MapScannerPage), "UI.Page.MapScanner", "UI.Shell.Subtitle.MapScanner", NavMapScanner),
+            ["BackpackScanner"] = (typeof(BackpackScannerPage), "UI.Page.BackpackScanner", "UI.Shell.Subtitle.BackpackScanner", NavBackpackScanner),
             ["VisionLab"] = (typeof(VisionLabPage), "UI.Page.VisionLab", "UI.Shell.Subtitle.VisionLab", NavVisionLab),
             ["Hotkey"] = (typeof(HotkeyPage), "UI.Page.Shortcuts", null, NavHotkey),
             ["Settings"] = (typeof(SettingsPage), "UI.Page.Settings", "UI.Shell.Subtitle.Settings", NavSettings)

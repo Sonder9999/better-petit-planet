@@ -135,10 +135,15 @@ public static partial class MapBundleStitcher
             var edges = new List<(int I, int J, TileMatch Match, double Weight)>();
             var links = new List<string>();
 
-            TileMatch Measure(int i, int j, (int MinX, int MaxX, int MinY, int MaxY) bounds, bool preferConsistentPatches = false)
+            TileMatch Measure(
+                int i,
+                int j,
+                (int MinX, int MaxX, int MinY, int MaxY) bounds,
+                bool preferConsistentPatches = false,
+                bool preferUniquePatches = false)
             {
                 stop.ThrowIfCancellationRequested();
-                var coarse = MatchOverlap(half[i], half[j], bounds, 2, preferConsistentPatches);
+                var coarse = MatchOverlap(half[i], half[j], bounds, 2, preferConsistentPatches, preferUniquePatches);
                 if (coarse.Score <= 0) return coarse;
                 int rx = (int)Math.Round(coarse.Dx);
                 int ry = (int)Math.Round(coarse.Dy);
@@ -147,7 +152,8 @@ public static partial class MapBundleStitcher
                     (Math.Max(bounds.MinX, rx - 5), Math.Min(bounds.MaxX, rx + 5),
                      Math.Max(bounds.MinY, ry - 5), Math.Min(bounds.MaxY, ry + 5)),
                     1,
-                    preferConsistentPatches);
+                    preferConsistentPatches,
+                    preferUniquePatches);
             }
 
             void AddEdge(int i, int j, TileMatch m, double weight, string kind)
@@ -170,60 +176,83 @@ public static partial class MapBundleStitcher
                 var bounds = r % 2 == 0 ? (-3, maxX, -3, 3) : (-maxX, 3, -3, 3);
                 var rowMatches = new List<TileMatch>(Math.Max(0, ids.Length - 1));
                 for (int k = 0; k < ids.Length - 1; k++)
-                    rowMatches.Add(Measure(ids[k], ids[k + 1], bounds));
+                    rowMatches.Add(Measure(ids[k], ids[k + 1], bounds, preferUniquePatches: true));
                 measuredRows.Add(rowMatches);
             }
 
             double? increment = InferCameraIncrement(measuredRows.SelectMany(r => r).ToList(), incrementMinScore);
+            var (typicalStep, interiorMultCounts, totalInteriorOnGrid) = ComputeInteriorStepStats(measuredRows, minScore, increment);
+
             var widths = new List<double>(rowIds.Count);
             var rowX = new double[images.Count];
+            var horizEdgeIndex = new Dictionary<(int I, int J), int>();
 
             for (int r = 0; r < rowIds.Count; r++)
             {
                 var ids = rowIds[r];
                 var matches = measuredRows[r];
-                var rowBounds = r % 2 == 0 ? (-3, maxX, -3, 3) : (-maxX, 3, -3, 3);
+                int dir = r % 2 == 0 ? 1 : -1;
+                var rowBounds = dir > 0 ? (-3, maxX, -3, 3) : (-maxX, 3, -3, 3);
                 for (int k = 0; k < ids.Length - 1; k++)
                 {
                     int i = ids[k], j = ids[k + 1];
+                    bool isLastInRow = k == ids.Length - 2;
                     var result = matches[k];
-                    if (increment is double inc && result.Score < refineBelowScore)
+                    if (increment is double inc)
                     {
                         int baseMult = (int)Math.Round(result.Dx / inc);
                         double nominal = baseMult * inc;
                         double drift = Math.Abs(result.Dx - nominal);
-                        if (nominal != 0 && drift < inc * 0.38 && (drift > 5.0 || result.Score < minScore))
+                        double gridTol = Math.Max(8.0, inc * 0.14);
+                        bool offGrid = dir * result.Dx <= inc * 0.5 || baseMult == 0 || drift > gridTol;
+                        bool suspiciousShortInterior = !isLastInRow && typicalStep > 0 && Math.Abs(result.Dx) < typicalStep * 0.55;
+
+                        if (offGrid || suspiciousShortInterior)
                         {
-                            int rx = (int)Math.Round(nominal);
-                            var refined = MatchOverlap(features[i], features[j], (rx - 5, rx + 5, -3, 3), 1, preferConsistentPatches: true);
-                            if (refined.Score >= minScore) result = refined;
-                        }
-                        if (result.Score < minScore)
-                        {
-                            // Test candidate quantized camera steps (prevents drifting clouds from pulling dx off-grid)
-                            int dir = r % 2 == 0 ? 1 : -1;
-                            var bestCandidate = result;
-                            int maxMult = Math.Max(1, (int)Math.Floor(maxX / inc));
-                            for (int mult = 1; mult <= maxMult; mult++)
-                            {
-                                stop.ThrowIfCancellationRequested();
-                                int rx = (int)Math.Round(dir * mult * inc);
-                                if (rx < rowBounds.Item1 || rx > rowBounds.Item2) continue;
-                                var cand = MatchOverlap(features[i], features[j], (rx - 5, rx + 5, -3, 3), 1, preferConsistentPatches: true);
-                                if (cand.Score > bestCandidate.Score)
-                                    bestCandidate = cand;
-                            }
+                            var bestCandidate = EvaluateQuantizedCandidates(
+                                features[i], features[j], dir, rowBounds, maxX, inc, minScore,
+                                isLastInRow, interiorMultCounts, totalInteriorOnGrid, result, stop);
                             if (bestCandidate.Score >= minScore)
                                 result = bestCandidate;
                         }
+                        else if (result.Score < refineBelowScore)
+                        {
+                            if (nominal != 0 && drift < inc * 0.38 && (drift > 5.0 || result.Score < minScore))
+                            {
+                                int rx = (int)Math.Round(nominal);
+                                var refined = MatchOverlap(features[i], features[j], (rx - 5, rx + 5, -3, 3), 1, preferConsistentPatches: true);
+                                if (refined.Score >= minScore) result = refined;
+                            }
+                            if (result.Score < minScore)
+                            {
+                                var bestCandidate = EvaluateQuantizedCandidates(
+                                    features[i], features[j], dir, rowBounds, maxX, inc, minScore,
+                                    isLastInRow, interiorMultCounts, totalInteriorOnGrid, result, stop);
+                                if (bestCandidate.Score >= minScore)
+                                    result = bestCandidate;
+                            }
+                        }
                     }
-                    else if (increment is null && result.Score < minScore)
+                    else
                     {
-                        var consistent = Measure(i, j, rowBounds, preferConsistentPatches: true);
-                        if (consistent.Score > result.Score)
-                            result = consistent;
+                        bool suspiciousShortInterior = !isLastInRow && typicalStep > 0 && Math.Abs(result.Dx) < typicalStep * 0.55;
+                        if (suspiciousShortInterior)
+                        {
+                            int loStep = (int)Math.Round(typicalStep * 0.55);
+                            var motionBounds = dir > 0 ? (loStep, maxX, -3, 3) : (-maxX, -loStep, -3, 3);
+                            var predMatch = Measure(i, j, motionBounds, preferUniquePatches: true);
+                            if (predMatch.Score >= Math.Max(minScore, result.Score - 0.12))
+                                result = predMatch;
+                        }
+                        if (result.Score < minScore)
+                        {
+                            var consistent = Measure(i, j, rowBounds, preferConsistentPatches: true);
+                            if (consistent.Score > result.Score)
+                                result = consistent;
+                        }
                     }
                     double weight = result.Score >= minScore ? Math.Max(0.025, result.Score * result.Score) : 0.025;
+                    horizEdgeIndex[(i, j)] = edges.Count;
                     AddEdge(i, j, new TileMatch(result.Dx, 0.0, result.Score), weight, "horizontal");
                     rowX[j] = rowX[i] + result.Dx;
                 }
@@ -233,6 +262,10 @@ public static partial class MapBundleStitcher
                 foreach (int id in ids) rowX[id] -= minRx;
                 widths.Add(maxRx - minRx);
             }
+
+            RepairAnomalousRowWidths(
+                rowIds, widths, rowX, edges, horizEdgeIndex, features,
+                Measure, w, maxX, maxY, minScore, verticalMinScore, increment, typicalStep, stop);
 
             int activeCount = images.Count;
 
@@ -298,10 +331,42 @@ public static partial class MapBundleStitcher
             bool anyRejected = false;
             var filteredEdges = new List<(int, int, TileMatch, double)>(edges.Count);
             var filteredLinks = new List<string>(links.Count);
+
+            var strongCrossCount = new int[activeCount];
+            for (int e = 0; e < edges.Count; e++)
+            {
+                if (links[e] is "cross-row" or "turn" && residuals[e] <= 7.0)
+                {
+                    strongCrossCount[edges[e].I]++;
+                    strongCrossCount[edges[e].J]++;
+                }
+            }
+
             for (int e = 0; e < edges.Count; e++)
             {
                 if (links[e] == "cross-row" && residuals[e] > 7.0)
                 {
+                    anyRejected = true;
+                    continue;
+                }
+                if (links[e] == "horizontal" && residuals[e] > 12.0 &&
+                    strongCrossCount[edges[e].I] >= 1 && strongCrossCount[edges[e].J] >= 1)
+                {
+                    var (ei, ej, _, _) = edges[e];
+                    int solvedDx = (int)Math.Round(positions[ej, 0] - positions[ei, 0]);
+                    if (Math.Abs(solvedDx) <= maxX)
+                    {
+                        var recheck = MatchOverlap(
+                            features[ei], features[ej],
+                            (solvedDx - 8, solvedDx + 8, -3, 3), 1, preferConsistentPatches: true);
+                        if (recheck.Score >= minScore)
+                        {
+                            filteredEdges.Add((ei, ej, new TileMatch(recheck.Dx, 0.0, recheck.Score), Math.Max(0.025, recheck.Score * recheck.Score)));
+                            filteredLinks.Add(links[e]);
+                            anyRejected = true;
+                            continue;
+                        }
+                    }
                     anyRejected = true;
                     continue;
                 }

@@ -4,7 +4,7 @@ using BetterPetitPlanet.Core;
 
 namespace BetterPetitPlanet.Perception;
 
-internal sealed class OCRLanguageData(AppPathResolver paths)
+public sealed class OCRLanguageData(AppPathResolver paths)
 {
     private readonly AppDataCache<Language> _cache = new();
 
@@ -56,7 +56,7 @@ internal sealed class OCRLanguageData(AppPathResolver paths)
     private static ImmutableHashSet<string> NormalizeSet(string[]? entries) =>
         (entries ?? []).Select(NormalizeText).Where(value => value.Length > 0).ToImmutableHashSet(StringComparer.Ordinal);
 
-    internal static string NormalizeText(string? value)
+    public static string NormalizeText(string? value)
     {
         if (string.IsNullOrWhiteSpace(value))
             return string.Empty;
@@ -69,7 +69,7 @@ internal sealed class OCRLanguageData(AppPathResolver paths)
         return cleaned.ToString();
     }
 
-    internal sealed record Language(ImmutableArray<string> Characters, ImmutableHashSet<string> PostCatchHeaders,
+    public sealed record Language(ImmutableArray<string> Characters, ImmutableHashSet<string> PostCatchHeaders,
         ImmutableHashSet<string> CollectibleNames, ImmutableDictionary<string, string> CharReplacements,
         ImmutableDictionary<string, string> ExactReplacements)
     {

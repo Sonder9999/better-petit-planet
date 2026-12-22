@@ -10,20 +10,19 @@ namespace BetterPetitPlanet.Automation.Modules.BlueprintGuide;
 /// </summary>
 public static class BlueprintDiffEngine
 {
-    public const int DefaultMaxElevationLayer = 4;
+    public const int DefaultMaxElevationLayer = 0;
+
+    public static int[] DetectElevationLayers(BlueprintGrid? liveGrid, BlueprintGrid? targetBlueprint)
+    {
+        var layers = new SortedSet<int>();
+        liveGrid?.CollectLayers(layers);
+        targetBlueprint?.CollectLayers(layers);
+        return layers.ToArray();
+    }
 
     public static int DetectMaxElevationLayer(
-        BlueprintGrid? liveGrid,
-        BlueprintGrid? targetBlueprint,
-        int defaultWhenEmpty = DefaultMaxElevationLayer)
-    {
-        if (liveGrid is null && targetBlueprint is null)
-            return Math.Max(1, defaultWhenEmpty);
-
-        int maxLive = liveGrid?.GetMaxElevationLayer() ?? 0;
-        int maxTarget = targetBlueprint?.GetMaxElevationLayer() ?? 0;
-        return Math.Max(1, Math.Max(maxLive, maxTarget));
-    }
+        BlueprintGrid? liveGrid, BlueprintGrid? targetBlueprint, int defaultWhenEmpty = DefaultMaxElevationLayer) =>
+        DetectElevationLayers(liveGrid, targetBlueprint).LastOrDefault(defaultWhenEmpty);
 
     public static BlueprintDiffResult ComputeDiff(BlueprintGrid target, BlueprintGrid? live)
     {

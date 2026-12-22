@@ -316,6 +316,17 @@
                                            Visibility="{Binding IsSidebarCollapsed, Converter={StaticResource BooleanToVisibilityRevertConverter}}" />
                             </StackPanel>
                         </RadioButton>
+                        <RadioButton x:Name="NavBackpackScanner"
+                                     Style="{StaticResource PetitNavButtonStyle}"
+                                     Tag="BackpackScanner"
+                                     ToolTip="{DynamicResource UI.Page.BackpackScanner}"
+                                     Click="NavButton_Click">
+                            <StackPanel Orientation="Horizontal">
+                                <ui:SymbolIcon FontSize="16" Symbol="Backpack24" />
+                                <TextBlock Margin="10,0,0,0" VerticalAlignment="Center" Text="{DynamicResource UI.Page.BackpackScanner}"
+                                           Visibility="{Binding IsSidebarCollapsed, Converter={StaticResource BooleanToVisibilityRevertConverter}}" />
+                            </StackPanel>
+                        </RadioButton>
 
                         <RadioButton x:Name="NavVisionLab"
                                      Style="{StaticResource PetitNavButtonStyle}"

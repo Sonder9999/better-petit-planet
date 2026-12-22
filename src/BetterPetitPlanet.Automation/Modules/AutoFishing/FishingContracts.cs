@@ -36,6 +36,9 @@ internal sealed record FishingObservation(
     public bool NegativeBite => PinAvailable && Button.IsValid && !BiteVisible;
     public bool AimVisible => Aim.IsValid && Aim.Value.State != AimRingState.None;
 
+    public static bool CanEquip(CurrentToolObservation tool) =>
+        tool is { TabVisible: true, HasFishingActionUI: false, Tool: not (GameTool.Unknown or GameTool.FishingRod) };
+
     public static bool IsRodIdle(CurrentToolObservation tool) =>
         tool is { Tool: GameTool.FishingRod, TabVisible: true, HasFishingActionUI: true };
 }

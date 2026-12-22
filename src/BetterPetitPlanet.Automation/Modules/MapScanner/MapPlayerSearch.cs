@@ -1,3 +1,4 @@
+using BetterPetitPlanet.Automation.Primitives;
 using BetterPetitPlanet.Core.Config;
 using BetterPetitPlanet.Perception;
 using OpenCvSharp;

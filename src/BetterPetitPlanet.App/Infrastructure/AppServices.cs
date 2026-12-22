@@ -63,6 +63,7 @@ public static class AppServices
         services.AddPage<BugDetectionPage, BugDetectionViewModel>();
         services.AddPage<DailyRoutinePage, DailyRoutinePageViewModel>();
         services.AddPage<MapScannerPage, MapScannerPageViewModel>();
+        services.AddPage<BackpackScannerPage, BackpackScannerPageViewModel>();
         services.AddPage<VisionLabPage, VisionLabPageViewModel>();
 
         services.AddTransient<HotkeyPage>();

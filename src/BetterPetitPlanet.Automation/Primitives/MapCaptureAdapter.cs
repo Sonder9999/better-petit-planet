@@ -3,7 +3,7 @@ using BetterPetitPlanet.Core.Process;
 using BetterPetitPlanet.Perception;
 using OpenCvSharp;
 
-namespace BetterPetitPlanet.Automation.Modules.MapScanner;
+namespace BetterPetitPlanet.Automation.Primitives;
 
 public sealed class MapCaptureAdapter(ICaptureHub hub, IPerceptionBus perception, GameWindowSnapshot window, long generation, TimeProvider clock)
 {

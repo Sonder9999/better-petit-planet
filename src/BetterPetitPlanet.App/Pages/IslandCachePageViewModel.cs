@@ -74,7 +74,16 @@ public sealed partial class IslandCachePageViewModel : ObservableObject, IBluepr
     public bool CanRefresh => !Busy && HasConsent;
     public string? SearchDirectory => _manualDirectory;
 
-    public string StateBadge => _text.Get($"UI.IslandCache.State.{_cache.State}");
+    public string StateBadge => _text.Get(_cache.AtlasReady ? "UI.IslandCache.Aligned" : $"UI.IslandCache.State.{_cache.State}");
+
+    [RelayCommand]
+    private Task AlignAtlasAsync() => RunAsync(async stop =>
+    {
+        if (!_cache.CacheLoaded) return;
+        var atlas = await _cache.EnsureAtlasAsync(null, stop);
+        StatusDetail = _text.Get(atlas is null ? "UI.IslandCache.AlignmentFailed" : "UI.IslandCache.Aligned");
+    });
+
     public string EmptyText => _text.Get(HasConsent ? "UI.IslandCache.EmptyReady" : "UI.IslandCache.EmptyNeedRead");
 
     public string ElevationsText
@@ -82,11 +91,8 @@ public sealed partial class IslandCachePageViewModel : ObservableObject, IBluepr
         get
         {
             if (_live is null) return "-";
-            int max = _live.LiveGrid.GetMaxElevationLayer();
-            var labels = new List<string>(max + 1);
-            for (int tier = 0; tier <= max; tier++)
-                labels.Add($"L{tier}");
-            return string.Join(" / ", labels);
+            var elevations = Layers.Where(c => c.Filter.IsElevation).Select(c => $"L{c.Filter.LayerNumber}");
+            return string.Join(" / ", elevations.DefaultIfEmpty("-"));
         }
     }
 
@@ -347,8 +353,7 @@ public sealed partial class IslandCachePageViewModel : ObservableObject, IBluepr
         };
         if (_live is not null)
         {
-            int max = BlueprintDiffEngine.DetectMaxElevationLayer(_live.LiveGrid, null);
-            for (int tier = 1; tier <= max; tier++)
+            foreach (int tier in BlueprintDiffEngine.DetectElevationLayers(_live.LiveGrid, null))
                 choices.Add(new(BlueprintLayerFilter.Layer(tier), _text.Get("UI.Blueprint.Tier", ("n", tier)),
                     BlueprintDiffRenderer.GetLandElevationHex(tier)));
         }

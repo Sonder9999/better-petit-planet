@@ -1,7 +1,7 @@
 using BetterPetitPlanet.Core.Geometry;
 using OpenCvSharp;
 
-namespace BetterPetitPlanet.Automation.Modules.MapScanner;
+namespace BetterPetitPlanet.Automation.Primitives;
 
 internal static class MapUIInspector
 {

@@ -14,8 +14,15 @@ internal interface IInputTransport
 {
     InputButton? MapKey(nint window, ushort virtualKey);
     int Send(ReadOnlySpan<InputTransition> transitions);
+    bool ScrollWheel(int detents) => false;
     bool MoveCursor(Point screenPoint);
     bool MoveCursorRelative(int dx, int dy);
+    bool GetCursorPosition(out Point screenPoint)
+    {
+        screenPoint = default;
+        return false;
+    }
+    bool SetCursorClip(Rectangle? screenRect) => true;
 }
 
 internal sealed class WindowsInputTransport : IInputTransport
@@ -73,6 +80,14 @@ internal sealed class WindowsInputTransport : IInputTransport
         return SendNative(inputs);
     }
 
+    public bool ScrollWheel(int detents)
+    {
+        const uint wheel = 0x0800;
+        var input = MouseInput(wheel);
+        input.Data.Mouse.ButtonData = unchecked((uint)(detents * 120));
+        return SendNative([input]) == 1;
+    }
+
     public bool MoveCursor(Point screenPoint)
     {
         using var dpi = new PerMonitorDPIScope();
@@ -87,7 +102,26 @@ internal sealed class WindowsInputTransport : IInputTransport
         // Target the center of each pixel in the 65536-unit SendInput coordinate space.
         input.Data.Mouse.X = ToAbsolute(screenPoint.X - desktop.X, desktop.Width);
         input.Data.Mouse.Y = ToAbsolute(screenPoint.Y - desktop.Y, desktop.Height);
-        return SendNative([input]) == 1;
+        if (SendNative([input]) != 1)
+            return false;
+        // Align exact physical pixel on mixed-DPI multi-monitor layouts after hardware move.
+        SetCursorPos(screenPoint.X, screenPoint.Y);
+        return true;
+    }
+
+    public bool GetCursorPosition(out Point screenPoint)
+    {
+        using var dpi = new PerMonitorDPIScope();
+        return GetCursorPos(out screenPoint);
+    }
+
+    public bool SetCursorClip(Rectangle? screenRect)
+    {
+        using var dpi = new PerMonitorDPIScope();
+        if (screenRect is not { } rect)
+            return ClipCursor(0);
+        var native = new NativeRect { Left = rect.Left, Top = rect.Top, Right = rect.Right, Bottom = rect.Bottom };
+        return ClipCursor(ref native);
     }
 
     public bool MoveCursorRelative(int dx, int dy)
@@ -170,6 +204,31 @@ internal sealed class WindowsInputTransport : IInputTransport
     [DllImport("user32.dll", ExactSpelling = true)]
     private static extern int GetSystemMetrics(int metric);
 
+    [StructLayout(LayoutKind.Sequential)]
+    private struct NativeRect
+    {
+        public int Left;
+        public int Top;
+        public int Right;
+        public int Bottom;
+    }
+
     [DllImport("user32.dll", ExactSpelling = true)]
     private static extern nint MonitorFromPoint(Point point, uint flags);
+
+    [DllImport("user32.dll", ExactSpelling = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool SetCursorPos(int x, int y);
+
+    [DllImport("user32.dll", ExactSpelling = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetCursorPos(out Point point);
+
+    [DllImport("user32.dll", ExactSpelling = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool ClipCursor(ref NativeRect rect);
+
+    [DllImport("user32.dll", ExactSpelling = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool ClipCursor(nint rect);
 }

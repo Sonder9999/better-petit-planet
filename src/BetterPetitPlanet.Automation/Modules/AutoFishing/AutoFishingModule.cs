@@ -8,7 +8,7 @@ using BetterPetitPlanet.Perception.Fishing;
 namespace BetterPetitPlanet.Automation.Modules.AutoFishing;
 
 public sealed class AutoFishingModule(IConfigService config, ISceneGuard scene,
-    VisionOverrides overrides, YOLOModelManager models, TimeProvider clock) : IAutomationModule
+    VisionOverrides overrides, YOLOModelManager models, TimeProvider clock) : IAutomationModule, ICommandEvidenceReader
 {
     public const string Id = "autoFishing";
     private FishingRun? _run;
@@ -34,7 +34,8 @@ public sealed class AutoFishingModule(IConfigService config, ISceneGuard scene,
 
     public bool ConfirmsSafePhase(PerceptionSnapshot snapshot) =>
         SceneGuard.IsPlayable(snapshot) &&
-        CheckToolAndWheel(snapshot) == GuardStopReason.None && FishingObservation.IsRodIdle(snapshot.CurrentTool.Value);
+        CheckToolAndWheel(snapshot, allowEquip: true) == GuardStopReason.None &&
+        (FishingObservation.IsRodIdle(snapshot.CurrentTool.Value) || FishingObservation.CanEquip(snapshot.CurrentTool.Value));
 
     public PerceptionMask GetOptionalPerception(AutomationTickContext context)
     {
@@ -73,22 +74,45 @@ public sealed class AutoFishingModule(IConfigService config, ISceneGuard scene,
         return enabled ? GuardStopReason.None : GuardStopReason.InvalidEvidence;
     }
 
-    public GuardStopReason CheckCommand(AutomationCommand command, CaptureFrameInfo source, PerceptionSnapshot latest,
-        CaptureFrameRef? latestFrame)
+    private sealed record CommandEvidence(CaptureFrameInfo Source, CaptureFrameInfo Frame,
+        Signal<FishingButtonObservation> Button, bool VerifiedLine, Signal<AimRingResult> Aim);
+
+    void ICommandEvidenceReader.PrepareCommand(AutomationCommand command, CaptureFrameInfo source, CaptureFrameRef newer)
+    {
+        if (_run is not { } run) return;
+        var vision = run.Vision.Value;
+        if (command.LeftHoldMs.HasValue || command.Priority == InputPriority.CriticalAction)
+        {
+            var button = vision.ReadButton(newer, checkGlow: command.LeftHoldMs.HasValue);
+            bool line = NeedsLine(command, run.State.Stage) && button.IsValid && button.Value.HasReelIcon &&
+                vision.HasVerifiedReelLine(newer);
+            run.Evidence = new(source, newer.Info, button, line, default);
+        }
+        else
+        {
+            run.Evidence = new(source, newer.Info, default, false, vision.ReadAimRing(newer, allowCachedYolo: false));
+        }
+    }
+
+    private static bool NeedsLine(AutomationCommand command, FishingStage stage) => !command.LeftHoldMs.HasValue &&
+        (command.Kind == AutomationCommandKind.HoldLeft ||
+         command.Kind == AutomationCommandKind.AcquireLease && stage != FishingStage.Hooking);
+
+    public GuardStopReason CheckCommand(AutomationCommand command, CaptureFrameInfo source, PerceptionSnapshot latest)
     {
         var reason = CheckCommand(command, latest);
         if (reason != GuardStopReason.None || source == latest.Frame)
             return reason;
-        if (latestFrame?.Info != latest.Frame || _run is not { } run || command.StartsNewWork)
+        if (command.StartsNewWork || _run is not { Evidence: { } evidence } run ||
+            evidence.Source != source || evidence.Frame != latest.Frame)
             return GuardStopReason.InvalidEvidence;
 
-        var vision = run.Vision.Value;
         var tool = latest.CurrentTool.Value;
         bool critical = command.Priority == InputPriority.CriticalAction;
         bool confirmed;
         if (command.LeftHoldMs.HasValue || critical)
         {
-            var button = vision.ReadButton(latestFrame, checkGlow: command.LeftHoldMs.HasValue);
+            var button = evidence.Button;
             if (!button.IsValid)
                 return GuardStopReason.InvalidEvidence;
 
@@ -100,15 +124,12 @@ public sealed class AutoFishingModule(IConfigService config, ISceneGuard scene,
             }
             else
             {
-                confirmed = button.Value.HasReelIcon;
-                if (confirmed && (command.Kind == AutomationCommandKind.HoldLeft ||
-                    (command.Kind == AutomationCommandKind.AcquireLease && run.State.Stage != FishingStage.Hooking)))
-                    confirmed = vision.HasVerifiedReelLine(latestFrame);
+                confirmed = button.Value.HasReelIcon && (!NeedsLine(command, run.State.Stage) || evidence.VerifiedLine);
             }
         }
         else
         {
-            var aim = vision.ReadAimRing(latestFrame, allowCachedYolo: false);
+            var aim = evidence.Aim;
             if (!aim.IsValid)
                 return GuardStopReason.InvalidEvidence;
             var ring = aim.Value.State;
@@ -152,7 +173,12 @@ public sealed class AutoFishingModule(IConfigService config, ISceneGuard scene,
             return state.Observe(new(frame.Info, snapshot!.CurrentTool.Value), config.Config, context.Stamina);
 
         var settings = config.Config;
-        var observation = ReadFishing(run, frame, snapshot!, settings, context.Stamina, context.StopToken);
+        state.ObserveToolOperation(context.Operation);
+        if (context.Operation.State == GuardOperationState.Active)
+            return Finish(run, before, new(IncompatibleWithGuards: true), frame.Info);
+        var observation = FishingObservation.CanEquip(snapshot!.CurrentTool.Value)
+            ? new FishingObservation(frame.Info, snapshot.CurrentTool.Value)
+            : ReadFishing(run, frame, snapshot, settings, context.Stamina, context.StopToken);
         reason = CheckFishingFrame(context, state, frame, snapshot);
         if (reason != GuardStopReason.None)
             return Finish(run, before, state.Interrupt(reason), frame.Info);
@@ -182,16 +208,17 @@ public sealed class AutoFishingModule(IConfigService config, ISceneGuard scene,
             InputBaselineTimestamp = state.InputBaselineTimestamp
         };
         var reason = scene.CheckWorld(safety, state.IsCritical ? SceneGuard.CriticalMaxAge : SceneGuard.NormalMaxAge);
-        return reason != GuardStopReason.None ? reason : CheckToolAndWheel(snapshot);
+        return reason != GuardStopReason.None ? reason : CheckToolAndWheel(snapshot, allowEquip: state.Stage is FishingStage.Idle or FishingStage.CheckingStamina);
     }
 
-    private GuardStopReason CheckToolAndWheel(PerceptionSnapshot snapshot)
+    private GuardStopReason CheckToolAndWheel(PerceptionSnapshot snapshot, bool allowEquip = false)
     {
         if (snapshot.ToolWheel is not { IsValid: true, Value.State: ToolWheelState.Closed })
             return GuardStopReason.SceneBlocked;
         if (!snapshot.CurrentTool.IsValid)
             return GuardStopReason.InvalidEvidence;
         var tool = snapshot.CurrentTool.Value;
+        if (allowEquip && FishingObservation.CanEquip(tool)) return GuardStopReason.None;
         bool activeFishing = _run?.State.Stage is FishingStage.Aiming or FishingStage.Cancelling or FishingStage.Casting
             or FishingStage.WaitingBite or FishingStage.Hooking or FishingStage.Reeling or FishingStage.Settling;
         if ((tool.TabVisible || !activeFishing) && tool.Tool is not (GameTool.Unknown or GameTool.FishingRod))
@@ -350,6 +377,7 @@ public sealed class AutoFishingModule(IConfigService config, ISceneGuard scene,
     private sealed class FishingRun(AutomationRunId id, TimeProvider clock, FishingControlOptions reelOptions,
         Func<FishingPerception> createVision)
     {
+        public CommandEvidence? Evidence { get; set; }
         public AutomationRunId Id { get; } = id;
         public long StartedAt { get; } = clock.GetTimestamp();
         public FishingStateMachine State { get; } = new(clock, reelOptions);

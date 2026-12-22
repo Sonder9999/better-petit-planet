@@ -13,6 +13,11 @@
     <InternalsVisibleTo Include="BetterPetitPlanet.AutoFishing.Tests" />
     <InternalsVisibleTo Include="BetterPetitPlanet.DailyAutomation.Tests" />
     <InternalsVisibleTo Include="BetterPetitPlanet.RhythmMap.Tests" />
+    <Content Include="../../data/backpack_assets/recognition_dataset/**/*.png;../../data/backpack_assets/recognition_dataset/dataset_index*.json"
+             Link="data/backpack_assets/recognition_dataset/%(RecursiveDir)%(Filename)%(Extension)"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="../../data/backpack_assets/items_full.json" Condition="Exists('../../data/backpack_assets/items_full.json')"
+             Link="data/backpack_assets/items_full.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="../../Assets/RhythmGame/audio/*" Link="Assets/RhythmGame/audio/%(Filename)%(Extension)"
              CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>

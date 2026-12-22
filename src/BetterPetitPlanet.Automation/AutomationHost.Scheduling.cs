@@ -77,9 +77,9 @@ public sealed partial class AutomationHost
             run.Module.InputPriority == InputPriority.CriticalAction && run.Incompatible) ||
             decisions.Any(decision => decision.Run != operation.Owner && decision.Result.Command is { } command &&
                 CommandPriority(decision.Run, command) == InputPriority.CriticalAction &&
-                ValidateEvidence(decision, context, worldRequired: true, command, frame) == GuardStopReason.None)))
+                ValidateEvidence(decision, context, worldRequired: true, command) == GuardStopReason.None)))
             CancelModal(GuardStopReason.InputDenied);
-        bool usedInput = DispatchCritical(decisions, context, staminaEvidence, frame);
+        bool usedInput = DispatchCritical(decisions, context, staminaEvidence);
         bool incompatible = usedInput || _modal is not null || _runs.Values.Any(run => run.Incompatible || run.Lease is not null);
         var optedIn = _runs.Values.Where(run => run.Module.SupportsStaminaGuard).ToArray();
         var staminaContext = context with { Perception = staminaEvidence };
@@ -107,7 +107,7 @@ public sealed partial class AutomationHost
             bool dispatched = AdvanceModal(context with { Perception = _modalRead.Current(_latestSafety) }, !usedInput);
             usedInput |= dispatched;
         }
-        ProcessNormalDecisions(decisions, context, staminaEvidence, frame, usedInput, incompatible);
+        ProcessNormalDecisions(decisions, context, staminaEvidence, usedInput, incompatible);
         PublishWaitingStates(worldReason, frameReason);
 
         if (frame is not null && _session && _latestSafety is { Status: PerceptionFrameStatus.Valid } snapshot &&
@@ -261,6 +261,14 @@ public sealed partial class AutomationHost
                     var snapshot = perception is null ? scene : await perception.WaitAsync(context.StopToken).ConfigureAwait(false);
                     context.StopToken.ThrowIfCancellationRequested();
                     var result = await run.Module.TickAsync(context with { Perception = snapshot }).ConfigureAwait(false);
+                    if (run.Module is ICommandEvidenceReader reader && snapshot is not null &&
+                        result.Command is { StartsNewWork: false } command && !IsRelease(command.Kind))
+                    {
+                        context.StopToken.ThrowIfCancellationRequested();
+                        using var newer = _capture.TryAcquireLatestFrame(snapshot.FrameSeq);
+                        if (newer is not null && newer.Info.Generation == snapshot.Frame.Generation)
+                            reader.PrepareCommand(command, snapshot.Frame, newer);
+                    }
                     return new ModuleDecision(run, result, snapshot, epoch);
                 }
             });

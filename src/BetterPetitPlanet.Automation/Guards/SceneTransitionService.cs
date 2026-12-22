@@ -19,6 +19,7 @@ public sealed class SceneTransitionService(
     private const string OwnerId = "guard.sceneTransition";
     private static readonly TimeSpan LeaseTTL = TimeSpan.FromMilliseconds(160);
     private static readonly TimeSpan ActionSettle = TimeSpan.FromMilliseconds(220);
+    private static readonly TimeSpan OpenInventorySettle = TimeSpan.FromMilliseconds(750);
 
     private SceneTransitionRequest _request;
     private GuardOperationStatus _status;
@@ -27,6 +28,7 @@ public sealed class SceneTransitionService(
     private long _startedAt;
     private long _lastFrame;
     private long? _lastActionAt;
+    private TimeSpan _actionSettle = ActionSettle;
     private int _attempts;
     private int _mapDismissAttempts;
     private int _worldStableFrames;
@@ -65,6 +67,7 @@ public sealed class SceneTransitionService(
         _startedAt = context.NowTimestamp;
         _lastFrame = snapshot.FrameSeq - 1;
         _lastActionAt = null;
+        _actionSettle = ActionSettle;
         _attempts = 0;
         _mapDismissAttempts = 0;
         _worldStableFrames = 0;
@@ -218,6 +221,7 @@ public sealed class SceneTransitionService(
 
         _attempts++;
         _lastActionAt = clock.GetTimestamp();
+        _actionSettle = action == GameAction.Inventory ? OpenInventorySettle : ActionSettle;
         _worldStableFrames = 0;
         _targetStableFrames = 0;
         return _status with { Dispatched = true };
@@ -225,7 +229,7 @@ public sealed class SceneTransitionService(
 
     private bool IsSettling(PerceptionSnapshot snapshot, long now) =>
         _lastActionAt is { } actionAt &&
-        (snapshot.Frame.CapturedTimestamp < actionAt || clock.GetElapsedTime(actionAt, now) < ActionSettle);
+        (snapshot.Frame.CapturedTimestamp < actionAt || clock.GetElapsedTime(actionAt, now) < _actionSettle);
 
     private static bool IsPlayableReady(PerceptionSnapshot snapshot) =>
         SceneGuard.IsPlayable(snapshot) &&

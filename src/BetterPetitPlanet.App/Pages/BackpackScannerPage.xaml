@@ -1,0 +1,234 @@
+<Page x:Class="BetterPetitPlanet.App.Pages.BackpackScannerPage"
+      xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+      xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+      xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+      xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+      xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
+      Title="{DynamicResource UI.Page.BackpackScanner}"
+      Background="Transparent"
+      mc:Ignorable="d">
+
+    <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+        <StackPanel Margin="{DynamicResource PagePadding}">
+
+            <!-- Header -->
+            <StackPanel Margin="0,0,0,14">
+                <StackPanel VerticalAlignment="Center">
+                    <TextBlock Style="{StaticResource PetitPageTitleStyle}" Text="{DynamicResource UI.Page.BackpackScanner}" />
+                    <TextBlock Margin="0,4,0,0"
+                               FontSize="12"
+                               Foreground="{DynamicResource PetitTextSecondaryBrush}"
+                               TextWrapping="Wrap" Text="{DynamicResource UI.Shell.Subtitle.BackpackScanner}" />
+                </StackPanel>
+
+                <WrapPanel Margin="0,12,0,0">
+                    <ui:Button Margin="0,0,8,0"
+                            Command="{Binding StartScanCommand}"
+                            IsEnabled="{Binding CanStart}"
+                            Style="{StaticResource PetitPrimaryPillButtonStyle}">
+                        <StackPanel Orientation="Horizontal">
+                            <ui:SymbolIcon Margin="0,0,6,0" FontSize="14" Symbol="Play24" />
+                            <TextBlock Text="{DynamicResource UI.Backpack.Start}" />
+                        </StackPanel>
+                    </ui:Button>
+
+                    <ui:Button Margin="0,0,8,0"
+                            Command="{Binding ResolveUncertainCommand}"
+                            IsEnabled="{Binding CanResolveUncertain}"
+                            Style="{StaticResource PetitSecondaryPillButtonStyle}"
+                            ToolTip="{DynamicResource UI.Backpack.ResolveTip}">
+                        <StackPanel Orientation="Horizontal">
+                            <ui:SymbolIcon Margin="0,0,6,0" FontSize="14" Symbol="Search24" />
+                            <TextBlock Text="{DynamicResource UI.Backpack.Resolve}" />
+                        </StackPanel>
+                    </ui:Button>
+
+                    <ui:Button Margin="0,0,8,0"
+                            Command="{Binding StopCommand}"
+                            IsEnabled="{Binding CanStop}"
+                            Style="{StaticResource PetitSecondaryPillButtonStyle}">
+                        <StackPanel Orientation="Horizontal">
+                            <ui:SymbolIcon Margin="0,0,6,0" FontSize="14" Symbol="Stop24" />
+                            <TextBlock Text="{DynamicResource UI.Backpack.Stop}" />
+                        </StackPanel>
+                    </ui:Button>
+
+                    <ui:Button Command="{Binding OpenDiagnosticsCommand}"
+                            IsEnabled="{Binding HasDiagnosticsDirectory}"
+                            Style="{StaticResource PetitSecondaryPillButtonStyle}"
+                            ToolTip="{DynamicResource UI.Backpack.Folder}">
+                        <ui:SymbolIcon FontSize="14" Symbol="FolderOpen24" />
+                    </ui:Button>
+                    <ui:Button Margin="8,0,0,0" Command="{Binding ExportCommand}" IsEnabled="{Binding CanUseResult}"
+                               Content="{DynamicResource UI.Backpack.Export}" />
+                    <ui:Button Margin="8,0,0,0" Command="{Binding SyncCommand}" IsEnabled="{Binding CanUseResult}"
+                               Content="{DynamicResource UI.Backpack.Sync}" />
+                </WrapPanel>
+            </StackPanel>
+
+            <!-- Status / KPI Strip -->
+            <UniformGrid Margin="0,0,0,14" Columns="4">
+                <Border Margin="0,0,10,0" Padding="14,10" Style="{StaticResource BppCardStyle}">
+                    <StackPanel>
+                        <TextBlock FontSize="11" Foreground="{DynamicResource PetitTextMutedBrush}" Text="{DynamicResource UI.Backpack.Status}" />
+                        <TextBlock Margin="0,4,0,0" FontSize="14" FontWeight="SemiBold"
+                                   Foreground="{DynamicResource PetitAccentTealBrush}"
+                                   Text="{Binding StageText}" TextWrapping="Wrap" />
+                    </StackPanel>
+                </Border>
+
+                <Border Margin="0,0,10,0" Padding="14,10" Style="{StaticResource BppCardStyle}">
+                    <StackPanel>
+                        <TextBlock FontSize="11" Foreground="{DynamicResource PetitTextMutedBrush}" Text="{DynamicResource UI.Backpack.Slots}" />
+                        <TextBlock Margin="0,4,0,0" FontSize="14" FontWeight="SemiBold"
+                                   Foreground="{DynamicResource PetitTextPrimaryBrush}"
+                                   Text="{Binding SlotStatsText}" />
+                    </StackPanel>
+                </Border>
+
+                <Border Margin="0,0,10,0" Padding="14,10" Style="{StaticResource BppCardStyle}">
+                    <StackPanel>
+                        <TextBlock FontSize="11" Foreground="{DynamicResource PetitTextMutedBrush}" Text="{DynamicResource UI.Backpack.Rate}" />
+                        <TextBlock Margin="0,4,0,0" FontSize="14" FontWeight="SemiBold"
+                                   Foreground="{DynamicResource PetitAccentGreenBrush}"
+                                   Text="{Binding FastPathRateText}" />
+                    </StackPanel>
+                </Border>
+
+                <Border Padding="14,10" Style="{StaticResource BppCardStyle}">
+                    <StackPanel>
+                        <TextBlock FontSize="11" Foreground="{DynamicResource PetitTextMutedBrush}" Text="{DynamicResource UI.Backpack.Coins}" />
+                        <StackPanel Margin="0,4,0,0">
+                            <TextBlock FontSize="14" FontWeight="SemiBold"
+                                       Foreground="{DynamicResource PetitTextPrimaryBrush}"
+                                       Text="{Binding CoinsText}" />
+                            <TextBlock Margin="6,2,0,0" FontSize="12"
+                                       Foreground="{DynamicResource PetitTextSecondaryBrush}"
+                                       Text="{Binding ElapsedText}" />
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+            </UniformGrid>
+
+            <!-- Detail Banner -->
+            <Border Margin="0,0,0,14" Padding="14,10" Style="{StaticResource BppCardStyle}">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel>
+                        <TextBlock FontSize="12" Foreground="{DynamicResource PetitTextPrimaryBrush}"
+                                   Text="{Binding DetailText}" TextWrapping="Wrap" />
+                        <TextBlock Margin="0,4,0,0" FontSize="11" Foreground="{DynamicResource PetitTextMutedBrush}"
+                                   Text="{Binding AssetStatusText}" TextWrapping="Wrap" />
+                    </StackPanel>
+                    <ui:Button Grid.Column="1" Margin="12,0,0,0" VerticalAlignment="Center"
+                            Command="{Binding RefreshAssetsCommand}"
+                            Style="{StaticResource PetitSecondaryPillButtonStyle}"
+                            ToolTip="{DynamicResource UI.Backpack.Refresh}">
+                        <ui:SymbolIcon FontSize="13" Symbol="ArrowClockwise24" />
+                    </ui:Button>
+                </Grid>
+            </Border>
+
+            <!-- Main Two-Column Content -->
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="260" />
+                    <ColumnDefinition Width="14" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+
+                <!-- Left Config Column -->
+                <StackPanel Grid.Column="0">
+                    <Border Margin="0,0,0,12" Padding="16" Style="{StaticResource BppCardStyle}">
+                        <StackPanel>
+                            <TextBlock Margin="0,0,0,10" FontSize="14" FontWeight="SemiBold"
+                                       Foreground="{DynamicResource PetitTextPrimaryBrush}" Text="{DynamicResource UI.Backpack.Settings}" />
+
+                            <TextBlock Margin="0,0,0,4" FontSize="12" Foreground="{DynamicResource PetitTextSecondaryBrush}"
+                                       Text="{DynamicResource UI.Backpack.Mode}" />
+                            <ComboBox Margin="0,0,0,6"
+                                      IsEnabled="{Binding CanStart}"
+                                      ItemsSource="{Binding ScanModeOptions}"
+                                      DisplayMemberPath="Label" SelectedValuePath="Value" SelectedValue="{Binding SelectedScanMode}" />
+                            <TextBlock Margin="0,0,0,12" FontSize="11"
+                                       Foreground="{DynamicResource PetitTextMutedBrush}"
+                                       Text="{Binding ModeHintText}" TextWrapping="Wrap" />
+
+                            <CheckBox Margin="0,0,0,12"
+                                      Content="{DynamicResource UI.Backpack.Seeds}"
+                                      IsChecked="{Binding UseGameAssetSeeds}"
+                                      IsEnabled="{Binding CanStart}" />
+
+                            <TextBlock Margin="0,0,0,6" FontSize="12" Foreground="{DynamicResource PetitTextSecondaryBrush}"
+                                       Text="{DynamicResource UI.Backpack.Tabs}" />
+                            <UniformGrid Columns="1" IsEnabled="{Binding CanStart}">
+                                <CheckBox Margin="0,2" Content="{DynamicResource UI.Backpack.Tab.Consumables}" IsChecked="{Binding TabConsumables}" />
+                                <CheckBox Margin="0,2" Content="{DynamicResource UI.Backpack.Tab.Planting}" IsChecked="{Binding TabMaterials}" />
+                                <CheckBox Margin="0,2" Content="{DynamicResource UI.Backpack.Tab.Creatures}" IsChecked="{Binding TabCreatures}" />
+                                <CheckBox Margin="0,2" Content="{DynamicResource UI.Backpack.Tab.Clothes}" IsChecked="{Binding TabClothing}" />
+                                <CheckBox Margin="0,2" Content="{DynamicResource UI.Backpack.Tab.Furniture}" IsChecked="{Binding TabFurniture}" />
+                                <CheckBox Margin="0,2" Content="{DynamicResource UI.Backpack.Tab.Other}" IsChecked="{Binding TabTools}" />
+                            </UniformGrid>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+
+                <!-- Right Results Column -->
+                <StackPanel Grid.Column="2">
+                    <!-- Identified Totals Card -->
+                    <Border Margin="0,0,0,12" Padding="16" Style="{StaticResource BppCardStyle}">
+                        <StackPanel>
+                            <TextBlock Margin="0,0,0,10" FontSize="14" FontWeight="SemiBold"
+                                       Foreground="{DynamicResource PetitTextPrimaryBrush}" Text="{DynamicResource UI.Backpack.Totals}" />
+                            <DataGrid AutoGenerateColumns="False"
+                                      Background="Transparent"
+                                      BorderThickness="0"
+                                      CanUserAddRows="False"
+                                      CanUserDeleteRows="False"
+                                      HeadersVisibility="Column"
+                                      IsReadOnly="True"
+                                      ItemsSource="{Binding Totals}"
+                                      MaxHeight="300">
+                                <DataGrid.Columns>
+                                    <DataGridTextColumn MinWidth="120" Width="*" Binding="{Binding Name}" Header="{DynamicResource UI.Backpack.Name}" />
+                                    <DataGridTextColumn Width="Auto" Binding="{Binding TabName}" Header="{DynamicResource UI.Backpack.Category}" />
+                                    <DataGridTextColumn Width="Auto" Binding="{Binding RatingText}" Header="{DynamicResource UI.Backpack.Rating}" />
+                                    <DataGridTextColumn Width="Auto" Binding="{Binding CountText}" Header="{DynamicResource UI.Backpack.Count}" />
+                                    <DataGridTextColumn Width="Auto" Binding="{Binding Slots}" Header="{DynamicResource UI.Backpack.Used}" />
+                                </DataGrid.Columns>
+                            </DataGrid>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Pending / Uncertain Slots Card -->
+                    <Border Padding="16" Style="{StaticResource BppCardStyle}">
+                        <StackPanel>
+                            <TextBlock Margin="0,0,0,10" FontSize="14" FontWeight="SemiBold"
+                                       Foreground="{DynamicResource PetitTextPrimaryBrush}" Text="{DynamicResource UI.Backpack.Pending}" />
+                            <DataGrid AutoGenerateColumns="False"
+                                      Background="Transparent"
+                                      BorderThickness="0"
+                                      CanUserAddRows="False"
+                                      CanUserDeleteRows="False"
+                                      HeadersVisibility="Column"
+                                      IsReadOnly="True"
+                                      ItemsSource="{Binding PendingItems}"
+                                      MaxHeight="220">
+                                <DataGrid.Columns>
+                                    <DataGridTextColumn Width="Auto" Binding="{Binding TabName}" Header="{DynamicResource UI.Backpack.Category}" />
+                                    <DataGridTextColumn Width="Auto" Binding="{Binding PositionText}" Header="{DynamicResource UI.Backpack.Position}" />
+                                    <DataGridTextColumn Width="Auto" Binding="{Binding QuantityText}" Header="{DynamicResource UI.Backpack.Count}" />
+                                    <DataGridTextColumn MinWidth="120" Width="*" Binding="{Binding TopCandidateText}" Header="{DynamicResource UI.Backpack.Candidate}" />
+                                    <DataGridTextColumn Width="Auto" Binding="{Binding ReasonText}" Header="{DynamicResource UI.Backpack.Reason}" />
+                                </DataGrid.Columns>
+                            </DataGrid>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+            </Grid>
+        </StackPanel>
+    </ScrollViewer>
+</Page>

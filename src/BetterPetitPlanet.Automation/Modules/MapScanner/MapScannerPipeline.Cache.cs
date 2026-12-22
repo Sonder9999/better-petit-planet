@@ -11,7 +11,7 @@ public sealed record CacheExportReport(IslandDiagnosticsReport Diagnostics, stri
 
 public sealed partial class MapScannerPipeline
 {
-    public bool UseCacheDuringScan { get; set; } = true;
+    public bool UseCacheDuringScan { get; set; }
 
     private RevisionBinding? BindForScan(MapScannerConfig settings, CancellationToken stop)
     {

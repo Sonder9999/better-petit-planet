@@ -27,6 +27,7 @@ public sealed partial class InputArbiter : IInputArbiter, IInputActivityMonitor
     private readonly PhysicalInputActivity? _activity;
     private readonly Dictionary<int, HeldInput> _held = [];
     private LeaseState? _active;
+    private bool _cursorClipped;
     private int _flags;
     private bool _disposed;
 
@@ -221,6 +222,12 @@ public sealed partial class InputArbiter : IInputArbiter, IInputActivityMonitor
     private bool RevokeLease()
     {
         _active = null;
+        if (_cursorClipped)
+        {
+            _cursorClipped = false;
+            try { _transport.SetCursorClip(null); }
+            catch (Exception ex) { Trace.TraceError("Cursor confinement release failed: {0}", ex); }
+        }
         // Owned releases must continue across focus loss, a target change, or frozen admission.
         foreach (var (control, held) in _held.ToArray())
         {

@@ -1,3 +1,4 @@
+using BetterPetitPlanet.Automation.Primitives;
 using System.Collections.Immutable;
 using System.Diagnostics;
 using System.Globalization;
@@ -61,12 +62,19 @@ public sealed partial class MapScannerPipeline(AppPathResolver paths, IConfigSer
         string captures = paths.DataPath(Path.Combine(CaptureRoot, captureId));
         string staging = paths.DataPath(Path.Combine(CaptureStagingRoot, captureId));
         progress(new(MapScannerStage.PreparingMap));
-        IMapUiPrimitives ui = new MapUiPrimitives(capture, input, clientSize, scan, clock);
-        await ui.EnsureMapOpenAsync(stop);
-        await ui.EnsureRegionOverlayEnabledAsync(stop);
-        await ui.EnsureMaxZoomAsync(stop);
+        IMapUiPrimitives ui = new MapUiPrimitives(capture, input, clientSize, scan, clock, thresholds);
+        await ui.EnsureMapOpenAsync(stop).ConfigureAwait(false);
+        await ui.EnsureRegionOverlayEnabledAsync(stop).ConfigureAwait(false);
+        if (scan.TargetZoomClicks > 0)
+        {
+            await ui.EnsureMaxZoomAsync(stop).ConfigureAwait(false);
+            if (!capture.HasGrid)
+                await ui.EnsureRegionOverlayEnabledAsync(stop).ConfigureAwait(false);
+        }
+        await ui.ParkCursorNeutralAsync(stop).ConfigureAwait(false);
         progress(new(MapScannerStage.SeekingCorner));
-        await ui.MoveToBottomLeftAsync(stop);
+        await ui.MoveToBottomLeftAsync(stop).ConfigureAwait(false);
+        await ui.ParkCursorNeutralAsync(stop).ConfigureAwait(false);
 
         int tileCount = 0;
         Directory.CreateDirectory(CapturesDirectory);
@@ -88,8 +96,7 @@ public sealed partial class MapScannerPipeline(AppPathResolver paths, IConfigSer
 
         async Task CaptureTilesAsync()
         {
-            using var initial = await capture.ReadSettledAsync(stop).ConfigureAwait(false);
-            RequireGrid(capture);
+            using var initial = await ReadActiveGridFrameAsync().ConfigureAwait(false);
             using var initialTile = MapUIInspector.CropSafeMap(initial);
             using var tileValid = MapUIInspector.TileValidity(initialTile.Size());
             WritePNG(Path.Combine(staging, TileMaskFile), tileValid);
@@ -148,12 +155,39 @@ public sealed partial class MapScannerPipeline(AppPathResolver paths, IConfigSer
 
         Task SettleAsync(int milliseconds) => Task.Delay(TimeSpan.FromMilliseconds(milliseconds), clock, stop);
 
+        async Task<Mat> ReadActiveGridFrameAsync()
+        {
+            var frame = await capture.ReadSettledAsync(stop).ConfigureAwait(false);
+            if (capture.HasGrid)
+                return frame;
+            frame.Dispose();
+
+            // Tolerate a transient mouse bump over the region-load toggle instead of aborting the whole scan.
+            for (int attempt = 0; attempt < 2; attempt++)
+            {
+                stop.ThrowIfCancellationRequested();
+                await SettleAsync(180).ConfigureAwait(false);
+                var recheck = await capture.ReadSettledAsync(stop).ConfigureAwait(false);
+                if (capture.HasGrid)
+                    return recheck;
+                recheck.Dispose();
+
+                await ui.EnsureRegionOverlayEnabledAsync(stop).ConfigureAwait(false);
+                await ui.ParkCursorNeutralAsync(stop).ConfigureAwait(false);
+                var recovered = await capture.ReadSettledAsync(stop).ConfigureAwait(false);
+                if (capture.HasGrid)
+                    return recovered;
+                recovered.Dispose();
+            }
+
+            throw new InvalidOperationException("MapGridUnavailable");
+        }
+
         async Task<Mat> PanAsync(GameAction action, int holdMs)
         {
             await input.PanAsync(action, holdMs, stop).ConfigureAwait(false);
             await SettleAsync(scan.PostMoveSettleMs).ConfigureAwait(false);
-            using var frame = await capture.ReadSettledAsync(stop).ConfigureAwait(false);
-            RequireGrid(capture);
+            using var frame = await ReadActiveGridFrameAsync().ConfigureAwait(false);
             return MapUIInspector.CropSafeMap(frame);
         }
 
@@ -314,7 +348,7 @@ public sealed partial class MapScannerPipeline(AppPathResolver paths, IConfigSer
 
             progress?.Invoke(new(MapScannerStage.Exporting, tileCount, PreviewPng: Preview(stitched)));
             WritePNG(Path.Combine(staging, imageFile), stitched);
-            if (tileValid is not null)
+            if (!validMask.Empty())
                 WritePNG(Path.Combine(staging, "live_valid_mask.png"), validMask);
             File.WriteAllText(Path.Combine(staging, registrationFile), JsonSerializer.Serialize(registration, OutputJSON));
             stop.ThrowIfCancellationRequested();
@@ -361,12 +395,6 @@ public sealed partial class MapScannerPipeline(AppPathResolver paths, IConfigSer
     }
 
     private string NewId() => FormattableString.Invariant($"{clock.GetUtcNow():yyyyMMddTHHmmssfffZ}-{Guid.NewGuid():N}");
-
-    private static void RequireGrid(MapCaptureAdapter capture)
-    {
-        if (!capture.HasGrid)
-            throw new InvalidOperationException("MapGridUnavailable");
-    }
 
     private static void WritePNG(string path, Mat image)
     {

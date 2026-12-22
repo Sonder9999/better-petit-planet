@@ -1,4 +1,6 @@
+using BetterPetitPlanet.Automation.Primitives;
 using BetterPetitPlanet.Core.Config;
+using BetterPetitPlanet.Core.Process;
 using BetterPetitPlanet.Capture;
 using BetterPetitPlanet.Input;
 using BetterPetitPlanet.Perception;
@@ -6,7 +8,8 @@ using BetterPetitPlanet.Perception;
 namespace BetterPetitPlanet.Automation.Modules.MapScanner;
 
 public sealed class MapScannerModule(ICaptureHub capture, MapScannerPipeline pipeline, ISceneGuard scene,
-    IPerceptionBus perception, TimeProvider clock) : IAutomationModule
+    IPerceptionBus perception, TimeProvider clock, IInputActivityMonitor? activity = null,
+    IGameWindowMonitor? windows = null) : IAutomationModule
 {
     private static readonly TimeSpan StartupInputGrace = TimeSpan.FromMilliseconds(800);
     private static readonly TimeSpan SceneLossGrace = TimeSpan.FromMilliseconds(600);
@@ -47,7 +50,7 @@ public sealed class MapScannerModule(ICaptureHub capture, MapScannerPipeline pip
                 return ValueTask.FromResult(default(AutomationTickResult));
             context.StopToken.ThrowIfCancellationRequested();
             long now = context.NowTimestamp;
-            var scan = new Scan(new MapScannerInput(clock), now, context.Frame!.Info.CapturedTimestamp);
+            var scan = new Scan(new MapScannerInput(clock, activity, windows), now, context.Frame!.Info.CapturedTimestamp);
             var adapter = new MapCaptureAdapter(capture, perception, context.Window, context.Frame.Info.Generation, clock);
             scan.Work = Task.Run(() => pipeline.RunLiveScanAsync(adapter, scan.Input, context.Window.ClientScreenRect.Size,
                 scan.Publish, context.StopToken), context.StopToken);

@@ -45,8 +45,7 @@ public abstract class QuickCatchModule(string moduleId, string localizationKey, 
     public GuardStopReason CheckCommand(AutomationCommand command, PerceptionSnapshot latest) =>
         _trigger.HasExpectedTool(latest) ? GuardStopReason.None : GuardStopReason.InvalidEvidence;
 
-    public GuardStopReason CheckCommand(AutomationCommand command, CaptureFrameInfo source, PerceptionSnapshot latest,
-        CaptureFrameRef? latestFrame) =>
+    public GuardStopReason CheckCommand(AutomationCommand command, CaptureFrameInfo source, PerceptionSnapshot latest) =>
         _trigger.HasExpectedTool(latest) && (source == latest.Frame || _trigger.HasExpectedPin(latest))
             ? GuardStopReason.None : GuardStopReason.InvalidEvidence;
 

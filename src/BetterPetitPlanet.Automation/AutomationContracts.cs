@@ -10,6 +10,12 @@ namespace BetterPetitPlanet.Automation;
 [Flags]
 public enum AutomationCapabilities { None = 0, Capture = 1, Perception = 2, Input = 4 }
 
+// Runs only on the module worker, before its decision becomes visible to dispatch.
+internal interface ICommandEvidenceReader
+{
+    void PrepareCommand(AutomationCommand command, CaptureFrameInfo source, CaptureFrameRef newer);
+}
+
 public interface IAutomationModule
 {
     string ModuleId { get; }
@@ -38,8 +44,7 @@ public interface IAutomationModule
     // Positive fast evidence that an already published safe phase still holds.
     bool ConfirmsSafePhase(PerceptionSnapshot snapshot) => false;
     GuardStopReason CheckCommand(AutomationCommand command, PerceptionSnapshot latest) => GuardStopReason.None;
-    GuardStopReason CheckCommand(AutomationCommand command, CaptureFrameInfo source, PerceptionSnapshot latest,
-        CaptureFrameRef? latestFrame) => CheckCommand(command, latest);
+    GuardStopReason CheckCommand(AutomationCommand command, CaptureFrameInfo source, PerceptionSnapshot latest) => CheckCommand(command, latest);
     ValueTask<AutomationTickResult> TickAsync(AutomationTickContext context);
     void OnRunEnded(AutomationRunId run) { }
     ValueTask OnRunEndedAsync(AutomationRunId run)
@@ -79,7 +84,8 @@ public abstract record AutomationTelemetry;
 public enum AutomationCommandKind
 {
     None, TapAction, HoldAction, ReleaseAction, HoldLeft, ReleaseLeft,
-    LeftClick, RightClick, MoveCursor, MoveCursorRelative, RenewLease, ReleaseLease, AcquireLease, CommitLeftRelease
+    LeftClick, RightClick, ScrollWheel, MoveCursor, MoveCursorRelative,
+    ConfineCursor, ReleaseCursorConfinement, RenewLease, ReleaseLease, AcquireLease, CommitLeftRelease
 }
 
 public readonly record struct AutomationCommand(AutomationCommandKind Kind, GameAction? Action = null,
@@ -90,6 +96,8 @@ public readonly record struct AutomationCommand(AutomationCommandKind Kind, Game
     public int? LeftHoldMs { get; init; }
     public int? ActionHoldMs { get; init; }
     public GameAction? ActionModifier { get; init; }
+    public int? ConfineHalfExtentPx { get; init; }
+    public int? VerifyCursorTolerancePx { get; init; }
     public bool LeaseRequiresFreshEvidence { get; init; }
     public bool RequiresExistingLease { get; init; }
     public bool KeepLeaseOnRelease { get; init; }

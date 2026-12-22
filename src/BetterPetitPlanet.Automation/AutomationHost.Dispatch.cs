@@ -1,4 +1,3 @@
-using BetterPetitPlanet.Capture;
 using BetterPetitPlanet.Input;
 using BetterPetitPlanet.Perception;
 
@@ -6,8 +5,7 @@ namespace BetterPetitPlanet.Automation;
 
 public sealed partial class AutomationHost
 {
-    private bool DispatchCritical(List<ModuleDecision> decisions, in GuardTickContext context, PerceptionSnapshot? stamina,
-        CaptureFrameRef? frame)
+    private bool DispatchCritical(List<ModuleDecision> decisions, in GuardTickContext context, PerceptionSnapshot? stamina)
     {
         foreach (var decision in decisions)
         {
@@ -22,7 +20,7 @@ public sealed partial class AutomationHost
                 IsRelease(command.Kind) || CommandPriority(decision.Run, command) != InputPriority.CriticalAction)
                 continue;
 
-            var reason = ValidateCommand(decision, command, context, stamina, frame);
+            var reason = ValidateCommand(decision, command, context, stamina);
             if (reason != GuardStopReason.None || used || _modal is not null)
             {
                 Deny(decision, reason == GuardStopReason.None ? GuardStopReason.InputDenied : reason);
@@ -37,7 +35,7 @@ public sealed partial class AutomationHost
     }
 
     private void ProcessNormalDecisions(List<ModuleDecision> decisions, in GuardTickContext context,
-        PerceptionSnapshot? stamina, CaptureFrameRef? frame, bool usedInput, bool incompatible)
+        PerceptionSnapshot? stamina, bool usedInput, bool incompatible)
     {
         foreach (var decision in decisions)
         {
@@ -47,7 +45,7 @@ public sealed partial class AutomationHost
             {
                 if (CommandPriority(run, command) == InputPriority.CriticalAction || IsRelease(command.Kind))
                     continue;
-                var reason = ValidateCommand(decision, command, context, stamina, frame);
+                var reason = ValidateCommand(decision, command, context, stamina);
                 if (reason != GuardStopReason.None || usedInput || _modal is not null)
                     Deny(decision, reason == GuardStopReason.None ? GuardStopReason.InputDenied : reason);
                 else
@@ -75,9 +73,9 @@ public sealed partial class AutomationHost
     }
 
     private GuardStopReason ValidateCommand(ModuleDecision decision, AutomationCommand command, in GuardTickContext latest,
-        PerceptionSnapshot? stamina, CaptureFrameRef? frame)
+        PerceptionSnapshot? stamina)
     {
-        var reason = ValidateEvidence(decision, latest, worldRequired: true, command, frame);
+        var reason = ValidateEvidence(decision, latest, worldRequired: true, command);
         if (reason != GuardStopReason.None)
             return reason;
         return command.StartsNewWork && !CanStartStaminaWork(decision.Run, latest, stamina)
@@ -95,7 +93,7 @@ public sealed partial class AutomationHost
     }
 
     private GuardStopReason ValidateEvidence(ModuleDecision decision, in GuardTickContext latest, bool worldRequired,
-        AutomationCommand? command = null, CaptureFrameRef? frame = null, bool checkStageEvidence = true)
+        AutomationCommand? command = null, bool checkStageEvidence = true)
     {
         if (decision.Run.Interruption != GuardStopReason.None)
             return decision.Run.Interruption;
@@ -121,12 +119,8 @@ public sealed partial class AutomationHost
         if (!checkStageEvidence || decision.Run.Module.RequiresCurrentCommandFrame)
             return decision.Run.Module.CheckCommand(action, snapshot);
 
-        using var acquired = frame is null && evidence.Frame != snapshot.Frame
-            ? _capture.TryAcquireLatestFrame(snapshot.FrameSeq - 1) : null;
-        var currentFrame = frame ?? acquired;
         var dispatchEvidence = _commandRead.Current(snapshot) ?? snapshot;
-        return decision.Run.Module.CheckCommand(action, evidence.Frame, dispatchEvidence,
-            currentFrame?.Info == snapshot.Frame ? currentFrame : null);
+        return decision.Run.Module.CheckCommand(action, evidence.Frame, dispatchEvidence);
     }
 
     private GuardStopReason CheckDispatchScene(IAutomationModule module, in GuardTickContext context,
@@ -207,11 +201,21 @@ public sealed partial class AutomationHost
         AutomationCommandKind.TapAction when command.Action is { } action => _input.TapAction(lease, action),
         AutomationCommandKind.HoldAction when command.Action is { } action =>
             (command.ActionModifier is not { } modifier || _input.ActionDown(lease, modifier)) && _input.ActionDown(lease, action),
-        AutomationCommandKind.HoldLeft => _input.LeftDown(lease),
-        AutomationCommandKind.LeftClick => _input.LeftClick(lease),
+        AutomationCommandKind.HoldLeft =>
+            (command.VerifyCursorTolerancePx is not int tol || !command.Point.IsValid ||
+                _input.IsCursorNearNormalized(lease, command.Point.X, command.Point.Y, tol)) &&
+            _input.LeftDown(lease),
+        AutomationCommandKind.LeftClick =>
+            (command.VerifyCursorTolerancePx is not int tol || !command.Point.IsValid ||
+                _input.IsCursorNearNormalized(lease, command.Point.X, command.Point.Y, tol)) &&
+            _input.LeftClick(lease),
         AutomationCommandKind.RightClick => _input.RightClick(lease),
+        AutomationCommandKind.ScrollWheel => _input.ScrollWheel(lease, command.DeltaY),
         AutomationCommandKind.MoveCursor when command.Point.IsValid => _input.MoveCursorNormalized(lease, command.Point.X, command.Point.Y),
         AutomationCommandKind.MoveCursorRelative => _input.MoveCursorRelative(lease, command.DeltaX, command.DeltaY),
+        AutomationCommandKind.ConfineCursor when command.Point.IsValid =>
+            _input.ConfineCursorNormalized(lease, command.Point.X, command.Point.Y, command.ConfineHalfExtentPx ?? 2),
+        AutomationCommandKind.ReleaseCursorConfinement => _input.ReleaseCursorConfinement(lease),
         AutomationCommandKind.RenewLease or AutomationCommandKind.AcquireLease => true,
         AutomationCommandKind.CommitLeftRelease => _input.LeftUp(lease),
         _ => false

@@ -67,7 +67,7 @@ public sealed record ReleaseNotice
         (string.IsNullOrEmpty(MaxVersion) || SemanticVersionComparer.Compare(version, MaxVersion) <= 0);
 }
 
-public enum PackageKind { RuntimeBase, App, OCRModels, YOLOModels, DataPack, Songs, MusicSkins }
+public enum PackageKind { RuntimeBase, App, OCRModels, YOLOModels, DataPack, Songs, MusicSkins, BackpackAssets }
 
 public sealed record ReleasePackages
 {
@@ -80,6 +80,7 @@ public sealed record ReleasePackages
     public PackageAsset? DataPack { get; init; }
     public PackageAsset? Songs { get; init; }
     public PackageAsset? MusicSkins { get; init; }
+    public PackageAsset? BackpackAssets { get; init; }
 
     internal IEnumerable<(PackageKind Kind, PackageAsset Asset)> Enumerate()
     {
@@ -90,6 +91,7 @@ public sealed record ReleasePackages
         if (DataPack is not null) yield return (PackageKind.DataPack, DataPack);
         if (Songs is not null) yield return (PackageKind.Songs, Songs);
         if (MusicSkins is not null) yield return (PackageKind.MusicSkins, MusicSkins);
+        if (BackpackAssets is not null) yield return (PackageKind.BackpackAssets, BackpackAssets);
     }
 }
 
@@ -117,6 +119,7 @@ public sealed record InstalledState
     public Guid? DataPackGeneration { get; init; }
     public string SongsSHA256 { get; init; } = "";
     public string MusicSkinsSHA256 { get; init; } = "";
+    public string BackpackAssetsSHA256 { get; init; } = "";
     public DateTimeOffset UpdatedAt { get; init; }
 
     [JsonInclude]
@@ -135,6 +138,7 @@ public sealed record InstalledState
         PackageKind.DataPack => DataPackSHA256,
         PackageKind.Songs => SongsSHA256,
         PackageKind.MusicSkins => MusicSkinsSHA256,
+        PackageKind.BackpackAssets => BackpackAssetsSHA256,
         _ => throw new ArgumentOutOfRangeException(nameof(kind))
     };
 
@@ -147,6 +151,7 @@ public sealed record InstalledState
         PackageKind.DataPack => this with { DataPackSHA256 = digest },
         PackageKind.Songs => this with { SongsSHA256 = digest },
         PackageKind.MusicSkins => this with { MusicSkinsSHA256 = digest },
+        PackageKind.BackpackAssets => this with { BackpackAssetsSHA256 = digest },
         _ => throw new ArgumentOutOfRangeException(nameof(kind))
     };
 }

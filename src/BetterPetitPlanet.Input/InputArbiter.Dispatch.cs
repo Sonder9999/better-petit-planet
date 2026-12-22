@@ -117,6 +117,74 @@ public sealed partial class InputArbiter
         }
     }
 
+    public bool ScrollWheel(InputLease lease, int detents)
+    {
+        if (detents is < -10 or > 10 or 0) return false;
+        lock (_gate)
+        {
+            return TryGetInputWindow(lease, out _, out _) && !IsAdmissionFrozen && _transport.ScrollWheel(detents);
+        }
+    }
+
+    public bool ConfineCursorNormalized(InputLease lease, double x, double y, int halfExtentPx)
+    {
+        ArgumentNullException.ThrowIfNull(lease);
+        if (!double.IsFinite(x) || x < 0 || x > 1 || !double.IsFinite(y) || y < 0 || y > 1 ||
+            halfExtentPx is < 0 or > 128)
+        {
+            return false;
+        }
+
+        lock (_gate)
+        {
+            if (!TryGetInputWindow(lease, out var window, out _) || IsAdmissionFrozen)
+                return false;
+            var client = window.ClientScreenRect;
+            int sx = client.X + (int)Math.Round(x * (client.Width - 1));
+            int sy = client.Y + (int)Math.Round(y * (client.Height - 1));
+            var clip = new Rectangle(sx - halfExtentPx, sy - halfExtentPx, halfExtentPx * 2 + 1, halfExtentPx * 2 + 1);
+            if (!_transport.SetCursorClip(clip))
+                return false;
+            _cursorClipped = true;
+            return true;
+        }
+    }
+
+    public bool ReleaseCursorConfinement(InputLease lease)
+    {
+        ArgumentNullException.ThrowIfNull(lease);
+        lock (_gate)
+        {
+            if (!ReferenceEquals(_active?.Lease, lease))
+                return false;
+            if (!_cursorClipped)
+                return true;
+            _cursorClipped = false;
+            return _transport.SetCursorClip(null);
+        }
+    }
+
+    public bool IsCursorNearNormalized(InputLease lease, double x, double y, int tolerancePx)
+    {
+        ArgumentNullException.ThrowIfNull(lease);
+        if (!double.IsFinite(x) || x < 0 || x > 1 || !double.IsFinite(y) || y < 0 || y > 1 || tolerancePx < 0)
+            return false;
+
+        lock (_gate)
+        {
+            if (!TryGetInputWindow(lease, out var window, out _) || IsAdmissionFrozen)
+                return false;
+            if (!_transport.GetCursorPosition(out var actual))
+                return true;
+            var client = window.ClientScreenRect;
+            if (!client.Contains(actual))
+                return false;
+            int sx = client.X + (int)Math.Round(x * (client.Width - 1));
+            int sy = client.Y + (int)Math.Round(y * (client.Height - 1));
+            return Math.Abs(actual.X - sx) <= tolerancePx && Math.Abs(actual.Y - sy) <= tolerancePx;
+        }
+    }
+
     public bool MoveCursorRelative(InputLease lease, int dx, int dy)
     {
         ArgumentNullException.ThrowIfNull(lease);

@@ -8,7 +8,8 @@ public sealed record InstallOptions(
     bool IncludeMusicSkins = true,
     bool UseMirrors = true,
     string? CustomMirror = null,
-    string? CurrentAppVersion = null);
+    string? CurrentAppVersion = null,
+    bool IncludeBackpackAssets = true);
 
 public enum InstallStage { Downloading, Validating, Applying, VerifyingStartup, Complete }
 public sealed record InstallProgress(InstallStage Stage, double Percentage, PackageKind? Package = null);
@@ -139,6 +140,7 @@ public sealed class InstallApplier(AppPathResolver paths, PackageDownloader down
             PackageKind.YOLOModels => compatible && options.IncludeYOLOModels && Changed(item),
             PackageKind.Songs => options.IncludeSongs && Changed(item),
             PackageKind.MusicSkins => options.IncludeMusicSkins && Changed(item),
+            PackageKind.BackpackAssets => options.IncludeBackpackAssets && Changed(item),
             PackageKind.RuntimeBase => comparison >= 0 && Changed(item),
             _ => false
         }).ToArray();

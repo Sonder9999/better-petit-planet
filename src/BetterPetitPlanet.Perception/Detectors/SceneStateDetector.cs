@@ -43,6 +43,7 @@ public static class SceneStateDetector
     private static readonly AnchoredRect Dialogue = At1080p(600, 820, 1320, 1015, AnchorMode.Center16x9);
 
     public static readonly AnchoredRect GridToggle = new(.078, .032, .057, .048, AnchorMode.TopRight);
+    private static readonly AnchoredRect MapTabs = new(.045, .695, .330, .080, AnchorMode.Stretch);
     private static readonly AnchoredRect Dock = new(.20, .89, .60, .08, AnchorMode.Stretch);
 
     public static SceneObservation Classify(in SceneEvidence evidence)
@@ -57,7 +58,7 @@ public static class SceneStateDetector
             };
         }
 
-        if (evidence.MapCloseVisible && !hasTopHUD && !evidence.DialogueContourDetected &&
+        if (evidence.MapCloseVisible && !hasTopHUD && evidence.TopRightHudCount < 4 && !evidence.DialogueContourDetected &&
             evidence.WheelState != ToolWheelState.Open && evidence.IsWorldMap)
         {
             return new(SceneState.WorldMap, false, evidence.DialogueBoxRatio)
@@ -69,20 +70,22 @@ public static class SceneStateDetector
         }
 
         bool chatMenu = evidence.ChatPanelVisible && evidence.ChatInputVisible;
-        bool settingsOrModal = evidence.CenterPanelVisible && (!hasTopHUD || evidence.SettingsVisible);
         bool isInventory = evidence.InventoryPanelVisible && evidence.InventoryCloseVisible &&
             !evidence.IsWorldMap && !chatMenu && !evidence.SettingsVisible && !evidence.DialogueContourDetected;
+        bool settingsOrModal = !isInventory && evidence.CenterPanelVisible && (!hasTopHUD || evidence.SettingsVisible);
         bool genericMenu = (!isInventory && evidence.MapCloseVisible) || chatMenu || settingsOrModal;
 
-        bool ambiguous = evidence.ChatPanelVisible || evidence.InventoryPanelVisible ||
-            evidence.DialogueCreamDetected || evidence.CenterPanelVisible;
+        bool ambiguous = evidence.ChatPanelVisible ||
+            (!hasTopHUD && (evidence.InventoryPanelVisible || evidence.DialogueCreamDetected)) ||
+            evidence.CenterPanelVisible;
         bool hasInventoryEntry = hasTopHUD && evidence.InventoryEntryHudVisible &&
-            !evidence.InventoryPanelVisible && !evidence.MapCloseVisible && !evidence.CenterPanelVisible;
+            !isInventory && !evidence.MapCloseVisible && !evidence.CenterPanelVisible;
 
+        // A confirmed inventory close marker always takes precedence over a bright-snow wheel false positive.
         SceneState state = (evidence.WheelState, isInventory, genericMenu, evidence.DialogueContourDetected, ambiguous, hasTopHUD, hasInventoryEntry) switch
         {
+            (_, true, false, false, _, _, _) => SceneState.Inventory,
             (ToolWheelState.Open, false, false, false, _, _, _) => SceneState.ToolWheelOpen,
-            (ToolWheelState.Closed or ToolWheelState.Unknown, true, false, false, _, _, _) => SceneState.Inventory,
             (ToolWheelState.Closed or ToolWheelState.Unknown, false, true, false, _, _, _) => SceneState.MenuOrConfig,
             (ToolWheelState.Closed, false, false, true, _, false, _) => SceneState.DialogueOrNewSpecies,
             (ToolWheelState.Closed, false, false, false, false, true, true) => SceneState.WorldPlayable,
@@ -152,20 +155,25 @@ public static class SceneStateDetector
             dialogue = HasDialogueContour(panel, thresholds);
         }
 
-        bool chatPanel = HasPanel(chat, thresholds, local: true);
-        bool inventoryPanel = HasPanel(inventory, thresholds, local: true);
+        bool chatPanel = HasPanel(chat, thresholds, local: true, includeLight: !hasHUD);
+        bool inventoryPanel = HasPanel(inventory, thresholds, local: true, includeLight: !hasHUD) ||
+            (!hasHUD && HasInventoryTabs(inventory));
         bool closeVisible = HasAffordance(frame, mapClose, mapMarker, "scene.mapCloseMatch", 0.78);
+        bool wheelOpen = !hasHUD && wheel.State == ToolWheelState.Open;
         bool isMap = false;
         bool hasMapGrid = false;
-        if (closeVisible && !hasHUD && !dialogue && wheel.State != ToolWheelState.Open)
+        if (closeVisible && !hasHUD && !dialogue && !wheelOpen &&
+            !HasWorldHUD(left.Value, right.Count(value => value >= .12)))
         {
             var grid = frame.Read(GridToggle);
             var bar = frame.Read(Dock, new PixelSize(288, 22));
-            if (grid is null || bar is null)
+            var tabs = frame.Read(MapTabs, new PixelSize(317, 44));
+            if (grid is null || bar is null || tabs is null)
                 return Signal<SceneObservation>.Unavailable;
             using var toggle = Convert(grid, ColorConversionCodes.BGRA2BGR);
             using var dock = Convert(bar, ColorConversionCodes.BGRA2BGR);
-            (isMap, hasMapGrid) = InspectMap(toggle, dock, thresholds);
+            using var pills = Convert(tabs, ColorConversionCodes.BGRA2BGR);
+            (isMap, hasMapGrid) = InspectMapControls(toggle, dock, pills, thresholds);
             if (isMap)
             {
                 return Signal<SceneObservation>.Available(Classify(new SceneEvidence(
@@ -178,23 +186,26 @@ public static class SceneStateDetector
         bool inventoryClose = inventoryPanel && HasAffordance(frame, inventory, inventoryMarker);
         bool localMenu = (!inventoryClose && closeVisible) || chatInput || inventoryClose;
 
-        // Classify broad menus after the cheap local probes. A full-span, flat region is
-        // only a blocker when its contour or a localized affordance corroborates it.
-        bool ambiguous = chatPanel || inventoryPanel || dialogueCream;
+        // Classify broad menus after the cheap local probes. When top world HUD is intact,
+        // reject light-cream sunlit snow as an ambiguous light panel.
+        bool ambiguous = chatPanel || (!hasHUD && (inventoryPanel || dialogueCream));
         bool centerPanel = false;
         bool settingsVisible = false;
-        if (!hasHUD || (wheel.State == ToolWheelState.Closed && !dialogue && !localMenu && ambiguous))
+        if (!hasHUD || (!wheelOpen && !dialogue && !localMenu && ambiguous))
         {
             var center = frame.Read(Centered, new PixelSize(480, 270));
             if (center is null)
                 return Signal<SceneObservation>.Unavailable;
-            centerPanel = HasPanel(center, thresholds, local: false, excludeDialogue: dialogue);
+            centerPanel = HasPanel(center, thresholds, local: false, excludeDialogue: dialogue, includeLight: !hasHUD);
             if (centerPanel)
                 settingsVisible = HasAffordance(frame, center, templates?.Get("scene/Settings"));
         }
 
+        // Opening the Tab tool wheel hides the top-right world HUD icons (F1..E); when top world HUD
+        // is intact, suppress bright-snow tool-wheel false positives.
+        var effectiveWheelState = hasHUD && wheel.State == ToolWheelState.Open ? ToolWheelState.Closed : wheel.State;
         var evidence = new SceneEvidence(
-            wheel.State, topLeftHud, topRightHudCount, inventoryEntryHud, dialogueCream, dialogue, ratio,
+            effectiveWheelState, topLeftHud, topRightHudCount, inventoryEntryHud, dialogueCream, dialogue, ratio,
             closeVisible, isMap, hasMapGrid, chatPanel, chatInput, inventoryPanel, inventoryClose,
             centerPanel, settingsVisible);
         return Signal<SceneObservation>.Available(Classify(evidence));
@@ -205,25 +216,45 @@ public static class SceneStateDetector
         if (frame.Empty() || frame.Type() != MatType.CV_8UC3)
             return default;
         var size = new PixelSize(frame.Width, frame.Height);
-        var grid = CoordinateMapper.ToClientPixels(GridToggle, size);
-        var bar = CoordinateMapper.ToClientPixels(Dock, size);
-        if (grid.IsEmpty || bar.IsEmpty)
-            return default;
-        using var toggle = new Mat(frame, new Rect(grid.X, grid.Y, grid.Width, grid.Height));
-        using var dock = new Mat(frame, new Rect(bar.X, bar.Y, bar.Width, bar.Height));
-        return InspectMap(toggle, dock, thresholds);
+        Mat Crop(AnchoredRect region)
+        {
+            var r = CoordinateMapper.ToClientPixels(region, size);
+            return new Mat(frame, new Rect(r.X, r.Y, r.Width, r.Height));
+        }
+
+        double Gold(AnchoredRect region)
+        {
+            using var crop = Crop(region);
+            return ColorRatio(crop, thresholds, "scene.gold", new(9, 85, 150), new(42, 255, 255));
+        }
+
+        if (HasWorldHUD(Gold(TopLeft), TopRight.Count(roi => Gold(roi) >= .12))) return default;
+        using var toggle = Crop(GridToggle);
+        using var dock = Crop(Dock);
+        using var tabs = Crop(MapTabs);
+        return InspectMapControls(toggle, dock, tabs, thresholds);
     }
 
-    private static (bool IsMap, bool HasGrid) InspectMap(Mat toggle, Mat dock, VisionThresholds thresholds)
+    // Four right-hand icons suffice even if an overlay obscures the left HUD.
+    private static bool HasWorldHUD(double left, int right) => right >= 4 || left >= .12 && right >= 3;
+
+    private static double ColorRatio(Mat image, VisionThresholds thresholds, string key, Scalar lower, Scalar upper)
     {
+        if (image.Empty()) return 0;
         using var hsv = new Mat();
         using var mask = new Mat();
-        Cv2.CvtColor(toggle, hsv, ColorConversionCodes.BGR2HSV);
-        var (lower, upper) = thresholds.Color("map.gridToggle", new(15, 100, 150), new(35, 255, 255));
-        Cv2.InRange(hsv, lower, upper, mask);
-        bool hasGrid = Cv2.CountNonZero(mask) / (double)mask.Total() >= thresholds.Number("map.gridToggleRatio", .22);
-        if (hasGrid)
-            return (true, true);
+        Cv2.CvtColor(image, hsv, ColorConversionCodes.BGR2HSV);
+        Mask(hsv, mask, thresholds, key, lower, upper);
+        return Ratio(mask);
+    }
+
+    private static (bool IsMap, bool HasGrid) InspectMapControls(Mat toggle, Mat dock, Mat tabs, VisionThresholds thresholds)
+    {
+        if (toggle.Empty() || dock.Empty() || tabs.Empty()) return default;
+        double yellow = ColorRatio(toggle, thresholds, "map.gridToggle", new(15, 100, 150), new(35, 255, 255));
+        if (yellow >= thresholds.Number("map.gridToggleRatio", .22)) return (true, true);
+        // A gray dock alone also matches nighttime world terrain. Require the active yellow tab.
+        if (ColorRatio(tabs, thresholds, "map.tab", new(14, 95, 165), new(38, 255, 255)) < .12) return default;
 
         Cv2.MeanStdDev(dock, out var means, out var spread);
         double mean = (means.Val0 + means.Val1 + means.Val2) / 3;
@@ -233,7 +264,7 @@ public static class SceneStateDetector
             double deviation = means[channel] - mean;
             variance += spread[channel] * spread[channel] + deviation * deviation;
         }
-        return (mean is >= 45 and <= 110 && variance / 3 < 60 * 60, false);
+        return (mean is >= 45 and <= 115 && variance / 3 < 60 * 60, false);
     }
 
     private static double? GoldRatio(DetectorFrame frame, AnchoredRect roi)
@@ -260,6 +291,23 @@ public static class SceneStateDetector
         return Match(gray, template) >= frame.Thresholds.Number(thresholdKey, defaultThreshold);
     }
 
+    // A full grid of colored icons leaves too little flat cream for HasPanel.
+    // The six tab glyphs remain visible with the detail card open. Still require
+    // the independent close template in Detect, and reject settings and maps.
+    private static bool HasInventoryTabs(Capture.CaptureFrame inventory)
+    {
+        using var gray = Convert(inventory, ColorConversionCodes.BGRA2GRAY);
+        int hits = 0;
+        for (int i = 0; i < 6; i++)
+        {
+            using var tab = new Mat(gray, new Rect(137, 75 + (int)Math.Round(i * 21.75), 12, 12));
+            using var ink = new Mat();
+            Cv2.Threshold(tab, ink, 110, 255, ThresholdTypes.BinaryInv);
+            if (Ratio(ink) > .15) hits++;
+        }
+        return hits >= 5;
+    }
+
     private static bool HasDialogueContour(Capture.CaptureFrame sample, VisionThresholds thresholds)
     {
         using var hsv = HSV(sample);
@@ -284,12 +332,13 @@ public static class SceneStateDetector
         return false;
     }
 
-    private static bool HasPanel(Capture.CaptureFrame sample, VisionThresholds thresholds, bool local, bool excludeDialogue = false)
+    private static bool HasPanel(Capture.CaptureFrame sample, VisionThresholds thresholds, bool local,
+        bool excludeDialogue = false, bool includeLight = true)
     {
         using var hsv = HSV(sample);
         using var flat = new Mat();
         FindFlatPixels(sample, flat, thresholds.Number("scene.panelGradient", 20, 0, 255));
-        return FindPanel(hsv, flat, thresholds, local, excludeDialogue, dark: false) ||
+        return (includeLight && FindPanel(hsv, flat, thresholds, local, excludeDialogue, dark: false)) ||
             FindPanel(hsv, flat, thresholds, local, excludeDialogue, dark: true);
     }
 

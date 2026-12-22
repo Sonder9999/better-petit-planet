@@ -1,7 +1,7 @@
 using BetterPetitPlanet.Capture;
 using OpenCvSharp;
 
-namespace BetterPetitPlanet.Automation.Modules;
+namespace BetterPetitPlanet.Automation.Primitives;
 
 internal static class CapturedPixels
 {

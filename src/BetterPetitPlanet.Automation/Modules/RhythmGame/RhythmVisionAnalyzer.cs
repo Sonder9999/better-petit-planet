@@ -1,3 +1,4 @@
+using BetterPetitPlanet.Automation.Primitives;
 using BetterPetitPlanet.Capture;
 using BetterPetitPlanet.Core;
 using BetterPetitPlanet.Core.Geometry;

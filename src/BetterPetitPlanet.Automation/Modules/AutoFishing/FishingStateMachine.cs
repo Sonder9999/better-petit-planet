@@ -21,6 +21,11 @@ internal sealed partial class FishingStateMachine(TimeProvider clock, FishingCon
     private long? _generation;
     private long _lastSequence = -1;
     private int _eligibleFrames;
+    private GameTool? _equipCandidate;
+    private long? _lastEquipAt;
+    private Guid _handledOperation;
+    private int _equipDelayMs;
+    private bool _rodMissing;
     private bool _rodKnown;
     private FishingRound? _round;
     private long _nextRoundId;
@@ -86,6 +91,10 @@ internal sealed partial class FishingStateMachine(TimeProvider clock, FishingCon
         long now = clock.GetTimestamp();
         if (_eligibleFrames == 2)
             Reason = GuardStopReason.None;
+        if (Stage is FishingStage.Idle or FishingStage.CheckingStamina && FishingObservation.CanEquip(observation.Tool))
+            return EquipRod(observation.Tool.Tool, config, stamina, now);
+        _equipCandidate = null;
+        if (observation.RodIdle) _rodMissing = false;
         return Stage switch
         {
             FishingStage.Idle => StepIdle(observation, config, stamina, now),
@@ -99,6 +108,35 @@ internal sealed partial class FishingStateMachine(TimeProvider clock, FishingCon
             FishingStage.Settling => StepSettling(observation, config, stamina, now),
             _ => throw new InvalidOperationException("UnknownFishingStage")
         };
+    }
+
+    public void ObserveToolOperation(GuardOperationStatus operation)
+    {
+        if (operation.RequestId == _handledOperation || operation.State is GuardOperationState.Active or GuardOperationState.Idle)
+            return;
+        _handledOperation = operation.RequestId;
+        _lastEquipAt = clock.GetTimestamp();
+        _equipDelayMs = operation.State == GuardOperationState.Succeeded ? 1500 : 5000;
+        _rodMissing = operation.StopReason == GuardStopReason.ToolNotInWheel;
+    }
+
+    private AutomationTickResult EquipRod(GameTool current, AppConfig config, StaminaGuardStatus stamina, long now)
+    {
+        _rodKnown = false;
+        _aim.ResetAim();
+        if (Stage == FishingStage.CheckingStamina) Enter(FishingStage.Idle, now);
+        // Confirm on distinct, consecutive visible HUD observations. A hidden Tab is never switch evidence.
+        bool stable = _equipCandidate == current;
+        _equipCandidate = current;
+        var rest = Result(safeToEat: stable);
+        if (_rodMissing) Reason = GuardStopReason.ToolNotInWheel;
+        if (!stable || !rest.SafeToEat || _rodMissing || StaminaBlocks(config, stamina) ||
+            _lastEquipAt is { } last && ElapsedMs(last, now) < _equipDelayMs)
+            return rest;
+
+        _lastEquipAt = now;
+        _equipDelayMs = 1000;
+        return rest with { RequestedTool = GameTool.FishingRod };
     }
 
     public AutomationTickResult? ReceiveInput(AutomationInputReceipt? receipt)
@@ -174,6 +212,7 @@ internal sealed partial class FishingStateMachine(TimeProvider clock, FishingCon
         _pending = null;
         _generation = null;
         _eligibleFrames = 0;
+        _equipCandidate = null;
         _rodKnown = _settlingForStamina = _awaitingRodRecovery = false;
         _lastCastEndedAt = null;
         _aim.ResetEpisode();

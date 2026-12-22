@@ -20,11 +20,16 @@ internal static class ToolWheelDetector
         var thresholds = frame.Thresholds;
         var patches = new Capture.CaptureFrame[SlotCount];
         int creamSlots = 0;
+        int glyphSlots = 0;
         int? selected = null;
         double bestYellow = 0;
         double gate = thresholds.Number("wheel.slotFill", 0.35);
+        double glyphMin = thresholds.Number("wheel.glyphMinRatio", 0.015, 0, 1);
+        double glyphMax = thresholds.Number("wheel.glyphMaxRatio", 0.45, 0, 1);
+        int minGlyphSlots = (int)Math.Round(thresholds.Number("wheel.minimumGlyphSlots", 2, 0, SlotCount));
         using var cream = new Mat();
         using var yellow = new Mat();
+        using var glyph = new Mat();
 
         for (int slot = 0; slot < SlotCount; slot++)
         {
@@ -41,15 +46,26 @@ internal static class ToolWheelDetector
             using var interior = new Mat(hsv, new Rect(13, 13, 30, 30));
             Mask(interior, cream, thresholds, "wheel.cream", new(12, 8, 195), new(42, 75, 255));
             Mask(interior, yellow, thresholds, "wheel.yellow", new(20, 120, 200), new(36, 255, 255));
+            Mask(interior, glyph, thresholds, "wheel.glyph", new(6, 32, 15), new(46, 255, 153));
             double yellowRatio = Ratio(yellow);
             if (Ratio(cream) >= gate || yellowRatio >= gate)
+            {
                 creamSlots++;
+                // Real tool-wheel buttons contain a dark-brown tool glyph inside the cream disc;
+                // uniform sunlit snow or bright sand matches cream on 7-9 slots with near-zero glyph ink.
+                double glyphRatio = Ratio(glyph);
+                if (glyphRatio >= glyphMin && glyphRatio <= glyphMax)
+                    glyphSlots++;
+            }
             if (yellowRatio >= gate && yellowRatio > bestYellow)
                 (selected, bestYellow) = (slot, yellowRatio);
         }
 
-        if (creamSlots < thresholds.Number("wheel.minimumSlots", 7, 1, SlotCount))
+        if (creamSlots < thresholds.Number("wheel.minimumSlots", 7, 1, SlotCount) ||
+            (glyphSlots < minGlyphSlots && !selected.HasValue))
+        {
             return Signal<ToolWheelObservation>.Available(new(ToolWheelState.Closed, null, center, []));
+        }
 
         var matches = ImmutableArray.CreateBuilder<WheelSlotMatch>(SlotCount);
         for (int slot = 0; slot < SlotCount; slot++)
@@ -58,7 +74,8 @@ internal static class ToolWheelDetector
             var (tool, score) = MatchSlot(patches[slot], frame.Profile, slot == selected);
             matches.Add(new(slot, tool, score, ToClientPoint(x, y, client)));
         }
-        var state = selected.HasValue || matches.Count(slot => slot.Tool != GameTool.Unknown) >= 2
+        int knownTools = matches.Count(slot => slot.Tool is not (GameTool.Unknown or GameTool.Empty));
+        var state = selected.HasValue || knownTools >= 2
             ? ToolWheelState.Open : ToolWheelState.Unknown;
         return Signal<ToolWheelObservation>.Available(new(state, selected, center, matches.MoveToImmutable()));
     }

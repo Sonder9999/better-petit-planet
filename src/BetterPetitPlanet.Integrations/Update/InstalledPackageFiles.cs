@@ -24,6 +24,7 @@ internal static class InstalledPackageFiles
             PackageKind.DataPack => !new[] { "data/ocr", "Assets/Data", "Assets/Locales", "Assets/Templates" }
                 .Any(directory => ContainsFiles(data.AppPath(directory), "*",
                     file => UpdatePaths.IsDataPackPath(Path.GetRelativePath(data.BaseDirectory, file).Replace('\\', '/')))),
+            PackageKind.BackpackAssets => !Exists("data/backpack_assets/recognition_dataset/dataset_index.json"),
             _ => false
         };
 

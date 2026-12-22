@@ -92,16 +92,18 @@ public sealed partial class BlueprintGuidePageViewModel
     private void RefreshLabels()
     {
         var filter = Layer?.Filter ?? BlueprintLayerFilter.DeltaOverview;
-        int max = BlueprintDiffEngine.DetectMaxElevationLayer(_live?.LiveGrid, _target);
+        var elevations = BlueprintDiffEngine.DetectElevationLayers(_live?.LiveGrid, _target);
         var choices = new List<BlueprintLayerChoice>
         {
             new(BlueprintLayerFilter.DeltaOverview, T("Overview"), "#8BBF71")
         };
-        for (int i = 1; i <= max; i++)
+        foreach (int i in elevations)
             choices.Add(new(BlueprintLayerFilter.Layer(i), T("Tier", ("n", i)), BlueprintDiffRenderer.GetLandElevationHex(i)));
         choices.Add(new(BlueprintLayerFilter.Water, T("Water"), "#2C86C4"));
         Layers = choices;
-        Layer = choices.FirstOrDefault(c => c.Filter == filter) ?? choices[max];
+        Layer = choices.FirstOrDefault(c => c.Filter == filter)
+            ?? choices.Where(c => c.Filter.IsElevation).MinBy(c => Math.Abs((long)c.Filter.LayerNumber - filter.LayerNumber))
+            ?? choices[0];
         Hover = "";
         RefreshRegions();
         OnPropertyChanged(string.Empty);

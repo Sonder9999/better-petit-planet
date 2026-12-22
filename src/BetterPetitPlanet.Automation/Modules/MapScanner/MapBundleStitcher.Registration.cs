@@ -39,7 +39,8 @@ public static partial class MapBundleStitcher
         Mat current,
         (int MinX, int MaxX, int MinY, int MaxY) bounds,
         int scale,
-        bool preferConsistentPatches = false)
+        bool preferConsistentPatches = false,
+        bool preferUniquePatches = false)
     {
         int minX = (int)Math.Round(bounds.MinX / (double)scale);
         int maxX = (int)Math.Round(bounds.MaxX / (double)scale);
@@ -84,7 +85,13 @@ public static partial class MapBundleStitcher
                     var scores = new Mat();
                     votes.Add(scores);
                     Cv2.MatchTemplate(roi, patch, scores, TemplateMatchModes.CCoeffNormed);
-                    strengths.Add(Math.Pow(Math.Min(10.0, texture), 1.5));
+                    double strength = Math.Pow(Math.Min(10.0, texture), 1.5);
+                    if (preferUniquePatches && !preferConsistentPatches)
+                    {
+                        double uniqueness = ComputeHorizontalUniqueness(scores, Math.Max(8, 24 / scale));
+                        strength *= uniqueness * uniqueness + 0.0025;
+                    }
+                    strengths.Add(strength);
                 }
             }
 
@@ -164,6 +171,48 @@ public static partial class MapBundleStitcher
         {
             foreach (var v in votes) v.Dispose();
         }
+    }
+
+    /// <summary>
+    /// Measures how uniquely a patch localizes horizontally: the margin between its primary peak
+    /// and its strongest competing peak at least <paramref name="excludeRadius"/> pixels away.
+    /// Periodic textures (rows of identical trees, fences, pavers) and horizontal lines produce
+    /// near-zero margin and are downweighted in favor of unique landmarks.
+    /// </summary>
+    private static double ComputeHorizontalUniqueness(Mat scores, int excludeRadius)
+    {
+        int sh = scores.Rows;
+        int sw = scores.Cols;
+        if (sw < 2 * excludeRadius + 5)
+            return 1.0;
+
+        Cv2.MinMaxLoc(scores, out _, out double primary, out _, out Point primaryLoc);
+        double secondary = double.NegativeInfinity;
+        int exclLo = primaryLoc.X - excludeRadius;
+        int exclHi = primaryLoc.X + excludeRadius;
+
+        unsafe
+        {
+            float* ptr = (float*)scores.DataPointer;
+            long step = scores.Step() / sizeof(float);
+            for (int r = 0; r < sh; r++)
+            {
+                float* row = ptr + r * step;
+                for (int c = 0; c < sw; c++)
+                {
+                    if (c >= exclLo && c <= exclHi)
+                        continue;
+                    double v = row[c];
+                    if (v > secondary)
+                        secondary = v;
+                }
+            }
+        }
+
+        if (double.IsNegativeInfinity(secondary))
+            return 1.0;
+
+        return Math.Max(0.0, primary - secondary);
     }
 
     private static int[] UniqueLinspace(int start, int stop, int num)

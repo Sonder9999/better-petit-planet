@@ -49,3 +49,8 @@ data/mihoyo_cookies.json
 Thumbs.db
 Desktop.ini
 .DS_Store
+
+# External recognition assets and per-user backpack scans
+/data/backpack_assets/
+/data/backpack_icons/
+/data/backpack_scanner/

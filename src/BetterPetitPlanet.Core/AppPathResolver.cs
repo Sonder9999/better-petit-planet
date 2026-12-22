@@ -32,6 +32,21 @@ public sealed class AppPathResolver
         (IsNestedLayout && !Directory.Exists(Path.Combine(BaseDirectory, "Assets")))
         ? Path.Combine(AppDirectory, "Assets")
         : Path.Combine(BaseDirectory, "Assets");
+    public string BackpackAssetsDirectory
+    {
+        get
+        {
+            string local = DataPath("backpack_assets");
+            if (Directory.Exists(local)) return local;
+            string bundled = Path.Combine(AppDirectory, "data", "backpack_assets");
+            if (Directory.Exists(bundled)) return bundled;
+            for (var dir = new DirectoryInfo(AppDirectory); dir != null; dir = dir.Parent)
+                if (File.Exists(Path.Combine(dir.FullName, "BetterPetitPlanet.slnx")))
+                    return Path.Combine(dir.FullName, "data", "backpack_assets");
+            return local;
+        }
+    }
+
     public string ConfigFilePath => ConfigPath("config.json");
     public string InstalledStateFilePath => AppPath(InstalledStateRelativePath);
 

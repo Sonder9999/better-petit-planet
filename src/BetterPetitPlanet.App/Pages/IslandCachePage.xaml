@@ -37,6 +37,11 @@
                                    Command="{Binding AutoDiscoverCommand}"
                                    IsEnabled="{Binding CanRefresh}"
                                    Style="{StaticResource PetitSecondaryPillButtonStyle}" />
+                        <ui:Button Margin="0,2,8,2"
+                                   Content="{DynamicResource UI.IslandCache.Align}"
+                                   Command="{Binding AlignAtlasCommand}"
+                                   IsEnabled="{Binding HasMap}"
+                                   Style="{StaticResource PetitSecondaryPillButtonStyle}" />
                         <Border Margin="0,2,10,2"
                                 Style="{StaticResource PetitBadgeStyle}"
                                 Background="{DynamicResource PetitTintAutoBrush}">
