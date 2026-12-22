@@ -80,6 +80,52 @@ public sealed class MinimapRenderer
 
     private readonly record struct ViewportWindow(double MinCol, double MinRow, double Cols, double Rows);
 
+    /// <summary>
+    /// Renders a clean full-island base map (either Cache NVDB/BTID terrain or aligned ScanAtlas with a subtle dark veil)
+    /// for 60fps vector radar overlays so route/trail/player layers stay sharp and animated without per-frame OpenCV redraws.
+    /// </summary>
+    internal static Mat RenderRadarBaseMap(
+        IslandMap map,
+        MinimapBaseLayer baseLayer,
+        Mat? previewAtlasBgr = null,
+        Atlas? previewAtlasMeta = null,
+        int size = 640)
+    {
+        var spec = map.Grid.Metadata.Spec;
+        int gridW = Math.Max(1, spec.Width);
+        int gridH = Math.Max(1, spec.Height);
+        double scale = Math.Clamp(size, 256, 1024) / (double)Math.Max(gridW, gridH);
+        var canvas = new Mat(Math.Max(1, (int)Math.Ceiling(gridH * scale)), Math.Max(1, (int)Math.Ceiling(gridW * scale)),
+            MatType.CV_8UC3, BgDark);
+
+        var viewport = new ViewportWindow(0.0, 0.0, gridW, gridH);
+        var effectiveMeta = previewAtlasMeta ?? map.Grid.Metadata.Atlas;
+        bool drewAtlas = false;
+        if (baseLayer == MinimapBaseLayer.ScanAtlas &&
+            previewAtlasBgr is { } atlas && !atlas.Empty() &&
+            effectiveMeta is { PixelsPerCell: > 0 })
+        {
+            DrawAlignedAtlasViewport(canvas, atlas, effectiveMeta, viewport, 0, 0, scale);
+            using var veil = new Mat(canvas.Size(), MatType.CV_8UC3, BgDark);
+            Cv2.AddWeighted(canvas, 0.86, veil, 0.14, 0, canvas);
+            drewAtlas = true;
+        }
+
+        if (!drewAtlas)
+        {
+            DrawGridCells(canvas, map.Grid, -1, 0, 0, scale, water: true, viewport: viewport);
+        }
+
+        int radius = Math.Max(2, (int)Math.Round(scale * 0.52));
+        Point Pixel(double col, double row) => new((int)((col + 0.5) * scale), (int)((row + 0.5) * scale));
+        foreach (var cell in map.Coast.Concat(map.Inland))
+            Cv2.Circle(canvas, Pixel(cell.Col, cell.Row), radius, PlannedColor, -1);
+        foreach (var tree in map.Trees)
+            Cv2.Circle(canvas, Pixel(tree.Trunk.Col, tree.Trunk.Row), radius, PredictedColor, -1);
+
+        return canvas;
+    }
+
     internal Mat RenderIsland(
         IslandMap map,
         IslandPreview options,

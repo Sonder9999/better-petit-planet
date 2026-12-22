@@ -7,7 +7,12 @@ using System.Text.Json.Serialization;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
+using System.Windows.Media.Imaging;
+using BetterPetitPlanet.Core.Beta;
+using BetterPetitPlanet.Core.Config;
+using BetterPetitPlanet.GameTask.Common;
 using BetterPetitPlanet.GameTask.Navigation.V2.Contracts;
+using BetterPetitPlanet.GameTask.Navigation.V2.Diagnostics;
 using BetterPetitPlanet.GameTask.Navigation.V2.Planning;
 using BetterPetitPlanet.GameTask.Navigation.V2.Runtime;
 using BetterPetitPlanet.GameTask.Navigation.V2.Sources.Island;
@@ -31,9 +36,12 @@ public partial class NavRunViewModel : ObservableObject
 
     private readonly IIslandCacheSessionService? _cache;
     private readonly INavRunCoordinator _coordinator;
+    private readonly IMinimapNavigationService? _minimap;
+    private readonly MinimapOverlayCoordinator? _hudOverlay;
     private readonly Action<Action> _dispatch;
     private Guid _activeRunId;
     private NavRunRequest? _overrideRequest;
+    private bool _syncingRadarOptions;
 
     public sealed record Option<T>(T Value, string Label);
     public Option<NavCase>[] AvailableCases { get; } =
@@ -100,6 +108,26 @@ public partial class NavRunViewModel : ObservableObject
     [ObservableProperty] private long _lastFrameAgeMs;
     [ObservableProperty] private string _gateReason = string.Empty;
     [ObservableProperty] private NavRunResult? _lastResult;
+    [ObservableProperty] private MinimapSnapshot? _latestMinimap;
+    [ObservableProperty] private NavRunSnapshot? _latestRunSnapshot;
+    [ObservableProperty] private BitmapSource? _radarBaseMap;
+    [ObservableProperty] private string _radarBaseMapLabel = "缓存层";
+    [ObservableProperty] private bool _enableInGameRadarOverlay;
+    [ObservableProperty] private bool _followPlayerZoom = true;
+
+    partial void OnEnableInGameRadarOverlayChanged(bool value)
+    {
+        if (_syncingRadarOptions) return;
+        if (_minimap is not null) _minimap.ShowFloatingHud = value;
+        _hudOverlay?.SetEnabled(value);
+    }
+
+    partial void OnFollowPlayerZoomChanged(bool value)
+    {
+        if (_syncingRadarOptions) return;
+        if (_minimap is not null)
+            _minimap.ViewMode = value ? MinimapViewMode.FollowPlayer : MinimapViewMode.FullIsland;
+    }
 
     public string Summary => StateText switch
     {
@@ -138,21 +166,55 @@ public partial class NavRunViewModel : ObservableObject
     }
 
     public NavRunViewModel(INavRunCoordinator coordinator, Action<Action>? dispatch = null,
-        IIslandCacheSessionService? cache = null)
+        IIslandCacheSessionService? cache = null, IMinimapNavigationService? minimap = null,
+        MinimapOverlayCoordinator? hudOverlay = null)
     {
         _coordinator = coordinator ?? throw new ArgumentNullException(nameof(coordinator));
         _dispatch = dispatch ?? DefaultDispatch;
         _cache = cache;
-        if (cache is not null) cache.Changed += () => _dispatch(() =>
+        _minimap = minimap;
+        _hudOverlay = hudOverlay;
+
+        SyncRadarOptionsFromService();
+        if (_minimap is not null)
+            _minimap.OptionsChanged += () => _dispatch(() =>
+            {
+                SyncRadarOptionsFromService();
+                RefreshRadarBaseMap();
+            });
+
+        if (cache is not null)
         {
-            UpdateGateReason();
-            RunCommand.NotifyCanExecuteChanged();
-        });
+            cache.Changed += () => _dispatch(() =>
+            {
+                UpdateGateReason();
+                RunCommand.NotifyCanExecuteChanged();
+                RefreshRadarBaseMap();
+            });
+            RefreshRadarBaseMap();
+        }
 
         if (_coordinator is NavRunCoordinator concrete)
+        {
             concrete.SnapshotChanged += OnCoordinatorSnapshotChanged;
+            concrete.MinimapUpdated += OnCoordinatorMinimapUpdated;
+            _latestRunSnapshot = concrete.CurrentSnapshot;
+            _latestMinimap = concrete.LatestMinimap;
+        }
 
         UpdateGateReason();
+    }
+
+    private void SyncRadarOptionsFromService()
+    {
+        if (_minimap is null) return;
+        _syncingRadarOptions = true;
+        try
+        {
+            EnableInGameRadarOverlay = _minimap.ShowFloatingHud;
+            FollowPlayerZoom = _minimap.ViewMode == MinimapViewMode.FollowPlayer;
+        }
+        finally { _syncingRadarOptions = false; }
     }
 
     private bool CanRun()
@@ -339,6 +401,7 @@ public partial class NavRunViewModel : ObservableObject
     {
         _dispatch(() =>
         {
+            LatestRunSnapshot = snap;
             if (snap.RunId != Guid.Empty) RunIdText = snap.RunId.ToString("D");
             StateText = snap.State.ToString();
             ProgressText = snap.ProgressText;
@@ -349,6 +412,42 @@ public partial class NavRunViewModel : ObservableObject
             LastFrameAgeMs = snap.LastFrameAgeMs;
             if (snap.LastResult?.RunId == snap.RunId)
                 ApplyFinalResult(snap.LastResult);
+        });
+    }
+
+    private void OnCoordinatorMinimapUpdated(MinimapSnapshot map)
+    {
+        _dispatch(() => LatestMinimap = map);
+    }
+
+    private void RefreshRadarBaseMap()
+    {
+        if (_cache is null || !_cache.State.CacheLoaded)
+        {
+            RadarBaseMap = null;
+            RadarBaseMapLabel = string.Empty;
+            return;
+        }
+
+        var layer = _minimap?.BaseLayer ?? MinimapBaseLayer.Cache;
+        _ = Task.Run(() =>
+        {
+            try
+            {
+                bool usedScan = false;
+                using var mat = _cache is IslandCacheSessionService session
+                    ? session.RenderRadarBaseMap(layer, 640, out usedScan)
+                    : _cache.Render(new IslandPreview(Size: 640, BaseLayer: layer, Trail: false));
+                if (mat is null || mat.Empty()) return;
+                var bmp = AutomationFrameHelper.ToPreviewBitmapSource(mat);
+                string label = layer == MinimapBaseLayer.ScanAtlas && usedScan ? "扫描层" : "缓存层";
+                _dispatch(() =>
+                {
+                    RadarBaseMap = bmp;
+                    RadarBaseMapLabel = label;
+                });
+            }
+            catch { }
         });
     }
 

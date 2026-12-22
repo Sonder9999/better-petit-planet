@@ -127,12 +127,17 @@ public sealed class MinimapLayerAndViewTest(ITestOutputHelper output)
             using var scanFull = renderer.RenderIsland(map, new IslandPreview(Size: 320, BaseLayer: MinimapBaseLayer.ScanAtlas, ViewMode: MinimapViewMode.FullIsland), trail, atlas);
             using var scanFollow = renderer.RenderIsland(map, new IslandPreview(Size: 320, BaseLayer: MinimapBaseLayer.ScanAtlas, ViewMode: MinimapViewMode.FollowPlayer, FollowRadiusCells: 24), trail, atlas);
             using var scanNoAtlas = renderer.RenderIsland(map, new IslandPreview(Size: 320, BaseLayer: MinimapBaseLayer.ScanAtlas, ViewMode: MinimapViewMode.FullIsland), trail, atlasBgr: null);
+            using var radarBaseCache = MinimapRenderer.RenderRadarBaseMap(map, MinimapBaseLayer.Cache, atlas, size: 320);
+            using var radarBaseScan = MinimapRenderer.RenderRadarBaseMap(map, MinimapBaseLayer.ScanAtlas, atlas, size: 320);
+            using var radarBaseFallback = MinimapRenderer.RenderRadarBaseMap(map, MinimapBaseLayer.ScanAtlas, previewAtlasBgr: null, size: 320);
 
-            foreach (var img in new[] { cacheFull, cacheFollow, scanFull, scanFollow, scanNoAtlas })
+            foreach (var img in new[] { cacheFull, cacheFollow, scanFull, scanFollow, scanNoAtlas, radarBaseCache, radarBaseScan, radarBaseFallback })
                 Assert.False(img.Empty());
 
             Assert.True(Cv2.Norm(cacheFull, scanFull) > 500);
             Assert.Equal(0, Cv2.Norm(cacheFull, scanNoAtlas));
+            Assert.True(Cv2.Norm(radarBaseCache, radarBaseScan) > 500);
+            Assert.Equal(0, Cv2.Norm(radarBaseCache, radarBaseFallback));
             Assert.Equal(cacheFollow.Width, scanFollow.Width);
             Assert.Equal(cacheFollow.Height, scanFollow.Height);
             Assert.True(Cv2.Norm(cacheFollow, scanFollow) > 500);
@@ -191,11 +196,11 @@ public sealed class MinimapLayerAndViewTest(ITestOutputHelper output)
             Assert.Equal(MinimapViewMode.FollowPlayer, reloaded.Config.Minimap.ViewMode);
 
             // Verify bottom-left floating HUD bounds stay inside client window and above game's bottom-left action bar.
-            var rect1080 = MinimapOverlayCoordinator.ComputeBottomLeftBounds(new System.Windows.Rect(100, 50, 1920, 1080), dpi: 96, hudSizeDip: 224);
+            var rect1080 = MinimapOverlayCoordinator.ComputeBottomLeftBounds(new System.Windows.Rect(100, 50, 1920, 1080), dpi: 96, hudSizeDip: 248);
             Assert.Equal(116, rect1080.X);
-            Assert.Equal(50 + 1080 - 224 - 86, rect1080.Y);
-            Assert.Equal(224, rect1080.Width);
-            Assert.Equal(224, rect1080.Height);
+            Assert.Equal(50 + 1080 - (248 + 40) - 86, rect1080.Y);
+            Assert.Equal(248, rect1080.Width);
+            Assert.Equal(288, rect1080.Height);
 
             var rectSmall = MinimapOverlayCoordinator.ComputeBottomLeftBounds(new System.Windows.Rect(0, 0, 640, 480), dpi: 96, hudSizeDip: 300);
             Assert.True(rectSmall.Width <= 480 * 0.34 + 1.0);

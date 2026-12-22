@@ -1,6 +1,7 @@
 <UserControl x:Class="BetterPetitPlanet.View.Controls.NavRunPanel"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:controls="clr-namespace:BetterPetitPlanet.View.Controls"
              xmlns:vm="clr-namespace:BetterPetitPlanet.ViewModel"
              xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml">
     <Border Style="{StaticResource PetitCardStyle}">
@@ -144,6 +145,26 @@
                     <TextBlock Text="{Binding Summary}" />
                 </DockPanel>
             </Border>
+
+            <DockPanel Margin="0,10,0,6">
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                    <ui:ToggleSwitch Margin="0,0,10,0"
+                                     OffContent="全图"
+                                     OnContent="追踪"
+                                     IsChecked="{Binding FollowPlayerZoom, Mode=TwoWay}" />
+                    <ui:ToggleSwitch OffContent="悬浮小地图"
+                                     OnContent="悬浮小地图"
+                                     IsChecked="{Binding EnableInGameRadarOverlay, Mode=TwoWay}" />
+                </StackPanel>
+                <TextBlock VerticalAlignment="Center" FontSize="12.5" FontWeight="SemiBold" Text="实时路径雷达" />
+            </DockPanel>
+
+            <controls:NavLiveRadarControl Height="244"
+                                          BaseMapImage="{Binding RadarBaseMap}"
+                                          BaseMapLabel="{Binding RadarBaseMapLabel}"
+                                          FollowPlayerZoom="{Binding FollowPlayerZoom}"
+                                          Minimap="{Binding LatestMinimap}"
+                                          RunSnapshot="{Binding LatestRunSnapshot}" />
         </StackPanel>
     </Border>
 </UserControl>

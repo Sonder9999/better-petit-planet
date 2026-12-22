@@ -418,6 +418,27 @@ internal sealed class IslandCacheSessionService(
         }
     }
 
+    internal Mat? RenderRadarBaseMap(MinimapBaseLayer baseLayer, int size, out bool usedScanAtlas)
+    {
+        usedScanAtlas = false;
+        IslandMap? map;
+        lock (_gate) map = _state.Map;
+        if (map is null) return null;
+
+        Mat? previewAtlas = null;
+        Atlas? scaledMeta = null;
+        if (baseLayer == MinimapBaseLayer.ScanAtlas &&
+            TryClonePreviewAtlas(map, out previewAtlas, out scaledMeta))
+        {
+            usedScanAtlas = true;
+        }
+
+        using (previewAtlas)
+        {
+            return MinimapRenderer.RenderRadarBaseMap(map, baseLayer, previewAtlas, scaledMeta, size);
+        }
+    }
+
     internal bool TryClonePreviewAtlas(IslandMap map, out Mat? previewBgr, out Atlas? scaledMeta)
     {
         previewBgr = null;

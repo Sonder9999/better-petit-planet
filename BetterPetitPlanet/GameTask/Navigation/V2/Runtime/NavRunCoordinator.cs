@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Concurrent;
+using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
 using System.Threading;
@@ -346,6 +347,13 @@ public sealed class NavRunCoordinator : INavRunCoordinator
         {
             var locateFix = await TryAcquireInitialAnchorAsync(grid, ctx, anchorPolicy, overlay, writer, ct).ConfigureAwait(false);
             if (locateFix is null) return ("Failed", "AnchorUnavailable", 0, null, anchorPolicy.MapOpens);
+            var locateOverlay = overlay.Snapshot(_clockMs());
+            var locateFrame = BuildAnchoredFrame(grid, locateFix, locateOverlay.Version);
+            _options.ObservePose?.Invoke(request, locateFrame);
+            UpdateMinimap(grid, null, locateFrame, locateOverlay,
+                [locateFix.Point],
+                [new ObservedFixMarker(locateFrame.Seq, null, locateFix.Point, locateFrame.State.Layer, locateFix.ErrorCells, FixReason.Start)],
+                anchorPolicy.MapOpens, "None", $"Anchored:({locateFix.Point.Col:F1},{locateFix.Point.Row:F1})");
             PublishState(request, NavCoordinatorState.Anchored, $"Anchored:({locateFix.Point.Col:F1},{locateFix.Point.Row:F1})", null, writer.EvidenceDir, anchorPolicy.MapOpens);
             return ("Completed", null, 1, locateFix.ErrorCells, anchorPolicy.MapOpens);
         }
@@ -419,37 +427,116 @@ public sealed class NavRunCoordinator : INavRunCoordinator
         camera = new ReversibleCamera(ctx.Input, twin, clockMs: _clockMs);
         PublishState(request, NavCoordinatorState.Anchored, $"Anchored:({startFix.Point.Col:F1},{startFix.Point.Row:F1})", null, writer.EvidenceDir, anchorPolicy.MapOpens);
 
-        // A short dike traversal needs faster wall detection than open coastal sprints,
-        // without triggering false stops on normal acceleration frames.
-        var bankCollision = request.Case == NavCase.FishInland
-            ? new CollisionClassifier(new() { StartupGraceSeconds = .26, MinLowFlowSamples = 3 })
-            : null;
-        var ground = new GroundMotion(ctx.Input, twin, ctx.Frames, classifier: bankCollision, clockMs: _clockMs);
-        var stepExec = ctx.SpaceDetector is not null ? new StepSequenceExecutor(ctx.Input, ctx.Frames, ctx.SpaceDetector, twin, clockMs: _clockMs) : null;
-        var executor = new RouteExecutor(grid, _planner, overlay, twin, ground, camera, anchorPolicy,
-            stepExec, ctx.Localizer, new RecoveryPolicy(), ctx.Unstuck, writer, _clockMs,
-            (pose, plan, fix, opens, status) =>
+        var liveSync = new object();
+        var liveTrail = new List<GridPoint> { startFix.Point };
+        var liveFixes = new List<ObservedFixMarker>
+        {
+            new(anchored.Seq, null, startFix.Point, anchored.State.Layer, startFix.ErrorCells, FixReason.Start)
+        };
+        RoutePlan? livePlan = null;
+        string liveStatus = $"Anchored:({startFix.Point.Col:F1},{startFix.Point.Row:F1})";
+        int liveOpens = anchorPolicy.MapOpens;
+
+        void PushLiveMinimap(TwinFrame frame, RoutePlan? plan, PositionFix? fix, int opens, string status)
+        {
+            ImmutableArray<GridPoint> trailSnap;
+            ImmutableArray<ObservedFixMarker> fixSnap;
+            RoutePlan? planSnap;
+            string statusSnap;
+            int opensSnap;
+            lock (liveSync)
             {
-                PublishState(request, NavCoordinatorState.Travelling, status, null, writer.EvidenceDir, opens);
-                _options.ObservePose?.Invoke(request, pose);
-                UpdateMinimap(grid, plan, pose, overlay.Snapshot(_clockMs()), [], [], opens, "Policy", status);
-            },
-            relockPitchAsync: async token => (await pitchLock.LockAsync(token).ConfigureAwait(false)).Verified);
+                if (plan is not null) livePlan = plan;
+                planSnap = livePlan;
+                liveOpens = Math.Max(liveOpens, opens);
+                opensSnap = liveOpens;
+                if (!string.IsNullOrWhiteSpace(status)) liveStatus = status;
+                statusSnap = liveStatus;
 
-        if (request.Case is NavCase.DiscoverTrees or NavCase.HarvestTrees)
-            return await TreeRunHelper.ExecuteLiveAsync(request, grid, ctx, twin, ground, executor, camera,
-                overlay, request.PreparedSource as IObjectAnchorSource ?? _treeAnchors, _treeDiscovery, _treePlanner, ct).ConfigureAwait(false);
-        if (request.Case is NavCase.LakeCover or NavCase.FishInland or NavCase.FishCoast)
-            return await FishingRunHelper.ExecuteLiveAsync(request, grid, ctx, twin, ground, executor, camera,
-                overlay, _lakePlanner, _coastPlanner, ct).ConfigureAwait(false);
-        if (request.Case is NavCase.CoastV1 or NavCase.CoastV2)
-            return await CoastRunHelper.ExecuteLiveAsync(request, grid, ctx.Input, twin, executor, camera, overlay,
-                _coastPlanner, ct).ConfigureAwait(false);
+                if (frame.PositionValid && double.IsFinite(frame.State.Col) && double.IsFinite(frame.State.Row))
+                {
+                    var pt = new GridPoint(frame.State.Col, frame.State.Row);
+                    if (liveTrail.Count == 0 || NavMath.Distance(liveTrail[^1].Col - pt.Col, liveTrail[^1].Row - pt.Row) >= 0.25)
+                    {
+                        liveTrail.Add(pt);
+                        if (liveTrail.Count > 600) liveTrail.RemoveAt(0);
+                    }
+                }
 
-        var policy = new RoutePolicy(AllowDiagonal: true, TravelMode.Walk, ImmutableHashSet<CellId>.Empty, ImmutableDictionary<CellId, double>.Empty);
-        var routeReq = new RouteRequest(twin.Current, request.Goals, policy, request.ProfileId);
-        var execRes = await executor.ExecuteAsync(routeReq, null, ct).ConfigureAwait(false);
-        return (execRes.Succeeded ? "Completed" : "Failed", execRes.FailureCode, execRes.CompletedGoals, execRes.ArrivalErrorCells, execRes.MapOpens);
+                if (fix is not null && (liveFixes.Count == 0 || liveFixes[^1].Seq != frame.Seq ||
+                    NavMath.Distance(liveFixes[^1].Observed.Col - fix.Point.Col, liveFixes[^1].Observed.Row - fix.Point.Row) > 0.05))
+                {
+                    GridPoint? prev = liveTrail.Count >= 2 ? liveTrail[^2] : null;
+                    liveFixes.Add(new ObservedFixMarker(frame.Seq, prev, fix.Point,
+                        fix.Layer ?? frame.State.Layer, fix.ErrorCells, FixReason.LongDistance));
+                    if (liveFixes.Count > 40) liveFixes.RemoveAt(0);
+                }
+
+                trailSnap = [.. liveTrail];
+                fixSnap = [.. liveFixes];
+            }
+            UpdateMinimap(grid, planSnap, frame, overlay.Snapshot(_clockMs()), trailSnap, fixSnap, opensSnap, "Live", statusSnap);
+        }
+
+        PushLiveMinimap(anchored, null, null, anchorPolicy.MapOpens, liveStatus);
+
+        using var watchCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        var watchTask = Task.Run(async () =>
+        {
+            long lastPushMs = 0;
+            try
+            {
+                await foreach (var frame in twin.WatchAsync(watchCts.Token).ConfigureAwait(false))
+                {
+                    long now = _clockMs();
+                    if (now - lastPushMs < 100 && frame.Phase == MotionPhase.Moving) continue;
+                    lastPushMs = now;
+                    _options.ObservePose?.Invoke(request, frame);
+                    PushLiveMinimap(frame, null, null, anchorPolicy.MapOpens, liveStatus);
+                }
+            }
+            catch (OperationCanceledException) { }
+        }, CancellationToken.None);
+
+        try
+        {
+            // A short dike traversal needs faster wall detection than open coastal sprints,
+            // without triggering false stops on normal acceleration frames.
+            var bankCollision = request.Case == NavCase.FishInland
+                ? new CollisionClassifier(new() { StartupGraceSeconds = .26, MinLowFlowSamples = 3 })
+                : null;
+            var ground = new GroundMotion(ctx.Input, twin, ctx.Frames, classifier: bankCollision, clockMs: _clockMs);
+            var stepExec = ctx.SpaceDetector is not null ? new StepSequenceExecutor(ctx.Input, ctx.Frames, ctx.SpaceDetector, twin, clockMs: _clockMs) : null;
+            var executor = new RouteExecutor(grid, _planner, overlay, twin, ground, camera, anchorPolicy,
+                stepExec, ctx.Localizer, new RecoveryPolicy(), ctx.Unstuck, writer, _clockMs,
+                (pose, plan, fix, opens, status) =>
+                {
+                    PublishState(request, NavCoordinatorState.Travelling, status, null, writer.EvidenceDir, opens);
+                    _options.ObservePose?.Invoke(request, pose);
+                    PushLiveMinimap(pose, plan, fix, opens, status);
+                },
+                relockPitchAsync: async token => (await pitchLock.LockAsync(token).ConfigureAwait(false)).Verified);
+
+            if (request.Case is NavCase.DiscoverTrees or NavCase.HarvestTrees)
+                return await TreeRunHelper.ExecuteLiveAsync(request, grid, ctx, twin, ground, executor, camera,
+                    overlay, request.PreparedSource as IObjectAnchorSource ?? _treeAnchors, _treeDiscovery, _treePlanner, ct).ConfigureAwait(false);
+            if (request.Case is NavCase.LakeCover or NavCase.FishInland or NavCase.FishCoast)
+                return await FishingRunHelper.ExecuteLiveAsync(request, grid, ctx, twin, ground, executor, camera,
+                    overlay, _lakePlanner, _coastPlanner, ct).ConfigureAwait(false);
+            if (request.Case is NavCase.CoastV1 or NavCase.CoastV2)
+                return await CoastRunHelper.ExecuteLiveAsync(request, grid, ctx.Input, twin, executor, camera, overlay,
+                    _coastPlanner, ct).ConfigureAwait(false);
+
+            var policy = new RoutePolicy(AllowDiagonal: true, TravelMode.Walk, ImmutableHashSet<CellId>.Empty, ImmutableDictionary<CellId, double>.Empty);
+            var routeReq = new RouteRequest(twin.Current, request.Goals, policy, request.ProfileId);
+            var execRes = await executor.ExecuteAsync(routeReq, null, ct).ConfigureAwait(false);
+            return (execRes.Succeeded ? "Completed" : "Failed", execRes.FailureCode, execRes.CompletedGoals, execRes.ArrivalErrorCells, execRes.MapOpens);
+        }
+        finally
+        {
+            watchCts.Cancel();
+            try { await watchTask.ConfigureAwait(false); } catch { }
+        }
     }
 
     private async Task<PositionFix?> TryAcquireInitialAnchorAsync(

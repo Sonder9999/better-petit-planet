@@ -8,6 +8,7 @@ using BetterPetitPlanet.Core.Beta;
 using BetterPetitPlanet.Core.Config;
 using BetterPetitPlanet.GameTask.Common;
 using BetterPetitPlanet.GameTask.Navigation.V2.Diagnostics;
+using BetterPetitPlanet.GameTask.Navigation.V2.Runtime;
 using BetterPetitPlanet.GameTask.Navigation.V2.Sources.Island;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -19,6 +20,7 @@ public partial class MinimapNavigationPageViewModel : ObservableObject
     private readonly IIslandCacheSessionService _cache;
     private readonly IMinimapNavigationService? _minimap;
     private readonly MinimapOverlayCoordinator? _hudCoordinator;
+    private readonly NavRunCoordinator? _navCoordinator;
     private bool _active;
     private bool _rendering;
     private int _version;
@@ -28,11 +30,18 @@ public partial class MinimapNavigationPageViewModel : ObservableObject
     public MinimapNavigationPageViewModel(
         IIslandCacheSessionService cache,
         IMinimapNavigationService? minimap = null,
-        MinimapOverlayCoordinator? hudCoordinator = null)
+        MinimapOverlayCoordinator? hudCoordinator = null,
+        NavRunCoordinator? navCoordinator = null)
     {
         _cache = cache;
         _minimap = minimap;
         _hudCoordinator = hudCoordinator;
+        _navCoordinator = navCoordinator;
+        if (_navCoordinator is not null)
+        {
+            _latestRunSnapshot = _navCoordinator.CurrentSnapshot;
+            _latestMinimap = _navCoordinator.LatestMinimap;
+        }
         SyncOptionsFromService();
     }
 
@@ -46,8 +55,13 @@ public partial class MinimapNavigationPageViewModel : ObservableObject
         ? MinimapBaseLayer.ScanAtlas : MinimapBaseLayer.Cache;
     public MinimapViewMode SelectedViewMode => SelectedViewModeIndex == 1
         ? MinimapViewMode.FollowPlayer : MinimapViewMode.FullIsland;
+    public bool FollowPlayerZoom => SelectedViewMode == MinimapViewMode.FollowPlayer;
+    public string RadarBaseMapLabel => SelectedBaseLayer == MinimapBaseLayer.ScanAtlas && !HasLayerFallbackHint
+        ? "扫描层" : "缓存层";
+    public MinimapSnapshot? ActiveMinimap => ShowTrail && LatestMinimap is { } snap &&
+        (State.Summary is null || snap.Map == State.Summary.Key) ? snap : null;
 
-    public string TrailHint => !ShowTrail || !HasMap ? string.Empty
+    public string TrailHint => !ShowTrail || !HasMap || ActiveMinimap is not null ? string.Empty
         : _cache.HasTrail(SelectedLayer) ? "绿圈起点 · 红点当前位置或终点"
         : _cache.HasTrail(null) ? "本层暂无轨迹，请切换至全部" : "暂无轨迹，开始巡逻或导航后显示";
 
@@ -92,12 +106,14 @@ public partial class MinimapNavigationPageViewModel : ObservableObject
     [ObservableProperty, NotifyPropertyChangedFor(nameof(TrailHint))] private int _layerIndex;
     [ObservableProperty] private bool _showFishing = true;
     [ObservableProperty] private bool _showTrees = true;
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(TrailHint))] private bool _showTrail = true;
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(SelectedBaseLayer), nameof(LayerFallbackHint), nameof(HasLayerFallbackHint))]
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(TrailHint), nameof(ActiveMinimap))] private bool _showTrail = true;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(SelectedBaseLayer), nameof(LayerFallbackHint), nameof(HasLayerFallbackHint), nameof(RadarBaseMapLabel))]
     private int _selectedBaseLayerIndex;
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(SelectedViewMode))]
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(SelectedViewMode), nameof(FollowPlayerZoom))]
     private int _selectedViewModeIndex;
     [ObservableProperty] private bool _showFloatingHud;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(ActiveMinimap))] private MinimapSnapshot? _latestMinimap;
+    [ObservableProperty] private NavRunSnapshot? _latestRunSnapshot;
     [ObservableProperty] private bool _confirming;
     [ObservableProperty] private BitmapSource? _preview;
     [ObservableProperty] private string _emptyText = "尚未读取岛屿缓存";
@@ -111,6 +127,13 @@ public partial class MinimapNavigationPageViewModel : ObservableObject
             _cache.Changed += StateChanged;
             _cache.TrailChanged += TrailChanged;
             if (_minimap is not null) _minimap.OptionsChanged += OnServiceOptionsChanged;
+            if (_navCoordinator is not null)
+            {
+                _navCoordinator.MinimapUpdated += OnNavMinimapUpdated;
+                _navCoordinator.SnapshotChanged += OnNavSnapshotChanged;
+                LatestMinimap = _navCoordinator.LatestMinimap;
+                LatestRunSnapshot = _navCoordinator.CurrentSnapshot;
+            }
             SyncOptionsFromService();
             StateChanged();
         }
@@ -119,6 +142,11 @@ public partial class MinimapNavigationPageViewModel : ObservableObject
             _cache.Changed -= StateChanged;
             _cache.TrailChanged -= TrailChanged;
             if (_minimap is not null) _minimap.OptionsChanged -= OnServiceOptionsChanged;
+            if (_navCoordinator is not null)
+            {
+                _navCoordinator.MinimapUpdated -= OnNavMinimapUpdated;
+                _navCoordinator.SnapshotChanged -= OnNavSnapshotChanged;
+            }
             _version++;
             Preview = null;
             Confirming = false;
@@ -172,7 +200,20 @@ public partial class MinimapNavigationPageViewModel : ObservableObject
         SyncOptionsFromService();
         OnPropertyChanged(nameof(LayerFallbackHint));
         OnPropertyChanged(nameof(HasLayerFallbackHint));
+        OnPropertyChanged(nameof(RadarBaseMapLabel));
         RequestRender();
+    });
+
+    private void OnNavMinimapUpdated(MinimapSnapshot snap) => Dispatch(() =>
+    {
+        if (!_active) return;
+        LatestMinimap = snap;
+    });
+
+    private void OnNavSnapshotChanged(NavRunSnapshot snap) => Dispatch(() =>
+    {
+        if (!_active) return;
+        LatestRunSnapshot = snap;
     });
 
     private void StateChanged() => Dispatch(() =>
@@ -240,13 +281,14 @@ public partial class MinimapNavigationPageViewModel : ObservableObject
             {
                 _pendingTrail = false;
                 int version = _version;
+                bool renderStaticTrail = ShowTrail && ActiveMinimap is null;
                 var options = new IslandPreview(
                     SelectedLayer,
                     ShowFishing,
                     ShowTrees,
-                    ShowTrail,
+                    renderStaticTrail,
                     BaseLayer: SelectedBaseLayer,
-                    ViewMode: SelectedViewMode,
+                    ViewMode: MinimapViewMode.FullIsland,
                     FocusPoint: _cache.LatestTrailPoint,
                     FollowRadiusCells: _minimap?.FollowRadiusCells ?? 30.0);
                 var bitmap = await Task.Run(() =>

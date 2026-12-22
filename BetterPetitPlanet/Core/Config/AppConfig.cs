@@ -52,7 +52,7 @@ public sealed class MinimapConfig
     public MinimapBaseLayer BaseLayer { get; set; } = MinimapBaseLayer.Cache;
     public MinimapViewMode ViewMode { get; set; } = MinimapViewMode.FullIsland;
     public double FollowRadiusCells { get; set; } = 30.0;
-    public int HudSizePx { get; set; } = 224;
+    public int HudSizePx { get; set; } = 248;
     public double HudOpacity { get; set; } = 0.92;
 }
 
