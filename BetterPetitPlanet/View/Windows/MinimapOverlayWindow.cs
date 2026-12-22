@@ -1,6 +1,7 @@
 using System;
 using System.Runtime.InteropServices;
 using System.Windows;
+using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
 using BetterPetitPlanet.GameTask.Navigation.V2.Diagnostics;
@@ -10,19 +11,23 @@ using BetterPetitPlanet.View.Controls;
 namespace BetterPetitPlanet.View.Windows;
 
 /// <summary>
-/// Transparent, click-through, capture-excluded bottom-left minimap HUD overlay hosting the 60fps
-/// vector NavLiveRadarControl. Never steals focus from the game window and is excluded from screen
-/// capture via WDA_EXCLUDEFROMCAPTURE.
+/// Transparent, draggable, capture-excluded floating minimap HUD overlay hosting the 60fps
+/// vector NavLiveRadarControl. Never steals focus from the game window (WS_EX_NOACTIVATE)
+/// and is excluded from screen capture via WDA_EXCLUDEFROMCAPTURE.
+/// Left-drag moves the HUD freely; double-click resets to the default position.
 /// </summary>
 public sealed class MinimapOverlayWindow : Window
 {
     private const int GwlExStyle = -20;
-    private const long WsExTransparent = 0x00000020L;
     private const long WsExToolWindow = 0x00000080L;
     private const long WsExNoActivate = 0x08000000L;
     private const uint WdaExcludeFromCapture = 0x00000011;
 
     private readonly NavLiveRadarControl _radar;
+
+    public bool IsDragging { get; private set; }
+    public event Action<double, double>? DragCompleted;
+    public event Action? ResetPositionRequested;
 
     public MinimapOverlayWindow()
     {
@@ -32,9 +37,11 @@ public sealed class MinimapOverlayWindow : Window
         Topmost = true;
         ShowInTaskbar = false;
         ShowActivated = false;
-        IsHitTestVisible = false;
+        IsHitTestVisible = true;
         ResizeMode = ResizeMode.NoResize;
         UseLayoutRounding = true;
+        Cursor = Cursors.SizeAll;
+        ToolTip = "左键拖动自由调整位置 · 双击恢复默认位置";
         Width = 248;
         Height = 286;
 
@@ -43,6 +50,34 @@ public sealed class MinimapOverlayWindow : Window
             CompactMode = true
         };
         Content = _radar;
+
+        MouseLeftButtonDown += OnMouseLeftButtonDown;
+    }
+
+    private void OnMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        if (e.ClickCount >= 2)
+        {
+            ResetPositionRequested?.Invoke();
+            e.Handled = true;
+            return;
+        }
+
+        IsDragging = true;
+        try
+        {
+            DragMove();
+            DragCompleted?.Invoke(Left, Top);
+        }
+        catch
+        {
+            // Ignore transient DragMove cancellation if mouse button released immediately.
+        }
+        finally
+        {
+            IsDragging = false;
+        }
+        e.Handled = true;
     }
 
     protected override void OnSourceInitialized(EventArgs e)
@@ -52,7 +87,7 @@ public sealed class MinimapOverlayWindow : Window
         if (hwnd == IntPtr.Zero) return;
 
         long exStyle = GetWindowLongPtr(hwnd, GwlExStyle).ToInt64();
-        exStyle |= WsExToolWindow | WsExNoActivate | WsExTransparent;
+        exStyle |= WsExToolWindow | WsExNoActivate;
         SetWindowLongPtr(hwnd, GwlExStyle, new IntPtr(exStyle));
 
         // Exclude HUD from capture so vision/localization pipelines never see the overlay.

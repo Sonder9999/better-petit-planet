@@ -54,6 +54,10 @@ public sealed class MinimapConfig
     public double FollowRadiusCells { get; set; } = 30.0;
     public int HudSizePx { get; set; } = 248;
     public double HudOpacity { get; set; } = 0.92;
+    /// <summary>用户拖动后的小地图相对水平位置（0.0~1.0，null 使用默认左下角偏上位置）。</summary>
+    public double? HudPosXRatio { get; set; }
+    /// <summary>用户拖动后的小地图相对垂直位置（0.0~1.0，null 使用默认左下角偏上位置）。</summary>
+    public double? HudPosYRatio { get; set; }
 }
 
 public sealed class BeachcombingConfig

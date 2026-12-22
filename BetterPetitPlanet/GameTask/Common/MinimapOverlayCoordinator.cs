@@ -37,6 +37,8 @@ public sealed class MinimapOverlayCoordinator : IDisposable
     private volatile NavRunSnapshot? _latestRun;
     private volatile BitmapSource? _baseMap;
     private volatile string _baseMapLabel = "缓存层";
+    private GameWindowState _lastGameState;
+    private Rect _lastHudBounds;
     private int _baseMapVersion;
     private bool _isEnabled;
     private bool _disposed;
@@ -98,22 +100,37 @@ public sealed class MinimapOverlayCoordinator : IDisposable
         _logger?.LogInformation("[MinimapOverlay] 左下角小地图已开启");
     }
 
-    internal static Rect ComputeBottomLeftBounds(Rect gamePhysicalBounds, double dpi, int hudSizeDip)
+    internal static Rect ComputeBottomLeftBounds(
+        Rect gamePhysicalBounds,
+        double dpi,
+        int hudSizeDip,
+        double? posXRatio = null,
+        double? posYRatio = null)
     {
         double scale = dpi > 0 ? dpi / 96.0 : 1.0;
         double leftMarginPx = Math.Round(16.0 * scale);
-        // Reserve space above the game's bottom-left Q/C/Enter quick-action bar (~78 DIP on 16:9).
-        double bottomMarginPx = Math.Round(Math.Min(86.0 * scale, gamePhysicalBounds.Height * 0.11));
+        // Reserve clear room above the bottom-left quick-action bar and OCR/item prompt area (~22% height).
+        double bottomMarginPx = Math.Round(Math.Max(180.0 * scale, gamePhysicalBounds.Height * 0.22));
         double minDim = Math.Min(gamePhysicalBounds.Width, gamePhysicalBounds.Height);
         double maxAllowedW = Math.Max(120.0, minDim * 0.34);
         double targetW = Math.Round(Math.Clamp(hudSizeDip, 160, 420) * scale);
         double widthPx = Math.Clamp(targetW, Math.Min(160.0, maxAllowedW), maxAllowedW);
         double footerPx = Math.Round(40.0 * scale);
-        double heightPx = Math.Min(widthPx + footerPx, Math.Max(120.0, gamePhysicalBounds.Height - bottomMarginPx - leftMarginPx));
+        double heightPx = Math.Min(widthPx + footerPx, Math.Max(120.0, gamePhysicalBounds.Height - leftMarginPx * 2));
+
+        double availW = Math.Max(0.0, gamePhysicalBounds.Width - widthPx);
+        double availH = Math.Max(0.0, gamePhysicalBounds.Height - heightPx);
+
+        if (posXRatio is { } rx && posYRatio is { } ry && double.IsFinite(rx) && double.IsFinite(ry))
+        {
+            double customX = gamePhysicalBounds.X + Math.Clamp(rx, 0.0, 1.0) * availW;
+            double customY = gamePhysicalBounds.Y + Math.Clamp(ry, 0.0, 1.0) * availH;
+            return new Rect(Math.Round(customX), Math.Round(customY), widthPx, heightPx);
+        }
 
         double x = gamePhysicalBounds.X + leftMarginPx;
-        double y = gamePhysicalBounds.Y + Math.Max(leftMarginPx, gamePhysicalBounds.Height - heightPx - bottomMarginPx);
-        return new Rect(x, y, widthPx, heightPx);
+        double y = gamePhysicalBounds.Y + Math.Clamp(gamePhysicalBounds.Height - heightPx - bottomMarginPx, leftMarginPx, Math.Max(leftMarginPx, availH));
+        return new Rect(Math.Round(x), Math.Round(y), widthPx, heightPx);
     }
 
     private void OnMinimapOptionsChanged()
@@ -218,15 +235,25 @@ public sealed class MinimapOverlayCoordinator : IDisposable
         }
 
         var cfg = _configService.Config.Minimap;
-        var hudBounds = ComputeBottomLeftBounds(state.PhysicalBounds, state.Dpi, cfg.HudSizePx);
+        var hudBounds = ComputeBottomLeftBounds(
+            state.PhysicalBounds,
+            state.Dpi,
+            cfg.HudSizePx,
+            cfg.HudPosXRatio,
+            cfg.HudPosYRatio);
+        _lastGameState = state;
+        _lastHudBounds = hudBounds;
 
         EnsureWindow();
         if (_window is null) return;
 
         try
         {
-            var hudState = new GameWindowState(state.Handle, state.Foreground, hudBounds, state.Dpi);
-            GameWindowTracker.Position(_window, hudState);
+            if (!_window.IsDragging)
+            {
+                var hudState = new GameWindowState(state.Handle, state.Foreground, hudBounds, state.Dpi);
+                GameWindowTracker.Position(_window, hudState);
+            }
             if (!_window.IsVisible)
             {
                 _window.Show();
@@ -243,7 +270,36 @@ public sealed class MinimapOverlayCoordinator : IDisposable
 
     private void EnsureWindow()
     {
-        _window ??= new MinimapOverlayWindow();
+        if (_window is not null) return;
+        _window = new MinimapOverlayWindow();
+        _window.DragCompleted += OnHudDragCompleted;
+        _window.ResetPositionRequested += OnHudResetPositionRequested;
+    }
+
+    private void OnHudDragCompleted(double leftDip, double topDip)
+    {
+        if (!_lastGameState.Exists || _lastGameState.PhysicalBounds.Width <= 0 || _lastGameState.PhysicalBounds.Height <= 0)
+            return;
+
+        double scale = _lastGameState.Dpi > 0 ? _lastGameState.Dpi / 96.0 : 1.0;
+        double leftPx = leftDip * scale;
+        double topPx = topDip * scale;
+        double availW = Math.Max(1.0, _lastGameState.PhysicalBounds.Width - _lastHudBounds.Width);
+        double availH = Math.Max(1.0, _lastGameState.PhysicalBounds.Height - _lastHudBounds.Height);
+
+        double xRatio = Math.Clamp((leftPx - _lastGameState.PhysicalBounds.X) / availW, 0.0, 1.0);
+        double yRatio = Math.Clamp((topPx - _lastGameState.PhysicalBounds.Y) / availH, 0.0, 1.0);
+
+        _configService.Config.Minimap.HudPosXRatio = Math.Round(xRatio, 4);
+        _configService.Config.Minimap.HudPosYRatio = Math.Round(yRatio, 4);
+        _configService.Save();
+    }
+
+    private void OnHudResetPositionRequested()
+    {
+        _configService.Config.Minimap.HudPosXRatio = null;
+        _configService.Config.Minimap.HudPosYRatio = null;
+        _configService.Save();
     }
 
     private void HideWindowIfVisible()
