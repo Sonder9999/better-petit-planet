@@ -41,6 +41,122 @@ public sealed record TwoStageMapLocalizerOptions
     public bool ToggleLoadGridForCalibration { get; init; }
 }
 
+public readonly record struct MapPanStep(KeyMask Keys, int HoldMs, bool IsMaxZoom);
+
+/// <summary>
+/// Tracks cumulative M-map camera panning from the default map-center view across min-zoom and max-zoom
+/// centering stages, producing a coarse player displacement vector and quadrant search bounds with
+/// center-axis overlap buffers so symmetric opposite quadrants are pruned cleanly.
+/// </summary>
+public sealed class MapPanOdometry
+{
+    private const double MinZoomCellsPerMsX = 0.48;
+    private const double MinZoomCellsPerMsY = 0.40;
+    private const double MaxZoomCellsPerMsX = 0.28;
+    private const double MaxZoomCellsPerMsY = 0.26;
+    private const double MinZoomViewportCellsX = 148.0;
+    private const double MinZoomViewportCellsY = 92.0;
+    private const double MaxZoomViewportCellsX = 79.0;
+    private const double MaxZoomViewportCellsY = 49.5;
+
+    private readonly GridSpec _spec;
+    private readonly List<MapPanStep> _steps = [];
+    private double _camCol;
+    private double _camRow;
+
+    public MapPanOdometry(GridSpec spec)
+    {
+        _spec = spec ?? throw new ArgumentNullException(nameof(spec));
+        _camCol = spec.Width * 0.5;
+        _camRow = spec.Height * 0.5;
+    }
+
+    public IReadOnlyList<MapPanStep> Steps => _steps;
+    public int NetHoldXMs { get; private set; }
+    public int NetHoldYMs { get; private set; }
+    public GridPoint EstimatedCameraCenter => new(_camCol, _camRow);
+
+    public void RecordPan(KeyMask keys, TimeSpan hold, bool isMaxZoom)
+    {
+        int ms = (int)Math.Round(hold.TotalMilliseconds);
+        if (ms <= 0 || keys == KeyMask.None) return;
+
+        int sx = 0, sy = 0;
+        if (keys.HasFlag(KeyMask.D)) sx += 1;
+        if (keys.HasFlag(KeyMask.A)) sx -= 1;
+        if (keys.HasFlag(KeyMask.S)) sy += 1;
+        if (keys.HasFlag(KeyMask.W)) sy -= 1;
+        if (sx == 0 && sy == 0) return;
+
+        _steps.Add(new MapPanStep(keys, ms, isMaxZoom));
+        NetHoldXMs += sx * ms;
+        NetHoldYMs += sy * ms;
+
+        double diagScale = (sx != 0 && sy != 0) ? 0.78 : 1.0;
+        double rateX = isMaxZoom ? MaxZoomCellsPerMsX : MinZoomCellsPerMsX;
+        double rateY = isMaxZoom ? MaxZoomCellsPerMsY : MinZoomCellsPerMsY;
+
+        double marginX = Math.Min(_spec.Width * 0.12, 18.0);
+        double marginY = Math.Min(_spec.Height * 0.12, 18.0);
+        _camCol = Math.Clamp(_camCol + sx * ms * rateX * diagScale, marginX, Math.Max(marginX, _spec.Width - marginX));
+        _camRow = Math.Clamp(_camRow + sy * ms * rateY * diagScale, marginY, Math.Max(marginY, _spec.Height - marginY));
+    }
+
+    public GridPoint EstimatePlayerCell(Uv anchorUv, bool isMaxZoom, Uv targetCenter)
+    {
+        double viewW = isMaxZoom ? MaxZoomViewportCellsX : MinZoomViewportCellsX;
+        double viewH = isMaxZoom ? MaxZoomViewportCellsY : MinZoomViewportCellsY;
+        double col = Math.Clamp(_camCol + (anchorUv.X - targetCenter.X) * viewW, 0.0, Math.Max(0.0, _spec.Width - 1.0));
+        double row = Math.Clamp(_camRow + (anchorUv.Y - targetCenter.Y) * viewH, 0.0, Math.Max(0.0, _spec.Height - 1.0));
+        return new GridPoint(col, row);
+    }
+
+    public MapSearchBounds BuildSearchBounds(Uv anchorUv, bool isMaxZoom, Uv targetCenter)
+    {
+        double centerCol = _spec.Width * 0.5;
+        double centerRow = _spec.Height * 0.5;
+        var est = EstimatePlayerCell(anchorUv, isMaxZoom, targetCenter);
+        double dx = est.Col - centerCol;
+        double dy = est.Row - centerRow;
+
+        // Require meaningful displacement before pruning an axis, and preserve an overlap buffer band
+        // around each centerline so players standing near the map midlines are never falsely pruned.
+        double commitX = Math.Clamp(_spec.Width * 0.07, 8.0, 15.0);
+        double commitY = Math.Clamp(_spec.Height * 0.07, 8.0, 15.0);
+        double bufferX = Math.Clamp(_spec.Width * 0.12, 10.0, 24.0);
+        double bufferY = Math.Clamp(_spec.Height * 0.12, 10.0, 24.0);
+
+        double minCol = 0.0, maxCol = _spec.Width;
+        double minRow = 0.0, maxRow = _spec.Height;
+        string hTag = string.Empty, vTag = string.Empty;
+
+        if (dx <= -commitX)
+        {
+            maxCol = Math.Min(_spec.Width, centerCol + bufferX);
+            hTag = "W";
+        }
+        else if (dx >= commitX)
+        {
+            minCol = Math.Max(0.0, centerCol - bufferX);
+            hTag = "E";
+        }
+
+        if (dy <= -commitY)
+        {
+            maxRow = Math.Min(_spec.Height, centerRow + bufferY);
+            vTag = "N";
+        }
+        else if (dy >= commitY)
+        {
+            minRow = Math.Max(0.0, centerRow - bufferY);
+            vTag = "S";
+        }
+
+        string label = (vTag + hTag) is { Length: > 0 } q ? q : "Center";
+        return new MapSearchBounds(minCol, maxCol, minRow, maxRow, est, label);
+    }
+}
+
 public sealed class TwoStageMapLocalizer : IPositionFixProvider, IDisposable
 {
     private readonly INavInput _input;
@@ -60,6 +176,8 @@ public sealed class TwoStageMapLocalizer : IPositionFixProvider, IDisposable
 
     public int MapOpenCount { get; private set; }
     public IReadOnlyList<MapLocalizeStage> LastStageTrace => _lastStages;
+    public MapPanOdometry? LastPanOdometry { get; private set; }
+    public MapSearchBounds? LastSearchBounds { get; private set; }
 
     public TwoStageMapLocalizer(
         INavInput input,
@@ -170,6 +288,9 @@ public sealed class TwoStageMapLocalizer : IPositionFixProvider, IDisposable
             }
             openedByUs = true;
             _lastStages.Add(MapLocalizeStage.Open);
+            var odometry = new MapPanOdometry(grid.Metadata.Spec);
+            LastPanOdometry = odometry;
+            LastSearchBounds = null;
 
             int fallbacksUsed = 0;
             while (true)
@@ -179,14 +300,14 @@ public sealed class TwoStageMapLocalizer : IPositionFixProvider, IDisposable
                 _lastStages.Add(MapLocalizeStage.MinConfirmed);
 
                 // Stage 2: Find player nameplate at MIN zoom and center inside MinSafeBox before zooming in.
-                Uv? minAnchor = await CenterNameplateAtMinAsync(grid.Metadata, prior, ct).ConfigureAwait(false);
+                Uv? minAnchor = await CenterNameplateAtMinAsync(grid.Metadata, prior, odometry, ct).ConfigureAwait(false);
 
                 // Stage 3: Confirm MAX zoom (>= 0.95 on two consecutive frames).
                 await SeekZoomEndpointAsync(toMax: true, ct).ConfigureAwait(false);
                 _lastStages.Add(MapLocalizeStage.MaxConfirmed);
 
                 // Stage 4: Re-acquire player nameplate at MAX zoom and fine-center (no blind sweep!).
-                var maxHit = await AcquireAndFineCenterAtMaxAsync(grid.Metadata.Key, minAnchor, fallbacksUsed < _options.MaxFallbackToMin, ct).ConfigureAwait(false);
+                var maxHit = await AcquireAndFineCenterAtMaxAsync(grid.Metadata.Key, minAnchor, fallbacksUsed < _options.MaxFallbackToMin, ct, odometry).ConfigureAwait(false);
                 if (maxHit is null)
                 {
                     fallbacksUsed++;
@@ -197,6 +318,20 @@ public sealed class TwoStageMapLocalizer : IPositionFixProvider, IDisposable
                 var maxFrame = initialFrame;
                 var detection = maxHit.Value.Detection;
                 _lastStages.Add(MapLocalizeStage.MaxFineCentered);
+
+                MapSearchBounds GetCurrentSearchBounds()
+                {
+                    var bounds = odometry.BuildSearchBounds(detection.Anchor, isMaxZoom: true, _options.TargetCenter);
+                    LastSearchBounds = bounds;
+                    return bounds;
+                }
+
+                var searchBounds = GetCurrentSearchBounds();
+                Serilog.Log.Information(
+                    "Localization:PanOdometry steps={Steps} netMs=({DxMs},{DyMs}) est=({EstC:F1},{EstR:F1}) quadrant={Quad} bounds=[{MinC:F0}..{MaxC:F0},{MinR:F0}..{MaxR:F0}]",
+                    odometry.Steps.Count, odometry.NetHoldXMs, odometry.NetHoldYMs,
+                    searchBounds.CoarseCenter?.Col ?? double.NaN, searchBounds.CoarseCenter?.Row ?? double.NaN,
+                    searchBounds.QuadrantLabel, searchBounds.MinCol, searchBounds.MaxCol, searchBounds.MinRow, searchBounds.MaxRow);
 
                 var projCacheKey = (grid.Metadata.Key, maxFrame.Viewport.Width, maxFrame.Viewport.Height);
                 MaxZoomProjection? projection = _calibratedProjections.TryGetValue(projCacheKey, out var cachedProj)
@@ -226,8 +361,21 @@ public sealed class TwoStageMapLocalizer : IPositionFixProvider, IDisposable
                     }
                     : null;
 
-                async Task<RegistrationResult> CalibrateViaLoadGridAsync()
+                bool IsPlausiblePlayerCell(int col, int row)
                 {
+                    var cellsAt = grid.At(col, row);
+                    for (int i = 0; i < cellsAt.Length; i++)
+                    {
+                        var c = cellsAt[i];
+                        if (!c.Tags.HasFlag(Region.Ocean) || c.Surface != Surface.Blocked)
+                            return true;
+                    }
+                    return false;
+                }
+
+                async Task<(RegistrationResult Reg, bool AllowLargeJump)> CalibrateViaLoadGridAsync()
+                {
+                    var activeBounds = GetCurrentSearchBounds();
                     await _input.ClickAsync(MapZoomReader.LoadGridTogglePoint, ct).ConfigureAwait(false);
                     gridToggleActive = true;
                     await _delayAsync(_options.LoadGridWait, ct).ConfigureAwait(false);
@@ -239,16 +387,66 @@ public sealed class TwoStageMapLocalizer : IPositionFixProvider, IDisposable
                     AtlasRegistration.TryCalibrateProjectionFromGridDiff(maxFrame.Image, gridFrame.Image, grid.Metadata.Key, atlasMeta, out var calibrated);
                     var scale = calibrated ?? projection
                         ?? throw Failure(LocalizationFailure.ProjectionMissing, "No calibrated max-zoom projection for viewport.");
-                    var coarse = _registration.Register(maxFrame.Image, atlasBgr, atlasMeta, scale, detection.Anchor, detection.LabelBox, null, atlasPrior, maxPriorRadiusCells: maxPriorRadiusCells);
                     if (calibrated is not null)
                         _calibratedProjections[projCacheKey] = calibrated;
 
-                    bool fitted = AtlasRegistration.TryFitGridDiff(maxFrame.Image, gridFrame.Image, uv =>
-                        _registration.Register(maxFrame.Image, atlasBgr, atlasMeta, scale, uv, detection.LabelBox, null, coarse.Point, maxPriorRadiusCells: maxPriorRadiusCells).Point,
-                        out var gridFit);
-                    return fitted && gridFit is not null
-                        ? _registration.Register(maxFrame.Image, atlasBgr, atlasMeta, scale, detection.Anchor, detection.LabelBox, gridFit, atlasPrior, maxPriorRadiusCells: maxPriorRadiusCells)
-                        : coarse;
+                    try
+                    {
+                        var coarse = _registration.Register(
+                            maxFrame.Image, atlasBgr, atlasMeta, scale,
+                            detection.Anchor, detection.LabelBox, null,
+                            atlasPrior, maxPriorRadiusCells: maxPriorRadiusCells, searchBounds: activeBounds);
+
+                        bool fitted = AtlasRegistration.TryFitGridDiff(maxFrame.Image, gridFrame.Image, uv =>
+                            _registration.Register(
+                                maxFrame.Image, atlasBgr, atlasMeta, scale,
+                                uv, detection.LabelBox, null,
+                                coarse.Point, maxPriorRadiusCells: maxPriorRadiusCells, searchBounds: activeBounds).Point,
+                            out var gridFit);
+                        var finalReg = fitted && gridFit is not null
+                            ? _registration.Register(
+                                maxFrame.Image, atlasBgr, atlasMeta, scale,
+                                detection.Anchor, detection.LabelBox, gridFit,
+                                atlasPrior, maxPriorRadiusCells: maxPriorRadiusCells, searchBounds: activeBounds)
+                            : coarse;
+                        return (finalReg, false);
+                    }
+                    catch (LocalizationException ex) when (ex.Failure == LocalizationFailure.WeakTexture)
+                    {
+                        // Direct 16x16 green-line resolution: lock exact sub-chunk offset (col % 16, row % 16)
+                        // and snap to the matching chunk using prior or pan-odometry quadrant bounds without
+                        // requiring pure RGB template score >= 0.65.
+                        if (_registration.TryResolveFromGridDiff(
+                                maxFrame.Image, gridFrame.Image, atlasBgr, atlasMeta, scale,
+                                detection.Anchor, detection.LabelBox, atlasPrior, maxPriorRadiusCells, activeBounds,
+                                out var gridResolved, grid.Metadata.Spec, IsPlausiblePlayerCell) &&
+                            gridResolved is not null)
+                        {
+                            Serilog.Log.Information(
+                                "Localization:GridDiffResolved ({Col:F2},{Row:F2}) score={Score:F3} margin={Margin:F3} quadrant={Quad} hadPrior={HasPrior}",
+                                gridResolved.Point.Col, gridResolved.Point.Row, gridResolved.Score, gridResolved.SecondPeakMargin,
+                                activeBounds.QuadrantLabel, atlasPrior.HasValue);
+                            return (gridResolved, false);
+                        }
+
+                        // If bounded prior window missed due to genuine drift > maxPriorRadiusCells, still allow
+                        // quadrant-constrained chunk resolution from the extracted green grid lines.
+                        if (atlasPrior.HasValue && maxPriorRadiusCells.HasValue &&
+                            _registration.TryResolveFromGridDiff(
+                                maxFrame.Image, gridFrame.Image, atlasBgr, atlasMeta, scale,
+                                detection.Anchor, detection.LabelBox, priorCell: null, maxPriorRadiusCells: null, activeBounds,
+                                out var quadrantResolved, grid.Metadata.Spec, IsPlausiblePlayerCell) &&
+                            quadrantResolved is not null)
+                        {
+                            Serilog.Log.Warning(
+                                "Localization:GridDiffQuadrantRecovered ({Col:F2},{Row:F2}) score={Score:F3} margin={Margin:F3} quadrant={Quad}",
+                                quadrantResolved.Point.Col, quadrantResolved.Point.Row, quadrantResolved.Score,
+                                quadrantResolved.SecondPeakMargin, activeBounds.QuadrantLabel);
+                            return (quadrantResolved, true);
+                        }
+
+                        throw;
+                    }
                 }
 
                 PositionFix Finish(RegistrationResult reg, bool allowLargeJump = false)
@@ -284,17 +482,20 @@ public sealed class TwoStageMapLocalizer : IPositionFixProvider, IDisposable
                     if (!maxPriorRadiusCells.HasValue) return false;
                     var activeProj = _calibratedProjections.TryGetValue(projCacheKey, out var cal) ? cal : projection;
                     if (activeProj is null) return false;
+                    var activeBounds = GetCurrentSearchBounds();
                     try
                     {
-                        // Strict unambiguous threshold: symmetric ponds have low margin and are still rejected,
-                        // while genuine >14-cell drift (e.g. obstacle-stuck or bad initial fix) recovers cleanly.
+                        // Strict unambiguous threshold, STILL bound by physical pan-odometry quadrant constraints
+                        // so recovery can never jump across opposite quadrants (e.g., SW beach -> NE beach).
                         var globalReg = _registration.Register(
                             maxFrame.Image, atlasBgr, atlasMeta, activeProj,
                             detection.Anchor, detection.LabelBox, null,
-                            priorCell: null, minScore: 0.72, minPeakMargin: 0.08, maxPriorRadiusCells: null);
+                            priorCell: null, minScore: 0.72, minPeakMargin: 0.08,
+                            maxPriorRadiusCells: null, searchBounds: activeBounds);
                         Serilog.Log.Warning(
-                            "Localization: bounded local window (r={Rad:F0}) missed; recovered via strict global match ({Col:F1},{Row:F1}) score={Score:F3} margin={Margin:F3}",
-                            maxPriorRadiusCells.Value, globalReg.Point.Col, globalReg.Point.Row, globalReg.Score, globalReg.SecondPeakMargin);
+                            "Localization: bounded local window (r={Rad:F0}) missed; recovered via strict quadrant-bounded match ({Col:F1},{Row:F1}) score={Score:F3} margin={Margin:F3} quadrant={Quad}",
+                            maxPriorRadiusCells.Value, globalReg.Point.Col, globalReg.Point.Row,
+                            globalReg.Score, globalReg.SecondPeakMargin, activeBounds.QuadrantLabel);
                         recovered = Finish(globalReg, allowLargeJump: true);
                         return true;
                     }
@@ -310,14 +511,18 @@ public sealed class TwoStageMapLocalizer : IPositionFixProvider, IDisposable
                     {
                         try
                         {
-                            return Finish(_registration.Register(maxFrame.Image, atlasBgr, atlasMeta, projection, detection.Anchor, detection.LabelBox, null, atlasPrior, maxPriorRadiusCells: maxPriorRadiusCells));
+                            return Finish(_registration.Register(
+                                maxFrame.Image, atlasBgr, atlasMeta, projection,
+                                detection.Anchor, detection.LabelBox, null,
+                                atlasPrior, maxPriorRadiusCells: maxPriorRadiusCells, searchBounds: searchBounds));
                         }
                         catch (LocalizationException ex) when (ex.Failure == LocalizationFailure.ProjectionMissing)
                         {
                             // Recover a stale projection using the load grid below.
                         }
                     }
-                    return Finish(await CalibrateViaLoadGridAsync().ConfigureAwait(false));
+                    var (calReg, allowJump) = await CalibrateViaLoadGridAsync().ConfigureAwait(false);
+                    return Finish(calReg, allowJump);
                 }
                 catch (LocalizationException ex) when (ex.Failure == LocalizationFailure.WeakTexture)
                 {
@@ -327,7 +532,7 @@ public sealed class TwoStageMapLocalizer : IPositionFixProvider, IDisposable
                     bool alreadyCentered = detection.Anchor.X is >= 0.35 and <= 0.65 && detection.Anchor.Y is >= 0.25 and <= 0.58;
                     if (!alreadyCentered)
                     {
-                        await PanTowardCenterAsync(detection.Anchor, true, ct, maxHoldMs: 35).ConfigureAwait(false);
+                        await PanTowardCenterAsync(detection.Anchor, true, ct, maxHoldMs: 35, odometry: odometry).ConfigureAwait(false);
                         using var retry = await CaptureRequiredAsync(ct).ConfigureAwait(false);
                         if (retry.Image.Size() != initialFrame.Image.Size() || _zoomReader.Read(retry.Image).Endpoint != MapZoomEndpoint.Max)
                             throw Failure(LocalizationFailure.ZoomUnconfirmed, "Max zoom lost after registration pan.");
@@ -337,7 +542,8 @@ public sealed class TwoStageMapLocalizer : IPositionFixProvider, IDisposable
                             throw NameplateFailure(retry, true, detection, "player nameplate lost after registration pan.");
                         try
                         {
-                            return Finish(await CalibrateViaLoadGridAsync().ConfigureAwait(false));
+                            var (calReg, allowJump) = await CalibrateViaLoadGridAsync().ConfigureAwait(false);
+                            return Finish(calReg, allowJump);
                         }
                         catch (LocalizationException retryError) when (retryError.Failure == LocalizationFailure.WeakTexture)
                         {
@@ -349,7 +555,8 @@ public sealed class TwoStageMapLocalizer : IPositionFixProvider, IDisposable
                     }
                     try
                     {
-                        return Finish(await CalibrateViaLoadGridAsync().ConfigureAwait(false));
+                        var (calReg, allowJump) = await CalibrateViaLoadGridAsync().ConfigureAwait(false);
+                        return Finish(calReg, allowJump);
                     }
                     catch (LocalizationException retryError) when (retryError.Failure == LocalizationFailure.WeakTexture)
                     {
@@ -430,7 +637,7 @@ public sealed class TwoStageMapLocalizer : IPositionFixProvider, IDisposable
         throw Failure(LocalizationFailure.ZoomUnconfirmed, toMax ? "Max zoom not confirmed on two frames." : "Min zoom not confirmed on two frames.");
     }
 
-    private async Task<Uv?> CenterNameplateAtMinAsync(MapMetadata meta, GridPoint? prior, CancellationToken ct)
+    private async Task<Uv?> CenterNameplateAtMinAsync(MapMetadata meta, GridPoint? prior, MapPanOdometry? odometry, CancellationToken ct)
     {
         bool preferSouthDockUnhide = prior is not { } priorPt || priorPt.Row >= meta.Spec.Height * 0.45;
         bool foundOnce = false;
@@ -506,7 +713,7 @@ public sealed class TwoStageMapLocalizer : IPositionFixProvider, IDisposable
                     if (IsOppositeVertical(lastKeyY, nextKey)) dampingY = Math.Max(0.25, dampingY * 0.5);
                     lastKeyY = nextKey;
                 }
-                lastPanKeys = await PanTowardCenterAsync(pan, isMaxZoom: false, ct, damping: moveX ? dampingX : dampingY).ConfigureAwait(false);
+                lastPanKeys = await PanTowardCenterAsync(pan, isMaxZoom: false, ct, damping: moveX ? dampingX : dampingY, odometry: odometry).ConfigureAwait(false);
                 step++;
                 continue;
             }
@@ -539,7 +746,7 @@ public sealed class TwoStageMapLocalizer : IPositionFixProvider, IDisposable
                 if ((dirKeys & (KeyMask.A | KeyMask.D)) != KeyMask.None) lastKeyX = dirKeys & (KeyMask.A | KeyMask.D);
                 if ((dirKeys & (KeyMask.W | KeyMask.S)) != KeyMask.None) lastKeyY = dirKeys & (KeyMask.W | KeyMask.S);
 
-                lastPanKeys = await PanByDirectionAsync(dir.X, dir.Y, TimeSpan.FromMilliseconds(offScreenPanMs), ct).ConfigureAwait(false);
+                lastPanKeys = await PanByDirectionAsync(dir.X, dir.Y, TimeSpan.FromMilliseconds(offScreenPanMs), isMaxZoom: false, ct, odometry).ConfigureAwait(false);
                 step++;
                 continue;
             }
@@ -555,7 +762,9 @@ public sealed class TwoStageMapLocalizer : IPositionFixProvider, IDisposable
             {
                 continuePanSteps++;
                 step++;
-                await _input.HoldAsync(lastPanKeys, TimeSpan.FromMilliseconds(250), ct).ConfigureAwait(false);
+                var hold = TimeSpan.FromMilliseconds(250);
+                await _input.HoldAsync(lastPanKeys, hold, ct).ConfigureAwait(false);
+                odometry?.RecordPan(lastPanKeys, hold, isMaxZoom: false);
                 await _delayAsync(_options.PanSettle, ct).ConfigureAwait(false);
                 continue;
             }
@@ -567,7 +776,9 @@ public sealed class TwoStageMapLocalizer : IPositionFixProvider, IDisposable
                 unhideSteps++;
                 step++;
                 lastPanKeys = unhideKey;
-                await _input.HoldAsync(unhideKey, TimeSpan.FromMilliseconds(unhideMs), ct).ConfigureAwait(false);
+                var hold = TimeSpan.FromMilliseconds(unhideMs);
+                await _input.HoldAsync(unhideKey, hold, ct).ConfigureAwait(false);
+                odometry?.RecordPan(unhideKey, hold, isMaxZoom: false);
                 await _delayAsync(_options.PanSettle, ct).ConfigureAwait(false);
                 continue;
             }
@@ -592,7 +803,7 @@ public sealed class TwoStageMapLocalizer : IPositionFixProvider, IDisposable
         previous is { } p && Math.Abs(current.X - p.X) < 0.012 && Math.Abs(current.Y - p.Y) < 0.012;
 
     internal async Task<(CapturedFrame Frame, CnNameplateDetection Detection)?> AcquireAndFineCenterAtMaxAsync(
-        MapKey mapKey, Uv? minAnchor, bool canFallback, CancellationToken ct)
+        MapKey mapKey, Uv? minAnchor, bool canFallback, CancellationToken ct, MapPanOdometry? odometry = null)
     {
         int recoverySteps = 0;
         Uv? previousPointer = null;
@@ -639,7 +850,7 @@ public sealed class TwoStageMapLocalizer : IPositionFixProvider, IDisposable
                             if ((dirKeys & (KeyMask.A | KeyMask.D)) != KeyMask.None) lastKeyX = dirKeys & (KeyMask.A | KeyMask.D);
                             if ((dirKeys & (KeyMask.W | KeyMask.S)) != KeyMask.None) lastKeyY = dirKeys & (KeyMask.W | KeyMask.S);
                             recoverySteps++;
-                            await PanByDirectionAsync(dir.X, dir.Y, TimeSpan.FromMilliseconds(recoveryPanMs), ct).ConfigureAwait(false);
+                            await PanByDirectionAsync(dir.X, dir.Y, TimeSpan.FromMilliseconds(recoveryPanMs), isMaxZoom: true, ct, odometry).ConfigureAwait(false);
                             continue;
                         }
                         Serilog.Log.Information("Localization:MaxPointerStalled rec={Rec} canFallback={Fallback}", recoverySteps, canFallback);
@@ -674,7 +885,7 @@ public sealed class TwoStageMapLocalizer : IPositionFixProvider, IDisposable
                             };
                         }
                         recoverySteps++;
-                        await PanByDirectionAsync(dx, dy, TimeSpan.FromMilliseconds(110), ct).ConfigureAwait(false);
+                        await PanByDirectionAsync(dx, dy, TimeSpan.FromMilliseconds(110), isMaxZoom: true, ct, odometry).ConfigureAwait(false);
                         continue;
                     }
 
@@ -719,7 +930,7 @@ public sealed class TwoStageMapLocalizer : IPositionFixProvider, IDisposable
             }
 
             frame.Dispose();
-            await PanTowardCenterAsync(det.Anchor, isMaxZoom: true, ct, damping: panX ? fineDampingX : fineDampingY).ConfigureAwait(false);
+            await PanTowardCenterAsync(det.Anchor, isMaxZoom: true, ct, damping: panX ? fineDampingX : fineDampingY, odometry: odometry).ConfigureAwait(false);
             step++;
         }
         throw Failure(LocalizationFailure.CenteringBudgetExceeded, "No maximum-zoom pan steps available.");
@@ -773,7 +984,8 @@ public sealed class TwoStageMapLocalizer : IPositionFixProvider, IDisposable
         (prev.HasFlag(KeyMask.A) && next.HasFlag(KeyMask.D)) ||
         (prev.HasFlag(KeyMask.D) && next.HasFlag(KeyMask.A));
 
-    private async Task<KeyMask> PanTowardCenterAsync(Uv pos, bool isMaxZoom, CancellationToken ct, int maxHoldMs = -1, double damping = 1.0)
+    private async Task<KeyMask> PanTowardCenterAsync(
+        Uv pos, bool isMaxZoom, CancellationToken ct, int maxHoldMs = -1, double damping = 1.0, MapPanOdometry? odometry = null)
     {
         double ex = pos.X - _options.TargetCenter.X;
         double ey = pos.Y - _options.TargetCenter.Y;
@@ -789,15 +1001,19 @@ public sealed class TwoStageMapLocalizer : IPositionFixProvider, IDisposable
             ms = ComputePanHoldMs(ey, isVertical: true, isMaxZoom: isMaxZoom, damping: damping, maxHoldMs: maxHoldMs);
             key = ey > 0 ? KeyMask.S : KeyMask.W;
         }
-        await _input.HoldAsync(key, TimeSpan.FromMilliseconds(ms), ct).ConfigureAwait(false);
+        var hold = TimeSpan.FromMilliseconds(ms);
+        await _input.HoldAsync(key, hold, ct).ConfigureAwait(false);
+        odometry?.RecordPan(key, hold, isMaxZoom);
         await _delayAsync(_options.PanSettle, ct).ConfigureAwait(false);
         return key;
     }
 
-    private async Task<KeyMask> PanByDirectionAsync(double dx, double dy, TimeSpan hold, CancellationToken ct)
+    private async Task<KeyMask> PanByDirectionAsync(
+        double dx, double dy, TimeSpan hold, bool isMaxZoom, CancellationToken ct, MapPanOdometry? odometry = null)
     {
         KeyMask keys = DirectionToKeys(dx, dy);
         await _input.HoldAsync(keys, hold, ct).ConfigureAwait(false);
+        odometry?.RecordPan(keys, hold, isMaxZoom);
         await _delayAsync(_options.PanSettle, ct).ConfigureAwait(false);
         return keys;
     }
