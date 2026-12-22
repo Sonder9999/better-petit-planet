@@ -201,6 +201,9 @@ public sealed record FishingControlOptions
     internal bool BankPatrol { get; init; }
     public int SolidLockConfirmMs { get; init; } = 45;
     public int SolidOcclusionGraceMs { get; init; } = 80;
+    public bool RefineSolidLockToCenter { get; init; } = true;
+    public double SolidCenterToleranceNorm { get; init; } = 0.016;
+    public int SolidCenterTimeoutMs { get; init; } = 650;
     public int OutOfRangeTimeoutMs { get; init; } = 2200;
     public int AimingTimeoutMs { get; init; } = 4500;
     public int AimEntryRejectMs { get; init; } = 750;

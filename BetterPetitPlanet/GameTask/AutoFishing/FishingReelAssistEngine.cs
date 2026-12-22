@@ -38,6 +38,7 @@ public sealed class FishingReelAssistEngine
     private int AimDragMaxDy => _options.BankPatrol ? 960 : 95;
     private const int CancelDragStepMs = 70;
     private const int EdgeStallAbortSteps = 2;
+    private const int MaxSolidCenterSteps = 6;
     private const int RetractInitialDelayMs = 1050;
     private const int RetractRetryIntervalMs = 1800;
     private const int MaxRetractClicks = 2;
@@ -100,6 +101,9 @@ public sealed class FishingReelAssistEngine
     private int _pendingMoveDy;
     private double _pendingTargetDist;
     private int _edgeStallStreak;
+    private int _solidMissingShadowStreak;
+    private int _solidCenterSteps;
+    private int _solidStallStreak;
     private long? _lastRetractClickMs;
     private int _retractClickCount;
     private readonly List<(double NormX, double NormY, long ExpireMs)> _unreachableTargets = new();
@@ -538,23 +542,104 @@ public sealed class FishingReelAssistEngine
         _invalidTerrainStreak = (!obs.CurrentTool.TabVisible && ring == AimRingState.InvalidTerrain)
             ? _invalidTerrainStreak + 1
             : 0;
-        if (ring != AimRingState.DashedNotLocked && _options.BankPatrol)
+        if (ring is not (AimRingState.DashedNotLocked or AimRingState.SolidLocked) && _options.BankPatrol)
             _prevRingNorm = null;
 
         // A late ring result must not commit a cast after the normal tool HUD returns.
         if (obs.CurrentTool.TabVisible)
         {
             _firstSolidMs = _lastSolidMs = null;
+            _solidMissingShadowStreak = 0;
+            _solidCenterSteps = 0;
+            _solidStallStreak = 0;
             ring = AimRingState.None;
         }
         if (ring == AimRingState.SolidLocked)
         {
-            if (obs.AimRing.NormalizedCenter.X > 0f || obs.AimRing.NormalizedCenter.Y > 0f)
+            bool hasRingCenter = obs.AimRing.NormalizedCenter.X > 0f || obs.AimRing.NormalizedCenter.Y > 0f;
+            if (hasRingCenter)
                 _landing = obs.AimRing.NormalizedCenter;
             _outOfRangeSinceMs = null;
             _lastOutOfRangeMs = null;
             _firstSolidMs ??= nowMs;
             _lastSolidMs = nowMs;
+
+            bool solidEdgeStalled = false;
+            if (hasRingCenter && _aimTabHiddenStreak >= 2)
+            {
+                solidEdgeStalled = UpdateCalibrationAndCheckEdgeStall(
+                    obs.AimRing.NormalizedCenter,
+                    out bool evaluatedPendingMove,
+                    out bool fineStalled);
+                if (evaluatedPendingMove)
+                    _solidStallStreak = fineStalled ? _solidStallStreak + 1 : 0;
+                solidEdgeStalled |= _solidStallStreak >= 2;
+            }
+
+            bool shouldRefineCenter = _options.RefineSolidLockToCenter
+                && _options.AutoAimYawEnabled
+                && hasRingCenter
+                && _aimTabHiddenStreak >= 2
+                && !solidEdgeStalled
+                && _solidCenterSteps < MaxSolidCenterSteps
+                && (nowMs - _firstSolidMs.Value) < _options.SolidCenterTimeoutMs;
+
+            if (shouldRefineCenter)
+            {
+                var ringCenter = obs.AimRing.NormalizedCenter;
+                var targetNorm = TryResolveSolidCenterTarget(obs, nowMs, ringCenter, out bool liveOnThisFrame);
+                if (liveOnThisFrame)
+                    _solidMissingShadowStreak = 0;
+                else
+                    _solidMissingShadowStreak++;
+
+                // Allow at most one gentle nudge using a freshly tracked target if the bright white ring
+                // briefly occludes the fish shadow; if occluded for 2+ frames, release and cast immediately.
+                bool usableTarget = targetNorm.HasValue && (liveOnThisFrame ||
+                    (_solidMissingShadowStreak == 1 && _lastTargetUpdateMs is { } lastUpd && (nowMs - lastUpd) <= 250));
+
+                if (usableTarget && targetNorm is { } tn)
+                {
+                    double leadNx = liveOnThisFrame ? Math.Clamp(_targetVelNx * 0.18, -0.025, 0.025) : 0.0;
+                    double leadNy = liveOnThisFrame ? Math.Clamp(_targetVelNy * 0.18, -0.020, 0.020) : 0.0;
+                    double aimNx = Math.Clamp(tn.X + leadNx, 0.05, 0.95);
+                    double aimNy = Math.Clamp(tn.Y + leadNy, 0.10, 0.85);
+
+                    double errNx = aimNx - ringCenter.X;
+                    double errNy = aimNy - ringCenter.Y;
+                    double dist = Math.Sqrt(errNx * errNx + errNy * errNy);
+                    double centerTol = Math.Clamp(_options.SolidCenterToleranceNorm, 0.006, 0.05);
+
+                    if (dist > centerTol)
+                    {
+                        int fineCooldownMs = _options.BankPatrol ? 45 : 70;
+                        if (_lastAimDragMs is null || (nowMs - _lastAimDragMs.Value) >= fineCooldownMs)
+                        {
+                            const double fineGain = 0.62;
+                            int maxDx = _options.BankPatrol ? 240 : 110;
+                            int maxDy = _options.BankPatrol ? 180 : 85;
+                            int dx = Math.Clamp((int)Math.Round(errNx * _steerScaleX * fineGain), -maxDx, maxDx);
+                            int dy = Math.Clamp((int)Math.Round(errNy * _steerScaleY * fineGain), -maxDy, maxDy);
+                            if (dx == 0 && Math.Abs(errNx) > centerTol * 0.5)
+                                dx = errNx > 0 ? 12 : -12;
+                            if (dy == 0 && Math.Abs(errNy) > centerTol * 0.5)
+                                dy = errNy > 0 ? 12 : -12;
+
+                            if (dx != 0 || dy != 0)
+                            {
+                                _prevRingNorm = ringCenter;
+                                _pendingMoveDx = dx;
+                                _pendingMoveDy = dy;
+                                _pendingTargetDist = dist;
+                                cmds.Add(new FishingMouseMoveRelativeCommand(dx, dy));
+                                _lastAimDragMs = nowMs;
+                                _solidCenterSteps++;
+                            }
+                        }
+                        return;
+                    }
+                }
+            }
 
             if ((nowMs - _firstSolidMs.Value) >= _options.SolidLockConfirmMs)
             {
@@ -605,11 +690,14 @@ public sealed class FishingReelAssistEngine
         {
             _firstSolidMs = null;
             _lastSolidMs = null;
+            _solidMissingShadowStreak = 0;
+            _solidCenterSteps = 0;
+            _solidStallStreak = 0;
             _outOfRangeSinceMs ??= nowMs;
             _lastOutOfRangeMs = nowMs;
 
             bool hasRingCenter = obs.AimRing.NormalizedCenter.X > 0f || obs.AimRing.NormalizedCenter.Y > 0f;
-            if (hasRingCenter && UpdateCalibrationAndCheckEdgeStall(obs.AimRing.NormalizedCenter))
+            if (hasRingCenter && UpdateCalibrationAndCheckEdgeStall(obs.AimRing.NormalizedCenter, out _, out _))
             {
                 _lastCastEndedMs = nowMs;
                 AbortAimingCleanly(obs, nowMs, cmds, blacklistTarget: true);
@@ -676,6 +764,9 @@ public sealed class FishingReelAssistEngine
             // Over dry land, wait for confirmation without moving the camera.
             _firstSolidMs = null;
             _lastSolidMs = null;
+            _solidMissingShadowStreak = 0;
+            _solidCenterSteps = 0;
+            _solidStallStreak = 0;
             _outOfRangeSinceMs ??= nowMs;
             _lastOutOfRangeMs = nowMs;
 
@@ -700,6 +791,9 @@ public sealed class FishingReelAssistEngine
         {
             _firstSolidMs = null;
             _lastSolidMs = null;
+            _solidMissingShadowStreak = 0;
+            _solidCenterSteps = 0;
+            _solidStallStreak = 0;
         }
 
         if (_outOfRangeSinceMs is not null && _lastOutOfRangeMs is not null &&
@@ -801,10 +895,16 @@ public sealed class FishingReelAssistEngine
         SetInterval(NormalIntervalMs, cmds);
     }
 
-    private bool UpdateCalibrationAndCheckEdgeStall(FishingPoint2f currentRingNorm)
+    private bool UpdateCalibrationAndCheckEdgeStall(
+        FishingPoint2f currentRingNorm,
+        out bool evaluatedPendingMove,
+        out bool fineMoveStalled)
     {
+        evaluatedPendingMove = false;
+        fineMoveStalled = false;
         if (_prevRingNorm is not { } prev || (_pendingMoveDx == 0 && _pendingMoveDy == 0))
             return false;
+        evaluatedPendingMove = true;
 
         double dnx = currentRingNorm.X - prev.X;
         double dny = currentRingNorm.Y - prev.Y;
@@ -823,6 +923,8 @@ public sealed class FishingReelAssistEngine
         }
 
         bool significantCommand = Math.Abs(_pendingMoveDx) >= 24 || Math.Abs(_pendingMoveDy) >= 18;
+        if (significantCommand && moved < 0.004)
+            fineMoveStalled = true;
         if (significantCommand && _pendingTargetDist >= 0.045 && moved < 0.006)
         {
             _edgeStallStreak++;
@@ -1173,6 +1275,9 @@ public sealed class FishingReelAssistEngine
         _pendingMoveDy = 0;
         _pendingTargetDist = 0.0;
         _edgeStallStreak = 0;
+        _solidMissingShadowStreak = 0;
+        _solidCenterSteps = 0;
+        _solidStallStreak = 0;
     }
 
     internal Func<double, double, bool>? StopTargetFilter { get; init; }
@@ -1325,6 +1430,147 @@ public sealed class FishingReelAssistEngine
         }
 
         return _lockedTargetNorm;
+    }
+
+    private FishingPoint2f? TryResolveSolidCenterTarget(
+        FishingFrameObservation obs,
+        long nowMs,
+        FishingPoint2f ringCenterNorm,
+        out bool liveOnThisFrame)
+    {
+        liveOnThisFrame = false;
+        var shadow = obs.SafeShadow;
+        if (shadow.SafeCandidates.Count > 0)
+        {
+            // First try tracking our locked fish candidate if it is still near the active solid ring.
+            if (_lockedTargetNorm is { } locked)
+            {
+                double trackRadius = _aimCameraAnchored
+                    ? (StopTargetFilter is null ? 0.16 : 0.12)
+                    : (StopTargetFilter is null ? 0.28 : 0.14);
+                double bestLockD2 = trackRadius * trackRadius;
+                ShadowCandidate? lockedMatch = null;
+                foreach (var cand in shadow.SafeCandidates)
+                {
+                    double nx = ToNormX(cand.Center.X, obs.FrameWidth);
+                    double ny = ToNormY(cand.Center.Y, obs.FrameHeight);
+                    if (StopTargetFilter is not null && Math.Abs(nx - locked.X) > 0.14)
+                        continue;
+                    double dx = nx - locked.X;
+                    double dy = ny - locked.Y;
+                    double d2 = dx * dx + dy * dy;
+                    if (d2 < bestLockD2)
+                    {
+                        bestLockD2 = d2;
+                        lockedMatch = cand;
+                    }
+                }
+
+                if (lockedMatch is not null)
+                {
+                    var matchedNorm = new FishingPoint2f(
+                        (float)ToNormX(lockedMatch.Center.X, obs.FrameWidth),
+                        (float)ToNormY(lockedMatch.Center.Y, obs.FrameHeight));
+                    double ringDist = Math.Sqrt(
+                        Math.Pow(matchedNorm.X - ringCenterNorm.X, 2) +
+                        Math.Pow(matchedNorm.Y - ringCenterNorm.Y, 2));
+                    if (ringDist <= 0.14)
+                    {
+                        UpdateLockedTargetVelocity(matchedNorm, nowMs);
+                        liveOnThisFrame = true;
+                        return matchedNorm;
+                    }
+                }
+            }
+
+            // Otherwise, if the white ring actually locked onto a nearby fish shadow (e.g. second fish),
+            // center onto THAT fish rather than dragging off a solid lock toward a distant fish.
+            const double nearRingRadius = 0.11;
+            double bestRingD2 = nearRingRadius * nearRingRadius;
+            ShadowCandidate? nearestToRing = null;
+            foreach (var cand in shadow.SafeCandidates)
+            {
+                double nx = ToNormX(cand.Center.X, obs.FrameWidth);
+                double ny = ToNormY(cand.Center.Y, obs.FrameHeight);
+                if (StopTargetFilter?.Invoke(nx, ny) == false)
+                    continue;
+                double dx = nx - ringCenterNorm.X;
+                double dy = ny - ringCenterNorm.Y;
+                double d2 = dx * dx + dy * dy;
+                if (d2 < bestRingD2)
+                {
+                    bestRingD2 = d2;
+                    nearestToRing = cand;
+                }
+            }
+
+            if (nearestToRing is not null)
+            {
+                var snappedNorm = new FishingPoint2f(
+                    (float)ToNormX(nearestToRing.Center.X, obs.FrameWidth),
+                    (float)ToNormY(nearestToRing.Center.Y, obs.FrameHeight));
+                UpdateLockedTargetVelocity(snappedNorm, nowMs, resetVelocity: true);
+                liveOnThisFrame = true;
+                return snappedNorm;
+            }
+
+            return null;
+        }
+
+        if (shadow.Center is { } rawCenter)
+        {
+            var norm = new FishingPoint2f(
+                (float)ToNormX(rawCenter.X, obs.FrameWidth),
+                (float)ToNormY(rawCenter.Y, obs.FrameHeight));
+            double ringDist = Math.Sqrt(
+                Math.Pow(norm.X - ringCenterNorm.X, 2) +
+                Math.Pow(norm.Y - ringCenterNorm.Y, 2));
+            if (ringDist <= 0.14)
+            {
+                UpdateLockedTargetVelocity(norm, nowMs);
+                liveOnThisFrame = true;
+                return norm;
+            }
+            return null;
+        }
+
+        // Fish shadow occluded on this frame: only reuse _lockedTargetNorm if it is near the solid ring.
+        if (_lockedTargetNorm is { } fallbackLocked)
+        {
+            double ringDist = Math.Sqrt(
+                Math.Pow(fallbackLocked.X - ringCenterNorm.X, 2) +
+                Math.Pow(fallbackLocked.Y - ringCenterNorm.Y, 2));
+            if (ringDist <= 0.11)
+                return fallbackLocked;
+        }
+        return null;
+    }
+
+    private void UpdateLockedTargetVelocity(FishingPoint2f updated, long nowMs, bool resetVelocity = false)
+    {
+        if (!resetVelocity && _aimCameraAnchored && _lockedTargetNorm is { } prev && _lastTargetUpdateMs is { } prevMs)
+        {
+            double dtSec = (nowMs - prevMs) / 1000.0;
+            if (dtSec is >= 0.04 and <= 0.60)
+            {
+                double ivx = (updated.X - prev.X) / dtSec;
+                double ivy = (updated.Y - prev.Y) / dtSec;
+                if (Math.Sqrt(ivx * ivx + ivy * ivy) <= 0.25)
+                {
+                    _targetVelNx = _targetVelNx * 0.55 + ivx * 0.45;
+                    _targetVelNy = _targetVelNy * 0.55 + ivy * 0.45;
+                }
+            }
+        }
+        else
+        {
+            _targetVelNx = 0.0;
+            _targetVelNy = 0.0;
+        }
+
+        _aimCameraAnchored = true;
+        _lockedTargetNorm = updated;
+        _lastTargetUpdateMs = nowMs;
     }
 
     private void BlacklistTarget(double normX, double normY, long nowMs)

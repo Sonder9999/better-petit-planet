@@ -179,4 +179,221 @@ public sealed class FishingCancelRetractTest
         var move = Assert.Single(dragCmds.OfType<FishingMouseMoveRelativeCommand>());
         Assert.True(move.Dx > 0, $"Expected rightward drag toward fish at 0.555 from ring 0.500, got Dx={move.Dx}");
     }
+
+    private static FishingFrameObservation MakeAimFrame(
+        long tsMs,
+        bool tabVisible,
+        AimRingState ringState,
+        FishingPoint2f ringNorm,
+        params FishingPoint2f[] fishPixelCenters)
+    {
+        var shadow = fishPixelCenters.Length > 0
+            ? new ShadowResult(
+                ShadowType.SingleShadow,
+                fishPixelCenters[0],
+                0,
+                fishPixelCenters.Select(p => new ShadowCandidate(ShadowType.SingleShadow, p, 20500, 300, null, 0.85f)).ToArray())
+            : new ShadowResult();
+        var aim = ringState == AimRingState.None
+            ? default
+            : new AimRingResult(ringState, 0, 12, default, ringNorm);
+        return new FishingFrameObservation(
+            tsMs,
+            1920,
+            1080,
+            new CurrentToolResult(FishingToolType.FishingRod, 0.95, tabVisible, "rod", true),
+            new ToolWheelResult(),
+            new BiteResult(),
+            new TensionResult(),
+            shadow,
+            aim);
+    }
+
+    [Fact]
+    public void SolidLocked_OffCenterRing_FineSteersToFishBoxCenterBeforeReleasing()
+    {
+        var engine = new FishingReelAssistEngine(new FishingControlOptions
+        {
+            AutoCastEnabled = true,
+            AutoAimYawEnabled = true,
+            AllowIdleYaw = false,
+            BankPatrol = true,
+            ShadowConfirmFrames = 1,
+            SolidLockConfirmMs = 45,
+            SolidCenterToleranceNorm = 0.016
+        });
+
+        // Fish center at (1200, 400) -> normalized (0.625, 0.3704).
+        var fishPx = new FishingPoint2f(1200f, 400f);
+
+        // Enter Aiming from Idle.
+        engine.Step(MakeAimFrame(100, tabVisible: true, AimRingState.None, default, fishPx));
+        Assert.Equal(FishingAssistStage.Aiming, engine.Stage);
+
+        // Frame 1 tab-hidden: ring starts DashedNotLocked off to the lower-left.
+        engine.Step(MakeAimFrame(150, tabVisible: false, AimRingState.DashedNotLocked, new(0.54f, 0.44f), fishPx));
+        Assert.Equal(FishingAssistStage.Aiming, engine.Stage);
+
+        // Frame 2: ring turns SolidLocked at edge of fish zone (0.57, 0.42), dist ~= 0.074 > 0.016.
+        // Must NOT release LMB yet; must emit micro-drag right (+X) and up (-Y) toward fish center.
+        var step1 = engine.Step(MakeAimFrame(220, tabVisible: false, AimRingState.SolidLocked, new(0.57f, 0.42f), fishPx));
+        Assert.Equal(FishingAssistStage.Aiming, engine.Stage);
+        Assert.DoesNotContain(step1, c => c is FishingMouseButtonCommand { Pressed: false });
+        var move1 = Assert.Single(step1.OfType<FishingMouseMoveRelativeCommand>());
+        Assert.True(move1.Dx > 0 && move1.Dy < 0, $"Expected +X/-Y fine drag toward fish center, got ({move1.Dx}, {move1.Dy})");
+
+        // Frame 3: ring moved closer (0.60, 0.39), dist ~= 0.032 > 0.016 -> still refines while keeping LMB held.
+        var step2 = engine.Step(MakeAimFrame(290, tabVisible: false, AimRingState.SolidLocked, new(0.60f, 0.39f), fishPx));
+        Assert.Equal(FishingAssistStage.Aiming, engine.Stage);
+        Assert.DoesNotContain(step2, c => c is FishingMouseButtonCommand { Pressed: false });
+        var move2 = Assert.Single(step2.OfType<FishingMouseMoveRelativeCommand>());
+        Assert.True(move2.Dx > 0 && move2.Dy < 0, $"Expected second +X/-Y fine drag, got ({move2.Dx}, {move2.Dy})");
+
+        // Frame 4: ring is now centered on fish box (0.620, 0.372), dist ~= 0.005 <= 0.016 and SolidLocked -> release LMB immediately!
+        var releaseCmds = engine.Step(MakeAimFrame(360, tabVisible: false, AimRingState.SolidLocked, new(0.620f, 0.372f), fishPx));
+        Assert.Equal(FishingAssistStage.Casting, engine.Stage);
+        Assert.Contains(releaseCmds, c => c is FishingMouseButtonCommand { Pressed: false });
+        Assert.DoesNotContain(releaseCmds, c => c is FishingMouseMoveRelativeCommand);
+    }
+
+    [Fact]
+    public void SolidLocked_OccludedFishShadow_AllowsOneFreshNudgeThenCastsCleanly()
+    {
+        var engine = new FishingReelAssistEngine(new FishingControlOptions
+        {
+            AutoCastEnabled = true,
+            AutoAimYawEnabled = true,
+            AllowIdleYaw = false,
+            BankPatrol = true,
+            ShadowConfirmFrames = 1,
+            SolidLockConfirmMs = 45,
+            SolidCenterToleranceNorm = 0.016
+        });
+
+        var fishPx = new FishingPoint2f(1056f, 400f); // (0.550, 0.3704)
+
+        engine.Step(MakeAimFrame(100, tabVisible: true, AimRingState.None, default, fishPx));
+        engine.Step(MakeAimFrame(150, tabVisible: false, AimRingState.DashedNotLocked, new(0.49f, 0.41f), fishPx));
+        // Frame 2: SolidLocked with live fish -> updates _lastTargetUpdateMs = 210 and sends first fine nudge.
+        var liveStep = engine.Step(MakeAimFrame(210, tabVisible: false, AimRingState.SolidLocked, new(0.51f, 0.40f), fishPx));
+        Assert.Equal(FishingAssistStage.Aiming, engine.Stage);
+        Assert.Single(liveStep.OfType<FishingMouseMoveRelativeCommand>());
+
+        // Frame 3: White ring briefly occludes fish shadow (0 detections) while still slightly off-center (dist ~= 0.025).
+        // Should allow at most ONE gentle nudge using the fresh locked target.
+        var occluded1 = engine.Step(MakeAimFrame(270, tabVisible: false, AimRingState.SolidLocked, new(0.53f, 0.385f)));
+        Assert.Equal(FishingAssistStage.Aiming, engine.Stage);
+        var nudge = Assert.Single(occluded1.OfType<FishingMouseMoveRelativeCommand>());
+        Assert.True(nudge.Dx > 0 && nudge.Dy < 0);
+
+        // Frame 4: Still occluded on 2nd consecutive frame -> release LMB cleanly and cast without stalling.
+        var occluded2 = engine.Step(MakeAimFrame(330, tabVisible: false, AimRingState.SolidLocked, new(0.54f, 0.378f)));
+        Assert.Equal(FishingAssistStage.Casting, engine.Stage);
+        Assert.Contains(occluded2, c => c is FishingMouseButtonCommand { Pressed: false });
+    }
+
+    [Fact]
+    public void SolidLocked_EdgeStallOrTimeout_ReleasesAndCastsInsteadOfAborting()
+    {
+        var engine = new FishingReelAssistEngine(new FishingControlOptions
+        {
+            AutoCastEnabled = true,
+            AutoAimYawEnabled = true,
+            AllowIdleYaw = false,
+            BankPatrol = true,
+            ShadowConfirmFrames = 1,
+            SolidLockConfirmMs = 45,
+            SolidCenterToleranceNorm = 0.016,
+            SolidCenterTimeoutMs = 650
+        });
+
+        var fishPx = new FishingPoint2f(1152f, 345.6f); // (0.60, 0.32)
+
+        engine.Step(MakeAimFrame(100, tabVisible: true, AimRingState.None, default, fishPx));
+        engine.Step(MakeAimFrame(150, tabVisible: false, AimRingState.DashedNotLocked, new(0.55f, 0.37f), fishPx));
+
+        // Ring turns SolidLocked at max rod boundary (0.56, 0.36) and refuses to move closer despite micro-drags.
+        var s1 = engine.Step(MakeAimFrame(210, tabVisible: false, AimRingState.SolidLocked, new(0.56f, 0.36f), fishPx));
+        Assert.Equal(FishingAssistStage.Aiming, engine.Stage);
+        Assert.Single(s1.OfType<FishingMouseMoveRelativeCommand>());
+
+        // Still stuck at (0.56, 0.36) after 1st fine drag -> stall streak = 1, tries one more micro-drag.
+        var s2 = engine.Step(MakeAimFrame(270, tabVisible: false, AimRingState.SolidLocked, new(0.56f, 0.36f), fishPx));
+        Assert.Equal(FishingAssistStage.Aiming, engine.Stage);
+        Assert.Single(s2.OfType<FishingMouseMoveRelativeCommand>());
+
+        // Still stuck at (0.56, 0.36) after 2nd fine drag -> stall streak = 2 -> releases LMB to Casting (never Cancelling!).
+        var s3 = engine.Step(MakeAimFrame(330, tabVisible: false, AimRingState.SolidLocked, new(0.56f, 0.36f), fishPx));
+        Assert.Equal(FishingAssistStage.Casting, engine.Stage);
+        Assert.Contains(s3, c => c is FishingMouseButtonCommand { Pressed: false });
+    }
+
+    [Fact]
+    public void SolidLocked_MultipleFish_CentersOnFishUnderWhiteRingNotDistantTarget()
+    {
+        var engine = new FishingReelAssistEngine(new FishingControlOptions
+        {
+            AutoCastEnabled = true,
+            AutoAimYawEnabled = true,
+            AllowIdleYaw = false,
+            BankPatrol = true,
+            ShadowConfirmFrames = 1,
+            SolidLockConfirmMs = 45,
+            SolidCenterToleranceNorm = 0.016
+        });
+
+        // Distant fish A at (0.72, 0.36), nearby fish B under white ring at (0.48, 0.40).
+        var distantFish = new FishingPoint2f(1382.4f, 388.8f); // (0.72, 0.36)
+        var nearFish = new FishingPoint2f(921.6f, 432.0f);     // (0.48, 0.40)
+
+        // Initially locks onto distantFish.
+        engine.Step(MakeAimFrame(100, tabVisible: true, AimRingState.None, default, distantFish, nearFish));
+        engine.Step(MakeAimFrame(150, tabVisible: false, AimRingState.DashedNotLocked, new(0.52f, 0.42f), distantFish, nearFish));
+
+        // White ring turns SolidLocked at (0.52, 0.42) — right next to nearFish (0.48, 0.40), far from distantFish (0.72, 0.36).
+        // Must steer LEFT (-X) and UP (-Y) toward nearFish instead of pulling off a solid lock toward distantFish!
+        var step = engine.Step(MakeAimFrame(220, tabVisible: false, AimRingState.SolidLocked, new(0.52f, 0.42f), distantFish, nearFish));
+        Assert.Equal(FishingAssistStage.Aiming, engine.Stage);
+        var move = Assert.Single(step.OfType<FishingMouseMoveRelativeCommand>());
+        Assert.True(move.Dx < 0 && move.Dy < 0, $"Expected drag toward nearby fish (0.48, 0.40), got ({move.Dx}, {move.Dy})");
+
+        // Once centered on nearFish (0.485, 0.402), immediately casts.
+        var castCmds = engine.Step(MakeAimFrame(290, tabVisible: false, AimRingState.SolidLocked, new(0.485f, 0.402f), distantFish, nearFish));
+        Assert.Equal(FishingAssistStage.Casting, engine.Stage);
+        Assert.Contains(castCmds, c => c is FishingMouseButtonCommand { Pressed: false });
+    }
+
+    [Fact]
+    public void SolidLocked_StationaryMode_TimeoutStillCastsInsteadOfStalling()
+    {
+        var engine = new FishingReelAssistEngine(new FishingControlOptions
+        {
+            AutoCastEnabled = true,
+            AutoAimYawEnabled = true,
+            AllowIdleYaw = false,
+            BankPatrol = false,
+            ShadowConfirmFrames = 1,
+            SolidLockConfirmMs = 45,
+            SolidCenterToleranceNorm = 0.016,
+            SolidCenterTimeoutMs = 200
+        });
+
+        var fishPx = new FishingPoint2f(1080f, 432f); // (0.5625, 0.40)
+
+        engine.Step(MakeAimFrame(100, tabVisible: true, AimRingState.None, default, fishPx));
+        Assert.Equal(FishingAssistStage.Aiming, engine.Stage);
+        engine.Step(MakeAimFrame(150, tabVisible: false, AimRingState.DashedNotLocked, new(0.49f, 0.44f), fishPx));
+
+        // Enters SolidLocked off-center at t=200 -> refines with stationary damped step (max 110x85).
+        var refine = engine.Step(MakeAimFrame(200, tabVisible: false, AimRingState.SolidLocked, new(0.51f, 0.43f), fishPx));
+        Assert.Equal(FishingAssistStage.Aiming, engine.Stage);
+        var move = Assert.Single(refine.OfType<FishingMouseMoveRelativeCommand>());
+        Assert.InRange(move.Dx, 1, 110);
+        Assert.InRange(move.Dy, -85, -1);
+
+        // Past SolidCenterTimeoutMs (200 + 200 = 400ms) while still SolidLocked -> releases LMB and casts cleanly.
+        var timeoutCast = engine.Step(MakeAimFrame(410, tabVisible: false, AimRingState.SolidLocked, new(0.53f, 0.42f), fishPx));
+        Assert.Equal(FishingAssistStage.Casting, engine.Stage);
+        Assert.Contains(timeoutCast, c => c is FishingMouseButtonCommand { Pressed: false });
+    }
 }
