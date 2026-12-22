@@ -550,7 +550,7 @@ public sealed class FishingReelAssistEngine
         if (ring == AimRingState.SolidLocked)
         {
             if (obs.AimRing.NormalizedCenter.X > 0f || obs.AimRing.NormalizedCenter.Y > 0f)
-                _landing = _lockedTargetNorm = obs.AimRing.NormalizedCenter;
+                _landing = obs.AimRing.NormalizedCenter;
             _outOfRangeSinceMs = null;
             _lastOutOfRangeMs = null;
             _firstSolidMs ??= nowMs;

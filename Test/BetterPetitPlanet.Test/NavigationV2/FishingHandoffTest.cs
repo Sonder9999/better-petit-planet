@@ -202,6 +202,29 @@ public class FishingHandoffTest
     }
 
     [Fact]
+    public void MeasureCoastWaterlineSeparatesFarShoreFlushShoreAndSnowLand()
+    {
+        // Far shore: ocean blue only in top 12% of frame, green shoal grass below.
+        using var far = new Mat(1080, 1920, MatType.CV_8UC3, new Scalar(130, 174, 120));
+        Cv2.Rectangle(far, new Rect(0, 0, 1920, 130), new Scalar(135, 98, 55), -1);
+        var (farEdge, farTop) = LiveFishingStopRunner.MeasureCoastWaterline(far);
+        Assert.True(farEdge < 0.20, $"Expected far shore edge < 0.20, got {farEdge:F2}");
+        Assert.True(farTop >= 0.15, $"Expected top ocean visible >= 0.15, got {farTop:F2}");
+
+        // Flush shore: ocean fills top 46% of frame.
+        using var flush = new Mat(1080, 1920, MatType.CV_8UC3, new Scalar(130, 174, 120));
+        Cv2.Rectangle(flush, new Rect(0, 0, 1920, 500), new Scalar(125, 89, 50), -1);
+        var (flushEdge, _) = LiveFishingStopRunner.MeasureCoastWaterline(flush);
+        Assert.True(flushEdge >= 0.42, $"Expected flush shore edge >= 0.42, got {flushEdge:F2}");
+
+        // Pure snow land: pale blue-white snow must not false-trigger as ocean.
+        using var snow = new Mat(1080, 1920, MatType.CV_8UC3, new Scalar(235, 225, 210));
+        var (snowEdge, snowTop) = LiveFishingStopRunner.MeasureCoastWaterline(snow);
+        Assert.Equal(0, snowEdge);
+        Assert.True(snowTop < 0.05);
+    }
+
+    [Fact]
     public void GridInCastWindowAllowsWideSamePondAndBlocksCrossDikePond()
     {
         var spec = new GridSpec(30, 30, 0.6, 0.6, 0);

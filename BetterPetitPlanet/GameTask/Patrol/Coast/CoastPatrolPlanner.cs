@@ -102,9 +102,9 @@ public sealed class CoastPatrolPlanner : ICoastPatrolPlanner
         var covered = ImmutableHashSet.CreateBuilder<CellId>();
         covered.Add(first.Cell);
         Stop(first, keyTarget: true);
-        // Tighter contour-following spacing on fine coast scans (10 cells vs 16) plus chord-deviation vertices
+        // Tighter contour-following spacing on fine coast scans (8 cells vs 16) plus chord-deviation vertices
         // so curved bays and coves stay tightly hugged by the patrol path without cutting inland.
-        double spacing = (fine ? 10 : 5) * grid.Metadata.Spec.MetersPerCell;
+        double spacing = (fine ? 8 : 5) * grid.Metadata.Spec.MetersPerCell;
         double along = 0;
         var previous = first;
         int prevIdx = 0;
@@ -114,8 +114,8 @@ public sealed class CoastPatrolPlanner : ICoastPatrolPlanner
             var point = At(i);
             along += coast.Length(At(i - 1).Cell, point.Cell);
             if (i < points.Count) covered.Add(point.Cell);
-            bool curvedAway = fine && i < points.Count && i - prevIdx >= 3 &&
-                MaxChordDeviation(prevIdx, i) >= 1.8;
+            bool curvedAway = fine && i < points.Count && i - prevIdx >= 2 &&
+                MaxChordDeviation(prevIdx, i) >= 1.2;
             if (i < points.Count && along < spacing && !Corner(i) && !curvedAway) continue;
 
             var path = graph.Connect(previous.Cell, point.Cell);

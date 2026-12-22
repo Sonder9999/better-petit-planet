@@ -302,6 +302,14 @@ public sealed class LiveFishingStopRunner(
                     stop.WaterBodyId, state.Col, state.Row, state.CameraYawDeg, state.BodyYawDeg);
                 targetFilter = (nx, ny) => InCastWindow(stop, state, nx, ny, grid);
             }
+            else if (round == 0 && fishRound is null && frames is not null && source != "move_scan")
+            {
+                // Visually ensure we are flush against the ocean waterline before scanning for shadows:
+                // closes any accumulated dead-reckoning inland gap without pushing the digital twin into water.
+                await TryAlignCoastWaterlineAsync(stop, ct).ConfigureAwait(false);
+                ct.ThrowIfCancellationRequested();
+                if (!SafeToAct()) return StopResult.Interrupted;
+            }
             // Allow the arrival camera and wave occlusion to settle before declaring a stop empty.
             AutoFishingService.QuickScanResult lastScan = default;
             if (fishRound is null && frames is not null && actions is AutoFishingService quickFishing)
@@ -562,6 +570,57 @@ public sealed class LiveFishingStopRunner(
         return near < 16 && far >= 21;
     }
 
+    // Measures how far down the 3D frame (normY in [0..0.56]) the ocean water reaches across the
+    // central horizontal band x in [0.22..0.78]. When flush against the shoreline, water extends
+    // down to normY >= 0.36..0.50; when 3-5 cells inland, water retreats to normY <= 0.14..0.24.
+    // Distinguishes deep blue ocean & bright turquoise shoals from green grass, brown mud, and white snow.
+    internal static (double WaterEdgeNormY, double TopOceanRatio) MeasureCoastWaterline(Mat frame)
+    {
+        if (frame is null || frame.Empty() || frame.Width < 200 || frame.Height < 200 || frame.Channels() is not (3 or 4))
+            return (0, 0);
+        using var small = new Mat();
+        Cv2.Resize(frame, small, new Size(200, 200), interpolation: InterpolationFlags.Area);
+        using var bgr = new Mat();
+        if (small.Channels() == 4) Cv2.CvtColor(small, bgr, ColorConversionCodes.BGRA2BGR);
+        var bgrMat = bgr.Empty() ? small : bgr;
+        using var hsv = new Mat();
+        Cv2.CvtColor(bgrMat, hsv, ColorConversionCodes.BGR2HSV);
+        var bgrIdx = bgrMat.GetGenericIndexer<Vec3b>();
+        var hsvIdx = hsv.GetGenericIndexer<Vec3b>();
+
+        const int x0 = 44, x1 = 156; // x in [0.22..0.78]
+        const int bandW = x1 - x0;
+        double topSum = 0;
+        int topBands = 0;
+        double edgeY = 0;
+        for (int y0 = 12; y0 < 112; y0 += 4) // y in [0.06..0.56] in 2% bands
+        {
+            int oceanPx = 0;
+            for (int y = y0; y < y0 + 4; y++)
+            for (int x = x0; x < x1; x++)
+            {
+                var p = bgrIdx[y, x];
+                var q = hsvIdx[y, x];
+                int b = p.Item0, g = p.Item1, r = p.Item2;
+                int h = q.Item0, s = q.Item1, v = q.Item2;
+                bool deep = h is >= 95 and <= 126 && s >= 85 && v is >= 35 and <= 215 &&
+                            (b - g) >= 8 && (b - r) >= 28;
+                bool turq = h is >= 88 and <= 102 && s >= 135 && v >= 165 &&
+                            (b - r) >= 75 && (g - r) >= 65;
+                if (deep || turq) oceanPx++;
+            }
+            double ratio = oceanPx / (double)(4 * bandW);
+            if (y0 <= 36)
+            {
+                topSum += ratio;
+                topBands++;
+            }
+            if (ratio >= 0.35)
+                edgeY = (y0 + 4) / 200.0;
+        }
+        return (edgeY, topBands > 0 ? topSum / topBands : 0);
+    }
+
     // Fixed overhead pitch before aiming. Accept shadows belonging to the current pond without
     // casting across a dry dike or into a neighbouring pond.
     internal static bool InCastWindow(PatrolStop stop, TwinState pose, double nx, double ny) =>
@@ -696,11 +755,18 @@ public sealed class LiveFishingStopRunner(
             !double.IsFinite(s.EstimatedDriftCells) || s.EstimatedDriftCells > MaxDriftCells)
             return false;
         if (grid is null) return true;
-        if (_recovery.IsSafeDryStandingCell(grid, CoastSweepRunner.StartCell(grid, s), expectedElevationM: null, allowPerimeterStop: true))
+        var currentCell = CoastSweepRunner.StartCell(grid, s);
+        if (_recovery.IsSafeDryStandingCell(grid, currentCell, expectedElevationM: null, allowPerimeterStop: true))
             return true;
-        if (!IsInland && stand.IsSafeStand && error <= maxErr &&
+        if (stand.IsSafeStand && error <= maxErr &&
             _recovery.IsSafeDryStandingCell(grid, stand.Goal.Cell, expectedElevationM: null, allowPerimeterStop: true))
-            return true;
+        {
+            // When standing flush against a pond lip or shoreline (especially after a water-edge bump),
+            // dead-reckoning can round slightly past .5 into the adjacent water cell even though the
+            // character is physically blocked on dry land.
+            if (!IsInland || (grid.TryGet(currentCell, out var c) && (c.Tags & (Region.Water | Region.Ocean)) != 0))
+                return true;
+        }
         // During move_scan opportunistic stops, the player is already physically stopped on live 3D shoreline;
         // allow casting even if dead-reckoning drift maps pose onto an adjacent coast water cell.
         return allowNearCoastFallback && stand.IsSafeStand && IsNearCoastWater(grid, s);
@@ -739,7 +805,7 @@ public sealed class LiveFishingStopRunner(
             {
                 // Character shook head (too far from water edge): walk straight toward the water lip.
                 // Water edges in-game have solid dry-land collision, so allowWaterEdgeBump safely walks flush to the lip.
-                int holdMs = IsInland ? (attempt == 0 ? 220 : 260) : (attempt == 0 ? 400 : 460);
+                int holdMs = IsInland ? (attempt == 0 ? 140 : 160) : (attempt == 0 ? 400 : 460);
                 moved = await TryStepTowardWaterAsync(stop.WaterYawDeg, holdMs, $"cast-entry-reject-{attempt + 1}", ct, allowWaterEdgeBump: true)
                     .ConfigureAwait(false);
                 if (moved) stepped = true;
@@ -760,7 +826,7 @@ public sealed class LiveFishingStopRunner(
             }
             else if (!stepped && retryScan.BestNormY is > 0.14 and < 0.36)
             {
-                moved = await TryStepTowardWaterAsync(stop.WaterYawDeg, 200, "inland-aim-closer", ct, allowWaterEdgeBump: true)
+                moved = await TryStepTowardWaterAsync(stop.WaterYawDeg, 130, "inland-aim-closer", ct, allowWaterEdgeBump: true)
                     .ConfigureAwait(false);
                 if (moved) stepped = true;
             }
@@ -795,13 +861,24 @@ public sealed class LiveFishingStopRunner(
         if (aheadCol < 0 || aheadCol >= spec.Width || aheadRow < 0 || aheadRow >= spec.Height)
             return false;
         var ahead = NavMath.Round(new(aheadCol, aheadRow), state.Layer, spec);
+        bool hasAheadCell = grid.TryGet(ahead, out var aheadCell);
         if (IsInland && !allowWaterEdgeBump && !_recovery.IsSafeDryStandingCell(grid, ahead, state.ElevationM, allowPerimeterStop: true))
             return false;
-        if (grid.TryGet(ahead, out var aheadCell) && (aheadCell.Tags & (Region.Dock | Region.Cliff)) != 0)
+        if (hasAheadCell && (aheadCell.Tags & (Region.Dock | Region.Cliff)) != 0)
             return false;
 
+        bool aheadIsWater = hasAheadCell && (aheadCell.Tags & (Region.Water | Region.Ocean)) != 0;
         try
         {
+            // When the digital twin already places water directly ahead, physically bumping flush to the
+            // bank/waterline via input.HoldAsync closes inland drift without pushing the twin into water.
+            if (allowWaterEdgeBump && aheadIsWater && input is not null)
+            {
+                await input.HoldAsync(KeyMask.W, TimeSpan.FromMilliseconds(holdMs), ct).ConfigureAwait(false);
+                Log.Information("Fishing lip-bump toward water reason={Reason} holdMs={HoldMs} twinKept=({C0:F2},{R0:F2})",
+                    reason, holdMs, state.Col, state.Row);
+                return true;
+            }
             await _ground.NudgeAsync(KeyMask.W, holdMs, ct).ConfigureAwait(false);
             var after = _twin.Current.State;
             Log.Information("Fishing step toward water reason={Reason} holdMs={HoldMs} bump={Bump} from=({C0:F2},{R0:F2}) to=({C1:F2},{R1:F2})",
@@ -813,6 +890,73 @@ public sealed class LiveFishingStopRunner(
             Log.Debug("Fishing step toward water skipped reason={Reason} error={Error}", reason, ex.Message);
             return false;
         }
+    }
+
+    private async Task TryAlignCoastWaterlineAsync(PatrolStop stop, CancellationToken ct)
+    {
+        if (frames is null || input is null || _twin is null || _ground is null || grid is null) return;
+        var pose = _twin.Current;
+        if (!pose.PositionValid || !pose.BodyKnown || !pose.NorthTrusted || !pose.PitchLocked) return;
+        var state = pose.State;
+        if (Math.Abs(NavMath.Wrap180(stop.WaterYawDeg - state.CameraYawDeg)) > 55) return;
+
+        using var firstShot = await frames.CaptureAsync(ct).ConfigureAwait(false);
+        if (firstShot is null || firstShot.Image.Empty()) return;
+        var (edgeY, topOcean) = MeasureCoastWaterline(firstShot.Image);
+        // Already flush on the waterline (or no ocean visible ahead to safely approach).
+        if (edgeY >= 0.36 || (topOcean < 0.06 && edgeY < 0.04)) return;
+
+        var (ux, uy) = NavMath.Unit(state.CameraYawDeg);
+        var ahead = NavMath.Round(new(state.Col + ux, state.Row + uy), state.Layer, grid.Metadata.Spec);
+        if (grid.TryGet(ahead, out var aheadCell) && (aheadCell.Tags & (Region.Dock | Region.Cliff)) != 0)
+            return;
+
+        if (!await FaceAsync(state.CameraYawDeg, ct, toleranceDeg: 25).ConfigureAwait(false)) return;
+
+        double startEdge = edgeY;
+        double prevEdge = edgeY;
+        int stagnant = 0;
+        int stepsTaken = 0;
+        for (int step = 0; step < 5; step++)
+        {
+            ct.ThrowIfCancellationRequested();
+            if (!SafeToAct()) break;
+            try
+            {
+                await input.HoldAsync(KeyMask.W, TimeSpan.FromMilliseconds(240), ct).ConfigureAwait(false);
+                stepsTaken++;
+            }
+            catch (InvalidOperationException)
+            {
+                break;
+            }
+            await Task.Delay(90, ct).ConfigureAwait(false);
+            using var check = await frames.CaptureAsync(ct).ConfigureAwait(false);
+            if (check is null || check.Image.Empty()) break;
+            var (curEdge, curTop) = MeasureCoastWaterline(check.Image);
+            if (curEdge >= 0.36)
+            {
+                edgeY = curEdge;
+                break;
+            }
+            if (curEdge <= prevEdge + 0.02 && curTop <= topOcean + 0.05)
+            {
+                if (++stagnant >= 2)
+                {
+                    edgeY = curEdge;
+                    break;
+                }
+            }
+            else
+            {
+                stagnant = 0;
+            }
+            prevEdge = curEdge;
+            topOcean = Math.Max(topOcean, curTop);
+            edgeY = curEdge;
+        }
+        Log.Information("Coast waterline visual align stop={Cell} steps={Steps} waterEdgeY={Start:F2}->{End:F2} topOcean={Top:F2}",
+            stop.Goal.Cell, stepsTaken, startEdge, edgeY, topOcean);
     }
 
     private async Task<bool> TrySidestepTowardFishAsync(double waterYawDeg, double fishNormX, int holdMs, string reason, CancellationToken ct)

@@ -140,4 +140,43 @@ public sealed class FishingCancelRetractTest
         Assert.Equal("CastEntryRejected", engine.LastRejectReason);
         Assert.Contains(rejectCmds, c => c is FishingMouseButtonCommand { Pressed: false });
     }
+
+    [Fact]
+    public void Aiming_TransientSolidLockedAtWrongPosition_DoesNotCorruptLockedTargetSteering()
+    {
+        var engine = new FishingReelAssistEngine(new FishingControlOptions
+        {
+            AutoCastEnabled = true,
+            AutoAimYawEnabled = true,
+            BankPatrol = true,
+            ShadowConfirmFrames = 1,
+            SolidLockConfirmMs = 80
+        })
+        {
+            StopTargetFilter = (_, _) => true
+        };
+
+        var fishPos = new FishingPoint2f(1065, 335); // nx ~= 0.555, ny ~= 0.310
+        FishingFrameObservation Frame(long ts, bool tab, AimRingState ring, FishingPoint2f ringNorm) =>
+            new(
+                ts, 1920, 1080,
+                new CurrentToolResult(FishingToolType.FishingRod, 0.95, tab, "rod", true),
+                new ToolWheelResult(), new BiteResult(), new TensionResult(),
+                new ShadowResult(ShadowType.SingleShadow, fishPos, 0,
+                    [new ShadowCandidate(ShadowType.SingleShadow, fishPos, 20500, 300, null, 0.85f)]),
+                ring == AimRingState.None ? default : new AimRingResult(ring, 0, 12, default, ringNorm));
+
+        // Lock onto fish at nx=0.555.
+        engine.Step(Frame(100, tab: true, AimRingState.None, default));
+        Assert.Equal(FishingAssistStage.Aiming, engine.Stage);
+
+        // First tab-hidden frame: transient unconfirmed SolidLocked false positive on the left bank (nx=0.401).
+        engine.Step(Frame(150, tab: false, AimRingState.SolidLocked, new(0.401f, 0.361f)));
+        Assert.Equal(FishingAssistStage.Aiming, engine.Stage);
+
+        // Next frame: DashedNotLocked at nx=0.500; fish is still to the RIGHT at nx=0.555 -> must drag RIGHT (Dx > 0), never LEFT!
+        var dragCmds = engine.Step(Frame(200, tab: false, AimRingState.DashedNotLocked, new(0.500f, 0.361f)));
+        var move = Assert.Single(dragCmds.OfType<FishingMouseMoveRelativeCommand>());
+        Assert.True(move.Dx > 0, $"Expected rightward drag toward fish at 0.555 from ring 0.500, got Dx={move.Dx}");
+    }
 }
