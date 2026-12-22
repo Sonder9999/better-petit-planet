@@ -7,7 +7,7 @@ namespace BetterPetitPlanet.GameTask.AutoFishing;
 
 /// <summary>
 /// Coordinated perception pipeline for rod detection, Tab tool wheel, dual-channel bite, tension line tracking,
-/// and YOLO11 fishing perception (fishing_v2.onnx: 6 classes) with OpenCV fallback.
+/// and YOLO11 fishing perception (fishing_v4.onnx: 6 classes) with OpenCV fallback.
 /// Zero disk IO during Analyze; disposes all temporary OpenCvSharp Mats deterministically.
 /// </summary>
 public sealed class FishingPerceptionPipeline : IDisposable

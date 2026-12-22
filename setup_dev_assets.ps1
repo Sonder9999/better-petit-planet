@@ -165,7 +165,7 @@ if ($needModels) {
 # 第一点五部分：部署独立 YOLO11 视觉模型 (yolo-models.zip)
 # ==============================================================================
 $YoloTargetDir = Join-Path $ProjectRoot "BetterPetitPlanet\Assets\Models\Yolo"
-$RequiredYoloModels = @("fishing_v2.onnx", "tree_v2.onnx", "flower_v2.onnx")
+$RequiredYoloModels = @("fishing_v4.onnx", "tree_v2.onnx", "flower_v2.onnx")
 
 $needYolo = (-not $SkipYolo) -and ($Force -or ($RequiredYoloModels | Where-Object { -not (Test-Path (Join-Path $YoloTargetDir $_)) }))
 
@@ -289,7 +289,7 @@ Write-Host "==================================================" -ForegroundColor
 Write-Host "已部署组件："
 Write-Host "  - OCR 检测模型: BetterPetitPlanet/Assets/Models/Ocr/ch_PP-OCRv3_det_infer.onnx"
 Write-Host "  - OCR 识别模型: BetterPetitPlanet/Assets/Models/Ocr/ch_PP-OCRv3_rec_infer.onnx"
-Write-Host "  - YOLO11 模型: BetterPetitPlanet/Assets/Models/Yolo/ (fishing_v2, tree_v2, flower_v2)"
+Write-Host "  - YOLO11 模型: BetterPetitPlanet/Assets/Models/Yolo/ (fishing_v4, tree_v2, flower_v2)"
 Write-Host "  - 默认乐曲目录: data/songs/recorder/"
 if (-not $SkipSamples) {
     Write-Host "  - 真实测试截图: $SampleDir ($ResolvedSampleDir)"

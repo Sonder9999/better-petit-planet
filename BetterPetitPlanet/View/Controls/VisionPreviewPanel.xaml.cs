@@ -88,6 +88,11 @@ public partial class VisionPreviewPanel : UserControl
     public VisionPreviewPanel()
     {
         InitializeComponent();
+        Loaded += (_, _) => RedrawBoxes();
+        IsVisibleChanged += (_, _) =>
+        {
+            if (IsVisible) RedrawBoxes();
+        };
     }
 
     private static void OnPreviewImageChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)

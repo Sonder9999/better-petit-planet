@@ -293,7 +293,7 @@ foreach ($modelName in @("ch_PP-OCRv3_rec_infer.onnx", "ch_PP-OCRv3_det_infer.on
 }
 
 # 3.1 Prune deprecated/unused YOLO models in release\app\Assets\Models\Yolo
-$ActiveYoloModels = @("fishing_v2.onnx", "tree_v2.onnx")
+$ActiveYoloModels = @("fishing_v4.onnx", "tree_v2.onnx")
 $YoloDestDir = Join-Path $AppDir "Assets\Models\Yolo"
 if (Test-Path $YoloDestDir) {
     Get-ChildItem -Path $YoloDestDir -Filter "*.onnx" -File | ForEach-Object {
