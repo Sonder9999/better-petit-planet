@@ -117,5 +117,13 @@ public sealed class BackpackSceneAndFixesTests
             Cv2.Rectangle(snowyWorld, rect, new Scalar(40, 200, 240), -1);
         }
         Assert.Equal(BackpackSceneState.WorldPlayable, BackpackSceneDetector.Detect(snowyWorld).State);
+
+        // Common ToolWheelDetector + SceneStateDetector must also reject uniform sunlit snow as ToolWheelOpen.
+        using var templateBank = BetterPetitPlanet.GameTask.AutoFishing.FishingTemplateBank.LoadFromDirectory();
+        using var wheelDet = new BetterPetitPlanet.GameTask.AutoFishing.ToolWheelDetector(templateBank);
+        var snowWheel = wheelDet.Detect(snowyWorld, matchSlots: false);
+        Assert.False(snowWheel.IsOpen);
+        var snowScene = BetterPetitPlanet.GameTask.Common.SceneStateDetector.Detect(snowyWorld, snowWheel);
+        Assert.Equal(BetterPetitPlanet.GameTask.Common.GameSceneState.WorldPlayable, snowScene.State);
     }
 }

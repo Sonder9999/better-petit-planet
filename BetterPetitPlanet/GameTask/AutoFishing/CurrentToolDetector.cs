@@ -232,12 +232,14 @@ public sealed class ToolWheelDetector : IDisposable
         int patchHalf = Math.Max(12, (int)Math.Round(hImg * 0.028));
 
         int creamSlots = 0;
+        int glyphSlots = 0;
         int selectedIdx = -1;
         int bestYellow = 0;
 
         using Mat hsv = new();
         using Mat creamMask = new();
         using Mat yellowMask = new();
+        using Mat glyphMask = new();
 
         for (int slot = 0; slot < SlotCount; slot++)
         {
@@ -253,13 +255,22 @@ public sealed class ToolWheelDetector : IDisposable
 
             Cv2.InRange(hsv, new Scalar(12, 8, 195), new Scalar(42, 75, 255), creamMask);
             Cv2.InRange(hsv, new Scalar(20, 120, 200), new Scalar(36, 255, 255), yellowMask);
+            Cv2.InRange(hsv, new Scalar(6, 32, 15), new Scalar(46, 255, 153), glyphMask);
 
             double creamRatio = Cv2.CountNonZero(creamMask) / area;
             int yCount = Cv2.CountNonZero(yellowMask);
             double yRatio = yCount / area;
+            double glyphRatio = Cv2.CountNonZero(glyphMask) / area;
 
-            if (creamRatio >= 0.35 || yRatio >= 0.35)
+            bool isSlotSurface = creamRatio >= 0.35 || yRatio >= 0.35;
+            if (isSlotSurface)
+            {
                 creamSlots++;
+                // Real tool-wheel buttons contain a dark-brown tool glyph inside the cream disc;
+                // uniform sunlit snow / bright sand matches creamMask on 7-9 slots with ~0 glyph pixels.
+                if (glyphRatio is >= 0.015 and <= 0.45)
+                    glyphSlots++;
+            }
             if (yRatio >= 0.35 && yCount > bestYellow)
             {
                 bestYellow = yCount;
@@ -267,15 +278,15 @@ public sealed class ToolWheelDetector : IDisposable
             }
         }
 
-        if (creamSlots < 7)
+        if (creamSlots < 7 || (glyphSlots < 2 && selectedIdx < 0))
             return new ToolWheelResult(false, creamSlots, -1);
 
         if (!matchSlots)
             return new ToolWheelResult(true, creamSlots, selectedIdx);
 
         var slots = MatchAllSlots(bgr, selectedIdx);
-        int knownCount = slots.Count(s => s.Tool != FishingToolType.Unknown);
-        if (knownCount < 2 && selectedIdx < 0)
+        int knownTools = slots.Count(s => s.Tool != FishingToolType.Unknown && s.Tool != FishingToolType.Empty);
+        if (knownTools < 2 && selectedIdx < 0)
             return new ToolWheelResult(false, creamSlots, -1, Array.Empty<WheelSlotMatch>());
 
         return new ToolWheelResult(true, creamSlots, selectedIdx, slots);

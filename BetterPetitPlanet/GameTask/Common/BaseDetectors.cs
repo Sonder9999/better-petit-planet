@@ -231,7 +231,9 @@ public static class SceneStateDetector
         double lowerDialogueRatio = Ratio(hsv, LowerDialogueBandRoi, new Scalar(14, 9, 200), new Scalar(37, 65, 255), mask);
         double effectiveDialogueRatio = Math.Max(dialogueRatio, lowerDialogueRatio);
 
-        if (wheel.IsOpen)
+        // Opening the Tab tool wheel hides the top-right world HUD icons (F1..E); requiring !hasTopHud
+        // prevents bright sunlit snow around the character from ever misclassifying WorldPlayable as ToolWheelOpen.
+        if (!hasTopHud && wheel.IsOpen)
             return new SceneStateResult(GameSceneState.ToolWheelOpen, Math.Round(effectiveDialogueRatio, 3), hasTopHud);
         if (!hasTopHud && MapUiInspector.InspectMapControls(scaled, hsv).IsMap)
             return new SceneStateResult(GameSceneState.WorldMap, Math.Round(effectiveDialogueRatio, 3), false);
