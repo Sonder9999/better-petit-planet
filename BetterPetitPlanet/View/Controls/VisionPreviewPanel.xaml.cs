@@ -5,15 +5,20 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Shapes;
+using System.Windows.Threading;
 using BetterPetitPlanet.Core.Beta;
 
 namespace BetterPetitPlanet.View.Controls;
 
 public partial class VisionPreviewPanel : UserControl
 {
-    private static readonly SolidColorBrush LabelBackdropBrush = Freeze(new SolidColorBrush(Color.FromArgb(220, 11, 15, 25)));
+    private static readonly SolidColorBrush LabelBackdropBrush = Freeze(new SolidColorBrush(Color.FromArgb(220, 18, 16, 15)));
     private static readonly DoubleCollection DashedStrokePattern = Freeze(new DoubleCollection { 4, 3 });
-    private static readonly Dictionary<string, (SolidColorBrush Stroke, SolidColorBrush Fill)> BrushCache = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly Dictionary<string, (SolidColorBrush Stroke, SolidColorBrush Fill, SolidColorBrush Glow)> BrushCache =
+        new(StringComparer.OrdinalIgnoreCase);
+
+    private readonly DispatcherTimer _animTimer;
+    private double _animPhase;
 
     public static readonly DependencyProperty PanelTitleProperty =
         DependencyProperty.Register(nameof(PanelTitle), typeof(string), typeof(VisionPreviewPanel),
@@ -88,6 +93,43 @@ public partial class VisionPreviewPanel : UserControl
     public VisionPreviewPanel()
     {
         InitializeComponent();
+
+        _animTimer = new DispatcherTimer(DispatcherPriority.Render)
+        {
+            Interval = TimeSpan.FromMilliseconds(50)
+        };
+        _animTimer.Tick += (_, _) =>
+        {
+            if (!IsVisible || !ShowRoiOverlay || !HasAnyBox())
+            {
+                _animTimer.Stop();
+                return;
+            }
+            _animPhase = (_animPhase + 0.045) % 1.0;
+            RedrawBoxes();
+        };
+
+        IsVisibleChanged += (_, _) => SyncAnimTimer();
+        Unloaded += (_, _) => _animTimer.Stop();
+    }
+
+    private bool HasAnyBox()
+    {
+        if (OverlayBoxes is null) return false;
+        foreach (var _ in OverlayBoxes) return true;
+        return false;
+    }
+
+    private void SyncAnimTimer()
+    {
+        if (IsVisible && ShowRoiOverlay && HasAnyBox())
+        {
+            if (!_animTimer.IsEnabled) _animTimer.Start();
+        }
+        else if (_animTimer.IsEnabled)
+        {
+            _animTimer.Stop();
+        }
     }
 
     private static void OnPreviewImageChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
@@ -103,6 +145,7 @@ public partial class VisionPreviewPanel : UserControl
     {
         if (d is VisionPreviewPanel panel)
         {
+            panel.SyncAnimTimer();
             panel.RedrawBoxes();
         }
     }
@@ -146,9 +189,11 @@ public partial class VisionPreviewPanel : UserControl
             }
         }
 
+        double pulse = 0.5 + 0.5 * Math.Sin(_animPhase * Math.PI * 2.0);
+
         foreach (var box in OverlayBoxes)
         {
-            var (strokeBrush, fillBrush) = ResolveBrushes(box.ColorHex);
+            var (strokeBrush, fillBrush, glowBrush) = ResolveBrushes(box.ColorHex);
 
             double bx = originX + box.LeftPercent * drawW;
             double by = originY + box.TopPercent * drawH;
@@ -161,15 +206,40 @@ public partial class VisionPreviewPanel : UserControl
                 Height = bh,
                 Fill = fillBrush,
                 Stroke = strokeBrush,
-                StrokeThickness = 1.8,
-                RadiusX = 4,
-                RadiusY = 4,
-                StrokeDashArray = box.IsDashed ? DashedStrokePattern : null
+                StrokeThickness = box.IsDashed ? 1.4 : 1.5,
+                RadiusX = 3,
+                RadiusY = 3,
+                StrokeDashArray = box.IsDashed ? DashedStrokePattern : null,
+                StrokeDashOffset = box.IsDashed ? _animPhase * 7.0 : 0
             };
 
             Canvas.SetLeft(rectShape, bx);
             Canvas.SetTop(rectShape, by);
             OverlayCanvas.Children.Add(rectShape);
+
+            // Tech corner brackets
+            double cl = Math.Clamp(Math.Min(bw, bh) * 0.24, 5, 18);
+            double cornerThickness = 2.2 + pulse * 0.5;
+            AddCorner(bx, by, bx + cl, by, bx, by + cl, strokeBrush, cornerThickness);
+            AddCorner(bx + bw, by, bx + bw - cl, by, bx + bw, by + cl, strokeBrush, cornerThickness);
+            AddCorner(bx, by + bh, bx + cl, by + bh, bx, by + bh - cl, strokeBrush, cornerThickness);
+            AddCorner(bx + bw, by + bh, bx + bw - cl, by + bh, bx + bw, by + bh - cl, strokeBrush, cornerThickness);
+
+            // Animated horizontal scanline inside solid target boxes
+            if (!box.IsDashed && bh >= 22)
+            {
+                double scanY = by + _animPhase * bh;
+                var scanLine = new Line
+                {
+                    X1 = bx + 2,
+                    Y1 = scanY,
+                    X2 = bx + bw - 2,
+                    Y2 = scanY,
+                    Stroke = glowBrush,
+                    StrokeThickness = 1.4
+                };
+                OverlayCanvas.Children.Add(scanLine);
+            }
 
             if (!string.IsNullOrWhiteSpace(box.Label))
             {
@@ -204,7 +274,21 @@ public partial class VisionPreviewPanel : UserControl
         }
     }
 
-    private static (SolidColorBrush Stroke, SolidColorBrush Fill) ResolveBrushes(string? colorHex)
+    private void AddCorner(double cx, double cy, double hx, double hy, double vx, double vy, Brush stroke, double thickness)
+    {
+        var poly = new Polyline
+        {
+            Stroke = stroke,
+            StrokeThickness = thickness,
+            StrokeStartLineCap = PenLineCap.Round,
+            StrokeEndLineCap = PenLineCap.Round,
+            StrokeLineJoin = PenLineJoin.Round,
+            Points = new PointCollection { new(hx, hy), new(cx, cy), new(vx, vy) }
+        };
+        OverlayCanvas.Children.Add(poly);
+    }
+
+    private static (SolidColorBrush Stroke, SolidColorBrush Fill, SolidColorBrush Glow) ResolveBrushes(string? colorHex)
     {
         string key = string.IsNullOrWhiteSpace(colorHex) ? "#38BDF8" : colorHex;
         if (BrushCache.TryGetValue(key, out var cached))
@@ -222,9 +306,10 @@ public partial class VisionPreviewPanel : UserControl
 
         var stroke = Freeze(new SolidColorBrush(color));
         var fill = Freeze(new SolidColorBrush(Color.FromArgb(28, color.R, color.G, color.B)));
-        var pair = (stroke, fill);
-        BrushCache[key] = pair;
-        return pair;
+        var glow = Freeze(new SolidColorBrush(Color.FromArgb(150, color.R, color.G, color.B)));
+        var tuple = (stroke, fill, glow);
+        BrushCache[key] = tuple;
+        return tuple;
     }
 
     private static T Freeze<T>(T freezable) where T : Freezable

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Immutable;
+using System.IO;
 using System.Linq;
 using BetterPetitPlanet.GameTask.Navigation.V2.Contracts;
 using BetterPetitPlanet.GameTask.Navigation.V2.Planning;
@@ -61,6 +62,44 @@ public sealed class MinimapRenderer
     private static readonly Scalar PlayerColor = new(255, 255, 255);
     private static readonly Scalar FovColor = new(185, 220, 255);
     private static readonly Scalar TextColor = new(235, 235, 235);
+
+    internal static Mat RenderRadarBaseMap(IslandMap map, int size = 640)
+    {
+        var spec = map.Grid.Metadata.Spec;
+        int gridW = Math.Max(1, spec.Width);
+        int gridH = Math.Max(1, spec.Height);
+        double scale = Math.Clamp(size, 256, 1024) / (double)Math.Max(gridW, gridH);
+        var canvas = new Mat((int)Math.Ceiling(gridH * scale), (int)Math.Ceiling(gridW * scale),
+            MatType.CV_8UC3, BgDark);
+
+        bool drewAtlas = false;
+        if (!string.IsNullOrWhiteSpace(map.AtlasPath) && File.Exists(map.AtlasPath) &&
+            map.Grid.Metadata.Atlas is { PixelsPerCell: > 0 } meta)
+        {
+            using var atlas = Cv2.ImRead(map.AtlasPath, ImreadModes.Color);
+            if (!atlas.Empty())
+            {
+                DrawAlignedAtlas(canvas, atlas, meta, gridW, gridH, 0, 0, scale);
+                using var veil = new Mat(canvas.Size(), MatType.CV_8UC3, BgDark);
+                Cv2.AddWeighted(canvas, 0.86, veil, 0.14, 0, canvas);
+                drewAtlas = true;
+            }
+        }
+
+        if (!drewAtlas)
+        {
+            DrawGridCells(canvas, map.Grid, -1, 0, 0, scale, water: true);
+        }
+
+        int radius = Math.Max(2, (int)Math.Round(scale * 0.55));
+        Point Pixel(double col, double row) => new((int)((col + 0.5) * scale), (int)((row + 0.5) * scale));
+        foreach (var cell in map.Coast.Concat(map.Inland))
+            Cv2.Circle(canvas, Pixel(cell.Col, cell.Row), radius, PlannedColor, -1);
+        foreach (var tree in map.Trees)
+            Cv2.Circle(canvas, Pixel(tree.Trunk.Col, tree.Trunk.Row), radius, PredictedColor, -1);
+
+        return canvas;
+    }
 
     internal Mat RenderIsland(IslandMap map, IslandPreview options, TrailPoint[] trail)
     {

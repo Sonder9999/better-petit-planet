@@ -149,7 +149,7 @@ public sealed partial class BackpackScanner(IBackpackSession session, IBackpackC
                 progress?.Report(new("离线识别",
                     $"截屏已完成（可自由操作游戏），正在离线匹配第 {i + 1}/{captured.Count} 页...",
                     page.Tab, captured.Count, log.IdentifiedCount, log.UnknownCount));
-                await ProcessPageOfflineAsync(page, visited, icons, log, token).ConfigureAwait(false);
+                await ProcessPageOfflineAsync(page, visited, icons, log, progress, token).ConfigureAwait(false);
             }
         }
         finally
@@ -366,12 +366,13 @@ public sealed partial class BackpackScanner(IBackpackSession session, IBackpackC
     }
 
     private async Task ProcessPageOfflineAsync(CapturedPage page, HashSet<SlotKey> visited,
-        IBackpackIconRecognizer icons, BackpackDiagnostics log, CancellationToken token)
+        IBackpackIconRecognizer icons, BackpackDiagnostics log, IProgress<BackpackScanProgress>? progress, CancellationToken token)
     {
         using var coins = BackpackLayout.Coins.Crop(page.Frame);
         var gold = await log.ReadAsync("coins", coins, () => BackpackNumbers.ReadAsync(coins, true, token),
             page.Tab, page: page.Page).ConfigureAwait(false);
         log.Page(page.Tab, page.Page, page.FirstRow, page.Rows, gold, coins);
+        var pageVisuals = new List<BackpackSlotVisual>();
         for (int row = 0; row < page.Rows.Length; row++)
         for (int col = 0; col < 4; col++)
         {
@@ -379,7 +380,8 @@ public sealed partial class BackpackScanner(IBackpackSession session, IBackpackC
             var key = new SlotKey(page.Tab, page.FirstRow + row, col);
             if (!visited.Add(key)) continue;
             var point = BackpackLayout.Center(page.Rows[row], col);
-            using var slot = BackpackLayout.Slot(point).Crop(page.Frame);
+            var region = BackpackLayout.Slot(point);
+            using var slot = region.Crop(page.Frame);
             if (BackpackLayout.IsEmpty(slot)) { log.Empty(key); continue; }
             using var badge = BackpackLayout.Badge(point).Crop(page.Frame);
             var quantity = await log.ReadAsync("badge", badge, () => BackpackNumbers.ReadAsync(badge, false, token),
@@ -398,6 +400,13 @@ public sealed partial class BackpackScanner(IBackpackSession session, IBackpackC
             bool review = item == null || badgeReview != null;
             log.Record(new(key, item, quantity, name, match, false, match.Hardened,
                 review ? log.Review(tag, slot) : null) { BadgeReview = badgeReview, Rating = rating });
+            var visual = new BackpackSlotVisual(page.Tab, row, col, region,
+                accepted ? BackpackSlotVisualState.FastMatched : BackpackSlotVisualState.Pending,
+                item?.Name ?? match.Top1?.Item.Name, quantity.Count, rating);
+            pageVisuals.Add(visual);
+            progress?.Report(new("离线识别",
+                accepted ? $"图标直出：{item!.Name}" : $"待补充：第 {row + 1} 行第 {col + 1} 列",
+                page.Tab, page.Page + 1, log.IdentifiedCount, log.UnknownCount, visual, pageVisuals.ToArray()));
         }
     }
 
@@ -415,7 +424,7 @@ public sealed partial class BackpackScanner(IBackpackSession session, IBackpackC
         {
             progress?.Report(new(stageLabel, $"正在识别 {TabLabel(tab)} 第 {page + 1} 页...",
                 tab, page + 1, log.IdentifiedCount, log.UnknownCount));
-            guard = await ProcessPageOnlineAsync(frame, tab, page, first, rows, visited, guard, icons, useIconMatch, log, token)
+            guard = await ProcessPageOnlineAsync(frame, tab, page, first, rows, visited, guard, icons, useIconMatch, log, progress, token)
                 .ConfigureAwait(false);
             using var before = session.Capture(token);
             await LockAsync(before, tab, options, log, token).ConfigureAwait(false);
@@ -426,7 +435,7 @@ public sealed partial class BackpackScanner(IBackpackSession session, IBackpackC
             {
                 // Fix QA P1: process any newly visible unvisited rows on the settled bottom frame before returning.
                 if (nextFirst + next.Length > first + rows.Length)
-                    await ProcessPageOnlineAsync(frame, tab, page + 1, nextFirst, next, visited, guard, icons, useIconMatch, log, token)
+                    await ProcessPageOnlineAsync(frame, tab, page + 1, nextFirst, next, visited, guard, icons, useIconMatch, log, progress, token)
                         .ConfigureAwait(false);
                 return;
             }
@@ -438,7 +447,7 @@ public sealed partial class BackpackScanner(IBackpackSession session, IBackpackC
 
     private async Task<DetailGuard> ProcessPageOnlineAsync(Mat frame, BackpackTab tab, int page, int first,
         double[] rows, HashSet<SlotKey> visited, DetailGuard guard, IBackpackIconRecognizer icons,
-        bool useIconMatch, BackpackDiagnostics log, CancellationToken token)
+        bool useIconMatch, BackpackDiagnostics log, IProgress<BackpackScanProgress>? progress, CancellationToken token)
     {
         using var coins = BackpackLayout.Coins.Crop(frame);
         var gold = await log.ReadAsync("coins", coins, () => BackpackNumbers.ReadAsync(coins, true, token),
@@ -446,7 +455,8 @@ public sealed partial class BackpackScanner(IBackpackSession session, IBackpackC
         log.Page(tab, page, first, rows, gold, coins);
 
         // Step 1: Extract slots; when icon matching is enabled, batch-match all slots in memory first (zero clicks).
-        var uncertain = new List<PendingSlot>();
+        var uncertain = new List<(PendingSlot Slot, int VisibleRow, RelativeRegion Region)>();
+        var pageVisuals = new List<BackpackSlotVisual>();
         try
         {
             for (int row = 0; row < rows.Length; row++)
@@ -456,7 +466,8 @@ public sealed partial class BackpackScanner(IBackpackSession session, IBackpackC
                 var key = new SlotKey(tab, first + row, col);
                 if (!visited.Add(key)) continue;
                 var point = BackpackLayout.Center(rows[row], col);
-                var slot = BackpackLayout.Slot(point).Crop(frame);
+                var region = BackpackLayout.Slot(point);
+                var slot = region.Crop(frame);
                 if (BackpackLayout.IsEmpty(slot))
                 {
                     slot.Dispose();
@@ -482,16 +493,32 @@ public sealed partial class BackpackScanner(IBackpackSession session, IBackpackC
                         match, false, match.Hardened, badgeReview != null ? log.Review(tag, slot) : null)
                     { BadgeReview = badgeReview, Rating = rating });
                     slot.Dispose();
+                    var visual = new BackpackSlotVisual(tab, row, col, region,
+                        BackpackSlotVisualState.FastMatched, item.Name, quantity.Count, rating);
+                    pageVisuals.Add(visual);
+                    progress?.Report(new("图标快路径匹配", $"图标直出：{item.Name}",
+                        tab, page + 1, log.IdentifiedCount, log.UnknownCount, visual, pageVisuals.ToArray()));
                 }
                 else
                 {
-                    uncertain.Add(new(key, point, slot, quantity, rating, missingRating, icon, match, tag, badgeReview));
+                    var pendingSlot = new PendingSlot(key, point, slot, quantity, rating, missingRating, icon, match, tag, badgeReview);
+                    uncertain.Add((pendingSlot, row, region));
+                    var visual = new BackpackSlotVisual(tab, row, col, region,
+                        BackpackSlotVisualState.Pending, match.Top1?.Item.Name, quantity.Count, rating);
+                    pageVisuals.Add(visual);
                 }
             }
 
-            // Step 2: Run the independent Click + OCR module on all unresolved slots.
-            foreach (var pending in uncertain)
+            if (uncertain.Count > 0)
             {
+                progress?.Report(new("点击 OCR 补充", $"本页 {uncertain.Count} 格需点击详情确认...",
+                    tab, page + 1, log.IdentifiedCount, log.UnknownCount, null, pageVisuals.ToArray()));
+            }
+
+            // Step 2: Run the independent Click + OCR module on all unresolved slots.
+            foreach (var entry in uncertain)
+            {
+                var pending = entry.Slot;
                 token.ThrowIfCancellationRequested();
                 var match = useIconMatch
                     ? icons.Match(pending.Key.TabId, pending.Rating, pending.Icon)
@@ -503,8 +530,18 @@ public sealed partial class BackpackScanner(IBackpackSession session, IBackpackC
                         new(null, item.Name, pending.Key.TabId, null, MatchSource.Icon),
                         match, false, match.Hardened, pending.BadgeReview != null ? log.Review(pending.Tag, pending.Slot) : null)
                     { BadgeReview = pending.BadgeReview, Rating = pending.Rating });
+                    UpdatePageVisual(pageVisuals, new BackpackSlotVisual(tab, entry.VisibleRow, pending.Key.Col,
+                        entry.Region, BackpackSlotVisualState.FastMatched, item.Name, pending.Quantity.Count, pending.Rating));
                     continue;
                 }
+
+                var scanningVisual = new BackpackSlotVisual(tab, entry.VisibleRow, pending.Key.Col,
+                    entry.Region, BackpackSlotVisualState.Scanning, pending.InitialMatch.Top1?.Item.Name,
+                    pending.Quantity.Count, pending.Rating);
+                UpdatePageVisual(pageVisuals, scanningVisual);
+                progress?.Report(new("点击 OCR 识别中", $"正在查看第 {entry.VisibleRow + 1} 行第 {pending.Key.Col + 1} 列详情...",
+                    tab, page + 1, log.IdentifiedCount, log.UnknownCount, scanningVisual, pageVisuals.ToArray()));
+
                 var detail = await ReadDetailAsync(frame, pending.Slot, pending.Point, pending.Key, pending.Icon,
                     guard, log, token).ConfigureAwait(false);
                 ItemIdentity? learned = null;
@@ -523,13 +560,28 @@ public sealed partial class BackpackScanner(IBackpackSession session, IBackpackC
                 log.Record(new(pending.Key, learned, pending.Quantity, detail.Name, match, true, confusion,
                     review ? log.Review(pending.Tag, pending.Slot) : null)
                 { DetailTimedOut = detail.TimedOut, BadgeReview = pending.BadgeReview, Rating = pending.Rating });
+
+                var resolvedVisual = new BackpackSlotVisual(tab, entry.VisibleRow, pending.Key.Col, entry.Region,
+                    learned != null ? BackpackSlotVisualState.ClickOcr : BackpackSlotVisualState.Pending,
+                    learned?.Name ?? detail.Name.RawOcrText, pending.Quantity.Count, pending.Rating);
+                UpdatePageVisual(pageVisuals, resolvedVisual);
+                progress?.Report(new("点击 OCR 识别中",
+                    learned != null ? $"OCR 确认：{learned.Name}" : $"未能确认第 {entry.VisibleRow + 1} 行第 {pending.Key.Col + 1} 列",
+                    tab, page + 1, log.IdentifiedCount, log.UnknownCount, resolvedVisual, pageVisuals.ToArray()));
             }
         }
         finally
         {
-            foreach (var pending in uncertain) pending.Slot.Dispose();
+            foreach (var entry in uncertain) entry.Slot.Slot.Dispose();
         }
         return guard;
+    }
+
+    private static void UpdatePageVisual(List<BackpackSlotVisual> list, BackpackSlotVisual item)
+    {
+        int idx = list.FindIndex(v => v.VisibleRow == item.VisibleRow && v.Col == item.Col);
+        if (idx >= 0) list[idx] = item;
+        else list.Add(item);
     }
 
     private async Task<ClickOcrResult> ReadDetailAsync(Mat frame, Mat slot,

@@ -1,13 +1,17 @@
 using System;
 using System.Collections.Immutable;
 using System.Globalization;
+using System.IO;
 using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
+using System.Windows.Media.Imaging;
+using BetterPetitPlanet.GameTask.Common;
 using BetterPetitPlanet.GameTask.Navigation.V2.Contracts;
+using BetterPetitPlanet.GameTask.Navigation.V2.Diagnostics;
 using BetterPetitPlanet.GameTask.Navigation.V2.Planning;
 using BetterPetitPlanet.GameTask.Navigation.V2.Runtime;
 using BetterPetitPlanet.GameTask.Navigation.V2.Sources.Island;
@@ -31,6 +35,7 @@ public partial class NavRunViewModel : ObservableObject
 
     private readonly IIslandCacheSessionService? _cache;
     private readonly INavRunCoordinator _coordinator;
+    private readonly NavLiveOverlayCoordinator? _radarOverlay;
     private readonly Action<Action> _dispatch;
     private Guid _activeRunId;
     private NavRunRequest? _overrideRequest;
@@ -100,6 +105,15 @@ public partial class NavRunViewModel : ObservableObject
     [ObservableProperty] private long _lastFrameAgeMs;
     [ObservableProperty] private string _gateReason = string.Empty;
     [ObservableProperty] private NavRunResult? _lastResult;
+    [ObservableProperty] private MinimapSnapshot? _latestMinimap;
+    [ObservableProperty] private NavRunSnapshot? _latestRunSnapshot;
+    [ObservableProperty] private BitmapSource? _radarBaseMap;
+    [ObservableProperty] private string _radarBaseMapLabel = string.Empty;
+    [ObservableProperty] private bool _enableInGameRadarOverlay = true;
+    [ObservableProperty] private bool _followPlayerZoom = true;
+
+    partial void OnEnableInGameRadarOverlayChanged(bool value) => _radarOverlay?.SetEnabled(value);
+    partial void OnFollowPlayerZoomChanged(bool value) => _radarOverlay?.SetFollowPlayerZoom(value);
 
     public string Summary => StateText switch
     {
@@ -138,19 +152,32 @@ public partial class NavRunViewModel : ObservableObject
     }
 
     public NavRunViewModel(INavRunCoordinator coordinator, Action<Action>? dispatch = null,
-        IIslandCacheSessionService? cache = null)
+        IIslandCacheSessionService? cache = null, NavLiveOverlayCoordinator? radarOverlay = null)
     {
         _coordinator = coordinator ?? throw new ArgumentNullException(nameof(coordinator));
         _dispatch = dispatch ?? DefaultDispatch;
         _cache = cache;
-        if (cache is not null) cache.Changed += () => _dispatch(() =>
+        _radarOverlay = radarOverlay;
+        if (_radarOverlay is not null)
+            _enableInGameRadarOverlay = _radarOverlay.IsEnabled;
+        if (cache is not null)
         {
-            UpdateGateReason();
-            RunCommand.NotifyCanExecuteChanged();
-        });
+            cache.Changed += () => _dispatch(() =>
+            {
+                UpdateGateReason();
+                RunCommand.NotifyCanExecuteChanged();
+                RefreshRadarBaseMap();
+            });
+            RefreshRadarBaseMap();
+        }
 
         if (_coordinator is NavRunCoordinator concrete)
+        {
             concrete.SnapshotChanged += OnCoordinatorSnapshotChanged;
+            concrete.MinimapUpdated += OnCoordinatorMinimapUpdated;
+            _latestRunSnapshot = concrete.CurrentSnapshot;
+            _latestMinimap = concrete.LatestMinimap;
+        }
 
         UpdateGateReason();
     }
@@ -339,6 +366,7 @@ public partial class NavRunViewModel : ObservableObject
     {
         _dispatch(() =>
         {
+            LatestRunSnapshot = snap;
             if (snap.RunId != Guid.Empty) RunIdText = snap.RunId.ToString("D");
             StateText = snap.State.ToString();
             ProgressText = snap.ProgressText;
@@ -349,6 +377,35 @@ public partial class NavRunViewModel : ObservableObject
             LastFrameAgeMs = snap.LastFrameAgeMs;
             if (snap.LastResult?.RunId == snap.RunId)
                 ApplyFinalResult(snap.LastResult);
+        });
+    }
+
+    private void OnCoordinatorMinimapUpdated(MinimapSnapshot map)
+    {
+        _dispatch(() => LatestMinimap = map);
+    }
+
+    private void RefreshRadarBaseMap()
+    {
+        var map = _cache?.State.Map;
+        if (map is null)
+        {
+            RadarBaseMap = null;
+            RadarBaseMapLabel = string.Empty;
+            return;
+        }
+        bool hasAtlas = !string.IsNullOrWhiteSpace(map.AtlasPath) && File.Exists(map.AtlasPath) &&
+            map.Grid.Metadata.Atlas is { PixelsPerCell: > 0 };
+        RadarBaseMapLabel = hasAtlas ? "已对齐扫描底图" : "岛屿缓存地形图";
+        _ = Task.Run(() =>
+        {
+            try
+            {
+                using var mat = MinimapRenderer.RenderRadarBaseMap(map, 640);
+                var bmp = AutomationFrameHelper.ToPreviewBitmapSource(mat);
+                _dispatch(() => RadarBaseMap = bmp);
+            }
+            catch { }
         });
     }
 

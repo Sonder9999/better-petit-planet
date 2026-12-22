@@ -46,6 +46,7 @@ public sealed class RouteExecutor
     private readonly Func<long> _clockMs;
     private readonly Action<TwinFrame, RoutePlan?, PositionFix?, int, string>? _onProgress;
     private readonly Func<CancellationToken, Task<bool>>? _relockPitchAsync;
+    private RoutePlan? _activePlan;
     private bool _longDistanceFixDeferred;
     private double _nextLongDistanceRetryAtM;
 
@@ -444,6 +445,7 @@ public sealed class RouteExecutor
 
                     if (needReplan) break;
 
+                    _activePlan = plan;
                     _events?.WriteSegmentDone(_twin.Current.Seq, _clockMs(), segIdx, seg.Kind, segDistanceM, _twin.Current, MapOpens);
                     _onProgress?.Invoke(_twin.Current, plan, lastFix, MapOpens, $"Seg {segIdx + 1}/{plan.Segments.Length} ({seg.Kind})");
 
@@ -738,6 +740,7 @@ public sealed class RouteExecutor
             accepted = true;
             _events?.WriteFixApplied(_grid.Metadata.Key, predictedBefore, fix, permit.Reason,
                 _grid.Metadata.Spec.MetersPerCell, MapOpens, ownedKeys: 0, leg, segment);
+            _onProgress?.Invoke(_twin.Current, _activePlan, fix, MapOpens, $"MapFix:{permit.Reason}");
             return fix;
         }
         finally
