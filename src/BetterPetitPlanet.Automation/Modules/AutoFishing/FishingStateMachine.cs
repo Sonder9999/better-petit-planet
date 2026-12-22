@@ -10,7 +10,7 @@ namespace BetterPetitPlanet.Automation.Modules.AutoFishing;
 internal sealed partial class FishingStateMachine(TimeProvider clock, FishingControlOptions? reelOptions = null)
 {
     public const int StandardCadenceMs = 40;
-    private const int AimCadenceMs = 33;
+    private const int AimCadenceMs = 20;
     private const int ReelCadenceMs = 10;
     private const int PulseMs = 45;
 
@@ -49,8 +49,25 @@ internal sealed partial class FishingStateMachine(TimeProvider clock, FishingCon
     private bool _awaitingRodRecovery;
     private ShadowType _targetShadow;
     private PendingInput? _pending;
+    private FishingStopModeOptions? _stopMode;
+    private long? _stopIdleSince;
+    private bool _reelingEnteredThisRound;
 
     public FishingStage Stage { get; private set; }
+    public bool StopCompleted { get; private set; }
+    public FishingStopOutcome StopOutcome { get; private set; }
+    public int StopCaughtCount { get; private set; }
+    internal ClientPoint? LockedTargetPoint => _aim.CurrentTarget;
+
+    public void ConfigureStopMode(FishingStopModeOptions? options)
+    {
+        _stopMode = options;
+        StopCompleted = false;
+        StopOutcome = FishingStopOutcome.None;
+        StopCaughtCount = 0;
+        _stopIdleSince = null;
+        _reelingEnteredThisRound = false;
+    }
     public FishingRound? Round => _round is { RetractAllowed: true } round &&
         Volatile.Read(ref _lastPromptLossFrame) >= round.WaitStartedFrameSeq
         ? round with { RetractAllowed = false } : _round;
@@ -63,6 +80,7 @@ internal sealed partial class FishingStateMachine(TimeProvider clock, FishingCon
     public bool HasRodContext => _rodKnown;
     public bool LockLineRegion => _roundOptions.EnableLineRegionLock;
     public bool IsCritical => Stage is FishingStage.Hooking or FishingStage.Reeling;
+    public bool IsInAimEntryGrace => Stage == FishingStage.Aiming && ElapsedMs(_enteredAt, clock.GetTimestamp()) < 650;
     public void ObservePromptLoss(long frameSeq) => Volatile.Write(ref _lastPromptLossFrame, frameSeq);
 
     public bool NeedsBitePin(AutomationInputReceipt? receipt) =>
@@ -181,6 +199,7 @@ internal sealed partial class FishingStateMachine(TimeProvider clock, FishingCon
                 _pulsePending = true;
                 break;
             case Intent.StartReeling:
+                _reelingEnteredThisRound = true;
                 if (_round is null)
                     StartRound(pending.Frame, FishingCastOrigin.Manual);
                 var baseOptions = reelOptions ?? new FishingControlOptions();
@@ -246,7 +265,7 @@ internal sealed partial class FishingStateMachine(TimeProvider clock, FishingCon
             Stage is FishingStage.Aiming or FishingStage.Casting or FishingStage.WaitingBite or
             FishingStage.Hooking or FishingStage.Reeling or FishingStage.Cancelling)
         {
-            NextCadenceMs = IsCritical || fast ? ReelCadenceMs :
+            NextCadenceMs = IsCritical || fast || _pending is { Kind: Intent.AimDown } ? ReelCadenceMs :
                 Stage is FishingStage.Aiming or FishingStage.Cancelling ? AimCadenceMs : StandardCadenceMs
         };
 

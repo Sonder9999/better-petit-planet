@@ -33,17 +33,20 @@ internal static class MapWorldRegistration
         var best = new Match(0, 0, -1, 0, 0);
         for (int y = -2; y <= 2; y++)
             for (int x = -2; x <= 2; x++)
-                Evaluate((Margin + x) * Chunk, (Margin + y) * Chunk);
+                Evaluate((Margin + x) * Chunk, (Margin + y) * Chunk, includeCoverage: true, ref best);
 
         if (best.Score < 0) return null;
-        // The measured lattice is authoritative. Sub-chunk offsets diagnose mismatched cache or bad scans.
+        // The measured lattice is authoritative. Exclude coverage bonus during local refinement
+        // so narrower scans (e.g. 12x12 vs 13x12) are not pulled inward to increase seen-cell fraction.
         var coarse = best;
+        var refined = new Match(coarse.X, coarse.Y, -1, coarse.IoU, coarse.Coverage);
         for (int y = -4; y <= 4; y++)
             for (int x = -4; x <= 4; x++)
-                Evaluate(coarse.X + x, coarse.Y + y);
+                Evaluate(coarse.X + x, coarse.Y + y, includeCoverage: false, ref refined);
 
-        int dx = best.X - coarse.X, dy = best.Y - coarse.Y;
-        if (coarse.IoU < thresholds.Number("map.landAlignmentMin", .50) || Math.Abs(dx) > 2 || Math.Abs(dy) > 2)
+        int dx = refined.X - coarse.X, dy = refined.Y - coarse.Y;
+        int maxResidual = coarse.IoU >= 0.60 ? 3 : 2;
+        if (coarse.IoU < thresholds.Number("map.landAlignmentMin", .50) || Math.Abs(dx) > maxResidual || Math.Abs(dy) > maxResidual)
             return null;
         int col = coarse.X / Chunk, row = coarse.Y / Chunk;
         var aligned = measured with
@@ -53,7 +56,7 @@ internal static class MapWorldRegistration
         };
         return new(aligned, world.MetersPerCell, dx, dy, coarse.Score, coarse.IoU, coarse.Coverage);
 
-        void Evaluate(int left, int top)
+        void Evaluate(int left, int top, bool includeCoverage, ref Match target)
         {
             stop.ThrowIfCancellationRequested();
             int seen = 0, union = 0, overlap = 0, edgeCount = 0;
@@ -80,8 +83,8 @@ internal static class MapWorldRegistration
             double fraction = seen / area;
             if (fraction < .45 || overlap == 0 || edgeCount == 0 || edgeCount >= area) return;
             double iou = (double)overlap / union;
-            double score = iou + .35 * (on / edgeCount - off / (area - edgeCount)) + .15 * fraction;
-            if (score > best.Score) best = new(left, top, score, iou, fraction);
+            double score = iou + .35 * (on / edgeCount - off / (area - edgeCount)) + (includeCoverage ? .15 * fraction : 0.0);
+            if (score > target.Score) target = new(left, top, score, iou, fraction);
         }
     }
 

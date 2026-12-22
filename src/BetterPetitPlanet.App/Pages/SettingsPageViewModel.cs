@@ -8,7 +8,8 @@ using BetterPetitPlanet.Core.Config;
 namespace BetterPetitPlanet.App.Pages;
 
 public sealed partial class SettingsPageViewModel(UILocalization text, AppLifetime lifetime, IConfigService config,
-    AppPathResolver paths, ShellUpdates updates, ICaptureHub capture, IAutomationHost host) : PageViewModel(text, lifetime)
+    AppPathResolver paths, ShellUpdates updates, ICaptureHub capture, IAutomationHost host,
+    LiveOverlayCoordinator? overlay = null) : PageViewModel(text, lifetime)
 {
     public ShellUpdates Updates { get; } = updates;
     public string Version => Text.Get("UI.Settings.Version", ("version", ShellUpdates.CurrentVersion));
@@ -30,6 +31,22 @@ public sealed partial class SettingsPageViewModel(UILocalization text, AppLifeti
             {
                 General = current.General with { EnableHomeDynamicBackground = value }
             }));
+            OnPropertyChanged();
+        }
+    }
+
+    public bool EnableLiveOverlay
+    {
+        get => config.Config.General.EnableLiveOverlay;
+        set
+        {
+            if (value == EnableLiveOverlay)
+                return;
+            TryChange(() => config.Update(current => current with
+            {
+                General = current.General with { EnableLiveOverlay = value }
+            }));
+            overlay?.RefreshEnabled();
             OnPropertyChanged();
         }
     }

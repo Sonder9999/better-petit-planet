@@ -20,6 +20,45 @@ public sealed partial class AutoFishingPageViewModel(UILocalization text, AppLif
     public IReadOnlyList<LocalizedChoice<FishingReelAlgorithmDescriptor>> Algorithms { get; } =
         FishingReelAlgorithmRegistry.All.Select(algorithm => text.Choice(algorithm, algorithm.LocalizationKey)).ToArray();
 
+    public IReadOnlyList<LocalizedChoice<FishingPatrolMode>> PatrolModes { get; } =
+    [
+        text.Choice(FishingPatrolMode.Fixed, "UI.Fishing.Patrol.Mode.Fixed"),
+        text.Choice(FishingPatrolMode.CoastPatrol, "UI.Fishing.Patrol.Mode.CoastPatrol"),
+        text.Choice(FishingPatrolMode.InlandLakePatrol, "UI.Fishing.Patrol.Mode.InlandLakePatrol")
+    ];
+
+    public LocalizedChoice<FishingPatrolMode> SelectedPatrolMode
+    {
+        get => PatrolModes.First(item => item.Value == config.Config.AutoFishing.PatrolMode);
+        set
+        {
+            if (value is null || value == SelectedPatrolMode)
+                return;
+            TryChange(() => config.Update(current => current with
+            {
+                AutoFishing = current.AutoFishing with { PatrolMode = value.Value }
+            }));
+            OnPropertiesChanged(nameof(SelectedPatrolMode), nameof(IsPatrolMode));
+        }
+    }
+
+    public bool IsPatrolMode => config.Config.AutoFishing.PatrolMode != FishingPatrolMode.Fixed;
+
+    public bool ContinuousLoop
+    {
+        get => config.Config.AutoFishing.ContinuousLoop;
+        set
+        {
+            if (value == ContinuousLoop)
+                return;
+            TryChange(() => config.Update(current => current with
+            {
+                AutoFishing = current.AutoFishing with { ContinuousLoop = value }
+            }));
+            OnPropertyChanged();
+        }
+    }
+
     public LocalizedChoice<FishingReelAlgorithmDescriptor> SelectedAlgorithm
     {
         get => Algorithms.First(item => item.Value.Id == FishingReelAlgorithmRegistry.ParseConfigKey(config.Config.AutoFishing.ReelMode));
@@ -228,7 +267,9 @@ public sealed partial class AutoFishingPageViewModel(UILocalization text, AppLif
         _ => "UI.Fishing.Shadow.Waiting"
     });
 
-    public string StageText => Text.Get($"UI.Fishing.Stage.{_fishing?.Stage ?? FishingStage.Idle}");
+    public string StageText => _fishing is { PatrolMode: not FishingPatrolMode.Fixed, PatrolPhase: not FishingPatrolPhase.Fixed } patrol
+        ? Text.Get($"UI.Fishing.Patrol.Phase.{patrol.PatrolPhase}")
+        : Text.Get($"UI.Fishing.Stage.{_fishing?.Stage ?? FishingStage.Idle}");
     public string StaminaText => automation.DescribeStamina(Text);
     public string IslandCacheSummaryText => cache.Current?.Diagnostics is { } d
         ? (d.HasFishingLayer

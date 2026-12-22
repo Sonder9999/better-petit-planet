@@ -195,19 +195,46 @@ public sealed class MapUiPrimitives(MapCaptureAdapter capture, MapScannerInput i
         using var after = new Mat(current, area);
         using var gray = new Mat();
         Cv2.CvtColor(before, gray, ColorConversionCodes.BGR2GRAY);
-        var points = Cv2.GoodFeaturesToTrack(gray, 120, .025, 12, null!, 3, false, .04);
-        if (points.Length < 4) return false;
+        // Exclude animated green chunk-grid dashes from corner selection so marching dashes
+        // never invalidate a genuinely stationary map corner.
+        using var mask = BuildStaticCornerMask(before);
+        var points = Cv2.GoodFeaturesToTrack(gray, 120, .025, 12, mask, 3, false, .04);
+        if (points.Length < 4) return true;
         using var delta = new Mat();
         Cv2.Absdiff(before, after, delta);
-        int same = 0;
+        var localBounds = new Rect(0, 0, delta.Width, delta.Height);
+        int same = 0, tested = 0;
         foreach (var point in points)
         {
-            var box = new Rect((int)point.X - 3, (int)point.Y - 3, 7, 7) & area;
+            var box = new Rect((int)point.X - 3, (int)point.Y - 3, 7, 7) & localBounds;
+            if (box.Width <= 0 || box.Height <= 0) continue;
+            tested++;
             using var patch = new Mat(delta, box);
             var mean = Cv2.Mean(patch);
             if ((mean.Val0 + mean.Val1 + mean.Val2) / 3 <= scan.StallMadThreshold + 4) same++;
         }
-        return same >= points.Length * .65;
+        return tested < 4 || same >= tested * .55;
+    }
+
+    private static unsafe Mat BuildStaticCornerMask(Mat bgr)
+    {
+        var mask = new Mat(bgr.Rows, bgr.Cols, MatType.CV_8UC1, Scalar.All(255));
+        int rows = bgr.Rows, cols = bgr.Cols;
+        for (int y = 0; y < rows; y++)
+        {
+            byte* src = (byte*)bgr.Ptr(y);
+            byte* dst = (byte*)mask.Ptr(y);
+            for (int x = 0; x < cols; x++)
+            {
+                int b = src[x * 3], g = src[x * 3 + 1], r = src[x * 3 + 2];
+                if (g > 90 && g - r >= 18 && g - b >= 14)
+                    dst[x] = 0;
+            }
+        }
+        // Dilate excluded green dashes by 5px so corner neighborhoods stay off marching edges.
+        using var kernel = Cv2.GetStructuringElement(MorphShapes.Rect, new Size(9, 9));
+        Cv2.Erode(mask, mask, kernel);
+        return mask;
     }
 
     public Task<Mat> ReadMapAsync(CancellationToken stop) => capture.ReadSettledAsync(stop, since: _since);

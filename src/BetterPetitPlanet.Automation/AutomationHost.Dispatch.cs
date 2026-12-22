@@ -166,7 +166,16 @@ public sealed partial class AutomationHost
         {
             run.Lease = lease;
             if (command.LeaseRequiresFreshEvidence)
-                run.LeaseEvidence = (decision.Evidence!.Frame.CapturedTimestamp, MaxAge(priority));
+            {
+                long evidenceTs = decision.Evidence!.Frame.CapturedTimestamp;
+                if (latest.Perception is { Status: PerceptionFrameStatus.Valid } verified &&
+                    verified.Frame.Generation == decision.Evidence.Frame.Generation &&
+                    verified.Frame.CapturedTimestamp > evidenceTs)
+                {
+                    evidenceTs = verified.Frame.CapturedTimestamp;
+                }
+                run.LeaseEvidence = (evidenceTs, MaxAge(priority));
+            }
             var holdMs = command.Kind switch
             {
                 AutomationCommandKind.HoldLeft => command.LeftHoldMs,

@@ -21,6 +21,7 @@ public partial class BackpackScannerPageViewModel : ObservableObject
     private readonly AppPathResolver _paths;
     private readonly AppLifetime _lifetime;
     private readonly WikiUnlockStore _unlocks;
+    private readonly LiveOverlayCoordinator? _overlay;
     private CancellationTokenSource? _cts;
     private BackpackResult? _lastResult;
     private BackpackAssetSummary? _assets;
@@ -52,6 +53,7 @@ public partial class BackpackScannerPageViewModel : ObservableObject
     [ObservableProperty] private string _coinsText = "--";
     [ObservableProperty] private string _fastPathRateText = "--";
     [ObservableProperty] private string _elapsedText = "0.0 s";
+    [ObservableProperty] private IReadOnlyList<BackpackSlotVisual>? _pageSlots;
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasDiagnosticsDirectory))]
     private string? _diagnosticsDirectory;
@@ -72,13 +74,14 @@ public partial class BackpackScannerPageViewModel : ObservableObject
     });
 
     public BackpackScannerPageViewModel(BackpackScanService scanner, UILocalization text, AppPathResolver paths,
-        AppLifetime lifetime, WikiUnlockStore unlocks)
+        AppLifetime lifetime, WikiUnlockStore unlocks, LiveOverlayCoordinator? overlay = null)
     {
         _scanner = scanner;
         _text = text;
         _paths = paths;
         _lifetime = lifetime;
         _unlocks = unlocks;
+        _overlay = overlay;
         ScanModeOptions = text.Choices(new[] { BackpackScanMode.CaptureFirstOffline,
             BackpackScanMode.CaptureAndClickUncertain, BackpackScanMode.ClickOcrOnly }, "UI.Backpack.Mode.");
         text.Changed += (_, _) => RefreshLabels();
@@ -175,6 +178,8 @@ public partial class BackpackScannerPageViewModel : ObservableObject
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
         _cts = cts;
         IsRunning = true;
+        PageSlots = null;
+        _overlay?.BeginBackpackScan();
         StageText = T("Waiting");
         DetailText = T("Focus");
         var sw = Stopwatch.StartNew();
@@ -188,6 +193,8 @@ public partial class BackpackScannerPageViewModel : ObservableObject
                 : StageText;
             ElapsedText = $"{sw.Elapsed.TotalSeconds:F1} s";
             SlotStatsText = $"{p.IdentifiedSlots} / {p.UnknownSlots}";
+            if (p.PageSlots is not null) PageSlots = p.PageSlots;
+            _overlay?.UpdateBackpackProgress(p);
         });
         try
         {
@@ -208,6 +215,7 @@ public partial class BackpackScannerPageViewModel : ObservableObject
         }
         finally
         {
+            _overlay?.EndBackpackScan();
             ElapsedText = $"{sw.Elapsed.TotalSeconds:F1} s";
             _cts = null;
             IsRunning = false;

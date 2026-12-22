@@ -146,9 +146,10 @@ public sealed class FishingPerception(VisionOverrides overrides, YOLOModelManage
             return new(model.Frame, MapShadows(model), 0, MapAllDetections(model), FromYOLO: true);
         }
 
-        // Once YOLO has successfully produced predictions in this session, never fall back to OpenCV
-        // dark-blob detection on grassland/land frames between YOLO ticks.
-        if (_yoloConfirmedValid || !allowCvFallback)
+        // When a YOLO fishing model is available and actively loading/inferring (or already confirmed healthy),
+        // never fall through to classical OpenCV dark-blob detection (which false-triggers on snow shadows/banks
+        // during the ~1s DirectML warmup before the first YOLO result arrives).
+        if ((hasModel && (_yoloConfirmedValid || _inference is not null)) || !allowCvFallback)
             return new(frame.Info, [], 0, [], FromYOLO: hasModel);
 
         return _shadows.Detect(frame, overrides.Current);

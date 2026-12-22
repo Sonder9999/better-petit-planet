@@ -106,7 +106,7 @@ public sealed partial class BackpackScanner(IBackpackSession session, IBackpackC
                 var page = captured[i];
                 progress?.Report(new(BackpackStage.Offline,
                     page.Tab, i + 1, log.IdentifiedCount, log.UnknownCount));
-                await ProcessPageOfflineAsync(page, visited, icons, log, token).ConfigureAwait(false);
+                await ProcessPageOfflineAsync(page, visited, icons, log, progress, token).ConfigureAwait(false);
             }
         }
         finally
@@ -303,7 +303,8 @@ public sealed partial class BackpackScanner(IBackpackSession session, IBackpackC
         for (int page = 0; page < options.PageLimit; page++)
         {
             output.Add(new CapturedPage(tab, page, first, rows, frame.Clone()));
-            progress?.Report(new(BackpackStage.Capture, tab, output.Count));
+            var captureSlots = BuildPageSlotVisuals(tab, rows, BackpackSlotVisualState.Scanning);
+            progress?.Report(new(BackpackStage.Capture, tab, output.Count, log.IdentifiedCount, log.UnknownCount, captureSlots));
             var (next, alignment) = await ScrollAsync(frame, rows, page, tab, options, log, token).ConfigureAwait(false);
             int nextFirst = first + alignment.RowsAdvanced;
             if (alignment.AtBottom)
@@ -320,12 +321,13 @@ public sealed partial class BackpackScanner(IBackpackSession session, IBackpackC
     }
 
     private async Task ProcessPageOfflineAsync(CapturedPage page, HashSet<SlotKey> visited,
-        IBackpackIconRecognizer icons, BackpackDiagnostics log, CancellationToken token)
+        IBackpackIconRecognizer icons, BackpackDiagnostics log, IProgress<BackpackScanProgress>? progress, CancellationToken token)
     {
         using var coins = BackpackLayout.Coins.Crop(page.Frame);
         var gold = await log.ReadAsync("coins", coins, () => BackpackNumbers.ReadAsync(coins, true, token),
             page.Tab, page: page.Page).ConfigureAwait(false);
         log.Page(page.Tab, page.Page, page.FirstRow, page.Rows, gold, coins);
+        var visuals = new List<BackpackSlotVisual>(page.Rows.Length * 4);
         for (int row = 0; row < page.Rows.Length; row++)
         for (int col = 0; col < 4; col++)
         {
@@ -333,8 +335,14 @@ public sealed partial class BackpackScanner(IBackpackSession session, IBackpackC
             var key = new SlotKey(page.Tab, page.FirstRow + row, col);
             if (!visited.Add(key)) continue;
             var point = BackpackLayout.Center(page.Rows[row], col);
-            using var slot = BackpackLayout.Slot(point).Crop(page.Frame);
-            if (BackpackLayout.IsEmpty(slot)) { log.Empty(key); continue; }
+            var box = BackpackLayout.Slot(point);
+            using var slot = box.Crop(page.Frame);
+            if (BackpackLayout.IsEmpty(slot))
+            {
+                log.Empty(key);
+                visuals.Add(new(page.Tab, row, col, box.X, box.Y, box.Width, box.Height, BackpackSlotVisualState.Empty));
+                continue;
+            }
             using var badge = BackpackLayout.Badge(point).Crop(page.Frame);
             var quantity = await log.ReadAsync("badge", badge, () => BackpackNumbers.ReadAsync(badge, false, token),
                 key.TabId, key, slot).ConfigureAwait(false);
@@ -352,6 +360,12 @@ public sealed partial class BackpackScanner(IBackpackSession session, IBackpackC
             bool review = item == null || badgeReview != null;
             log.Record(new(key, item, quantity, name, match, false, match.Hardened,
                 review ? log.Review(tag, slot) : null) { BadgeReview = badgeReview, Rating = rating });
+            var active = new BackpackSlotVisual(page.Tab, row, col, box.X, box.Y, box.Width, box.Height,
+                accepted ? BackpackSlotVisualState.FastMatched : BackpackSlotVisualState.Pending,
+                item?.Name, quantity.Count, rating);
+            visuals.Add(active);
+            progress?.Report(new(BackpackStage.Offline, page.Tab, page.Page + 1, log.IdentifiedCount, log.UnknownCount,
+                visuals.ToArray(), active));
         }
     }
 
@@ -365,10 +379,13 @@ public sealed partial class BackpackScanner(IBackpackSession session, IBackpackC
         int first = 0;
         for (int page = 0; page < options.PageLimit; page++)
         {
+            var initialSlots = BuildPageSlotVisuals(tab, rows, BackpackSlotVisualState.Scanning);
             progress?.Report(new(options.ScanMode == BackpackScanMode.ClickOcrOnly
                 ? BackpackStage.ClickOcr : BackpackStage.Hybrid,
-                tab, page + 1, log.IdentifiedCount, log.UnknownCount));
-            guard = await ProcessPageOnlineAsync(frame, tab, page, first, rows, visited, guard, icons, log, token)
+                tab, page + 1, log.IdentifiedCount, log.UnknownCount, initialSlots));
+            guard = await ProcessPageOnlineAsync(frame, tab, page, first, rows, visited, guard, icons, log,
+                options.ScanMode == BackpackScanMode.ClickOcrOnly ? BackpackStage.ClickOcr : BackpackStage.Hybrid,
+                progress, token)
                 .ConfigureAwait(false);
             using var before = session.Capture(token);
             await LockAsync(before, tab, options, log, token).ConfigureAwait(false);
@@ -379,7 +396,9 @@ public sealed partial class BackpackScanner(IBackpackSession session, IBackpackC
             {
                 // Fix QA P1: process any newly visible unvisited rows on the settled bottom frame before returning.
                 if (nextFirst + next.Length > first + rows.Length)
-                    await ProcessPageOnlineAsync(frame, tab, page + 1, nextFirst, next, visited, guard, icons, log, token)
+                    await ProcessPageOnlineAsync(frame, tab, page + 1, nextFirst, next, visited, guard, icons, log,
+                        options.ScanMode == BackpackScanMode.ClickOcrOnly ? BackpackStage.ClickOcr : BackpackStage.Hybrid,
+                        progress, token)
                         .ConfigureAwait(false);
                 return;
             }
@@ -389,15 +408,29 @@ public sealed partial class BackpackScanner(IBackpackSession session, IBackpackC
         throw new TimeoutException($"Page limit reached for {tab}.");
     }
 
+    private static BackpackSlotVisual[] BuildPageSlotVisuals(BackpackTab tab, double[] rows, BackpackSlotVisualState state)
+    {
+        var list = new BackpackSlotVisual[rows.Length * 4];
+        int idx = 0;
+        for (int row = 0; row < rows.Length; row++)
+        for (int col = 0; col < 4; col++)
+        {
+            var box = BackpackLayout.Slot(BackpackLayout.Center(rows[row], col));
+            list[idx++] = new(tab, row, col, box.X, box.Y, box.Width, box.Height, state);
+        }
+        return list;
+    }
+
     private async Task<DetailGuard> ProcessPageOnlineAsync(Mat frame, BackpackTab tab, int page, int first,
         double[] rows, HashSet<SlotKey> visited, DetailGuard guard, IBackpackIconRecognizer icons,
-        BackpackDiagnostics log, CancellationToken token)
+        BackpackDiagnostics log, BackpackStage stage, IProgress<BackpackScanProgress>? progress, CancellationToken token)
     {
         using var coins = BackpackLayout.Coins.Crop(frame);
         var gold = await log.ReadAsync("coins", coins, () => BackpackNumbers.ReadAsync(coins, true, token),
             tab, page: page).ConfigureAwait(false);
         log.Page(tab, page, first, rows, gold, coins);
 
+        var visuals = new Dictionary<(int Row, int Col), BackpackSlotVisual>();
         // Step 1: Batch-match all slots on the page in memory first (zero clicks).
         var uncertain = new List<PendingSlot>();
         try
@@ -409,10 +442,12 @@ public sealed partial class BackpackScanner(IBackpackSession session, IBackpackC
                 var key = new SlotKey(tab, first + row, col);
                 if (!visited.Add(key)) continue;
                 var point = BackpackLayout.Center(rows[row], col);
-                using var slot = BackpackLayout.Slot(point).Crop(frame);
+                var box = BackpackLayout.Slot(point);
+                using var slot = box.Crop(frame);
                 if (BackpackLayout.IsEmpty(slot))
                 {
                     log.Empty(key);
+                    visuals[(row, col)] = new(tab, row, col, box.X, box.Y, box.Width, box.Height, BackpackSlotVisualState.Empty);
                     continue;
                 }
                 using var badge = BackpackLayout.Badge(point).Crop(frame);
@@ -430,10 +465,17 @@ public sealed partial class BackpackScanner(IBackpackSession session, IBackpackC
                     log.Record(new(key, item, quantity, new(null, item.Name, key.TabId, null, MatchSource.Icon),
                         match, false, match.Hardened, badgeReview != null ? log.Review(tag, slot) : null)
                     { BadgeReview = badgeReview, Rating = rating });
+                    var active = new BackpackSlotVisual(tab, row, col, box.X, box.Y, box.Width, box.Height,
+                        BackpackSlotVisualState.FastMatched, item.Name, quantity.Count, rating);
+                    visuals[(row, col)] = active;
+                    progress?.Report(new(stage, tab, page + 1, log.IdentifiedCount, log.UnknownCount,
+                        visuals.Values.ToArray(), active));
                 }
                 else
                 {
                     uncertain.Add(new(key, point, slot.Clone(), quantity, rating, icon, tag, badgeReview));
+                    visuals[(row, col)] = new(tab, row, col, box.X, box.Y, box.Width, box.Height,
+                        BackpackSlotVisualState.Scanning, null, quantity.Count, rating);
                 }
             }
 

@@ -47,7 +47,7 @@ public sealed partial class MapScannerPipeline(AppPathResolver paths, IConfigSer
             if (Directory.Exists(staging))
                 throw new InvalidOperationException("MapCaptureInProgress");
             using var binding = BindForScan(settings, stop);
-            return Export(captures, settings, thresholds, null, binding?.Revision, binding?.Token ?? stop);
+            return Export(captures, settings, thresholds, null, binding?.Revision, stop);
         }, stop);
     }
 
@@ -56,7 +56,6 @@ public sealed partial class MapScannerPipeline(AppPathResolver paths, IConfigSer
     {
         var scan = ReadSettings();
         using var binding = BindForScan(scan, stop);
-        stop = binding?.Token ?? stop;
         var thresholds = vision.Current;
         string captureId = NewId();
         string captures = paths.DataPath(Path.Combine(CaptureRoot, captureId));
@@ -280,7 +279,10 @@ public sealed partial class MapScannerPipeline(AppPathResolver paths, IConfigSer
             {
                 const int squareCellPx = 32;
                 if (revision is not null && !cache.IsCurrent(revision.RevisionId))
-                    throw new InvalidOperationException("MapRevisionStale");
+                {
+                    Trace.TraceWarning("MapCacheRevisionStaleFallback");
+                    revision = null;
+                }
                 var fused = revision?.FusedTerrain;
                 if (fused is not null)
                 {
@@ -353,7 +355,17 @@ public sealed partial class MapScannerPipeline(AppPathResolver paths, IConfigSer
             File.WriteAllText(Path.Combine(staging, registrationFile), JsonSerializer.Serialize(registration, OutputJSON));
             stop.ThrowIfCancellationRequested();
             if (revision is not null && registration.WorldAlignment is not null)
-                cache.Publish(revision.RevisionId, () => Directory.Move(staging, output));
+            {
+                try
+                {
+                    cache.Publish(revision.RevisionId, () => Directory.Move(staging, output));
+                }
+                catch (InvalidOperationException) when (!cache.IsCurrent(revision.RevisionId))
+                {
+                    Trace.TraceWarning("MapCacheRevisionStaleAtPublishFallback");
+                    Directory.Move(staging, output);
+                }
+            }
             else
                 Directory.Move(staging, output);
 

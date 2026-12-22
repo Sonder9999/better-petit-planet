@@ -19,11 +19,14 @@ internal sealed class FishingAimController(TimeProvider clock)
     private long? _targetAt;
     private double _velocityX, _velocityY;
     private long? _lastDragAt;
-    private double _scaleX = 950, _scaleY = 750;
+    private double _scaleX = 3600, _scaleY = 3000;
     private (ClientPoint Ring, int Dx, int Dy, double Distance)? _previousDrag;
     private int _edgeStalls;
 
-    public ShadowCandidate? ConfirmTarget(FishingShadowObservation? shadows, FishingShadowPreference preference, long now)
+    public ClientPoint? CurrentTarget => _target;
+
+    public ShadowCandidate? ConfirmTarget(FishingShadowObservation? shadows, FishingShadowPreference preference, long now,
+        Func<double, double, bool>? targetFilter = null)
     {
         _unreachable.RemoveAll(target => clock.GetElapsedTime(target.FailedAt, now).TotalSeconds >= 30);
         if (shadows is null || shadows.Source.FrameSeq < _shadowSeq)
@@ -34,6 +37,7 @@ internal sealed class FishingAimController(TimeProvider clock)
         var selected = shadows.Candidates.Where(candidate => candidate.Center.IsValid &&
             (preference != FishingShadowPreference.GoldenOnly || candidate.Type == ShadowType.GoldenShadow) &&
             WithinCastRange(ToViewport(candidate.Center, client, viewport)) &&
+            (targetFilter is null || targetFilter(candidate.Center.X, candidate.Center.Y)) &&
             !_unreachable.Any(target => DistanceSquared(target.Target, candidate.Center) <= 0.09 * 0.09))
             .OrderByDescending(candidate => Preferred(candidate.Type, preference))
             .ThenByDescending(candidate => candidate.Score)
@@ -71,11 +75,24 @@ internal sealed class FishingAimController(TimeProvider clock)
         if (shadows is not null && shadows.Source.FrameSeq > _shadowSeq)
         {
             double radius = _targetAt.HasValue ? 0.16 : 0.28;
-            var best = shadows.Candidates.Where(candidate => candidate.Type == _targetType &&
-                DistanceSquared(candidate.Center, target) < radius * radius &&
-                (_targetAt is null || DistanceSquared(candidate.Center, ring) >= 0.045 * 0.045 ||
-                    DistanceSquared(candidate.Center, target) <= 0.06 * 0.06))
-                .MinBy(candidate => DistanceSquared(candidate.Center, target));
+            ShadowCandidate best = default;
+            double bestDistSq = double.PositiveInfinity;
+            foreach (var candidate in shadows.Candidates)
+            {
+                if (candidate.Type != _targetType)
+                    continue;
+                double distSq = DistanceSquared(candidate.Center, target);
+                if (distSq >= radius * radius)
+                    continue;
+                if (_targetAt is not null && DistanceSquared(candidate.Center, ring) < 0.045 * 0.045 &&
+                    distSq > 0.06 * 0.06)
+                    continue;
+                if (distSq < bestDistSq)
+                {
+                    bestDistSq = distSq;
+                    best = candidate;
+                }
+            }
             if (best.Type != ShadowType.None)
             {
                 double dt = _targetAt is { } previous ? clock.GetElapsedTime(previous, shadows.Source.CapturedTimestamp).TotalSeconds : 0;
@@ -89,7 +106,7 @@ internal sealed class FishingAimController(TimeProvider clock)
             }
             _shadowSeq = shadows.Source.FrameSeq;
         }
-        if (_lastDragAt is { } last && clock.GetElapsedTime(last, now).TotalMilliseconds < 130)
+        if (_lastDragAt is { } last && clock.GetElapsedTime(last, now).TotalMilliseconds < 55)
             return default;
 
         double errorX = Math.Clamp(target.X + Math.Clamp(_velocityX * 0.30, -0.04, 0.04), 0.05, 0.95) - ring.X;
@@ -97,9 +114,13 @@ internal sealed class FishingAimController(TimeProvider clock)
         if (Math.Abs(errorX) <= 0.014 && Math.Abs(errorY) <= 0.014)
             return default;
 
-        int dx = Math.Clamp((int)Math.Round(errorX * _scaleX), -140, 140);
-        int dy = Math.Clamp((int)Math.Round(errorY * _scaleY), -95, 95);
-        _previousDrag = (ring, dx, dy, Math.Sqrt(errorX * errorX + errorY * errorY));
+        double dist = Math.Sqrt(errorX * errorX + errorY * errorY);
+        double gain = dist > 0.12 ? 0.95 : dist > 0.06 ? 0.82 : 0.65;
+        int maxDx = dist > 0.12 ? 240 : dist > 0.06 ? 180 : 110;
+        int maxDy = dist > 0.12 ? 220 : dist > 0.06 ? 160 : 95;
+        int dx = Math.Clamp((int)Math.Round(errorX * _scaleX * gain), -maxDx, maxDx);
+        int dy = Math.Clamp((int)Math.Round(errorY * _scaleY * gain), -maxDy, maxDy);
+        _previousDrag = (ring, dx, dy, dist);
         _lastDragAt = now;
         return (dx, dy);
     }
@@ -111,9 +132,9 @@ internal sealed class FishingAimController(TimeProvider clock)
         _previousDrag = null;
         double dx = ring.X - drag.Ring.X, dy = ring.Y - drag.Ring.Y;
         if (Math.Abs(drag.Dx) >= 20 && Math.Abs(dx) >= 0.008 && Math.Sign(drag.Dx) == Math.Sign(dx))
-            _scaleX = _scaleX * 0.60 + Math.Clamp(drag.Dx / dx, 400, 2600) * 0.40;
+            _scaleX = _scaleX * 0.60 + Math.Clamp(drag.Dx / dx, 800, 12000) * 0.40;
         if (Math.Abs(drag.Dy) >= 16 && Math.Abs(dy) >= 0.008 && Math.Sign(drag.Dy) == Math.Sign(dy))
-            _scaleY = _scaleY * 0.60 + Math.Clamp(drag.Dy / dy, 400, 2600) * 0.40;
+            _scaleY = _scaleY * 0.60 + Math.Clamp(drag.Dy / dy, 800, 12000) * 0.40;
 
         double moved = Math.Sqrt(dx * dx + dy * dy);
         if ((Math.Abs(drag.Dx) >= 24 || Math.Abs(drag.Dy) >= 18) && drag.Distance >= 0.045 && moved < 0.006)
@@ -136,8 +157,8 @@ internal sealed class FishingAimController(TimeProvider clock)
         _previousDrag = null;
         _confirmations = _edgeStalls = 0;
         _velocityX = _velocityY = 0;
-        _scaleX = 950;
-        _scaleY = 750;
+        _scaleX = 3600;
+        _scaleY = 3000;
         _shadowSeq = -1;
     }
 
@@ -148,7 +169,7 @@ internal sealed class FishingAimController(TimeProvider clock)
     }
 
     private static bool WithinCastRange(ClientPoint point) =>
-        point.Y is >= 0.24 and <= 0.72 && DistanceSquared(point, new(0.50, 0.75)) <= 0.56 * 0.56;
+        point.Y is >= 0.14 and <= 0.72 && DistanceSquared(point, new(0.50, 0.75)) <= 0.62 * 0.62;
 
     private static ClientPoint ToViewport(ClientPoint point, Size client, Rectangle viewport) =>
         new((point.X * (client.Width - 1) - viewport.X) / viewport.Width,

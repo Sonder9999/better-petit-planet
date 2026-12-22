@@ -24,15 +24,26 @@ internal sealed partial class FishingStateMachine
         if (StaminaBlocks(config, stamina))
         {
             _aim.ResetAim();
+            if (_stopMode is not null && stamina.Outcome == StaminaOutcome.OutOfFood)
+                return CompleteStop(FishingStopOutcome.OutOfFood);
             Enter(FishingStage.CheckingStamina, now);
             return Result();
         }
         if (_lastCastEndedAt is { } ended && ElapsedMs(ended, now) < 700)
             return Result(safeToEat: true);
-        var target = _aim.ConfirmTarget(observation.Shadows, _roundOptions.GetShadowPreference(), now);
-        return target is { } selected
-            ? Submit(Intent.AimDown, observation, AutomationCommandKind.HoldLeft, startsNewWork: true, target: selected)
-            : Result(safeToEat: true);
+        var target = _aim.ConfirmTarget(observation.Shadows, _roundOptions.GetShadowPreference(), now, _stopMode?.TargetFilter);
+        if (target is { } selected)
+        {
+            _stopIdleSince = null;
+            return Submit(Intent.AimDown, observation, AutomationCommandKind.HoldLeft, startsNewWork: true, target: selected);
+        }
+        if (_stopMode is { } stop)
+        {
+            _stopIdleSince ??= now;
+            if (ElapsedMs(_stopIdleSince.Value, now) >= Math.Max(200, stop.NoFishTimeoutMs))
+                return CompleteStop(StopCaughtCount > 0 ? FishingStopOutcome.Caught : FishingStopOutcome.NoFish);
+        }
+        return Result(safeToEat: true);
     }
 
     private AutomationTickResult StepStamina(FishingObservation observation, AppConfig config, StaminaGuardStatus stamina, long now)
@@ -75,7 +86,10 @@ internal sealed partial class FishingStateMachine
         if (_eligibleFrames == 2)
         {
             _settlingForStamina = false;
-            StartWaiting(observation, now, FishingCastOrigin.Manual);
+            if (_stopMode is not null)
+                StartWaiting(observation, now, FishingCastOrigin.Auto, allowRetract: true);
+            else
+                StartWaiting(observation, now, FishingCastOrigin.Manual);
         }
         return Result(incompatible: true);
     }
@@ -86,14 +100,28 @@ internal sealed partial class FishingStateMachine
             return Settle(now);
         if (!observation.Aim.IsValid)
             return Interrupt(GuardStopReason.CaptureUnavailable);
+        double heldMs = ElapsedMs(_enteredAt, now);
         if (!observation.AimVisible && !observation.Tool.HasFishingActionUI)
+        {
+            if (heldMs < 600)
+                return Submit(Intent.MaintainLease, observation, AutomationCommandKind.RenewLease);
             return Interrupt(GuardStopReason.HUDHidden);
+        }
 
         var ring = observation.Aim.Value;
         _hiddenAimFrames = observation.Tool.TabVisible ? 0 : _hiddenAimFrames + 1;
-        double heldMs = ElapsedMs(_enteredAt, now);
-        if (heldMs >= 4_500 || (observation.Tool.TabVisible && ring.State == AimRingState.None && heldMs >= 750))
+        if (observation.Tool.TabVisible && ring.State == AimRingState.None && heldMs >= 750)
+        {
+            if (_stopMode is not null)
+                StopOutcome = FishingStopOutcome.CastEntryRejected;
             return CancelAim(observation, settings, now);
+        }
+        if (heldMs >= 4_500)
+        {
+            if (_stopMode is not null)
+                StopOutcome = FishingStopOutcome.AimFailed;
+            return CancelAim(observation, settings, now);
+        }
         var capturedAt = observation.Frame.CapturedTimestamp;
         if (capturedAt <= (_lastAimMoveAt ?? _enteredAt))
             return Submit(Intent.MaintainLease, observation, AutomationCommandKind.RenewLease);
@@ -117,7 +145,11 @@ internal sealed partial class FishingStateMachine
                 _outOfRangeAt ??= now;
                 if (ElapsedMs(_outOfRangeAt.Value, now) >= 2_200 ||
                     _aim.UpdateCalibration(ring.Center, capturedAt, _lastAimMoveAt ?? _enteredAt))
+                {
+                    if (_stopMode is not null)
+                        StopOutcome = FishingStopOutcome.AimFailed;
                     return CancelAim(observation, settings, now);
+                }
 
                 if (settings.EnableShadowDetection && _hiddenAimFrames >= 2 && ring.State == AimRingState.DashedNotLocked)
                 {
@@ -151,8 +183,8 @@ internal sealed partial class FishingStateMachine
         if (++_hiddenAimFrames < 2 || (_lastCancelMoveAt is { } moved && ElapsedMs(moved, now) < 80))
             return Submit(Intent.MaintainLease, observation, AutomationCommandKind.RenewLease);
         _lastCancelMoveAt = now;
-        int dx = Math.Clamp((int)Math.Round((0.50 - observation.Aim.Value.Center.X) * 220), -65, 65);
-        return Submit(Intent.Steer, observation, AutomationCommandKind.MoveCursorRelative, existingLease: true, dx: dx, dy: 95);
+        int dx = Math.Clamp((int)Math.Round((0.50 - observation.Aim.Value.Center.X) * 240), -120, 120);
+        return Submit(Intent.Steer, observation, AutomationCommandKind.MoveCursorRelative, existingLease: true, dx: dx, dy: 220);
     }
 
     private AutomationTickResult StepCasting(FishingObservation observation, AutoFishingConfig settings, long now)
@@ -246,7 +278,14 @@ internal sealed partial class FishingStateMachine
     private AutomationTickResult StepReeling(FishingObservation observation, long now)
     {
         if (!observation.ReelVisible)
+        {
+            if (_reelingEnteredThisRound)
+            {
+                _reelingEnteredThisRound = false;
+                StopCaughtCount++;
+            }
             return Settle(now);
+        }
         if (!observation.Tension.IsValid)
             return Interrupt(GuardStopReason.CaptureUnavailable);
         if (ElapsedMs(_enteredAt, now) >= 45_000)
@@ -290,11 +329,26 @@ internal sealed partial class FishingStateMachine
         {
             _awaitingRodRecovery = false;
             Enter(FishingStage.Idle, now);
+            if (_stopMode is { } stop)
+            {
+                if (StopOutcome is FishingStopOutcome.CastEntryRejected or FishingStopOutcome.AimFailed)
+                    return CompleteStop(StopOutcome);
+                if (StopCaughtCount >= Math.Max(1, stop.MaxRoundsPerStop))
+                    return CompleteStop(FishingStopOutcome.Caught);
+                _stopIdleSince = now;
+            }
             return Result(safeToEat: true);
         }
         if (ElapsedMs(_enteredAt, now) >= 2_500)
             Enter(FishingStage.Idle, now);
         return Result(incompatible: !observation.Tool.TabVisible);
+    }
+
+    private AutomationTickResult CompleteStop(FishingStopOutcome outcome)
+    {
+        StopOutcome = outcome;
+        StopCompleted = true;
+        return Result(safeToEat: true) with { Completed = true };
     }
 
     private bool ConfirmManualReel(FishingObservation observation)

@@ -33,6 +33,7 @@ public partial class App : Application
             AppTheme.Apply(this, _services.GetRequiredService<IConfigService>().Config.General.UITheme);
 
             var shell = _services.GetRequiredService<MainWindow>();
+            _ = _services.GetRequiredService<LiveOverlayCoordinator>();
             MainWindow = shell;
             shell.CloseRequested += (_, _) => _ = CloseAsync();
             shell.Show();

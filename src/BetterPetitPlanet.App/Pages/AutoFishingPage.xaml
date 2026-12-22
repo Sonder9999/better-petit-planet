@@ -49,6 +49,37 @@
                                 <TextBlock VerticalAlignment="Center"
                                            Margin="0,0,10,0"
                                            FontWeight="SemiBold"
+                                           Text="{DynamicResource UI.Fishing.Patrol.Mode}"
+                                           ToolTip="{DynamicResource UI.Fishing.Patrol.ModeTooltip}" />
+                                <ComboBox Grid.Column="1"
+                                          HorizontalAlignment="Stretch"
+                                          ItemsSource="{Binding PatrolModes}"
+                                          DisplayMemberPath="Label"
+                                          SelectedItem="{Binding SelectedPatrolMode, Mode=TwoWay}" />
+                            </Grid>
+
+                            <Grid Margin="0,2,0,8" IsEnabled="{Binding IsPatrolMode}">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel VerticalAlignment="Center">
+                                    <TextBlock FontWeight="SemiBold" Text="{DynamicResource UI.Fishing.Patrol.ContinuousLoop}" />
+                                    <TextBlock Margin="0,2,0,0" Style="{StaticResource PetitSubtitleStyle}" Text="{DynamicResource UI.Fishing.Patrol.ContinuousLoopHint}" />
+                                </StackPanel>
+                                <ui:ToggleSwitch Grid.Column="1" IsChecked="{Binding ContinuousLoop, Mode=TwoWay}" />
+                            </Grid>
+
+                            <Rectangle Style="{StaticResource PetitDottedDividerStyle}" />
+
+                            <Grid Margin="0,4,0,8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock VerticalAlignment="Center"
+                                           Margin="0,0,10,0"
+                                           FontWeight="SemiBold"
                                            Text="{DynamicResource UI.Fishing.ReelAlgorithm}"
                                            ToolTip="{DynamicResource UI.Fishing.ReelTooltip}" />
                                 <ComboBox Grid.Column="1"

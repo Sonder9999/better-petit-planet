@@ -11,8 +11,15 @@ namespace BetterPetitPlanet.Automation.Modules.Backpack;
 
 public readonly record struct SlotKey(BackpackTab TabId, int LogicalRow, int Col);
 public enum BackpackStage { Loading, Opening, Capture, Offline, Hybrid, ClickOcr, Resolve, Completed, Cancelled }
+public enum BackpackSlotVisualState { Empty, Scanning, FastMatched, ClickOcr, Pending }
+public readonly record struct BackpackSlotVisual(
+    BackpackTab Tab, int VisibleRow, int Col,
+    double X, double Y, double Width, double Height,
+    BackpackSlotVisualState State,
+    string? Label = null, int? Quantity = null, StarRating Rating = StarRating.None);
 public sealed record BackpackScanProgress(BackpackStage Stage, BackpackTab? CurrentTab = null,
-    int PagesCaptured = 0, int IdentifiedSlots = 0, int UnknownSlots = 0);
+    int PagesCaptured = 0, int IdentifiedSlots = 0, int UnknownSlots = 0,
+    IReadOnlyList<BackpackSlotVisual>? PageSlots = null, BackpackSlotVisual? ActiveSlot = null);
 public sealed record BackpackAssetSummary(int DatasetTemplates, int CatalogItems, int RuntimePrototypes,
     bool HasDataset, bool HasCatalog);
 public sealed record BackpackSlot(SlotKey Key, ItemIdentity? Item, Quantity Quantity, NameMatch Name,

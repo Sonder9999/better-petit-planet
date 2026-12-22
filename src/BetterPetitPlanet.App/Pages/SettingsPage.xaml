@@ -35,6 +35,20 @@
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
+                        <StackPanel VerticalAlignment="Center" Margin="0,0,12,0">
+                            <TextBlock FontWeight="SemiBold" Text="{DynamicResource UI.Settings.LiveOverlay}" />
+                            <TextBlock Margin="0,2,0,0" Style="{StaticResource PetitSubtitleStyle}" Text="{DynamicResource UI.Settings.LiveOverlayHint}" />
+                        </StackPanel>
+                        <ui:ToggleSwitch Grid.Column="1" IsChecked="{Binding EnableLiveOverlay, Mode=TwoWay}" />
+                    </Grid>
+
+                    <Rectangle Style="{StaticResource PetitDottedDividerStyle}" />
+
+                    <Grid Margin="0,6">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
                         <TextBlock VerticalAlignment="Center" FontWeight="SemiBold" Text="{DynamicResource UI.Settings.DisplayLanguage}" />
                         <ComboBox Grid.Column="1" Width="168"
                                   ItemsSource="{Binding Languages}" DisplayMemberPath="Label"

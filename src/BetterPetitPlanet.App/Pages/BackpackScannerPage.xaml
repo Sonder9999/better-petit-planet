@@ -3,6 +3,7 @@
       xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
       xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
       xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+      xmlns:controls="clr-namespace:BetterPetitPlanet.App.Controls"
       xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
       Title="{DynamicResource UI.Page.BackpackScanner}"
       Background="Transparent"
@@ -172,6 +173,16 @@
                                 <CheckBox Margin="0,2" Content="{DynamicResource UI.Backpack.Tab.Furniture}" IsChecked="{Binding TabFurniture}" />
                                 <CheckBox Margin="0,2" Content="{DynamicResource UI.Backpack.Tab.Other}" IsChecked="{Binding TabTools}" />
                             </UniformGrid>
+                        </StackPanel>
+                    </Border>
+
+                    <Border Padding="14,12" Style="{StaticResource BppCardStyle}">
+                        <StackPanel>
+                            <TextBlock Margin="0,0,0,8" FontSize="13" FontWeight="SemiBold"
+                                       Foreground="{DynamicResource PetitTextPrimaryBrush}" Text="{DynamicResource UI.Backpack.MatrixTitle}" />
+                            <controls:BackpackScanMatrixControl Height="220"
+                                                                PageSlots="{Binding PageSlots}"
+                                                                IsScanning="{Binding IsRunning}" />
                         </StackPanel>
                     </Border>
                 </StackPanel>

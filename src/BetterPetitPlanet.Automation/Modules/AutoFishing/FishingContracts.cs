@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using System.Drawing;
 using BetterPetitPlanet.Capture;
+using BetterPetitPlanet.Core.Config;
 using BetterPetitPlanet.Perception;
 using BetterPetitPlanet.Perception.Fishing;
 
@@ -8,8 +9,15 @@ namespace BetterPetitPlanet.Automation.Modules.AutoFishing;
 
 public enum FishingStage { Idle, CheckingStamina, Aiming, Casting, WaitingBite, Hooking, Reeling, Cancelling, Settling }
 public enum FishingCastOrigin { Unconfirmed, Manual, Auto }
-public enum FishingStatusCode { Observing, WaitingForStamina, Working, Recovering, Blocked }
+public enum FishingStatusCode { Observing, WaitingForStamina, Working, Recovering, Blocked, PausedOutOfFood }
 public enum FishingOverlayKind { Shadow, AimRing, WaterHook, Line, LineSearch, Bobber, AimRingSolid, AimRingDashed, AimRingInvalid }
+public enum FishingPatrolPhase { Fixed, Initializing, Moving, AligningWaterline, FishingStop, WaitingStamina, PausedOutOfFood, Completed }
+public enum FishingStopOutcome { None, Caught, NoFish, CastEntryRejected, AimFailed, OutOfFood, Interrupted }
+
+public sealed record FishingStopModeOptions(
+    Func<double, double, bool>? TargetFilter = null,
+    int NoFishTimeoutMs = 2500,
+    int MaxRoundsPerStop = 3);
 
 public readonly record struct FishingOverlayBox(
     FishingOverlayKind Kind, Rectangle ClientBounds, long SourceFrameSeq, ShadowType Shadow = ShadowType.None,
@@ -18,7 +26,16 @@ public readonly record struct FishingOverlayBox(
 public sealed record FishingTelemetry(
     FishingStage Stage, FishingStatusCode Code, GuardStopReason StopReason, FishingCastOrigin CastOrigin,
     long? RoundId, long? FrameSeq, long? CaptureGeneration, TensionLevel Tension, ShadowType Shadow,
-    ImmutableArray<FishingOverlayBox> Boxes) : AutomationTelemetry;
+    ImmutableArray<FishingOverlayBox> Boxes) : AutomationTelemetry
+{
+    public FishingPatrolMode PatrolMode { get; init; } = FishingPatrolMode.Fixed;
+    public FishingPatrolPhase PatrolPhase { get; init; } = FishingPatrolPhase.Fixed;
+    public int PatrolLoop { get; init; }
+    public int PatrolStopIndex { get; init; }
+    public int PatrolTotalStops { get; init; }
+    public int PatrolCaughtCount { get; init; }
+    public string? PatrolFailureCode { get; init; }
+}
 
 internal readonly record struct FishingRound(
     long Id, long CaptureGeneration, FishingCastOrigin Origin, long StartFrameSeq, long StartTimestamp,

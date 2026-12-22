@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using BetterPetitPlanet.Automation.Modules.AutoFishing.Patrol;
 using BetterPetitPlanet.Capture;
 using BetterPetitPlanet.Core.Config;
 using BetterPetitPlanet.Input;
@@ -7,8 +8,9 @@ using BetterPetitPlanet.Perception.Fishing;
 
 namespace BetterPetitPlanet.Automation.Modules.AutoFishing;
 
-public sealed class AutoFishingModule(IConfigService config, ISceneGuard scene,
-    VisionOverrides overrides, YOLOModelManager models, TimeProvider clock) : IAutomationModule, ICommandEvidenceReader
+public sealed partial class AutoFishingModule(IConfigService config, ISceneGuard scene,
+    VisionOverrides overrides, YOLOModelManager models, TimeProvider clock,
+    FishingPatrolCoordinator? patrol = null) : IAutomationModule, ICommandEvidenceReader
 {
     public const string Id = "autoFishing";
     private FishingRun? _run;
@@ -58,6 +60,8 @@ public sealed class AutoFishingModule(IConfigService config, ISceneGuard scene,
             return reason;
 
         var settings = config.Config.AutoFishing;
+        if (_run?.Patrol is not null)
+            settings = settings with { AutoCastEnabled = true, EnableShadowDetection = true };
         var tool = latest.CurrentTool.Value;
         bool critical = command.Priority == InputPriority.CriticalAction;
         bool enabled = command.Kind switch
@@ -90,7 +94,12 @@ public sealed class AutoFishingModule(IConfigService config, ISceneGuard scene,
         }
         else
         {
-            run.Evidence = new(source, newer.Info, default, false, vision.ReadAimRing(newer, allowCachedYolo: false));
+            if (command.Kind == AutomationCommandKind.RenewLease && run.State.IsInAimEntryGrace)
+            {
+                run.Evidence = new(source, newer.Info, default, false, new Signal<AimRingResult>(SignalStatus.Valid, default));
+                return;
+            }
+            run.Evidence = new(source, newer.Info, default, false, vision.ReadAimRing(newer, allowCachedYolo: true));
         }
     }
 
@@ -103,8 +112,57 @@ public sealed class AutoFishingModule(IConfigService config, ISceneGuard scene,
         var reason = CheckCommand(command, latest);
         if (reason != GuardStopReason.None || source == latest.Frame)
             return reason;
-        if (command.StartsNewWork || _run is not { Evidence: { } evidence } run ||
-            evidence.Source != source || evidence.Frame != latest.Frame)
+        if (command.Kind == AutomationCommandKind.RenewLease && command.Priority != InputPriority.CriticalAction &&
+            _run is { } activeRun)
+        {
+            // During the initial left-hold animation (<450ms) the Tab badge fades out before the aim ring renders,
+            // and a newer WGC frame may arrive between PrepareCommand and DispatchCommand. Never release the held cast early.
+            if (activeRun.State.IsInAimEntryGrace || latest.CurrentTool.Value.HasFishingActionUI || latest.CurrentTool.Value.TabVisible)
+                return GuardStopReason.None;
+            if (activeRun.Evidence is { } renewEv && renewEv.Source == source && renewEv.Aim is { IsValid: true, Value.State: not AimRingState.None })
+                return GuardStopReason.None;
+            return GuardStopReason.InvalidEvidence;
+        }
+        if (_run is not { } run)
+            return GuardStopReason.InvalidEvidence;
+        if (command.StartsNewWork)
+        {
+            // CheckCommand(command, latest) already verified WorldPlayable + closed wheel + IsRodIdle(latest).
+            // Allow a 1-2 frame 60fps WGC advance between TickAsync and DispatchCommand so starting a cast
+            // does not stall retrying for seconds.
+            if (latest.Frame.Generation == source.Generation &&
+                latest.Frame.FrameSeq > source.FrameSeq &&
+                latest.Frame.FrameSeq - source.FrameSeq <= 2 &&
+                clock.GetElapsedTime(source.CapturedTimestamp, latest.Frame.CapturedTimestamp) <= TimeSpan.FromMilliseconds(50))
+            {
+                return GuardStopReason.None;
+            }
+            return GuardStopReason.InvalidEvidence;
+        }
+        if (run.Evidence is not { } evidence || evidence.Source != source)
+        {
+            // If no newer frame existed yet when PrepareCommand ran at end of TickAsync, a fresh 60fps WGC
+            // frame can still arrive before DispatchCommand. Allow aiming steer/release within 50ms when
+            // CheckCommand(command, latest) already confirmed WorldPlayable + closed wheel + !TabVisible.
+            if (!command.LeftHoldMs.HasValue && command.Priority != InputPriority.CriticalAction &&
+                command.Kind is AutomationCommandKind.MoveCursorRelative or AutomationCommandKind.CommitLeftRelease &&
+                latest.Frame.Generation == source.Generation &&
+                latest.Frame.FrameSeq > source.FrameSeq &&
+                latest.Frame.FrameSeq - source.FrameSeq <= 2 &&
+                clock.GetElapsedTime(source.CapturedTimestamp, latest.Frame.CapturedTimestamp) <= TimeSpan.FromMilliseconds(50))
+            {
+                return GuardStopReason.None;
+            }
+            return GuardStopReason.InvalidEvidence;
+        }
+        bool fresherOrExact = evidence.Frame.Generation == latest.Frame.Generation &&
+            evidence.Frame.FrameSeq >= latest.Frame.FrameSeq;
+        bool nearAimFrame = !fresherOrExact && !command.LeftHoldMs.HasValue && command.Priority != InputPriority.CriticalAction &&
+            evidence.Frame.Generation == latest.Frame.Generation &&
+            latest.Frame.FrameSeq > evidence.Frame.FrameSeq &&
+            latest.Frame.FrameSeq - evidence.Frame.FrameSeq <= 2 &&
+            clock.GetElapsedTime(evidence.Frame.CapturedTimestamp, latest.Frame.CapturedTimestamp) <= TimeSpan.FromMilliseconds(50);
+        if (!fresherOrExact && !nearAimFrame)
             return GuardStopReason.InvalidEvidence;
 
         var tool = latest.CurrentTool.Value;
@@ -153,10 +211,16 @@ public sealed class AutoFishingModule(IConfigService config, ISceneGuard scene,
         var run = Volatile.Read(ref _run);
         if (run is null)
         {
+            var mode = config.Config.AutoFishing.PatrolMode;
             run = new(context.Run, clock, FishingControlOptions.FromThresholds(overrides.Current),
-                () => new(overrides, models, clock));
+                () => new(overrides, models, clock), mode);
             Volatile.Write(ref _run, run);
+            if (mode != FishingPatrolMode.Fixed && patrol is not null)
+                StartPatrol(run, mode, config.Config.AutoFishing.ContinuousLoop, context.StopToken);
         }
+        if (run.Patrol is not null)
+            return TickPatrol(run, context);
+
         var state = run.State;
         var frame = context.Frame;
         var snapshot = context.Perception;
@@ -191,6 +255,7 @@ public sealed class AutoFishingModule(IConfigService config, ISceneGuard scene,
         if (_run is not { } active || active.Id != run)
             return;
         Volatile.Write(ref _run, null);
+        active.Patrol?.CancelAndDispose();
         if (active.Vision.IsValueCreated)
             active.Vision.Value.Dispose();
     }
@@ -235,6 +300,11 @@ public sealed class AutoFishingModule(IConfigService config, ISceneGuard scene,
         var vision = run.Vision.Value;
         if (state.Stage is FishingStage.Aiming or FishingStage.Cancelling)
         {
+            // During the first ~600ms while Tab is still visible (rod-raise animation), StepAiming only
+            // renews the hold lease; skip heavy full-res OpenCV ring scans so RenewLease never stalls past 100ms.
+            if (state.Stage == FishingStage.Aiming && tool.TabVisible && state.IsInAimEntryGrace)
+                return observation with { Aim = new Signal<AimRingResult>(SignalStatus.Valid, default) };
+
             bool allowCvFallback = state.Stage == FishingStage.Aiming &&
                 settings.AutoFishing is { AutoCastEnabled: true, EnableShadowDetection: true };
             var shadows = allowCvFallback || vision.HasFishingYOLO
@@ -286,9 +356,11 @@ public sealed class AutoFishingModule(IConfigService config, ISceneGuard scene,
             if (state.Reason != GuardStopReason.None || observation is { ReelVisible: false } ||
                 (before == FishingStage.Reeling && state.Stage != FishingStage.Reeling))
                 run.Vision.Value.ResetReeling();
-            if (state.Reason != GuardStopReason.None || (before != state.Stage && state.Stage != FishingStage.Idle) ||
-                result.Command is { Kind: AutomationCommandKind.MoveCursorRelative or AutomationCommandKind.CommitLeftRelease } or
-                    { Kind: AutomationCommandKind.HoldLeft, StartsNewWork: true })
+            // Moving the aim ring while holding LMB does not rotate the 3D camera; keep YOLO predictions alive
+            // through Aiming so fish-shadow and aim-ring tracking stay continuous at 30 FPS.
+            if (state.Reason != GuardStopReason.None ||
+                (before != state.Stage && state.Stage is not (FishingStage.Idle or FishingStage.Aiming)) ||
+                result.Command is { Kind: AutomationCommandKind.CommitLeftRelease })
                 run.Vision.Value.InvalidateShadowPose();
         }
         var code = state.Reason != GuardStopReason.None ? FishingStatusCode.Blocked : state.Stage switch
@@ -375,12 +447,14 @@ public sealed class AutoFishingModule(IConfigService config, ISceneGuard scene,
     }
 
     private sealed class FishingRun(AutomationRunId id, TimeProvider clock, FishingControlOptions reelOptions,
-        Func<FishingPerception> createVision)
+        Func<FishingPerception> createVision, FishingPatrolMode patrolMode = FishingPatrolMode.Fixed)
     {
         public CommandEvidence? Evidence { get; set; }
         public AutomationRunId Id { get; } = id;
+        public FishingPatrolMode PatrolMode { get; } = patrolMode;
         public long StartedAt { get; } = clock.GetTimestamp();
         public FishingStateMachine State { get; } = new(clock, reelOptions);
         public Lazy<FishingPerception> Vision { get; } = new(createVision);
+        public PatrolRunState? Patrol { get; set; }
     }
 }

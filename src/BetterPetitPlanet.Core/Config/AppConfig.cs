@@ -21,6 +21,7 @@ public sealed record AppConfig
     public UpdateConfig Update { get; init; } = new();
     public HotkeyConfig Hotkey { get; init; } = new();
     public StaminaConfig Stamina { get; init; } = new();
+    public NavigationConfig Navigation { get; init; } = new();
     public GameClientRegion ActiveClientRegion { get; init; } = GameClientRegion.CN;
     public GameClientProfiles ClientProfiles { get; init; } = new();
     public GameKeyBindings GameKeys { get; init; } = new();
@@ -52,6 +53,7 @@ public sealed record GeneralConfig
     public bool BlueprintGuideDisclaimerAccepted { get; init; }
     public bool EnableBlueprintGuide { get; init; } = true;
     public bool EnableHomeDynamicBackground { get; init; } = true;
+    public bool EnableLiveOverlay { get; init; } = true;
 }
 
 public sealed record FishingReelParametersConfig
@@ -87,8 +89,12 @@ public sealed record FishingReelParametersConfig
     }
 }
 
+public enum FishingPatrolMode { Fixed, CoastPatrol, InlandLakePatrol }
+
 public sealed record AutoFishingConfig
 {
+    public FishingPatrolMode PatrolMode { get; init; } = FishingPatrolMode.Fixed;
+    public bool ContinuousLoop { get; init; } = true;
     public string ReelMode { get; init; } = "YellowPreempt";
     public bool UseCustomReelParameters { get; init; }
     public FishingReelParametersConfig CustomReelParameters { get; init; } = new();
@@ -224,4 +230,58 @@ public sealed record StaminaConfig
     public bool AutoEatEnabled { get; init; }
     public int AutoEatDelayMs { get; init; } = 3_000;
     public int EatCooldownMs { get; init; } = 10_000;
+}
+
+/// <summary>
+/// Resolution-independent raw mouse-count camera calibration for 3D navigation.
+/// In-game 3D camera yaw/pitch is driven by raw relative mouse counts rather than screen pixels.
+/// </summary>
+public sealed record CameraCalibrationConfig
+{
+    public const double DefaultRawCountsPerDeg = 18.6505;
+    public const int DefaultYawStepCounts = 20;
+    public const int DefaultPitchStepCounts = 26;
+
+    public double RawCountsPerDeg { get; init; } = DefaultRawCountsPerDeg;
+    public int YawStepCounts { get; init; } = DefaultYawStepCounts;
+    public int PitchStepCounts { get; init; } = DefaultPitchStepCounts;
+    public int YawSign { get; init; } = 1;
+    public double YawIntervalMs { get; init; } = 8.0;
+    public double PitchIntervalMs { get; init; } = 23.0;
+    public double SensitivityScale { get; init; } = 1.0;
+    public double ClickHoldMs { get; init; } = 55.0;
+
+    public double EffectiveCountsPerDeg =>
+        (double.IsFinite(RawCountsPerDeg) && RawCountsPerDeg > 0 ? RawCountsPerDeg : DefaultRawCountsPerDeg) *
+        Math.Clamp(double.IsFinite(SensitivityScale) ? SensitivityScale : 1.0, 0.2, 5.0);
+
+    public double DegreesPerRawCount => 1.0 / EffectiveCountsPerDeg;
+
+    public int EffectiveYawStepCounts => Math.Clamp(YawStepCounts, 1, 200);
+
+    public int EffectivePitchStepCounts => Math.Clamp(PitchStepCounts, 1, 200);
+
+    public int EffectiveYawSign => YawSign < 0 ? -1 : 1;
+
+    public CameraCalibrationConfig Sanitize() => new()
+    {
+        RawCountsPerDeg = double.IsFinite(RawCountsPerDeg) && RawCountsPerDeg is >= 1.0 and <= 200.0
+            ? RawCountsPerDeg
+            : DefaultRawCountsPerDeg,
+        YawStepCounts = Math.Clamp(YawStepCounts, 1, 200),
+        PitchStepCounts = Math.Clamp(PitchStepCounts, 1, 200),
+        YawSign = YawSign < 0 ? -1 : 1,
+        YawIntervalMs = double.IsFinite(YawIntervalMs) ? Math.Clamp(YawIntervalMs, 0.0, 100.0) : 8.0,
+        PitchIntervalMs = double.IsFinite(PitchIntervalMs) ? Math.Clamp(PitchIntervalMs, 0.0, 100.0) : 23.0,
+        SensitivityScale = double.IsFinite(SensitivityScale) ? Math.Clamp(SensitivityScale, 0.2, 5.0) : 1.0,
+        ClickHoldMs = double.IsFinite(ClickHoldMs) ? Math.Clamp(ClickHoldMs, 15.0, 200.0) : 55.0
+    };
+}
+
+public sealed record NavigationConfig
+{
+    public CameraCalibrationConfig Camera { get; init; } = new();
+    public double AnchorIntervalMeters { get; init; } = 25.0;
+    public string? ExpectedPlayerName { get; init; }
+    public bool ToggleLoadGridForCalibration { get; init; }
 }

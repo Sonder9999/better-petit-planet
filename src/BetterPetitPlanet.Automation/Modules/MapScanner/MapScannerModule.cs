@@ -60,7 +60,17 @@ public sealed class MapScannerModule(ICaptureHub capture, MapScannerPipeline pip
         var active = _scan;
         if (active.Work.IsCompleted)
         {
-            var report = active.Work.GetAwaiter().GetResult();
+            MapScanReport report;
+            try
+            {
+                report = active.Work.GetAwaiter().GetResult();
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                System.Diagnostics.Trace.TraceWarning("MapScanWorkFailed Type={0} Message={1} Stage={2}",
+                    ex.GetType().Name, ex.Message, active.Progress.Stage);
+                throw;
+            }
             return ValueTask.FromResult(new AutomationTickResult
             {
                 Completed = true,
@@ -89,10 +99,14 @@ public sealed class MapScannerModule(ICaptureHub capture, MapScannerPipeline pip
             {
                 active.SceneBlockedSince ??= context.NowTimestamp;
                 if (clock.GetElapsedTime(active.SceneBlockedSince.Value, context.NowTimestamp) >= SceneLossGrace)
+                {
+                    System.Diagnostics.Trace.TraceWarning("MapScanAborted Reason={0} Stage={1}", interruption, progress.Stage);
                     throw new InvalidOperationException("MapScan" + interruption);
+                }
             }
             else if (interruption != GuardStopReason.None)
             {
+                System.Diagnostics.Trace.TraceWarning("MapScanAborted Reason={0} Stage={1}", interruption, progress.Stage);
                 throw new InvalidOperationException("MapScan" + interruption);
             }
         }

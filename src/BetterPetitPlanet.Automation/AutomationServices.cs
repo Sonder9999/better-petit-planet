@@ -1,8 +1,12 @@
+using BetterPetitPlanet.Automation.Navigation.Contracts;
+using BetterPetitPlanet.Automation.Navigation.Runtime;
+using BetterPetitPlanet.Automation.Navigation.Sources;
 using BetterPetitPlanet.Automation.Primitives;
 using BetterPetitPlanet.Automation.Modules.Backpack;
 using BetterPetitPlanet.Automation.IslandCache;
 using BetterPetitPlanet.Automation.Modules.AutoDialogue;
 using BetterPetitPlanet.Automation.Modules.AutoFishing;
+using BetterPetitPlanet.Automation.Modules.AutoFishing.Patrol;
 using BetterPetitPlanet.Automation.Modules.AutoPick;
 using BetterPetitPlanet.Automation.Modules.MapScanner;
 using BetterPetitPlanet.Automation.Modules.QuickCatch;
@@ -56,6 +60,10 @@ public static class AutomationServices
         services.TryAddSingleton<MapScannerPipeline>();
         services.TryAddSingleton<RescueDialogReader>();
         services.TryAddSingleton<IUnstuckService, UnstuckService>();
+        services.TryAddSingleton<INavMapSource, IslandNavigationMapSource>();
+        services.TryAddSingleton<INavigationService, NavigationService>();
+        services.TryAddSingleton<FishingHotspotRecorder>();
+        services.TryAddSingleton<FishingPatrolCoordinator>();
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IAutomationModule, AutoFishingModule>());
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IAutomationModule, AutoPickModule>());
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IAutomationModule, AutoDialogueModule>());

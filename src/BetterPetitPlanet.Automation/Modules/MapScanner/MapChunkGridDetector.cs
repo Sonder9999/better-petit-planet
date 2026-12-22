@@ -216,8 +216,44 @@ public static class MapChunkGridDetector
         if (xLines.Length < 3 || yLines.Length < 3 || dx <= 0 || dy <= 0)
             return null;
 
+        // Top-down map foreshortening keeps Y/X slightly below 1.0 (typically ~0.90-0.95).
+        // Dense regular farmland/hedges can alias one axis to a shorter false period; re-solve
+        // the suspect axis inside the plausible window implied by the other axis before rejecting.
+        const double MinAspectRatio = 0.75;
+        const double MaxAspectRatio = 1.05;
         double ratio = dy / Math.Max(dx, 1e-6);
-        if (ratio < 0.65 || ratio > 1.35)
+        if (ratio > MaxAspectRatio)
+        {
+            double retryMin = Math.Max(periodMin, dy / MaxAspectRatio);
+            double retryMax = Math.Min(periodMax, dy / MinAspectRatio);
+            if (retryMin < retryMax)
+            {
+                var (rxLines, rdx) = DetectAxisLines(profX, retryMin, retryMax);
+                if (rxLines.Length >= 3 && rdx > 0)
+                {
+                    xLines = rxLines;
+                    dx = rdx;
+                    ratio = dy / Math.Max(dx, 1e-6);
+                }
+            }
+        }
+        else if (ratio < MinAspectRatio)
+        {
+            double retryMin = Math.Max(periodMin, dx * MinAspectRatio);
+            double retryMax = Math.Min(periodMax, dx * MaxAspectRatio);
+            if (retryMin < retryMax)
+            {
+                var (ryLines, rdy) = DetectAxisLines(profY, retryMin, retryMax);
+                if (ryLines.Length >= 3 && rdy > 0)
+                {
+                    yLines = ryLines;
+                    dy = rdy;
+                    ratio = dy / Math.Max(dx, 1e-6);
+                }
+            }
+        }
+
+        if (ratio < MinAspectRatio || ratio > MaxAspectRatio)
         {
             return null;
         }

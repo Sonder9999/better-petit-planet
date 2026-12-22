@@ -27,14 +27,25 @@ internal sealed class IslandAtlasAligner(AppPathResolver paths, VisionOverrides 
             File.Exists(Path.Combine(existing.DirectoryPath, Registration)) &&
             File.Exists(Path.Combine(existing.DirectoryPath, Square))) return existing;
         var summary = JsonSerializer.Deserialize<RegistrationSummary>(File.ReadAllBytes(Path.Combine(directory, Registration)));
-        if (summary?.ChunkGrid is not { XLines.Length: >= 3, YLines.Length: >= 3 } measured ||
-            !ValidAxis(measured.XLines) || !ValidAxis(measured.YLines)) return null;
+        if (summary is null) return null;
 
         var fusion = revision.FusedTerrain;
         using var image = Cv2.ImDecode(File.ReadAllBytes(Path.Combine(directory, Stitched)), ImreadModes.Color);
         if (image.Empty()) return null;
         using var mask = LoadMask(directory, image);
         var thresholds = vision.Current;
+
+        ChunkGrid? measured = summary.ChunkGrid;
+        if (measured is not { XLines.Length: >= 3, YLines.Length: >= 3 } ||
+            !ValidAxis(measured.XLines) || !ValidAxis(measured.YLines) ||
+            measured.AspectRatioYOverX is < 0.75 or > 1.05)
+        {
+            measured = MapChunkGridDetector.DetectChunkGrid(image, thresholds: thresholds);
+        }
+        if (measured is not { XLines.Length: >= 3, YLines.Length: >= 3 } ||
+            !ValidAxis(measured.XLines) || !ValidAxis(measured.YLines))
+            return null;
+
         var alignment = MapWorldRegistration.Align(image, mask, measured, fusion.Grid,
             fusion.CoastGround, fusion.Layers, thresholds, stop);
         if (alignment is null || !double.IsFinite(alignment.Score) || alignment.Score is <= 0 or > 2)

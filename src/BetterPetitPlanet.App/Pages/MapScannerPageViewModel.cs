@@ -10,7 +10,7 @@ namespace BetterPetitPlanet.App.Pages;
 
 public sealed partial class MapScannerPageViewModel(UILocalization text, AppLifetime lifetime, ICaptureHub capture,
     IAutomationHost host, MapScannerPipeline pipeline, IConfigService config, IGameWindowMonitor windows,
-    IIslandCacheSession cache)
+    IIslandCacheSession cache, MainWindowViewModel? shell = null)
     : ModulePageViewModel(text, lifetime, capture, host, "map-scanner")
 {
     private MapScannerTelemetry? _scan;
@@ -47,6 +47,13 @@ public sealed partial class MapScannerPageViewModel(UILocalization text, AppLife
     }
 
     public bool HasCacheReport => CacheReport is not null || cache.Current is not null;
+    public string CacheStatusBadge => Text.Get($"UI.IslandCache.State.{cache.State}");
+    public string CacheBriefText => cache.Current is { } rev
+        ? Text.Get("UI.Map.CacheReadyHint", ("water", rev.Diagnostics.ValidFishingBodies), ("total", rev.Diagnostics.TotalWaterBodies))
+        : Text.Get("UI.Map.CacheNotLoadedHint");
+
+    [RelayCommand]
+    private void OpenIslandCache() => shell?.RequestNavigate("IslandCache");
     public IslandDiagnosticsReport? ActiveCacheDiagnostics => CacheReport?.Diagnostics ?? cache.Current?.Diagnostics;
     public string CacheSummary
     {
@@ -217,7 +224,8 @@ public sealed partial class MapScannerPageViewModel(UILocalization text, AppLife
             CacheReport = null;
             ResultImage = null;
         }
-        OnPropertiesChanged(nameof(CacheAccepted), nameof(HasCacheReport), nameof(CacheSummary), nameof(WaterBodies));
+        OnPropertiesChanged(nameof(CacheAccepted), nameof(HasCacheReport), nameof(CacheSummary), nameof(WaterBodies),
+            nameof(CacheStatusBadge), nameof(CacheBriefText));
     }
 
     protected override void OnPreviewTick()

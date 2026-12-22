@@ -58,8 +58,9 @@ public static class SceneStateDetector
             };
         }
 
+        // A confirmed world-map close marker + map controls always takes precedence over a bright snow/sand wheel false positive.
         if (evidence.MapCloseVisible && !hasTopHUD && evidence.TopRightHudCount < 4 && !evidence.DialogueContourDetected &&
-            evidence.WheelState != ToolWheelState.Open && evidence.IsWorldMap)
+            evidence.IsWorldMap)
         {
             return new(SceneState.WorldMap, false, evidence.DialogueBoxRatio)
             {
@@ -97,6 +98,35 @@ public static class SceneStateDetector
             HasInventoryEntry = state == SceneState.WorldPlayable && hasInventoryEntry,
             TopRightHudCount = evidence.TopRightHudCount
         };
+    }
+
+    public static bool HasWorldHUD(Mat frameBGR, VisionThresholds? thresholds = null)
+    {
+        if (frameBGR is null || frameBGR.Empty()) return false;
+        var active = thresholds ?? VisionThresholds.Empty;
+        var size = new PixelSize(frameBGR.Width, frameBGR.Height);
+        if (GoldRatioMat(frameBGR, size, TopLeft, active) < active.Number("scene.topLeftGold", 0.18))
+            return false;
+        double rightMin = active.Number("scene.topRightGold", 0.12);
+        int hits = 0;
+        foreach (var roi in TopRight)
+        {
+            if (GoldRatioMat(frameBGR, size, roi, active) >= rightMin)
+                hits++;
+        }
+        return hits >= 3;
+    }
+
+    private static double GoldRatioMat(Mat frameBGR, PixelSize size, AnchoredRect region, VisionThresholds thresholds)
+    {
+        var rect = CoordinateMapper.ToClientPixels(region, size);
+        if (rect.Width < 2 || rect.Height < 2) return 0;
+        using var crop = new Mat(frameBGR, new Rect(rect.X, rect.Y, rect.Width, rect.Height));
+        using var hsv = new Mat();
+        Cv2.CvtColor(crop, hsv, ColorConversionCodes.BGR2HSV);
+        using var mask = new Mat();
+        Mask(hsv, mask, thresholds, "scene.hudGold", new(14, 110, 120), new(36, 255, 255));
+        return Ratio(mask);
     }
 
     internal static Signal<SceneObservation> Detect(DetectorFrame frame, ToolWheelObservation wheel)
@@ -162,7 +192,7 @@ public static class SceneStateDetector
         bool wheelOpen = !hasHUD && wheel.State == ToolWheelState.Open;
         bool isMap = false;
         bool hasMapGrid = false;
-        if (closeVisible && !hasHUD && !dialogue && !wheelOpen &&
+        if (closeVisible && !hasHUD && !dialogue &&
             !HasWorldHUD(left.Value, right.Count(value => value >= .12)))
         {
             var grid = frame.Read(GridToggle);

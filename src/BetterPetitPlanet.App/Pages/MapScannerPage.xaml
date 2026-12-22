@@ -151,6 +151,21 @@
                                                  IsEnabled="{Binding IsStopped}"
                                                  IsChecked="{Binding EnableChunkGridRectification, Mode=TwoWay}" />
                             </Grid>
+
+                            <Grid Margin="0,10,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Margin="0,0,10,0">
+                                    <TextBlock FontSize="13" FontWeight="Medium" Text="{DynamicResource UI.Map.FuseScan}" />
+                                    <TextBlock FontSize="11" Foreground="{DynamicResource TextFillColorTertiaryBrush}"
+                                               Text="{DynamicResource UI.Map.FuseScanHint}" TextWrapping="Wrap" />
+                                </StackPanel>
+                                <ui:ToggleSwitch Grid.Column="1" VerticalAlignment="Center"
+                                                 IsEnabled="{Binding IsStopped}"
+                                                 IsChecked="{Binding UseCacheDuringScan, Mode=TwoWay}" />
+                            </Grid>
                         </StackPanel>
                     </Border>
                 </StackPanel>
@@ -184,6 +199,9 @@
                                         <TextBlock HorizontalAlignment="Center" VerticalAlignment="Center"
                                                    Style="{StaticResource PetitMapPlaceholderStyle}" Text="{DynamicResource UI.Map.PreviewHint}"
                                                    Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                                        <controls:MapScanOverlayControl IsScanning="{Binding IsRunning}"
+                                                                        StageLabel="{Binding StageText}"
+                                                                        DetailLabel="{Binding TileText}" />
                                     </Grid>
                                 </Border>
                             </controls:AspectRatioBox>
@@ -205,55 +223,30 @@
                             </WrapPanel>
                         </StackPanel>
                     </Border>
-                    <Border Style="{StaticResource BppCardStyle}" Margin="0,12,0,0"
-                            Visibility="{Binding CacheAccepted, Converter={StaticResource BooleanToVisibilityRevertConverter}}">
-                        <StackPanel>
-                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                <TextBlock Text="{DynamicResource UI.Blueprint.ReadOnly}" TextWrapping="Wrap" VerticalAlignment="Center" />
-                                <Border Style="{StaticResource PetitHelpDotStyle}" Margin="6,0,0,0">
-                                    <Border.ToolTip>
-                                        <ToolTip MaxWidth="360">
-                                            <StackPanel>
-                                                <TextBlock FontWeight="SemiBold" Text="{DynamicResource UI.IslandCache.SafetyHelpTitle}" />
-                                                <TextBlock Margin="0,6,0,0" TextWrapping="Wrap" Text="{DynamicResource UI.IslandCache.SafetyHelpBody1}" />
-                                                <TextBlock Margin="0,6,0,0" TextWrapping="Wrap" Text="{DynamicResource UI.IslandCache.SafetyHelpBody2}" />
-                                            </StackPanel>
-                                        </ToolTip>
-                                    </Border.ToolTip>
-                                    <TextBlock IsHitTestVisible="False" Text="?" HorizontalAlignment="Center" VerticalAlignment="Center" />
-                                </Border>
+                    <!-- Compact Island Cache Status Strip (full cache inspection lives in IslandCachePage) -->
+                    <Border Style="{StaticResource BppCardStyle}" Margin="0,12,0,0" Padding="14,10">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel VerticalAlignment="Center" Margin="0,0,12,0">
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                    <TextBlock FontSize="13" FontWeight="SemiBold" Text="{DynamicResource UI.Page.IslandCache}" VerticalAlignment="Center" />
+                                    <Border Margin="8,0,0,0" Style="{StaticResource PetitBadgeStyle}" Background="{DynamicResource PetitTintAutoBrush}">
+                                        <TextBlock FontSize="11" FontWeight="SemiBold"
+                                                   Foreground="{DynamicResource PetitAccentTealBrush}"
+                                                   Text="{Binding CacheStatusBadge}" />
+                                    </Border>
+                                </StackPanel>
+                                <TextBlock Margin="0,3,0,0" Style="{StaticResource PetitSubtitleStyle}"
+                                           Text="{Binding CacheBriefText}" TextWrapping="Wrap" />
                             </StackPanel>
-                            <TextBlock Text="{DynamicResource UI.Blueprint.Timing}" TextWrapping="Wrap" Margin="0,6,0,0" />
-                            <TextBlock Text="{DynamicResource UI.Blueprint.Risk}" TextWrapping="Wrap" Margin="0,6,0,0" />
-                            <CheckBox IsChecked="{Binding CacheConsentConfirmed}" Margin="0,6">
-                                <TextBlock Text="{DynamicResource UI.Blueprint.Consent}" TextWrapping="Wrap" />
-                            </CheckBox>
-                            <ui:Button Command="{Binding AcceptCacheCommand}" IsEnabled="{Binding CacheConsentConfirmed}"
-                                       Content="{DynamicResource UI.Blueprint.Enter}" />
-                        </StackPanel>
-                    </Border>
-                    <Border Style="{StaticResource BppCardStyle}" Margin="0,12,0,0"
-                            Visibility="{Binding CacheAccepted, Converter={StaticResource BooleanToVisibilityConverter}}">
-                        <StackPanel>
-                            <WrapPanel IsEnabled="{Binding IsStopped}">
-                                <ui:Button Command="{Binding ExportCacheCommand}" Content="{DynamicResource UI.Map.ExportCache}" />
-                                <ui:Button Margin="6,0,0,0" Command="{Binding OpenCacheFolderCommand}"
-                                           IsEnabled="{Binding HasCacheReport}" Content="{DynamicResource UI.Map.CacheFolder}" />
-                            </WrapPanel>
-                            <CheckBox Margin="0,6,0,0" Content="{DynamicResource UI.Map.IncludeObjects}" IsChecked="{Binding IncludeObjects}" />
-                            <CheckBox Content="{DynamicResource UI.Map.FuseScan}" IsChecked="{Binding UseCacheDuringScan}" IsEnabled="{Binding IsStopped}" />
-                            <StackPanel Visibility="{Binding HasCacheReport, Converter={StaticResource BooleanToVisibilityConverter}}">
-                                <TextBlock Margin="0,6" TextWrapping="Wrap" Text="{Binding CacheSummary}" />
-                                <TextBlock TextWrapping="Wrap" Text="{DynamicResource UI.Map.CacheLegend}" Style="{StaticResource PetitMutedLabelStyle}" />
-                                <ItemsControl Margin="0,6,0,0" ItemsSource="{Binding WaterBodies}">
-                                    <ItemsControl.ItemTemplate>
-                                        <DataTemplate>
-                                            <TextBlock Text="{Binding}" TextWrapping="Wrap" Margin="0,2" />
-                                        </DataTemplate>
-                                    </ItemsControl.ItemTemplate>
-                                </ItemsControl>
-                            </StackPanel>
-                        </StackPanel>
+                            <ui:Button Grid.Column="1" VerticalAlignment="Center"
+                                       Command="{Binding OpenIslandCacheCommand}"
+                                       Content="{DynamicResource UI.Map.OpenIslandCache}"
+                                       Style="{StaticResource PetitSecondaryPillButtonStyle}" />
+                        </Grid>
                     </Border>
                 </StackPanel>
             </ScrollViewer>

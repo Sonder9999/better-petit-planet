@@ -21,6 +21,8 @@ public sealed class MapZoomReader(VisionThresholds? thresholds = null)
 {
     public static readonly AnchoredRect SliderROI = new(0.020, 0.335, 0.035, 0.250, AnchorMode.Stretch);
     public static readonly AnchoredRect BottomBarROI = new(0.060, 0.706, 0.286, 0.063, AnchorMode.Stretch);
+    public static readonly ClientPoint LoadGridTogglePoint = new(0.281, 0.728);
+    public static readonly ClientPoint MapCenterScrollPoint = new(0.50, 0.43);
 
     public const double MinZoomMaxFraction = 0.05;
     public const double MaxZoomMinFraction = 0.95;

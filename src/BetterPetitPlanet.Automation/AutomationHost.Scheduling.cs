@@ -295,6 +295,8 @@ public sealed partial class AutomationHost
             try { decisions.Add(pending.GetAwaiter().GetResult()); }
             catch (Exception error)
             {
+                Trace.TraceWarning("AutomationModuleTickFailed ModuleId={0} ErrorType={1} Message={2}",
+                    run.Id.ModuleId, error.GetType().Name, error.Message);
                 EndRun(run, ModuleStatusCode.Faulted, GuardStopReason.InvalidEvidence, error.GetType().Name);
                 UpdateSession();
             }

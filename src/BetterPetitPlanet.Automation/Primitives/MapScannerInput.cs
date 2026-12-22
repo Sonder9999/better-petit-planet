@@ -78,8 +78,7 @@ public sealed class MapScannerInput(TimeProvider clock, IInputActivityMonitor? a
     public Task PanAsync(GameAction action, int holdMs, CancellationToken stop) =>
         ExecuteAsync(new(AutomationCommandKind.HoldAction, action)
         {
-            ActionHoldMs = holdMs,
-            LeaseRequiresFreshEvidence = true
+            ActionHoldMs = holdMs
         }, stop);
 
     /// <summary>
@@ -182,10 +181,28 @@ public sealed class MapScannerInput(TimeProvider clock, IInputActivityMonitor? a
             return request.Command;
         }
 
-        if (request.StartedAt is { } started && context.PulseReleasedAt >= started)
+        if (request.StartedAt is { } started)
         {
-            request.Completion.TrySetResult();
-            return null;
+            if (context.PulseReleasedAt >= started)
+            {
+                request.Completion.TrySetResult();
+                return null;
+            }
+            if (context.Interruption == GuardStopReason.StaleFrame)
+            {
+                double elapsedMs = clock.GetElapsedTime(started, context.NowTimestamp).TotalMilliseconds;
+                int holdMs = request.Command.ActionHoldMs ?? 0;
+                if (elapsedMs < holdMs * 0.5 && request.Retries < 10)
+                {
+                    request.Retries++;
+                    request.StartedAt = null;
+                    request.NextRenewMs = 75;
+                    request.Submitted = false;
+                    return null;
+                }
+                request.Completion.TrySetResult();
+                return null;
+            }
         }
         if (context.InputReceipt is { } receipt)
         {
@@ -198,6 +215,30 @@ public sealed class MapScannerInput(TimeProvider clock, IInputActivityMonitor? a
                     request.Submitted = false;
                     return null;
                 }
+                if (request.StartedAt is { } startedAt &&
+                    receipt.Reason is GuardStopReason.LeaseLost or GuardStopReason.StaleFrame)
+                {
+                    double elapsedMs = clock.GetElapsedTime(startedAt, context.NowTimestamp).TotalMilliseconds;
+                    int holdMs = request.Command.ActionHoldMs ?? 0;
+                    if (receipt.Reason == GuardStopReason.LeaseLost && elapsedMs >= Math.Max(0, holdMs - 20))
+                    {
+                        request.Completion.TrySetResult();
+                        return null;
+                    }
+                    if (receipt.Reason == GuardStopReason.StaleFrame)
+                    {
+                        if (elapsedMs < holdMs * 0.5 && request.Retries < 10)
+                        {
+                            request.Retries++;
+                            request.StartedAt = null;
+                            request.NextRenewMs = 75;
+                            request.Submitted = false;
+                            return null;
+                        }
+                        request.Completion.TrySetResult();
+                        return null;
+                    }
+                }
                 request.Completion.TrySetException(new InvalidOperationException("MapInput" + receipt.Reason));
                 return null;
             }
@@ -209,12 +250,18 @@ public sealed class MapScannerInput(TimeProvider clock, IInputActivityMonitor? a
             request.StartedAt ??= receipt.Timestamp;
         }
 
-        if (request.StartedAt is null || !hasEvidence)
+        if (request.StartedAt is not { } activeStart || !hasEvidence || request.Command.ActionHoldMs is not { } durationMs)
             return null;
-        return new AutomationCommand(AutomationCommandKind.RenewLease, StartsNewWork: false)
-        {
-            LeaseRequiresFreshEvidence = true
-        };
+
+        // Only renew leases for holds approaching AutomationHost's 150ms LeaseTTL so short 50-55ms pans
+        // never race RenewLease against pulse release or transient static-map stale frames.
+        if (durationMs <= 100)
+            return null;
+        double heldMs = clock.GetElapsedTime(activeStart, context.NowTimestamp).TotalMilliseconds;
+        if (heldMs < request.NextRenewMs || durationMs - heldMs <= 25)
+            return null;
+        request.NextRenewMs = heldMs + 75;
+        return new AutomationCommand(AutomationCommandKind.RenewLease, StartsNewWork: false);
     }
 
     private async Task WaitForPhysicalMouseReleaseAsync(int maxWaitMs, CancellationToken stop)
@@ -266,5 +313,6 @@ public sealed class MapScannerInput(TimeProvider clock, IInputActivityMonitor? a
         public bool Submitted;
         public int Retries;
         public long? StartedAt;
+        public double NextRenewMs = 75;
     }
 }

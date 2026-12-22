@@ -36,6 +36,7 @@ public static class AppServices
         services.AddSingleton<DailyTodoStore>();
         services.AddSingleton<ShellAutomation>();
         services.AddSingleton<ShellUpdates>();
+        services.AddSingleton<LiveOverlayCoordinator>();
         services.AddSingleton<RemoteImageLoader>();
         services.AddSingleton<MainWindowViewModel>();
         services.AddSingleton<MainWindow>();

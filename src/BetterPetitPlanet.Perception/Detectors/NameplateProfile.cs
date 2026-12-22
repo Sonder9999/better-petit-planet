@@ -1,11 +1,14 @@
-using System.Collections.Generic;
 using BetterPetitPlanet.Core.Config;
 using OpenCvSharp;
 
-namespace BetterPetitPlanet.Automation.Modules.MapScanner;
+namespace BetterPetitPlanet.Perception;
 
-internal sealed record NameplateProfile(Scalar Lower, Scalar Upper, int? MaxSaturation = null,
-    int DominantChannel = 0, int[]? MinimumDifferences = null)
+public sealed record NameplateProfile(
+    Scalar Lower,
+    Scalar Upper,
+    int? MaxSaturation = null,
+    int DominantChannel = 0,
+    int[]? MinimumDifferences = null)
 {
     private static readonly Dictionary<NameplateColor, NameplateProfile> Profiles = new()
     {
