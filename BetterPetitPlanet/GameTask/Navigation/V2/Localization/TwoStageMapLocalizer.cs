@@ -24,7 +24,7 @@ public enum MapLocalizeStage
 public sealed record TwoStageMapLocalizerOptions
 {
     public UvRect MinSafeBox { get; init; } = new(0.40, 0.32, 0.60, 0.55);
-    public UvRect MaxSafeBox { get; init; } = new(0.30, 0.20, 0.70, 0.62);
+    public UvRect MaxSafeBox { get; init; } = new(0.28, 0.22, 0.72, 0.58);
     public Uv TargetCenter { get; init; } = new(0.50, 0.43);
     public int MaxScrollDetents { get; init; } = 18;
     public TimeSpan ScrollSpacing { get; init; } = TimeSpan.FromMilliseconds(63);
@@ -35,7 +35,7 @@ public sealed record TwoStageMapLocalizerOptions
     public int MaxUnreadableZoomFrames { get; init; } = 24;
     public TimeSpan LoadGridWait { get; init; } = TimeSpan.FromMilliseconds(420);
     public int MaxMinPanSteps { get; init; } = 12;
-    public int MaxFinePanSteps { get; init; } = 4;
+    public int MaxFinePanSteps { get; init; } = 6;
     public int MaxFallbackToMin { get; init; } = 1;
     public string? ExpectedPlayerName { get; init; }
     public bool ToggleLoadGridForCalibration { get; init; }
@@ -217,7 +217,14 @@ public sealed class TwoStageMapLocalizer : IPositionFixProvider, IDisposable
                     }
                 }
 
-                double? maxPriorRadiusCells = reason == FixReason.LongDistance && atlasPrior.HasValue ? 14.0 : null;
+                double? maxPriorRadiusCells = atlasPrior.HasValue
+                    ? reason switch
+                    {
+                        FixReason.LongDistance or FixReason.KeyTarget => 14.0,
+                        FixReason.Recovery => 24.0,
+                        _ => null
+                    }
+                    : null;
 
                 async Task<RegistrationResult> CalibrateViaLoadGridAsync()
                 {
@@ -244,19 +251,19 @@ public sealed class TwoStageMapLocalizer : IPositionFixProvider, IDisposable
                         : coarse;
                 }
 
-                PositionFix Finish(RegistrationResult reg)
+                PositionFix Finish(RegistrationResult reg, bool allowLargeJump = false)
                 {
                     _lastStages.Add(MapLocalizeStage.Registered);
 
-                    var (point, layer, elevation) = ResolveWithElevationParallax(grid, reg.Point, reg.UsedPerspectiveGrid, prior);
-                    if (reason == FixReason.LongDistance && prior is { } expected)
+                    var (point, layer, elevation) = ResolveWithElevationParallax(grid, reg.Point, reg.UsedPerspectiveGrid, allowLargeJump ? null : prior);
+                    if (!allowLargeJump && maxPriorRadiusCells is { } maxJump && prior is { } expected)
                     {
                         double jump = NavMath.Distance(point.Col - expected.Col, point.Row - expected.Row);
-                        if (jump > 14.0)
+                        if (jump > maxJump)
                         {
-                            Serilog.Log.Warning("Localization: rejecting implausible LongDistance jump {Jump:F1} cells from ({PCol:F1},{PRow:F1}) to ({Col:F1},{Row:F1}) score={Score:F3}",
-                                jump, expected.Col, expected.Row, point.Col, point.Row, reg.Score);
-                            throw Failure(LocalizationFailure.WeakTexture, $"Implausible LongDistance jump ({jump:F1} cells).");
+                            Serilog.Log.Warning("Localization: rejecting implausible {Reason} jump {Jump:F1} cells (max {MaxJump:F0}) from ({PCol:F1},{PRow:F1}) to ({Col:F1},{Row:F1}) score={Score:F3}",
+                                reason, jump, maxJump, expected.Col, expected.Row, point.Col, point.Row, reg.Score);
+                            throw Failure(LocalizationFailure.WeakTexture, $"Implausible {reason} jump ({jump:F1} cells).");
                         }
                     }
                     return new PositionFix(
@@ -269,6 +276,32 @@ public sealed class TwoStageMapLocalizer : IPositionFixProvider, IDisposable
                         reg.Score,
                         maxFrame.CaptureEndMs,
                         maxFrame.FrameId);
+                }
+
+                bool TryStrictGlobalRecovery(out PositionFix? recovered)
+                {
+                    recovered = null;
+                    if (!maxPriorRadiusCells.HasValue) return false;
+                    var activeProj = _calibratedProjections.TryGetValue(projCacheKey, out var cal) ? cal : projection;
+                    if (activeProj is null) return false;
+                    try
+                    {
+                        // Strict unambiguous threshold: symmetric ponds have low margin and are still rejected,
+                        // while genuine >14-cell drift (e.g. obstacle-stuck or bad initial fix) recovers cleanly.
+                        var globalReg = _registration.Register(
+                            maxFrame.Image, atlasBgr, atlasMeta, activeProj,
+                            detection.Anchor, detection.LabelBox, null,
+                            priorCell: null, minScore: 0.72, minPeakMargin: 0.08, maxPriorRadiusCells: null);
+                        Serilog.Log.Warning(
+                            "Localization: bounded local window (r={Rad:F0}) missed; recovered via strict global match ({Col:F1},{Row:F1}) score={Score:F3} margin={Margin:F3}",
+                            maxPriorRadiusCells.Value, globalReg.Point.Col, globalReg.Point.Row, globalReg.Score, globalReg.SecondPeakMargin);
+                        recovered = Finish(globalReg, allowLargeJump: true);
+                        return true;
+                    }
+                    catch (LocalizationException)
+                    {
+                        return false;
+                    }
                 }
 
                 try
@@ -308,6 +341,8 @@ public sealed class TwoStageMapLocalizer : IPositionFixProvider, IDisposable
                         }
                         catch (LocalizationException retryError) when (retryError.Failure == LocalizationFailure.WeakTexture)
                         {
+                            if (TryStrictGlobalRecovery(out var recovered) && recovered is not null)
+                                return recovered;
                             Serilog.Log.Warning("Localization:WeakTexture frame={FrameId} after map retry. {Detail}", retry.FrameId, retryError.Message);
                             throw;
                         }
@@ -318,6 +353,8 @@ public sealed class TwoStageMapLocalizer : IPositionFixProvider, IDisposable
                     }
                     catch (LocalizationException retryError) when (retryError.Failure == LocalizationFailure.WeakTexture)
                     {
+                        if (TryStrictGlobalRecovery(out var recovered) && recovered is not null)
+                            return recovered;
                         Serilog.Log.Warning("Localization:WeakTexture frame={FrameId} after map retry. {Detail}", maxFrame.FrameId, retryError.Message);
                         throw;
                     }
@@ -406,7 +443,12 @@ public sealed class TwoStageMapLocalizer : IPositionFixProvider, IDisposable
         int offScreenStagnant = 0;
         int unhideSteps = 0;
         int continuePanSteps = 0;
+        int offScreenPanMs = 120;
+        double dampingX = 1.0;
+        double dampingY = 1.0;
         KeyMask lastPanKeys = KeyMask.None;
+        KeyMask lastKeyX = KeyMask.None;
+        KeyMask lastKeyY = KeyMask.None;
         for (int step = 0; step <= _options.MaxMinPanSteps;)
         {
             using var frame = await CaptureRequiredAsync(ct).ConfigureAwait(false);
@@ -441,14 +483,30 @@ public sealed class TwoStageMapLocalizer : IPositionFixProvider, IDisposable
                 var target = _options.TargetCenter;
                 var pan = new Uv(horizontalClamped ? target.X : det.Anchor.X,
                     verticalClamped ? target.Y : det.Anchor.Y);
-                if (IsInside(_options.MinSafeBox, pan) || step == _options.MaxMinPanSteps)
+                bool relaxedOk = (dampingX < 1.0 || dampingY < 1.0) &&
+                    pan.X is >= 0.38 and <= 0.62 && pan.Y is >= 0.30 and <= 0.56;
+                if (IsInside(_options.MinSafeBox, pan) || relaxedOk || step == _options.MaxMinPanSteps)
                 {
                     _lastStages.Add(MapLocalizeStage.MinCentered);
                     Serilog.Log.Information("Localization:MinCentered anchor=({X:F3},{Y:F3}) step={Step} stagnant={Stagnant}",
                         det.Anchor.X, det.Anchor.Y, step, stagnantSteps);
                     return det.Anchor;
                 }
-                lastPanKeys = await PanTowardCenterAsync(pan, isMaxZoom: false, ct).ConfigureAwait(false);
+                double ex = pan.X - target.X;
+                double ey = pan.Y - target.Y;
+                bool moveX = Math.Abs(ex) >= Math.Abs(ey);
+                KeyMask nextKey = moveX ? (ex > 0 ? KeyMask.D : KeyMask.A) : (ey > 0 ? KeyMask.S : KeyMask.W);
+                if (moveX)
+                {
+                    if (IsOppositeHorizontal(lastKeyX, nextKey)) dampingX = Math.Max(0.25, dampingX * 0.5);
+                    lastKeyX = nextKey;
+                }
+                else
+                {
+                    if (IsOppositeVertical(lastKeyY, nextKey)) dampingY = Math.Max(0.25, dampingY * 0.5);
+                    lastKeyY = nextKey;
+                }
+                lastPanKeys = await PanTowardCenterAsync(pan, isMaxZoom: false, ct, damping: moveX ? dampingX : dampingY).ConfigureAwait(false);
                 step++;
                 continue;
             }
@@ -475,7 +533,13 @@ public sealed class TwoStageMapLocalizer : IPositionFixProvider, IDisposable
                     return hint;
                 }
 
-                lastPanKeys = await PanByDirectionAsync(dir.X, dir.Y, TimeSpan.FromMilliseconds(220), ct).ConfigureAwait(false);
+                KeyMask dirKeys = DirectionToKeys(dir.X, dir.Y);
+                if (IsOppositeVertical(lastKeyY, dirKeys) || IsOppositeHorizontal(lastKeyX, dirKeys))
+                    offScreenPanMs = Math.Max(35, offScreenPanMs / 2);
+                if ((dirKeys & (KeyMask.A | KeyMask.D)) != KeyMask.None) lastKeyX = dirKeys & (KeyMask.A | KeyMask.D);
+                if ((dirKeys & (KeyMask.W | KeyMask.S)) != KeyMask.None) lastKeyY = dirKeys & (KeyMask.W | KeyMask.S);
+
+                lastPanKeys = await PanByDirectionAsync(dir.X, dir.Y, TimeSpan.FromMilliseconds(offScreenPanMs), ct).ConfigureAwait(false);
                 step++;
                 continue;
             }
@@ -533,8 +597,15 @@ public sealed class TwoStageMapLocalizer : IPositionFixProvider, IDisposable
         int recoverySteps = 0;
         Uv? previousPointer = null;
         Uv? previousRecoveryDir = null;
-        int recoveryPanMs = 300;
+        // 110ms at max zoom moves ~45% of screen height (vs old 300ms which crossed >80% and jumped past the viewport).
+        int recoveryPanMs = 110;
         int stalledPans = 0;
+        double fineDampingX = 1.0;
+        double fineDampingY = 1.0;
+        KeyMask lastKeyX = KeyMask.None;
+        KeyMask lastKeyY = KeyMask.None;
+        bool hadReversal = false;
+
         for (int step = 0; step <= _options.MaxFinePanSteps;)
         {
             var frame = await CaptureRequiredAsync(ct).ConfigureAwait(false);
@@ -554,10 +625,19 @@ public sealed class TwoStageMapLocalizer : IPositionFixProvider, IDisposable
                         {
                             if ((previousPointer is null || stalledPans > 0) && minAnchor is { } min)
                                 dir = ConstrainEdgePan(min, dir, _options.MinSafeBox);
-                            if (previousRecoveryDir is { } prevDir && (dir.X * prevDir.X + dir.Y * prevDir.Y) < -0.5)
-                                recoveryPanMs = Math.Max(75, recoveryPanMs / 2);
+                            KeyMask dirKeys = DirectionToKeys(dir.X, dir.Y);
+                            bool reversed = (previousRecoveryDir is { } prevDir && (dir.X * prevDir.X + dir.Y * prevDir.Y) < -0.5)
+                                || IsOppositeVertical(lastKeyY, dirKeys)
+                                || IsOppositeHorizontal(lastKeyX, dirKeys);
+                            if (reversed)
+                            {
+                                recoveryPanMs = Math.Max(30, recoveryPanMs / 2);
+                                hadReversal = true;
+                            }
                             previousRecoveryDir = dir;
                             previousPointer = det.LabelCenter;
+                            if ((dirKeys & (KeyMask.A | KeyMask.D)) != KeyMask.None) lastKeyX = dirKeys & (KeyMask.A | KeyMask.D);
+                            if ((dirKeys & (KeyMask.W | KeyMask.S)) != KeyMask.None) lastKeyY = dirKeys & (KeyMask.W | KeyMask.S);
                             recoverySteps++;
                             await PanByDirectionAsync(dir.X, dir.Y, TimeSpan.FromMilliseconds(recoveryPanMs), ct).ConfigureAwait(false);
                             continue;
@@ -594,7 +674,7 @@ public sealed class TwoStageMapLocalizer : IPositionFixProvider, IDisposable
                             };
                         }
                         recoverySteps++;
-                        await PanByDirectionAsync(dx, dy, TimeSpan.FromMilliseconds(280), ct).ConfigureAwait(false);
+                        await PanByDirectionAsync(dx, dy, TimeSpan.FromMilliseconds(110), ct).ConfigureAwait(false);
                         continue;
                     }
 
@@ -606,11 +686,40 @@ public sealed class TwoStageMapLocalizer : IPositionFixProvider, IDisposable
 
             previousPointer = null;
             UpdateTemplateCache(mapKey, frame.Viewport, isMaxZoom: true, frame.Image, det);
-            if (IsInside(_options.MaxSafeBox, det.Anchor) || step == _options.MaxFinePanSteps)
+            // Only accept early after a reversal if the nameplate is well away from all four screen edges.
+            bool usableAfterReversal = hadReversal &&
+                det.Anchor.X is >= 0.26 and <= 0.74 &&
+                det.Anchor.Y is >= 0.22 and <= 0.60;
+            if (IsInside(_options.MaxSafeBox, det.Anchor) || usableAfterReversal || step == _options.MaxFinePanSteps)
                 return (frame, det);
 
+            double errX = det.Anchor.X - _options.TargetCenter.X;
+            double errY = det.Anchor.Y - _options.TargetCenter.Y;
+            bool panX = Math.Abs(errX) >= Math.Abs(errY);
+            KeyMask fineKey = panX ? (errX > 0 ? KeyMask.D : KeyMask.A) : (errY > 0 ? KeyMask.S : KeyMask.W);
+            if (panX)
+            {
+                if (IsOppositeHorizontal(lastKeyX, fineKey))
+                {
+                    fineDampingX = Math.Max(0.25, fineDampingX * 0.5);
+                    recoveryPanMs = Math.Max(30, recoveryPanMs / 2);
+                    hadReversal = true;
+                }
+                lastKeyX = fineKey;
+            }
+            else
+            {
+                if (IsOppositeVertical(lastKeyY, fineKey))
+                {
+                    fineDampingY = Math.Max(0.25, fineDampingY * 0.5);
+                    recoveryPanMs = Math.Max(30, recoveryPanMs / 2);
+                    hadReversal = true;
+                }
+                lastKeyY = fineKey;
+            }
+
             frame.Dispose();
-            await PanTowardCenterAsync(det.Anchor, isMaxZoom: true, ct).ConfigureAwait(false);
+            await PanTowardCenterAsync(det.Anchor, isMaxZoom: true, ct, damping: panX ? fineDampingX : fineDampingY).ConfigureAwait(false);
             step++;
         }
         throw Failure(LocalizationFailure.CenteringBudgetExceeded, "No maximum-zoom pan steps available.");
@@ -627,35 +736,67 @@ public sealed class TwoStageMapLocalizer : IPositionFixProvider, IDisposable
         return dir;
     }
 
-    private async Task<KeyMask> PanTowardCenterAsync(Uv pos, bool isMaxZoom, CancellationToken ct, int maxHoldMs = 300)
+    internal static int ComputePanHoldMs(
+        double errorUv,
+        bool isVertical,
+        bool isMaxZoom,
+        double damping = 1.0,
+        int maxHoldMs = -1)
+    {
+        // Empirically calibrated to M-map camera pan rate:
+        // At max zoom, 35ms W/S moves ~21% screen height and 55ms moves ~28%; 100ms moves ~48%.
+        // Keeping gainY=190ms/UV and cap=110ms guarantees a single centering step stays well within
+        // the visible viewport height (0.70) and cannot fling an in-view nameplate off-screen.
+        double gainMs = isMaxZoom
+            ? (isVertical ? 190.0 : 280.0)
+            : (isVertical ? 230.0 : 300.0);
+        int defaultMaxMs = isMaxZoom ? 110 : 140;
+        int capMs = maxHoldMs > 0 ? Math.Min(maxHoldMs, defaultMaxMs) : defaultMaxMs;
+        int minMs = Math.Min(20, capMs);
+        int raw = (int)Math.Round(Math.Abs(errorUv) * gainMs * Math.Clamp(damping, 0.25, 1.0));
+        return Math.Clamp(raw, minMs, capMs);
+    }
+
+    private static KeyMask DirectionToKeys(double dx, double dy)
+    {
+        KeyMask keys = KeyMask.None;
+        if (dx > 0.25) keys |= KeyMask.D; else if (dx < -0.25) keys |= KeyMask.A;
+        if (dy > 0.25) keys |= KeyMask.S; else if (dy < -0.25) keys |= KeyMask.W;
+        return keys == KeyMask.None ? KeyMask.W : keys;
+    }
+
+    private static bool IsOppositeVertical(KeyMask prev, KeyMask next) =>
+        (prev.HasFlag(KeyMask.W) && next.HasFlag(KeyMask.S)) ||
+        (prev.HasFlag(KeyMask.S) && next.HasFlag(KeyMask.W));
+
+    private static bool IsOppositeHorizontal(KeyMask prev, KeyMask next) =>
+        (prev.HasFlag(KeyMask.A) && next.HasFlag(KeyMask.D)) ||
+        (prev.HasFlag(KeyMask.D) && next.HasFlag(KeyMask.A));
+
+    private async Task<KeyMask> PanTowardCenterAsync(Uv pos, bool isMaxZoom, CancellationToken ct, int maxHoldMs = -1, double damping = 1.0)
     {
         double ex = pos.X - _options.TargetCenter.X;
         double ey = pos.Y - _options.TargetCenter.Y;
-        double gainMs = isMaxZoom ? 900.0 : 320.0;
-        int minMs = Math.Min(isMaxZoom ? 55 : 35, maxHoldMs);
         KeyMask key;
+        int ms;
         if (Math.Abs(ex) >= Math.Abs(ey))
         {
-            int ms = Math.Clamp((int)Math.Round(Math.Abs(ex) * gainMs), minMs, maxHoldMs);
+            ms = ComputePanHoldMs(ex, isVertical: false, isMaxZoom: isMaxZoom, damping: damping, maxHoldMs: maxHoldMs);
             key = ex > 0 ? KeyMask.D : KeyMask.A;
-            await _input.HoldAsync(key, TimeSpan.FromMilliseconds(ms), ct).ConfigureAwait(false);
         }
         else
         {
-            int ms = Math.Clamp((int)Math.Round(Math.Abs(ey) * gainMs), minMs, maxHoldMs);
+            ms = ComputePanHoldMs(ey, isVertical: true, isMaxZoom: isMaxZoom, damping: damping, maxHoldMs: maxHoldMs);
             key = ey > 0 ? KeyMask.S : KeyMask.W;
-            await _input.HoldAsync(key, TimeSpan.FromMilliseconds(ms), ct).ConfigureAwait(false);
         }
+        await _input.HoldAsync(key, TimeSpan.FromMilliseconds(ms), ct).ConfigureAwait(false);
         await _delayAsync(_options.PanSettle, ct).ConfigureAwait(false);
         return key;
     }
 
     private async Task<KeyMask> PanByDirectionAsync(double dx, double dy, TimeSpan hold, CancellationToken ct)
     {
-        KeyMask keys = KeyMask.None;
-        if (dx > 0.25) keys |= KeyMask.D; else if (dx < -0.25) keys |= KeyMask.A;
-        if (dy > 0.25) keys |= KeyMask.S; else if (dy < -0.25) keys |= KeyMask.W;
-        if (keys == KeyMask.None) keys = KeyMask.W;
+        KeyMask keys = DirectionToKeys(dx, dy);
         await _input.HoldAsync(keys, hold, ct).ConfigureAwait(false);
         await _delayAsync(_options.PanSettle, ct).ConfigureAwait(false);
         return keys;
@@ -719,6 +860,26 @@ public sealed class TwoStageMapLocalizer : IPositionFixProvider, IDisposable
         int effectiveLayer = rawCells.Length == 1
             ? Math.Max(rawCells[0].Id.Layer, rawCells[0].BankLayer ?? rawCells[0].Id.Layer)
             : rawLayer.Value;
+
+        // If the player stands on the very north rim of a Layer 2/3 plateau, oblique northward parallax
+        // can project their anchor onto the unwalkable Cliff face directly north of the plateau even on a Start fix
+        // (prior == null). Since a player cannot stand inside a cliff wall, lift onto the matching walkable plateau.
+        if (rawCells.Length == 1 && rawCells[0].Surface == Surface.Blocked && rawCells[0].Tags.HasFlag(Region.Cliff))
+        {
+            for (int candLayer = 3; candLayer >= 1; candLayer--)
+            {
+                var lifted = new GridPoint(rawPoint.Col, rawPoint.Row + candLayer * ElevationParallaxCellsPerLayer);
+                int lRow = (int)Math.Round(lifted.Row);
+                if (lRow < 0 || lRow >= grid.Metadata.Spec.Height) continue;
+                var lCells = grid.At(rawCol, lRow);
+                if (lCells.Length == 1 && lCells[0].Id.Layer == candLayer &&
+                    lCells[0].Surface is Surface.Clear or Surface.Buffer or Surface.SupportedEdge &&
+                    !lCells[0].Tags.HasFlag(Region.Cliff))
+                {
+                    return (lifted, lCells[0].Id.Layer, lCells[0].ElevationM);
+                }
+            }
+        }
 
         // If the player stands on the very north rim of a Layer 2 plateau, the northward projection
         // can land on Layer 0/1 cells just north of the cliff. Only lift when prior is already on that plateau.

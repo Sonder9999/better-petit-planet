@@ -49,10 +49,11 @@ internal static class PositionFixSupport
 
         double radius = Math.Max(maxRadiusCells, (double.IsFinite(fix.ErrorCells) ? fix.ErrorCells : 0) + 1.5);
         int? layerHint = preferredLayer ?? fix.Layer;
-        var match = Nearest(grid, fix.Point, layerHint, radius, ConnectedStoppable, layerPenalty: 2.5)
-            ?? Nearest(grid, fix.Point, layerHint, Math.Max(radius, 18.0), ConnectedStoppable, layerPenalty: 2.5)
-            ?? Nearest(grid, fix.Point, layerHint, radius, cell => Supported(cell))
-            ?? Nearest(grid, fix.Point, layerHint, Math.Max(radius, 18.0), cell => Supported(cell));
+        double cliffLayerPenalty = preferredLayer.HasValue ? 3.5 : 2.5;
+        var match = Nearest(grid, fix.Point, layerHint, radius, ConnectedStoppable, layerPenalty: cliffLayerPenalty)
+            ?? Nearest(grid, fix.Point, layerHint, Math.Max(radius, 18.0), ConnectedStoppable, layerPenalty: cliffLayerPenalty)
+            ?? Nearest(grid, fix.Point, layerHint, radius, cell => Supported(cell), layerPenalty: cliffLayerPenalty)
+            ?? Nearest(grid, fix.Point, layerHint, Math.Max(radius, 18.0), cell => Supported(cell), layerPenalty: cliffLayerPenalty);
         if (match is not { } found)
             return fix;
         var (target, distance) = found;
@@ -89,7 +90,7 @@ internal static class PositionFixSupport
             if (!available(cell)) continue;
             double dist = NavMath.Distance(cell.Id.Col - col, cell.Id.Row - row);
             if (dist > radius) continue;
-            double score = dist + (preferredLayer is int pl && cell.Id.Layer != pl ? layerPenalty : 0)
+            double score = dist + (preferredLayer is int pl ? Math.Abs(cell.Id.Layer - pl) * layerPenalty : 0)
                 + (cell.StepSeam || cell.Narrow ? 0.25 : 0);
             if (score >= bestScore) continue;
             best = cell;

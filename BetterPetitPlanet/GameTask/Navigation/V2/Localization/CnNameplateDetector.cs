@@ -175,25 +175,67 @@ public sealed class CnNameplateDetector
         using var roiValid = new Mat(validMask, roi);
         Cv2.BitwiseAnd(mask, roiValid, mask);
 
-        CollectGlyphGroups(mask, roi, w, h, results);
-        if (results.Count == 0)
+        // Always strip oversized bright background blobs (snow, bright sand, plaza slabs) before grouping:
+        // a real nameplate is separated from bright terrain by its dark outline, so stripping oversized
+        // components reveals the outlined nameplate even when small stray bright blobs exist elsewhere.
+        Cv2.FindContours(mask, out Point[][] components, out _, RetrievalModes.External, ContourApproximationModes.ApproxSimple);
+        bool removed = false;
+        foreach (var component in components)
         {
-            // A dark outline separates glyphs from bright sand before closing. Remove
-            // the entire connected background, including narrow gaps between letters.
-            Cv2.FindContours(mask, out Point[][] components, out _, RetrievalModes.External, ContourApproximationModes.ApproxSimple);
-            bool removed = false;
-            foreach (var component in components)
-            {
-                var bounds = Cv2.BoundingRect(component);
-                if (bounds.Width <= w * MaxLabelWidth && bounds.Height <= h * MaxLabelHeight)
-                    continue;
-                Cv2.FloodFill(mask, component[0], Scalar.All(0), out _, Scalar.All(0), Scalar.All(0), FloodFillFlags.Link8);
-                removed = true;
-            }
-            if (removed)
-                CollectGlyphGroups(mask, roi, w, h, results);
+            var bounds = Cv2.BoundingRect(component);
+            if (bounds.Width <= w * MaxLabelWidth && bounds.Height <= h * MaxLabelHeight)
+                continue;
+            Cv2.FloodFill(mask, component[0], Scalar.All(0), out _, Scalar.All(0), Scalar.All(0), FloodFillFlags.Link8);
+            removed = true;
+        }
+
+        var raw = new List<Rect>();
+        CollectGlyphGroups(mask, roi, w, h, raw);
+        if (raw.Count == 0 && !removed)
+            return results;
+
+        using var gray = new Mat();
+        Cv2.CvtColor(frameBgr, gray, ColorConversionCodes.BGR2GRAY);
+        foreach (var box in raw)
+        {
+            if (HasDarkTextOutline(frameBgr, gray, box))
+                results.Add(box);
         }
         return results;
+    }
+
+    private bool HasDarkTextOutline(Mat frameBgr, Mat frameGray, Rect box)
+    {
+        int w = frameBgr.Width;
+        int h = frameBgr.Height;
+        int pad = Math.Max(2, (int)Math.Round(h * 0.003));
+        var padded = new Rect(
+            Math.Max(0, box.X - pad),
+            Math.Max(0, box.Y - pad),
+            Math.Min(w - Math.Max(0, box.X - pad), box.Width + 2 * pad),
+            Math.Min(h - Math.Max(0, box.Y - pad), box.Height + 2 * pad));
+        if (padded.Width <= 4 || padded.Height <= 4) return false;
+
+        using var subBgr = new Mat(frameBgr, padded);
+        using var cm = _profile.Mask(subBgr);
+        using var kernel = Cv2.GetStructuringElement(MorphShapes.Ellipse, new Size(5, 5));
+        using var dil = new Mat();
+        Cv2.Dilate(cm, dil, kernel);
+        using var ring = new Mat();
+        Cv2.Subtract(dil, cm, ring);
+        int ringPx = Cv2.CountNonZero(ring);
+        if (ringPx < 10) return false;
+
+        using var gPad = new Mat(frameGray, padded);
+        Cv2.MinMaxLoc(gPad, out double gMin, out _);
+        if (gMin > 120) return false;
+
+        using var dark = new Mat();
+        Cv2.InRange(gPad, Scalar.All(0), Scalar.All(155), dark);
+        using var darkRing = new Mat();
+        Cv2.BitwiseAnd(ring, dark, darkRing);
+        double darkRatio = Cv2.CountNonZero(darkRing) / (double)ringPx;
+        return darkRatio >= 0.34;
     }
 
     private static void CollectGlyphGroups(Mat mask, Rect roi, int w, int h, List<Rect> results)
@@ -248,8 +290,10 @@ public sealed class CnNameplateDetector
             return null;
         }
 
-        // Prefer candidates with a nearby local orange direction marker below the label; otherwise prefer closest to center.
+        // Prefer candidates with a nearby local orange direction marker below the label and valid OCR text;
+        // otherwise prefer closest to center.
         Rect? best = null;
+        string? bestText = null;
         double bestScore = double.NegativeInfinity;
         double cx = frameBgr.Width * 0.5;
         double cy = frameBgr.Height * 0.43;
@@ -260,13 +304,38 @@ public sealed class CnNameplateDetector
             var anchor = AnchorFromLabelCenter(labelCenter);
             bool hasOrange = TryEstimateOrangeQuadrant(frameBgr, anchor, out _);
             double dist = double.Hypot(box.X + box.Width * 0.5 - cx, box.Y + box.Height * 0.5 - cy) / Math.Max(1, frameBgr.Width);
-            double score = (hasOrange ? 1.0 : 0.0) - dist;
+
+            string? ocrText = null;
+            double ocrBonus = 0.0;
+            if (_ocr is not null && (candidates.Count > 1 || !hasOrange))
+            {
+                int pad = Math.Max(2, (int)Math.Round(frameBgr.Height * 0.003));
+                var padded = new Rect(
+                    Math.Max(0, box.X - pad),
+                    Math.Max(0, box.Y - pad),
+                    Math.Min(frameBgr.Width - Math.Max(0, box.X - pad), box.Width + 2 * pad),
+                    Math.Min(frameBgr.Height - Math.Max(0, box.Y - pad), box.Height + 2 * pad));
+                using var crop = new Mat(frameBgr, padded);
+                ocrText = _ocr(crop)?.Trim();
+                int letterCount = 0;
+                if (!string.IsNullOrEmpty(ocrText))
+                {
+                    foreach (char ch in ocrText)
+                        if (char.IsLetter(ch)) letterCount++;
+                }
+                if (letterCount >= 2) ocrBonus = 2.0;
+                else if (letterCount == 0 && !hasOrange) ocrBonus = -1.5;
+            }
+
+            double score = (hasOrange ? 1.5 : 0.0) + ocrBonus - dist;
             if (score > bestScore)
             {
                 bestScore = score;
                 best = box;
+                bestText = ocrText;
             }
         }
+        recognizedText = bestText;
         return best;
     }
 
@@ -308,16 +377,24 @@ public sealed class CnNameplateDetector
         int cx = box.X + box.Width / 2;
         Span<(int Dx, int Dy, Rect Probe)> probes =
         [
-            (0, -1, new Rect(cx - (int)(w * 0.015), box.Y - (int)(h * 0.028), (int)(w * 0.030), (int)(h * 0.022))),
-            (0, 1, new Rect(cx - (int)(w * 0.015), box.Bottom + (int)(h * 0.004), (int)(w * 0.030), (int)(h * 0.022))),
-            (-1, 0, new Rect(box.X - (int)(w * 0.022), box.Y - (int)(h * 0.003), (int)(w * 0.018), box.Height + (int)(h * 0.006))),
-            (1, 0, new Rect(box.Right + (int)(w * 0.004), box.Y - (int)(h * 0.003), (int)(w * 0.018), box.Height + (int)(h * 0.006)))
+            (0, -1, new Rect(cx - (int)(w * 0.017), box.Y - (int)(h * 0.030), (int)(w * 0.034), (int)(h * 0.027))),
+            (0, 1, new Rect(cx - (int)(w * 0.017), box.Bottom + (int)(h * 0.003), (int)(w * 0.034), (int)(h * 0.027))),
+            (-1, 0, new Rect(box.X - (int)(w * 0.025), box.Y - (int)(h * 0.005), (int)(w * 0.022), box.Height + (int)(h * 0.010))),
+            (1, 0, new Rect(box.Right + (int)(w * 0.003), box.Y - (int)(h * 0.005), (int)(w * 0.022), box.Height + (int)(h * 0.010)))
         ];
 
         foreach (var (dx, dy, raw) in probes)
         {
+            // An off-screen directional arrow can only appear when the nameplate itself is pinned near the
+            // corresponding screen edge; never mistake the player's own avatar below an in-view nameplate
+            // in the middle of the map for a bottom off-screen indicator.
+            if (dy < 0 && box.Y / (double)h > 0.28) continue;
+            if (dy > 0 && box.Bottom / (double)h < 0.58) continue;
+            if (dx < 0 && box.X / (double)w > 0.24) continue;
+            if (dx > 0 && box.Right / (double)w < 0.76) continue;
+
             var probe = raw & new Rect(0, 0, w, h);
-            if (probe.Width <= 4 || probe.Height <= 4) continue;
+            if (probe.Width <= 6 || probe.Height <= 6) continue;
             using var sub = new Mat(frameBgr, probe);
             using var mask = CreateLowChromaCreamMask(sub, new Scalar(205, 215, 218));
             Cv2.FindContours(mask, out Point[][] contours, out _, RetrievalModes.External, ContourApproximationModes.ApproxSimple);
@@ -333,6 +410,81 @@ public sealed class CnNameplateDetector
                     return true;
                 }
             }
+
+            // On bright snow/sand backgrounds, the entire probe matches the cream mask, so External contours
+            // merge the triangle into the white background. Detect the standalone dark-outlined triangle directly:
+            // compact dark ring not touching the probe border, enclosing a bright low-chroma cream core.
+            if (HasDarkOutlinedCreamArrow(sub, mask, w, h))
+            {
+                dir = new Uv(dx, dy);
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static bool HasDarkOutlinedCreamArrow(Mat subBgr, Mat creamMask, int frameW, int frameH)
+    {
+        using var gray = new Mat();
+        Cv2.CvtColor(subBgr, gray, ColorConversionCodes.BGR2GRAY);
+        int len = gray.Rows * gray.Cols;
+        if (len < 36) return false;
+
+        // Use 80th percentile brightness as local background so snow (~250) and dim terrain (~120) both segment cleanly.
+        var vals = new byte[len];
+        gray.GetArray(out vals);
+        Array.Sort(vals);
+        byte bg80 = vals[(int)(len * 0.80)];
+        int darkThr = Math.Clamp(bg80 - 45, 90, 175);
+
+        using var darkMask = new Mat();
+        Cv2.InRange(gray, Scalar.All(0), Scalar.All(darkThr), darkMask);
+        Cv2.FindContours(darkMask, out Point[][] darkContours, out _, RetrievalModes.External, ContourApproximationModes.ApproxSimple);
+
+        double minW = frameW * 0.0045;
+        double maxW = frameW * 0.014;
+        double minH = frameH * 0.0055;
+        double maxH = frameH * 0.018;
+        double minArea = frameW * frameH * 0.000020;
+        double maxArea = frameW * frameH * 0.00024;
+
+        foreach (var c in darkContours)
+        {
+            var r = Cv2.BoundingRect(c);
+            // Reject terrain edges/shadows extending beyond the probe box.
+            if (r.X <= 0 || r.Y <= 0 || r.Right >= subBgr.Width || r.Bottom >= subBgr.Height)
+                continue;
+            if (r.Width < minW || r.Width > maxW || r.Height < minH || r.Height > maxH)
+                continue;
+            double aspect = Math.Max(r.Width / (double)r.Height, r.Height / (double)r.Width);
+            if (aspect > 2.2)
+                continue;
+
+            double area = Cv2.ContourArea(c);
+            double fill = area / Math.Max(1.0, r.Width * r.Height);
+            if (area < minArea || area > maxArea || fill < 0.40 || fill > 0.88)
+                continue;
+
+            // Verify bright low-chroma cream interior strictly enclosed by the dark outline
+            // (never sampling corners of the bounding box that fall outside a triangle into surrounding snow).
+            using var filled = Mat.Zeros(subBgr.Height, subBgr.Width, MatType.CV_8UC1).ToMat();
+            Cv2.DrawContours(filled, [c], 0, Scalar.All(255), thickness: -1);
+            using var interior = new Mat();
+            Cv2.Subtract(filled, darkMask, interior);
+            int interiorPx = Cv2.CountNonZero(interior);
+            if (interiorPx < 3)
+                continue;
+
+            using var interiorCream = new Mat();
+            Cv2.BitwiseAnd(interior, creamMask, interiorCream);
+            int creamPx = Cv2.CountNonZero(interiorCream);
+            double creamRatio = creamPx / (double)interiorPx;
+
+            Cv2.MinMaxLoc(gray, out _, out double innerMax, out _, out _, mask: interior);
+            using var outerGray = new Mat(gray, r);
+            Cv2.MinMaxLoc(outerGray, out double outerMin, out _);
+            if (innerMax >= 205 && innerMax - outerMin >= 55 && creamPx >= 3 && creamRatio >= 0.45)
+                return true;
         }
         return false;
     }
