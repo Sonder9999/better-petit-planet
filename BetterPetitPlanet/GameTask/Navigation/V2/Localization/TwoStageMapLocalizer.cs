@@ -384,7 +384,16 @@ public sealed class TwoStageMapLocalizer : IPositionFixProvider, IDisposable
                     await _input.ClickAsync(MapZoomReader.LoadGridTogglePoint, ct).ConfigureAwait(false);
                     gridToggleActive = false;
 
-                    AtlasRegistration.TryCalibrateProjectionFromGridDiff(maxFrame.Image, gridFrame.Image, grid.Metadata.Key, atlasMeta, out var calibrated);
+                    using (var dbgDiff = new Mat())
+                    {
+                        Cv2.Absdiff(maxFrame.Image, gridFrame.Image, dbgDiff);
+                        var m = Cv2.Mean(dbgDiff);
+                        Serilog.Log.Information("Localization:LoadGridCaptured plain={PId} grid={GId} meanAbsDiff=({B:F2},{G:F2},{R:F2})",
+                            maxFrame.FrameId, gridFrame.FrameId, m.Val0, m.Val1, m.Val2);
+                    }
+
+                    AtlasRegistration.TryCalibrateProjectionFromGridDiff(
+                        maxFrame.Image, gridFrame.Image, grid.Metadata.Key, atlasMeta, out var calibrated, referenceProjection: projection);
                     var scale = calibrated ?? projection
                         ?? throw Failure(LocalizationFailure.ProjectionMissing, "No calibrated max-zoom projection for viewport.");
                     if (calibrated is not null)

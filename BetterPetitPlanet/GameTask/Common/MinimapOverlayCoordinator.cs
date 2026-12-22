@@ -91,14 +91,16 @@ public sealed class MinimapOverlayCoordinator : IDisposable
     internal static Rect ComputeBottomLeftBounds(Rect gamePhysicalBounds, double dpi, int hudSizeDip)
     {
         double scale = dpi > 0 ? dpi / 96.0 : 1.0;
-        double marginPx = Math.Round(16.0 * scale);
+        double leftMarginPx = Math.Round(16.0 * scale);
+        // Reserve space above the game's bottom-left Q/C/Enter quick-action bar (~78 DIP on 16:9).
+        double bottomMarginPx = Math.Round(Math.Min(86.0 * scale, gamePhysicalBounds.Height * 0.11));
         double minDim = Math.Min(gamePhysicalBounds.Width, gamePhysicalBounds.Height);
         double maxAllowedPx = Math.Max(96.0, minDim * 0.34);
         double targetPx = Math.Round(Math.Clamp(hudSizeDip, 140, 420) * scale);
         double sidePx = Math.Clamp(targetPx, Math.Min(120.0, maxAllowedPx), maxAllowedPx);
 
-        double x = gamePhysicalBounds.X + marginPx;
-        double y = gamePhysicalBounds.Y + Math.Max(marginPx, gamePhysicalBounds.Height - sidePx - marginPx);
+        double x = gamePhysicalBounds.X + leftMarginPx;
+        double y = gamePhysicalBounds.Y + Math.Max(leftMarginPx, gamePhysicalBounds.Height - sidePx - bottomMarginPx);
         return new Rect(x, y, sidePx, sidePx);
     }
 

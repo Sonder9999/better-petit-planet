@@ -133,12 +133,22 @@ public sealed class AtlasRegistration
         Mat gridBgr,
         MapKey mapKey,
         Atlas atlasMeta,
-        out MaxZoomProjection? projection)
+        out MaxZoomProjection? projection,
+        MaxZoomProjection? referenceProjection = null)
     {
         projection = null;
         if (!double.IsFinite(atlasMeta.PixelsPerCell) || atlasMeta.PixelsPerCell <= 0)
             return false;
-        if (!TryExtractGridDiffLines(noGridBgr, gridBgr, out var lines))
+
+        double? expectedDeltaX = null;
+        double? expectedDeltaY = null;
+        if (referenceProjection is not null && referenceProjection.MatchesViewport(noGridBgr.Width, noGridBgr.Height))
+        {
+            expectedDeltaX = (ChunkCells * atlasMeta.PixelsPerCell) / referenceProjection.AtlasPixelsPerScreenWidth;
+            expectedDeltaY = (ChunkCells * atlasMeta.PixelsPerCell) / (referenceProjection.AtlasPixelsPerScreenHeight * referenceProjection.ScaleYRatio);
+        }
+
+        if (!TryExtractGridDiffLines(noGridBgr, gridBgr, out var lines, expectedDeltaX, expectedDeltaY))
             return false;
 
         double midY = (lines.Y0Norm + lines.Y1Norm) * 0.5;
@@ -148,6 +158,20 @@ public sealed class AtlasRegistration
         double deltaY = lines.Y1Norm - lines.Y0Norm;
         if (!double.IsFinite(deltaX) || !double.IsFinite(deltaY) || deltaX <= 0.04 || deltaY <= 0.04)
             return false;
+
+        // Guard against bogus non-grid peaks or 2x-aliased chunk lines poisoning the projection scale.
+        if (expectedDeltaX is { } expX && expectedDeltaY is { } expY)
+        {
+            double rx = deltaX / expX;
+            double ry = deltaY / expY;
+            if (rx is < 0.72 or > 1.28 || ry is < 0.72 or > 1.28)
+            {
+                Serilog.Log.Information(
+                    "Localization:GridDiffScaleRejected delta=({DX:F4},{DY:F4}) expected=({EX:F4},{EY:F4}) ratio=({RX:F2},{RY:F2})",
+                    deltaX, deltaY, expX, expY, rx, ry);
+                return false;
+            }
+        }
 
         double atlasPxPerScreenWidth = (ChunkCells / deltaX) * atlasMeta.PixelsPerCell;
         double atlasPxPerScreenHeight = (ChunkCells / deltaY) * atlasMeta.PixelsPerCell;
@@ -254,9 +278,11 @@ public sealed class AtlasRegistration
                 double rgbAtFused = IsInsideMat(rgbScores, fLoc) ? rgbScores.At<float>(fLoc.Y, fLoc.X) : -1.0;
 
                 bool fusedOk = (quadrantConstrained || (priorCell.HasValue && maxPriorRadiusCells.HasValue))
-                    ? ((fBest >= 0.48 && fMargin >= 0.06 && rgbAtFused >= 0.30) ||
+                    ? ((fBest >= 0.60 && fMargin >= 0.04 && rgbAtFused >= 0.50) ||
+                       (fBest >= 0.48 && fMargin >= 0.06 && rgbAtFused >= 0.30) ||
                        (fBest >= 0.44 && fMargin >= 0.14 && rgbAtFused >= 0.28))
-                    : (fBest >= 0.58 && fMargin >= 0.08 && rgbAtFused >= 0.40);
+                    : ((fBest >= 0.66 && fMargin >= 0.05 && rgbAtFused >= 0.54) ||
+                       (fBest >= 0.58 && fMargin >= 0.08 && rgbAtFused >= 0.40));
 
                 if (fusedOk)
                 {
@@ -264,6 +290,14 @@ public sealed class AtlasRegistration
                     finalScore = Math.Max(fBest, rgbAtFused);
                     finalMargin = fMargin;
                     finalLoc = fLoc;
+                }
+                else
+                {
+                    double fCol = atlasMeta.GridAtPixelZero.Col + ((fLoc.X + anchorInViewX * template.Width) / AtlasDownsample) / atlasMeta.PixelsPerCell;
+                    double fRow = atlasMeta.GridAtPixelZero.Row + ((fLoc.Y + anchorInViewY * template.Height) / AtlasDownsample) / atlasMeta.PixelsPerCell;
+                    Serilog.Log.Information(
+                        "Localization:FusedFallbackRejected rgbBest={Rgb:F3} rgbSecond={Rgb2:F3} fusedBest={FB:F3} fusedSecond={FS:F3} fusedMargin={FM:F3} rgbAtFused={RAtF:F3} cand=({C:F1},{R:F1}) quad={Q}",
+                        bestVal, secondVal, fBest, fSecond, fMargin, rgbAtFused, fCol, fRow, searchBounds?.QuadrantLabel ?? "None");
                 }
             }
 
@@ -314,8 +348,21 @@ public sealed class AtlasRegistration
             !double.IsFinite(atlasMeta.PixelsPerCell) || atlasMeta.PixelsPerCell <= 0)
             return false;
 
-        if (!TryExtractGridDiffLines(noGridBgr, gridBgr, out var lines))
+        double expDx = (ChunkCells * atlasMeta.PixelsPerCell) / projection.AtlasPixelsPerScreenWidth;
+        double expDy = (ChunkCells * atlasMeta.PixelsPerCell) / (projection.AtlasPixelsPerScreenHeight * projection.ScaleYRatio);
+        if (!TryExtractGridDiffLines(noGridBgr, gridBgr, out var lines, expDx, expDy))
             return false;
+
+        double midY = (lines.Y0Norm + lines.Y1Norm) * 0.5;
+        double dX = (lines.X1InterceptNorm + lines.X1SlopePerYNorm * midY) - (lines.X0InterceptNorm + lines.X0SlopePerYNorm * midY);
+        double dY = lines.Y1Norm - lines.Y0Norm;
+        if (dX / expDx is < 0.72 or > 1.28 || dY / expDy is < 0.72 or > 1.28)
+        {
+            Serilog.Log.Information(
+                "Localization:GridDiffResolveScaleRejected delta=({DX:F4},{DY:F4}) expected=({EX:F4},{EY:F4})",
+                dX, dY, expDx, expDy);
+            return false;
+        }
 
         var relativeFit = new PerspectiveGridFit(
             0, ChunkCells,
@@ -462,7 +509,13 @@ public sealed class AtlasRegistration
             }
 
             if (!accepted)
+            {
+                Serilog.Log.Information(
+                    "Localization:GridDiffRejected cands={Cnt} best=({C:F1},{R:F1},k={Kx},{Ky},rgb={Rgb:F3},grad={Grad:F3},fused={Fused:F3},rank={Rank:F3}) secondRank={S2:F3} margin={M:F3} hadPrior={HasP}",
+                    candidates.Count, best.Col, best.Row, best.Kx, best.Ky, best.Rgb, best.Grad, best.Fused, best.Rank,
+                    second?.Rank ?? double.NaN, rankMargin, priorCell.HasValue);
                 return false;
+            }
 
             var fit = new PerspectiveGridFit(
                 best.Kx * ChunkCells, ChunkCells,
@@ -526,7 +579,12 @@ public sealed class AtlasRegistration
         double Y0Norm,
         double Y1Norm);
 
-    internal static bool TryExtractGridDiffLines(Mat noGridBgr, Mat gridBgr, out GridDiffLines lines)
+    internal static bool TryExtractGridDiffLines(
+        Mat noGridBgr,
+        Mat gridBgr,
+        out GridDiffLines lines,
+        double? expectedDeltaXNorm = null,
+        double? expectedDeltaYNorm = null)
     {
         lines = default;
         if (noGridBgr is null || gridBgr is null || noGridBgr.Empty() || gridBgr.Empty() ||
@@ -561,9 +619,15 @@ public sealed class AtlasRegistration
             .Where(p => p.Value > 2.5)
             .OrderBy(p => p.Index)
             .ToArray();
-        if (yPeaks.Length < 2) return false;
+        if (yPeaks.Length < 2)
+        {
+            double yMax = yProfile.Length > 0 ? yProfile.Max() : 0;
+            Serilog.Log.Information("Localization:GridDiffNoYLines yPeaks={Cnt} yProfileMax={Max:F2} img={W}x{H}", yPeaks.Length, yMax, w, h);
+            return false;
+        }
 
         double[] rowLines = yPeaks.Select(p => RefineCentroid(yProfile, p.Index, Math.Max(2, (int)Math.Round(h * 0.009))) + yRoi.Y).ToArray();
+        var (row0Px, row1Px) = SelectBestAdjacentPair(rowLines, expectedDeltaYNorm.HasValue ? expectedDeltaYNorm.Value * h : null);
 
         if (!FrameRoiMath.TryPixelRect(w, h, new UvRect(0.285, 0.125, 0.730, 0.674), out var xRoi)) return false;
         using var xField = new Mat(meanDiff, xRoi).Clone();
@@ -576,12 +640,18 @@ public sealed class AtlasRegistration
         }
 
         double[] xProfile = ReduceMean1D(xField, horizontal: true);
-        var xPeaks = FindPeaks(xProfile, 2, Math.Max(4, (int)Math.Round(w * 0.088)))
+        var allXPeaks = FindPeaks(xProfile, 5, Math.Max(4, (int)Math.Round(w * 0.088)))
             .Where(p => p.Value > 1.0)
             .OrderBy(p => p.Index)
             .ToArray();
-        if (xPeaks.Length < 2) return false;
+        if (allXPeaks.Length < 2)
+        {
+            double xMax = xProfile.Length > 0 ? xProfile.Max() : 0;
+            Serilog.Log.Information("Localization:GridDiffNoXLines yPeaks={YCnt} xPeaks={XCnt} xProfileMax={Max:F2}", yPeaks.Length, allXPeaks.Length, xMax);
+            return false;
+        }
 
+        var xPeaks = SelectBestPeakPair(allXPeaks, expectedDeltaXNorm.HasValue ? expectedDeltaXNorm.Value * w : null);
         var fittedCols = new List<(double InterceptNorm, double SlopePerYNorm)>(2);
         int segH = Math.Max(4, (int)Math.Round(h * 0.052));
         int stepH = Math.Max(4, (int)Math.Round(h * 0.046));
@@ -612,8 +682,55 @@ public sealed class AtlasRegistration
         lines = new GridDiffLines(
             fittedCols[0].InterceptNorm, fittedCols[0].SlopePerYNorm,
             fittedCols[1].InterceptNorm, fittedCols[1].SlopePerYNorm,
-            rowLines[0] / h, rowLines[1] / h);
+            row0Px / h, row1Px / h);
         return true;
+    }
+
+    private static (double First, double Second) SelectBestAdjacentPair(double[] sortedPositions, double? expectedSpacingPx)
+    {
+        if (sortedPositions.Length <= 2 || !expectedSpacingPx.HasValue || expectedSpacingPx.Value <= 1.0)
+            return (sortedPositions[0], sortedPositions[1]);
+
+        double bestErr = double.PositiveInfinity;
+        double bestA = sortedPositions[0], bestB = sortedPositions[1];
+        for (int i = 0; i < sortedPositions.Length; i++)
+        for (int j = i + 1; j < sortedPositions.Length; j++)
+        {
+            double d = sortedPositions[j] - sortedPositions[i];
+            double err = Math.Abs(d - expectedSpacingPx.Value);
+            if (err < bestErr)
+            {
+                bestErr = err;
+                bestA = sortedPositions[i];
+                bestB = sortedPositions[j];
+            }
+        }
+        return (bestA, bestB);
+    }
+
+    private static (int Index, double Value)[] SelectBestPeakPair((int Index, double Value)[] sortedPeaks, double? expectedSpacingPx)
+    {
+        if (sortedPeaks.Length <= 2)
+            return sortedPeaks;
+        if (!expectedSpacingPx.HasValue || expectedSpacingPx.Value <= 1.0)
+            return sortedPeaks.OrderByDescending(p => p.Value).Take(2).OrderBy(p => p.Index).ToArray();
+
+        double bestScore = double.NegativeInfinity;
+        (int Index, double Value) bestA = sortedPeaks[0], bestB = sortedPeaks[1];
+        for (int i = 0; i < sortedPeaks.Length; i++)
+        for (int j = i + 1; j < sortedPeaks.Length; j++)
+        {
+            double d = sortedPeaks[j].Index - sortedPeaks[i].Index;
+            double relErr = Math.Abs(d - expectedSpacingPx.Value) / expectedSpacingPx.Value;
+            double score = (sortedPeaks[i].Value + sortedPeaks[j].Value) - relErr * 20.0;
+            if (score > bestScore)
+            {
+                bestScore = score;
+                bestA = sortedPeaks[i];
+                bestB = sortedPeaks[j];
+            }
+        }
+        return [bestA, bestB];
     }
 
     public static bool HasSufficientTexture(Mat bgr) => HasSufficientTexture(bgr, out _, out _);

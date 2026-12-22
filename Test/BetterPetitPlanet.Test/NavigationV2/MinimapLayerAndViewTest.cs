@@ -190,10 +190,10 @@ public sealed class MinimapLayerAndViewTest(ITestOutputHelper output)
             Assert.Equal(MinimapBaseLayer.ScanAtlas, reloaded.Config.Minimap.BaseLayer);
             Assert.Equal(MinimapViewMode.FollowPlayer, reloaded.Config.Minimap.ViewMode);
 
-            // Verify bottom-left floating HUD bounds stay inside client window across standard resolutions & DPI.
+            // Verify bottom-left floating HUD bounds stay inside client window and above game's bottom-left action bar.
             var rect1080 = MinimapOverlayCoordinator.ComputeBottomLeftBounds(new System.Windows.Rect(100, 50, 1920, 1080), dpi: 96, hudSizeDip: 224);
             Assert.Equal(116, rect1080.X);
-            Assert.Equal(50 + 1080 - 224 - 16, rect1080.Y);
+            Assert.Equal(50 + 1080 - 224 - 86, rect1080.Y);
             Assert.Equal(224, rect1080.Width);
             Assert.Equal(224, rect1080.Height);
 
