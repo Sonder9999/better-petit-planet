@@ -157,10 +157,10 @@ public sealed class AutoPickTrigger : ITaskTrigger, IDisposable
 
             var config = _configService.Config.AutoPick;
 
-            // 周期性待机心跳 (约每 120 帧 / 5 秒打印一次，确保控制台始终清晰可知运行状态)
+            // 周期性待机心跳 (约每 120 帧 / 5 秒记录一次 Debug 心跳，避免默认日志刷屏)
             if (_totalCaptureFrames == 1 || _totalCaptureFrames % 120 == 0)
             {
-                _logger?.LogInformation(
+                _logger?.LogDebug(
                     "AutoPick 运行心跳 [帧 #{Frame}]: 监控中, 状态=就绪待机, 累计拾取={PickCount} 次 (前台={Foreground}, 快捷键='{Key}', 预筛选={Prescreen})",
                     _totalCaptureFrames, _pickCount, isForeground, config.PickKey, config.FastPrescreenEnabled);
             }
@@ -236,7 +236,7 @@ public sealed class AutoPickTrigger : ITaskTrigger, IDisposable
                 return;
             }
 
-            _logger?.LogInformation(
+            _logger?.LogDebug(
                 "AutoPick [帧 #{Frame}]: 预筛选检出可交互提示 (得分={Score:F2}, 原因={Reason}), 提交 OCR 识读...",
                 _totalCaptureFrames, prescreenScore, prescreenReason);
 
@@ -253,12 +253,12 @@ public sealed class AutoPickTrigger : ITaskTrigger, IDisposable
 
             if (string.IsNullOrWhiteSpace(recognizedText))
             {
-                _logger?.LogInformation("AutoPick [帧 #{Frame}]: OCR 识读未检出文字 (耗时: {Elapsed:F1}ms)",
+                _logger?.LogDebug("AutoPick [帧 #{Frame}]: OCR 识读未检出文字 (耗时: {Elapsed:F1}ms)",
                     _totalCaptureFrames, swOcr.Elapsed.TotalMilliseconds);
                 return;
             }
 
-            _logger?.LogInformation("AutoPick [帧 #{Frame}]: OCR 识读结果: '{Text}' (耗时: {Elapsed:F1}ms)",
+            _logger?.LogDebug("AutoPick [帧 #{Frame}]: OCR 识读结果: '{Text}' (耗时: {Elapsed:F1}ms)",
                 _totalCaptureFrames, recognizedText, swOcr.Elapsed.TotalMilliseconds);
 
             // 5. 黑名单初筛 (Blacklist check: 命中即忽略不触发；显式清空黑名单时不再强制恢复默认词)
@@ -288,12 +288,12 @@ public sealed class AutoPickTrigger : ITaskTrigger, IDisposable
 
             if (!matched)
             {
-                _logger?.LogInformation("AutoPick [帧 #{Frame}]: 识别文本 '{Text}' 未匹配白名单关键词，跳过按键",
+                _logger?.LogDebug("AutoPick [帧 #{Frame}]: 识别文本 '{Text}' 未匹配白名单关键词，跳过按键",
                     _totalCaptureFrames, recognizedText);
                 return;
             }
 
-            _logger?.LogInformation(
+            _logger?.LogDebug(
                 "AutoPick [帧 #{Frame}]: 识别文本 '{Text}' 成功命中白名单关键词 '{Keyword}'，准备发送快捷键 '{Key}'",
                 _totalCaptureFrames, recognizedText, matchedKeyword ?? "拾取", config.PickKey);
 

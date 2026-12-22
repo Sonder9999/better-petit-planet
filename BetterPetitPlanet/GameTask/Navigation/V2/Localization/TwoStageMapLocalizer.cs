@@ -327,7 +327,7 @@ public sealed class TwoStageMapLocalizer : IPositionFixProvider, IDisposable
                 }
 
                 var searchBounds = GetCurrentSearchBounds();
-                Serilog.Log.Information(
+                Serilog.Log.Debug(
                     "Localization:PanOdometry steps={Steps} netMs=({DxMs},{DyMs}) est=({EstC:F1},{EstR:F1}) quadrant={Quad} bounds=[{MinC:F0}..{MaxC:F0},{MinR:F0}..{MaxR:F0}]",
                     odometry.Steps.Count, odometry.NetHoldXMs, odometry.NetHoldYMs,
                     searchBounds.CoarseCenter?.Col ?? double.NaN, searchBounds.CoarseCenter?.Row ?? double.NaN,
@@ -388,7 +388,7 @@ public sealed class TwoStageMapLocalizer : IPositionFixProvider, IDisposable
                     {
                         Cv2.Absdiff(maxFrame.Image, gridFrame.Image, dbgDiff);
                         var m = Cv2.Mean(dbgDiff);
-                        Serilog.Log.Information("Localization:LoadGridCaptured plain={PId} grid={GId} meanAbsDiff=({B:F2},{G:F2},{R:F2})",
+                        Serilog.Log.Debug("Localization:LoadGridCaptured plain={PId} grid={GId} meanAbsDiff=({B:F2},{G:F2},{R:F2})",
                             maxFrame.FrameId, gridFrame.FrameId, m.Val0, m.Val1, m.Val2);
                     }
 
@@ -431,7 +431,7 @@ public sealed class TwoStageMapLocalizer : IPositionFixProvider, IDisposable
                                 out var gridResolved, grid.Metadata.Spec, IsPlausiblePlayerCell) &&
                             gridResolved is not null)
                         {
-                            Serilog.Log.Information(
+                            Serilog.Log.Debug(
                                 "Localization:GridDiffResolved ({Col:F2},{Row:F2}) score={Score:F3} margin={Margin:F3} quadrant={Quad} hadPrior={HasPrior}",
                                 gridResolved.Point.Col, gridResolved.Point.Row, gridResolved.Score, gridResolved.SecondPeakMargin,
                                 activeBounds.QuadrantLabel, atlasPrior.HasValue);
@@ -704,7 +704,7 @@ public sealed class TwoStageMapLocalizer : IPositionFixProvider, IDisposable
                 if (IsInside(_options.MinSafeBox, pan) || relaxedOk || step == _options.MaxMinPanSteps)
                 {
                     _lastStages.Add(MapLocalizeStage.MinCentered);
-                    Serilog.Log.Information("Localization:MinCentered anchor=({X:F3},{Y:F3}) step={Step} stagnant={Stagnant}",
+                    Serilog.Log.Debug("Localization:MinCentered anchor=({X:F3},{Y:F3}) step={Step} stagnant={Stagnant}",
                         det.Anchor.X, det.Anchor.Y, step, stagnantSteps);
                     return det.Anchor;
                 }
@@ -744,7 +744,7 @@ public sealed class TwoStageMapLocalizer : IPositionFixProvider, IDisposable
                     var hint = new Uv(
                         Math.Clamp(_options.TargetCenter.X + dir.X * 0.40, 0.05, 0.95),
                         Math.Clamp(_options.TargetCenter.Y + dir.Y * 0.35, 0.10, 0.75));
-                    Serilog.Log.Information("Localization:MinOffScreenBypassToMax dir=({DX:F2},{DY:F2}) hint=({HX:F2},{HY:F2})",
+                    Serilog.Log.Debug("Localization:MinOffScreenBypassToMax dir=({DX:F2},{DY:F2}) hint=({HX:F2},{HY:F2})",
                         dir.X, dir.Y, hint.X, hint.Y);
                     return hint;
                 }
@@ -797,7 +797,7 @@ public sealed class TwoStageMapLocalizer : IPositionFixProvider, IDisposable
                 var hint = new Uv(
                     Math.Clamp(edgePrior.Col / Math.Max(1, meta.Spec.Width), 0.08, 0.92),
                     Math.Clamp(edgePrior.Row / Math.Max(1, meta.Spec.Height), 0.12, 0.72));
-                Serilog.Log.Information("Localization:MinNotFoundBypassToMax prior=({C:F1},{R:F1}) hint=({HX:F2},{HY:F2})",
+                Serilog.Log.Debug("Localization:MinNotFoundBypassToMax prior=({C:F1},{R:F1}) hint=({HX:F2},{HY:F2})",
                     edgePrior.Col, edgePrior.Row, hint.X, hint.Y);
                 return hint;
             }
@@ -833,7 +833,7 @@ public sealed class TwoStageMapLocalizer : IPositionFixProvider, IDisposable
             var det = _nameplateDetector.Detect(frame.Image, isMaxZoom: true, tpl, _options.ExpectedPlayerName);
             if (det.State != NameplateState.InView)
             {
-                Serilog.Log.Information("Localization:MaxMiss step={Step} rec={Rec} state={State} dir={Dir} minAnchor={MinAnchor} canFallback={Fallback}",
+                Serilog.Log.Debug("Localization:MaxMiss step={Step} rec={Rec} state={State} dir={Dir} minAnchor={MinAnchor} canFallback={Fallback}",
                     step, recoverySteps, det.State, det.OffScreenDirection, minAnchor, canFallback);
                 using (frame)
                 {
@@ -862,7 +862,7 @@ public sealed class TwoStageMapLocalizer : IPositionFixProvider, IDisposable
                             await PanByDirectionAsync(dir.X, dir.Y, TimeSpan.FromMilliseconds(recoveryPanMs), isMaxZoom: true, ct, odometry).ConfigureAwait(false);
                             continue;
                         }
-                        Serilog.Log.Information("Localization:MaxPointerStalled rec={Rec} canFallback={Fallback}", recoverySteps, canFallback);
+                        Serilog.Log.Debug("Localization:MaxPointerStalled rec={Rec} canFallback={Fallback}", recoverySteps, canFallback);
                     }
 
                     // If the nameplate is missing at MAX zoom (either edge-clamped at MIN zoom, clipped

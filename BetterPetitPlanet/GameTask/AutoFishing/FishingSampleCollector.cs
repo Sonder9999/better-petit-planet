@@ -62,7 +62,7 @@ public sealed class FishingSampleCollector : IDisposable
     };
 
     private readonly string _rootDirectory;
-    private readonly bool _enabled;
+    private readonly bool? _enabledOverride;
     private readonly int _jpegQuality;
     private readonly long _hardLowConfCooldownMs;
     private readonly long _emptyWaterCooldownMs;
@@ -87,7 +87,7 @@ public sealed class FishingSampleCollector : IDisposable
     private int _disposed;
 
     public string RootDirectory => _rootDirectory;
-    public bool IsEnabled => _enabled;
+    public bool IsEnabled => _enabledOverride ?? BetterPetitPlanet.Core.Services.DiagnosticPolicy.IsFishingSampleCollectionEnabled;
 
     public FishingSampleCollector(
         string? rootDirectory = null,
@@ -101,7 +101,7 @@ public sealed class FishingSampleCollector : IDisposable
         int maxEmptyWater = 300)
     {
         _rootDirectory = ResolveRootDirectory(rootDirectory);
-        _enabled = enabled ?? !string.Equals(Environment.GetEnvironmentVariable(EnvDisable), "1", StringComparison.Ordinal);
+        _enabledOverride = enabled;
         _jpegQuality = Math.Clamp(jpegQuality, 70, 100);
         _hardLowConfCooldownMs = Math.Max(0, hardLowConfCooldownMs);
         _emptyWaterCooldownMs = Math.Max(0, emptyWaterCooldownMs);
@@ -161,7 +161,7 @@ public sealed class FishingSampleCollector : IDisposable
         FishingSampleContext? context,
         long? nowTickMs = null)
     {
-        if (!_enabled || Volatile.Read(ref _disposed) != 0 || frame is null || frame.Empty())
+        if (!IsEnabled || Volatile.Read(ref _disposed) != 0 || frame is null || frame.Empty())
             return false;
         if (!HasHardLowConfidenceFish(detections))
             return false;
@@ -193,7 +193,7 @@ public sealed class FishingSampleCollector : IDisposable
         FishingSampleContext? context,
         long? nowTickMs = null)
     {
-        if (!_enabled || Volatile.Read(ref _disposed) != 0 || frame is null || frame.Empty())
+        if (!IsEnabled || Volatile.Read(ref _disposed) != 0 || frame is null || frame.Empty())
             return false;
         if (HasAnyFishShadow(detections))
             return false;
@@ -226,7 +226,7 @@ public sealed class FishingSampleCollector : IDisposable
         AimRingState aimRingState,
         FishingSampleContext? context)
     {
-        if (!_enabled || Volatile.Read(ref _disposed) != 0 || frame is null || frame.Empty())
+        if (!IsEnabled || Volatile.Read(ref _disposed) != 0 || frame is null || frame.Empty())
             return false;
 
         int currentBucketCount = bucket switch

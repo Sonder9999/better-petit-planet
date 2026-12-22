@@ -53,6 +53,7 @@ public sealed record MapScannerOptions
     public bool EnableChunkGridRectification { get; init; } = true;
     public bool UseGameCacheTerrainFusion { get; init; } = false;
     public bool ExportTerrainAndPetitMaker { get; init; } = false;
+    public bool KeepScanCaptureImages { get; init; } = true;
     public string? GameExecutablePath { get; init; }
     public string? CacheSnapshotDirectory { get; init; }
     public string? CacheUid { get; init; }

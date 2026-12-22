@@ -80,7 +80,7 @@ public sealed class LiveFishingStopRunner(
             long throttleMs = Math.Min(2500, scanElapsedMs * (1 + Math.Min(_consecutiveSlowMoveScans, 3)));
             _moveScanCooldownUntilMs = Environment.TickCount64 + throttleMs;
             if (_consecutiveSlowMoveScans == 3)
-                Log.Information("[MoveScan] Throttling mid-walk scan cadence to {ThrottleMs}ms due to inference latency ({LatencyMs}ms)",
+                Log.Debug("[MoveScan] Throttling mid-walk scan cadence to {ThrottleMs}ms due to inference latency ({LatencyMs}ms)",
                     throttleMs, scanElapsedMs);
         }
         else
@@ -110,7 +110,7 @@ public sealed class LiveFishingStopRunner(
             _moveScanConsecutiveHits = 0;
             _lastMoveScanHitMs = now;
             _lastMoveScanHint = (scan.BestNormX, scan.BestNormY, scan.BestDist);
-            Log.Information("[MoveScan] Spotted high-conf fish (1-frame) mid-walk at ({Col:F2},{Row:F2}) camYaw={Yaw:F1} nx={Nx:F2} ny={Ny:F2} dist={Dist:F2} conf={Conf:F2}",
+            Log.Debug("[MoveScan] Spotted high-conf fish (1-frame) mid-walk at ({Col:F2},{Row:F2}) camYaw={Yaw:F1} nx={Nx:F2} ny={Ny:F2} dist={Dist:F2} conf={Conf:F2}",
                 pose.State.Col, pose.State.Row, pose.State.CameraYawDeg, scan.BestNormX, scan.BestNormY, scan.BestDist, scan.BestConf);
             return true;
         }
@@ -123,7 +123,7 @@ public sealed class LiveFishingStopRunner(
             return false;
         _moveScanConsecutiveHits = 0;
         _lastMoveScanHint = (scan.BestNormX, scan.BestNormY, scan.BestDist);
-        Log.Information("[MoveScan] Spotted fish (2-frame confirmed) mid-walk at ({Col:F2},{Row:F2}) camYaw={Yaw:F1} nx={Nx:F2} ny={Ny:F2} dist={Dist:F2} conf={Conf:F2}",
+        Log.Debug("[MoveScan] Spotted fish (2-frame confirmed) mid-walk at ({Col:F2},{Row:F2}) camYaw={Yaw:F1} nx={Nx:F2} ny={Ny:F2} dist={Dist:F2} conf={Conf:F2}",
             pose.State.Col, pose.State.Row, pose.State.CameraYawDeg, scan.BestNormX, scan.BestNormY, scan.BestDist, scan.BestConf);
         return true;
     }
@@ -186,7 +186,7 @@ public sealed class LiveFishingStopRunner(
     {
         ct.ThrowIfCancellationRequested();
         var state = (_twin?.Current ?? stand.Pose).State;
-        Log.Information("Fishing stop {Cell} source={Source} error={Error:F2} drift={Drift:F2} waterYaw={Yaw:F1}",
+        Log.Debug("Fishing stop {Cell} source={Source} error={Error:F2} drift={Drift:F2} waterYaw={Yaw:F1}",
             stand.Goal.Cell, source, stand.ErrorCells, state.EstimatedDriftCells, stop.WaterYawDeg);
         LastCaughtCount = 0;
         long started = System.Diagnostics.Stopwatch.GetTimestamp();
@@ -228,7 +228,7 @@ public sealed class LiveFishingStopRunner(
                 _lastPreflightRejected = true;
                 var pose = _twin?.Current ?? stand.Pose;
                 double error = NavMath.Distance(pose.State.Col - stand.Goal.Cell.Col, pose.State.Row - stand.Goal.Cell.Row);
-                Log.Information("Fishing preflight rejected safe={Safe} sameGoal={Same} phase={Phase} valid={Valid} keys={Keys} speed={Speed} pose=({Col:F2},{Row:F2},{Layer}) error={Error:F2} drift={Drift:F2}",
+                Log.Debug("Fishing preflight rejected safe={Safe} sameGoal={Same} phase={Phase} valid={Valid} keys={Keys} speed={Speed} pose=({Col:F2},{Row:F2},{Layer}) error={Error:F2} drift={Drift:F2}",
                     stand.IsSafeStand, stand.Goal.Cell == stop.Goal.Cell, pose.Phase, pose.PositionValid, pose.State.ActiveKeys,
                     pose.State.SpeedMps, pose.State.Col, pose.State.Row, pose.State.Layer, error, pose.State.EstimatedDriftCells);
                 if (IsInland && double.IsFinite(pose.State.EstimatedDriftCells) && pose.State.EstimatedDriftCells > MaxDriftCells)
@@ -249,7 +249,7 @@ public sealed class LiveFishingStopRunner(
                 await input.WaitForFocusAsync(ct).ConfigureAwait(false);
             actions?.ReportPatrolStage("体力检查中");
             var abort = await CheckReadyAsync(ct).ConfigureAwait(false);
-            Log.Information("Fishing round {Round} stamina/HUD={Readiness}", round + 1,
+            Log.Debug("Fishing round {Round} stamina/HUD={Readiness}", round + 1,
                 abort?.ToString() ?? (frames is null ? "Unchecked" : "Ready"));
             if (abort.HasValue)
             {
@@ -298,7 +298,7 @@ public sealed class LiveFishingStopRunner(
                     }
                 }
                 if (alignedForward) await Task.Delay(100, ct).ConfigureAwait(false);
-                Log.Information("Inland bank lake={Lake} pose=({Col:F2},{Row:F2}) camera={Camera:F1} body={Body:F1}",
+                Log.Debug("Inland bank lake={Lake} pose=({Col:F2},{Row:F2}) camera={Camera:F1} body={Body:F1}",
                     stop.WaterBodyId, state.Col, state.Row, state.CameraYawDeg, state.BodyYawDeg);
                 targetFilter = (nx, ny) => InCastWindow(stop, state, nx, ny, grid);
             }
@@ -397,14 +397,14 @@ public sealed class LiveFishingStopRunner(
             {
                 if (fishRound is not null)
                 {
-                    Log.Information("Fishing round {Round} calling fishRound", round + 1);
+                    Log.Debug("Fishing round {Round} calling fishRound", round + 1);
                     result = await fishRound(ct).ConfigureAwait(false);
                     if (result == StopResult.Caught) caught = 1;
                 }
                 else
                 {
                     int before = service?.CaughtCount ?? 0;
-                    Log.Information("Fishing round {Round} calling FishAtStopAsync", round + 1);
+                    Log.Debug("Fishing round {Round} calling FishAtStopAsync", round + 1);
                     if (actions is AutoFishingService fishing && input is not null)
                     {
                         var st = (_twin?.Current ?? stand.Pose).State;
@@ -480,15 +480,15 @@ public sealed class LiveFishingStopRunner(
             {
                 case FishingKeyTapCommand { KeyName: "Tab" } key:
                     await input.HoldAsync(KeyMask.Tab, TimeSpan.FromMilliseconds(key.HoldMs), ct).ConfigureAwait(false);
-                    Log.Information("NavV2 Fishing Tab submitted");
+                    Log.Debug("NavV2 Fishing Tab submitted");
                     break;
                 case FishingKeyTapCommand { KeyName: "Space" } key:
                     await input.HoldAsync(KeyMask.Space, TimeSpan.FromMilliseconds(key.HoldMs), ct).ConfigureAwait(false);
-                    Log.Information("NavV2 Fishing Space submitted");
+                    Log.Debug("NavV2 Fishing Space submitted");
                     break;
                 case FishingKeyTapCommand { KeyName: "Escape" } key:
                     await input.HoldAsync(KeyMask.Esc, TimeSpan.FromMilliseconds(key.HoldMs), ct).ConfigureAwait(false);
-                    Log.Information("NavV2 Fishing Escape submitted");
+                    Log.Debug("NavV2 Fishing Escape submitted");
                     break;
                 case FishingMouseMoveNormalizedCommand move:
                     _slot = new Uv(move.NormX, move.NormY);
@@ -498,7 +498,7 @@ public sealed class LiveFishingStopRunner(
                     try
                     {
                         await input.ClickAsync(slot, ct).ConfigureAwait(false);
-                        Log.Information("NavV2 Fishing rod slot clicked {Slot}", slot);
+                        Log.Debug("NavV2 Fishing rod slot clicked {Slot}", slot);
                     }
                     catch (InvalidOperationException ex) when (ex.Message.StartsWith("CursorMismatch", StringComparison.Ordinal))
                     {
@@ -834,7 +834,7 @@ public sealed class LiveFishingStopRunner(
             if (!moved || !SafeToAct()) break;
             if (!isEntryRejected && !StillDry(stand, allowNearCoast)) break;
 
-            Log.Information("Fishing round {Round} retrying FishAtStopAsync after {Reason} reposition #{Attempt}",
+            Log.Debug("Fishing round {Round} retrying FishAtStopAsync after {Reason} reposition #{Attempt}",
                 round + 1, fishing.LastStopRejectReason, attempt + 1);
             result = await fishing.FishAtStopAsync(ct, controls.SendAsync, roundSampleCtx, targetFilter).ConfigureAwait(false);
             if (result != StopResult.Rejected) break;
@@ -875,13 +875,13 @@ public sealed class LiveFishingStopRunner(
             if (allowWaterEdgeBump && aheadIsWater && input is not null)
             {
                 await input.HoldAsync(KeyMask.W, TimeSpan.FromMilliseconds(holdMs), ct).ConfigureAwait(false);
-                Log.Information("Fishing lip-bump toward water reason={Reason} holdMs={HoldMs} twinKept=({C0:F2},{R0:F2})",
+                Log.Debug("Fishing lip-bump toward water reason={Reason} holdMs={HoldMs} twinKept=({C0:F2},{R0:F2})",
                     reason, holdMs, state.Col, state.Row);
                 return true;
             }
             await _ground.NudgeAsync(KeyMask.W, holdMs, ct).ConfigureAwait(false);
             var after = _twin.Current.State;
-            Log.Information("Fishing step toward water reason={Reason} holdMs={HoldMs} bump={Bump} from=({C0:F2},{R0:F2}) to=({C1:F2},{R1:F2})",
+            Log.Debug("Fishing step toward water reason={Reason} holdMs={HoldMs} bump={Bump} from=({C0:F2},{R0:F2}) to=({C1:F2},{R1:F2})",
                 reason, holdMs, allowWaterEdgeBump, state.Col, state.Row, after.Col, after.Row);
             return true;
         }
@@ -955,7 +955,7 @@ public sealed class LiveFishingStopRunner(
             topOcean = Math.Max(topOcean, curTop);
             edgeY = curEdge;
         }
-        Log.Information("Coast waterline visual align stop={Cell} steps={Steps} waterEdgeY={Start:F2}->{End:F2} topOcean={Top:F2}",
+        Log.Debug("Coast waterline visual align stop={Cell} steps={Steps} waterEdgeY={Start:F2}->{End:F2} topOcean={Top:F2}",
             stop.Goal.Cell, stepsTaken, startEdge, edgeY, topOcean);
     }
 
@@ -987,7 +987,7 @@ public sealed class LiveFishingStopRunner(
             await _ground.NudgeAsync(key, holdMs, ct).ConfigureAwait(false);
             await FaceAsync(state.CameraYawDeg, ct).ConfigureAwait(false);
             var after = _twin.Current.State;
-            Log.Information("Fishing sidestep toward fish reason={Reason} key={Key} nx={Nx:F2} holdMs={HoldMs} from=({C0:F2},{R0:F2}) to=({C1:F2},{R1:F2})",
+            Log.Debug("Fishing sidestep toward fish reason={Reason} key={Key} nx={Nx:F2} holdMs={HoldMs} from=({C0:F2},{R0:F2}) to=({C1:F2},{R1:F2})",
                 reason, key, fishNormX, holdMs, state.Col, state.Row, after.Col, after.Row);
             return true;
         }
@@ -1007,7 +1007,7 @@ public sealed class LiveFishingStopRunner(
         double error = Math.Abs(NavMath.Wrap180(yaw - state.BodyYawDeg));
         if (error <= toleranceDeg)
         {
-            Log.Information("Fishing facing within tolerance, no pulse needed, error={Error:F1}", error);
+            Log.Debug("Fishing facing within tolerance, no pulse needed, error={Error:F1}", error);
             return true;
         }
         double relative = NavMath.Wrap360(yaw - state.CameraYawDeg);
@@ -1017,7 +1017,7 @@ public sealed class LiveFishingStopRunner(
         if (!MotionModel.IsPulseAngle(Math.Abs(NavMath.Wrap180(target - state.BodyYawDeg)))) return false;
         await _ground.ExecuteTurnPulseIfNeededAsync(keys, _profile.PulseMs, ct).ConfigureAwait(false);
         error = Math.Abs(NavMath.Wrap180(yaw - _twin.Current.State.BodyYawDeg));
-        Log.Information("Fishing facing pulse keys={Keys} target={Target:F1} error={Error:F1}", keys, target, error);
+        Log.Debug("Fishing facing pulse keys={Keys} target={Target:F1} error={Error:F1}", keys, target, error);
         return error <= 25;
     }
 
@@ -1061,7 +1061,7 @@ public sealed class LiveFishingStopRunner(
                     : stamina.SuspendConfirmation();
                 if (previous != state)
                 {
-                    Log.Information("Fishing stamina state={State} hud={Hud} zero={Zero} toast={Toast} score={Score} elapsedMs={Ms}",
+                    Log.Debug("Fishing stamina state={State} hud={Hud} zero={Zero} toast={Toast} score={Score} elapsedMs={Ms}",
                         state, ready, warning.IsPouchEmptyIcon, warning.IsNoFoodToast, warning.NoFoodMatchScore,
                         Environment.TickCount64 - started);
                     previous = state;
@@ -1091,7 +1091,7 @@ public sealed class LiveFishingStopRunner(
         try
         {
             navInput.HoldAsync(KeyMask.Z, TimeSpan.FromMilliseconds(100), ct).GetAwaiter().GetResult();
-            Log.Information("NavV2 Fishing stamina Z submitted via owned input session");
+            Log.Debug("NavV2 Fishing stamina Z submitted via owned input session");
             return true;
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)

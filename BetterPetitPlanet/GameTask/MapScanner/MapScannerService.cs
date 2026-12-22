@@ -566,6 +566,7 @@ public sealed class MapScannerService : IMapScannerService
         EnableChunkGridRectification = cfg.EnableChunkGridRectification,
         UseGameCacheTerrainFusion = cfg.ExposeDevCacheFusion,
         ExportTerrainAndPetitMaker = cfg.ExposeDevCacheFusion,
+        KeepScanCaptureImages = cfg.KeepScanCaptureImages,
         GameExecutablePath = _configService.Config.General.GameExecutablePath,
         CacheSnapshotDirectory = Path.Combine(AppPathResolver.InstallRoot, "data", "map_scanner", "cache_snapshot"),
     };

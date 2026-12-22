@@ -141,6 +141,51 @@
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
+                        <StackPanel VerticalAlignment="Center" ToolTip="普通模式仅记录关键状态与报错；排查问题或本地开发可切换为调试 (Debug) 模式，立即生效">
+                            <TextBlock FontWeight="SemiBold" Text="日志等级" />
+                            <TextBlock Margin="0,2,0,0" Style="{StaticResource PetitSubtitleStyle}" Text="默认普通模式，排查问题可切换 Debug" />
+                        </StackPanel>
+                        <ComboBox Grid.Column="1"
+                                  Width="190"
+                                  ItemsSource="{Binding LogLevelOptions}"
+                                  SelectedItem="{Binding SelectedLogLevel, Mode=TwoWay}" />
+                    </Grid>
+
+                    <Rectangle Style="{StaticResource PetitDottedDividerStyle}" />
+
+                    <Grid Margin="0,6">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel VerticalAlignment="Center" ToolTip="开启后将保存钓鱼样本图、导航/背包诊断事件与退出报告；普通用户建议关闭以节省空间">
+                            <TextBlock FontWeight="SemiBold" Text="诊断与截图采集" />
+                            <TextBlock Margin="0,2,0,0" Style="{StaticResource PetitSubtitleStyle}" Text="保存钓鱼样本、导航/背包诊断等调试文件（默认关闭）" TextWrapping="Wrap" />
+                        </StackPanel>
+                        <ui:ToggleSwitch Grid.Column="1" IsChecked="{Binding EnableDiagnosticArtifacts, Mode=TwoWay}" />
+                    </Grid>
+
+                    <Rectangle Style="{StaticResource PetitDottedDividerStyle}" />
+
+                    <Grid Margin="0,6">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel VerticalAlignment="Center" ToolTip="地图扫描成功后按 UID 仅保留最新 1 份切片；关闭则拼图成功后自动清理。扫描失败始终保留最新 1 份待下次成功后删除">
+                            <TextBlock FontWeight="SemiBold" Text="保留扫描切片图" />
+                            <TextBlock Margin="0,2,0,0" Style="{StaticResource PetitSubtitleStyle}" Text="按 UID 最多保留最新 1 份成功切片，关闭则拼图后清理" TextWrapping="Wrap" />
+                        </StackPanel>
+                        <ui:ToggleSwitch Grid.Column="1" IsChecked="{Binding KeepScanCaptureImages, Mode=TwoWay}" />
+                    </Grid>
+
+                    <Rectangle Style="{StaticResource PetitDottedDividerStyle}" />
+
+                    <Grid Margin="0,6">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
                         <StackPanel VerticalAlignment="Center" ToolTip="打开 data/logs 本地运行日志文件夹">
                             <TextBlock FontWeight="SemiBold" Text="运行日志" />
                             <TextBlock Margin="0,2,0,0" Style="{StaticResource PetitSubtitleStyle}" Text="查看本地滚动日志文件" />

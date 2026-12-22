@@ -36,9 +36,11 @@ public sealed record BackpackResult(string DiagnosticsDirectory, int? Coins, IRe
 
 internal sealed class BackpackDiagnostics : IDisposable
 {
+    private const int MaxRetainedRuns = 10;
     private readonly Stopwatch _timer = Stopwatch.StartNew();
+    private readonly bool _diskEnabled;
     private readonly string _root;
-    private readonly StreamWriter _events;
+    private readonly StreamWriter? _events;
     private readonly List<BackpackSlot> _slots = [];
     private int _empty, _attempts, _nameOcr, _timeouts, _badgeOcr, _coinOcr;
     public int? Coins { get; private set; }
@@ -46,16 +48,34 @@ internal sealed class BackpackDiagnostics : IDisposable
 
     public BackpackDiagnostics(string dataDirectory)
     {
-        _root = Path.Combine(dataDirectory, "backpack_scanner", "diagnostics", $"{DateTime.UtcNow:yyyyMMdd-HHmmss}-{Guid.NewGuid():N}");
+        bool isDefaultDataDir = BetterPetitPlanet.Core.Services.DiagnosticPolicy.PathsEqual(
+            dataDirectory,
+            Path.Combine(BetterPetitPlanet.Core.Config.AppPathResolver.InstallRoot, "data"));
+        _diskEnabled = !isDefaultDataDir || BetterPetitPlanet.Core.Services.DiagnosticPolicy.IsDiagnosticArtifactsEnabled;
+        if (!_diskEnabled)
+        {
+            _root = string.Empty;
+            return;
+        }
+
+        string diagRoot = Path.Combine(dataDirectory, "backpack_scanner", "diagnostics");
+        _root = Path.Combine(diagRoot, $"{DateTime.UtcNow:yyyyMMdd-HHmmss}-{Guid.NewGuid():N}");
         Directory.CreateDirectory(Path.Combine(_root, "review_queue"));
+        BetterPetitPlanet.Core.Services.DiagnosticPolicy.PruneOldEntries(
+            diagRoot, MaxRetainedRuns, directories: true, protectedPath: _root);
         _events = new StreamWriter(Path.Combine(_root, "events.jsonl")) { AutoFlush = true };
     }
 
-    public void Event(string type, object data) => _events.WriteLine(JsonSerializer.Serialize(
-        new { timestamp = DateTimeOffset.UtcNow, type, data }, BackpackIconLibrary.Json));
+    public void Event(string type, object data)
+    {
+        if (!_diskEnabled || _events is null) return;
+        _events.WriteLine(JsonSerializer.Serialize(
+            new { timestamp = DateTimeOffset.UtcNow, type, data }, BackpackIconLibrary.Json));
+    }
 
     public string Review(string tag, Mat crop)
     {
+        if (!_diskEnabled) return string.Empty;
         string path = Path.Combine("review_queue", $"{tag}-{Guid.NewGuid():N}.png");
         File.WriteAllBytes(Path.Combine(_root, path), crop.ToBytes(".png"));
         return path;
@@ -120,6 +140,8 @@ internal sealed class BackpackDiagnostics : IDisposable
 
     public void Finish(string status)
     {
+        if (!_diskEnabled || string.IsNullOrEmpty(_root))
+            return;
         var totals = Result.Totals;
         var summary = new
         {
@@ -138,5 +160,5 @@ internal sealed class BackpackDiagnostics : IDisposable
         File.WriteAllBytes(Path.Combine(_root, "summary.json"), JsonSerializer.SerializeToUtf8Bytes(summary, BackpackIconLibrary.Json));
     }
 
-    public void Dispose() => _events.Dispose();
+    public void Dispose() => _events?.Dispose();
 }

@@ -330,14 +330,18 @@ public sealed record NavLabPreviewEvent(
 /// </summary>
 public sealed class NavDiagnosticSession
 {
+    private const int MaxRetainedRuns = 15;
     private static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true };
+    private readonly bool _enabled;
     private int _frameIndex;
 
     public string DirectoryPath { get; }
+    public bool IsEnabled => _enabled;
 
-    private NavDiagnosticSession(string directoryPath)
+    private NavDiagnosticSession(string directoryPath, bool enabled)
     {
         DirectoryPath = directoryPath;
+        _enabled = enabled;
     }
 
     public static string DiagnosticsRoot =>
@@ -345,15 +349,20 @@ public sealed class NavDiagnosticSession
 
     public static NavDiagnosticSession Create(string tag)
     {
+        if (!BetterPetitPlanet.Core.Services.DiagnosticPolicy.IsDiagnosticArtifactsEnabled)
+            return new NavDiagnosticSession(string.Empty, enabled: false);
+
         string safeTag = string.IsNullOrWhiteSpace(tag) ? "nav" : tag.Trim().Replace(' ', '_');
         string folder = Path.Combine(DiagnosticsRoot, $"{DateTime.Now:yyyyMMdd_HHmmss}_{safeTag}");
         Directory.CreateDirectory(folder);
-        return new NavDiagnosticSession(folder);
+        BetterPetitPlanet.Core.Services.DiagnosticPolicy.PruneOldEntries(
+            DiagnosticsRoot, MaxRetainedRuns, directories: true, protectedPath: folder);
+        return new NavDiagnosticSession(folder, enabled: true);
     }
 
     public string? SaveFrame(Mat? bgr, string label)
     {
-        if (bgr is null || bgr.Empty()) return null;
+        if (!_enabled || bgr is null || bgr.Empty()) return null;
         try
         {
             int idx = System.Threading.Interlocked.Increment(ref _frameIndex);
@@ -370,6 +379,7 @@ public sealed class NavDiagnosticSession
 
     public string? SaveJson(string fileName, object payload)
     {
+        if (!_enabled) return null;
         try
         {
             string path = Path.Combine(DirectoryPath, fileName);

@@ -25,6 +25,7 @@ public sealed class ConfigService : IConfigService
             throw new ArgumentException("配置路径必须相对于应用目录", nameof(configRelativePath));
         _configFilePath = Path.Combine(AppPathResolver.InstallRoot, configRelativePath);
         _config = LoadInternal();
+        BetterPetitPlanet.Core.Services.DiagnosticPolicy.ApplyConfig(_config.General);
     }
 
     public void Save() => _ = SaveWithoutPropagationAsync();
@@ -46,6 +47,7 @@ public sealed class ConfigService : IConfigService
         await _saveGate.WaitAsync().ConfigureAwait(false);
         try
         {
+            BetterPetitPlanet.Core.Services.DiagnosticPolicy.ApplyConfig(_config.General);
             var json = JsonConvert.SerializeObject(_config, Formatting.Indented);
             await WriteJsonAsync(json).ConfigureAwait(false);
         }

@@ -255,7 +255,14 @@ public static partial class GameCacheSnapshotService
                 Directory.Delete(publishedDir, recursive: true);
             Directory.Move(stagingDir, publishedDir);
 
-            logger?.LogInformation(
+            // Keep only the latest 2 immutable snapshots in each cache_snapshot root to prevent unbounded disk growth.
+            BetterPetitPlanet.Core.Services.DiagnosticPolicy.PruneOldEntries(
+                destFull,
+                maxKeep: 2,
+                directories: true,
+                protectedPath: publishedDir);
+
+            logger?.LogDebug(
                 "Copied read-only BTID/NVDB snapshot for UID {Uid} ({MapKey}, {Count} files) to {Dir}",
                 latest.Uid, latest.MapKey.Prefix, inputPaths.Count, publishedDir);
 

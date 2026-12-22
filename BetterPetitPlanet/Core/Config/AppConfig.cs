@@ -116,6 +116,8 @@ public sealed class MapScannerConfig
     public bool ExposeDevCacheFusion { get; set; } = false;
     /// <summary>单独导出本地缓存为 PetitMaker v3 存档时，是否一并导出建筑占位与全岛占格标注。</summary>
     public bool IncludeFootprintsInCacheExport { get; set; } = true;
+    /// <summary>地图扫描成功后是否保留本次原始切片图（每个 UID 仅保留最新 1 份；关闭则在拼图成功后立即清理；扫描失败始终保留最新 1 份待下次成功后清理）。</summary>
+    public bool KeepScanCaptureImages { get; set; } = true;
 }
 
 public sealed class RhythmGameConfig
@@ -187,6 +189,10 @@ public sealed class GeneralConfig
     public int AutoEatDelayMs { get; set; } = 3000;
     /// <summary>Whether the user has acknowledged the read-only local cache notice before entering Blueprint Guide.</summary>
     public bool BlueprintGuideDisclaimerAccepted { get; set; } = false;
+    /// <summary>Application log verbosity: Verbose, Debug, Information (default), Warning, Error.</summary>
+    public string LogLevel { get; set; } = "Information";
+    /// <summary>Opt-in developer/diagnostic artifact capture (fishing sample frames, navigation/backpack diagnostics, clean shutdown dumps). Default false for end users.</summary>
+    public bool EnableDiagnosticArtifacts { get; set; } = false;
 }
 
 public enum AutoPickTriggerMode

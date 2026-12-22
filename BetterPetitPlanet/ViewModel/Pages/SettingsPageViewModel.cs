@@ -25,6 +25,14 @@ public partial class SettingsPageViewModel : ObservableObject
 
     public IReadOnlyList<string> ThemeModeOptions { get; } = ["暖色浅色", "深可可暗色", "跟随系统 (Auto)"];
     public IReadOnlyList<string> BackdropOptions { get; } = ["None", "Mica", "Acrylic"];
+    public IReadOnlyList<string> LogLevelOptions { get; } =
+    [
+        "仅错误 (Error)",
+        "仅警告 (Warning)",
+        "普通 (Information)",
+        "调试 (Debug)",
+        "极详细 (Verbose)"
+    ];
 
     [ObservableProperty]
     private string _processName = "PetitPlanet.exe";
@@ -55,6 +63,15 @@ public partial class SettingsPageViewModel : ObservableObject
 
     [ObservableProperty]
     private int _autoEatDelayMs = 3000;
+
+    [ObservableProperty]
+    private string _selectedLogLevel = "普通 (Information)";
+
+    [ObservableProperty]
+    private bool _enableDiagnosticArtifacts = false;
+
+    [ObservableProperty]
+    private bool _keepScanCaptureImages = true;
 
     [ObservableProperty]
     private bool _autoCheckUpdates = true;
@@ -108,6 +125,9 @@ public partial class SettingsPageViewModel : ObservableObject
         _enableScreenVisionOverlay = general.EnableScreenVisionOverlay;
         _staminaGuardEnabled = general.StaminaGuardEnabled;
         _autoEatDelayMs = Math.Clamp(general.AutoEatDelayMs, 0, 30_000);
+        _selectedLogLevel = MapConfigToDisplayLogLevel(general.LogLevel);
+        _enableDiagnosticArtifacts = general.EnableDiagnosticArtifacts;
+        _keepScanCaptureImages = _configService.Config.MapScanner.KeepScanCaptureImages;
         _autoCheckUpdates = general.AutoCheckUpdates;
         _useUpdateMirror = general.UseUpdateMirror;
         _customManifestUrl = general.CustomManifestUrl;
@@ -291,6 +311,29 @@ public partial class SettingsPageViewModel : ObservableObject
         _configService.Save();
     }
 
+    partial void OnSelectedLogLevelChanged(string value)
+    {
+        if (_isInitializing) return;
+        _configService.Config.General.LogLevel = MapDisplayToConfigLogLevel(value);
+        DiagnosticPolicy.ApplyConfig(_configService.Config.General);
+        _configService.Save();
+    }
+
+    partial void OnEnableDiagnosticArtifactsChanged(bool value)
+    {
+        if (_isInitializing) return;
+        _configService.Config.General.EnableDiagnosticArtifacts = value;
+        DiagnosticPolicy.ApplyConfig(_configService.Config.General);
+        _configService.Save();
+    }
+
+    partial void OnKeepScanCaptureImagesChanged(bool value)
+    {
+        if (_isInitializing) return;
+        _configService.Config.MapScanner.KeepScanCaptureImages = value;
+        _configService.Save();
+    }
+
     partial void OnAutoCheckUpdatesChanged(bool value)
     {
         if (_isInitializing) return;
@@ -336,5 +379,23 @@ public partial class SettingsPageViewModel : ObservableObject
         "跟随系统 (Auto)" => "Auto",
         "深可可暗色" => "Dark",
         _ => "Light"
+    };
+
+    private static string MapConfigToDisplayLogLevel(string? level) => level?.Trim().ToLowerInvariant() switch
+    {
+        "debug" or "dbg" => "调试 (Debug)",
+        "verbose" or "trace" or "vrb" => "极详细 (Verbose)",
+        "warning" or "warn" or "wrn" => "仅警告 (Warning)",
+        "error" or "err" => "仅错误 (Error)",
+        _ => "普通 (Information)"
+    };
+
+    private static string MapDisplayToConfigLogLevel(string? display) => display switch
+    {
+        "调试 (Debug)" => "Debug",
+        "极详细 (Verbose)" => "Verbose",
+        "仅警告 (Warning)" => "Warning",
+        "仅错误 (Error)" => "Error",
+        _ => "Information"
     };
 }

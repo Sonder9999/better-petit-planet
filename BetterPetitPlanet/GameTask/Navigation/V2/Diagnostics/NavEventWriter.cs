@@ -71,7 +71,9 @@ public sealed class NavEventWriter : IDisposable
         WriteIndented = true
     };
 
+    private const int MaxRetainedRuns = 15;
     private readonly object _sync = new();
+    private readonly bool _diskEnabled;
     private readonly string _runId;
     private readonly List<double> _errorSamples = [];
     private readonly List<int> _turnNetDx = [];
@@ -91,14 +93,21 @@ public sealed class NavEventWriter : IDisposable
     public NavEventWriter(string runId, string? diagnosticsRoot = null)
     {
         _runId = string.IsNullOrWhiteSpace(runId) ? Guid.NewGuid().ToString("N") : runId;
-        string root = string.IsNullOrWhiteSpace(diagnosticsRoot)
-            ? Path.Combine(AppPathResolver.InstallRoot, "data", "navigation", "diagnostics")
-            : diagnosticsRoot;
-        EvidenceDir = Path.Combine(root, _runId);
+        string defaultRoot = Path.Combine(AppPathResolver.InstallRoot, "data", "navigation", "diagnostics");
+        string root = string.IsNullOrWhiteSpace(diagnosticsRoot) ? defaultRoot : diagnosticsRoot;
+        bool isDefaultRoot = string.IsNullOrWhiteSpace(diagnosticsRoot) ||
+                             BetterPetitPlanet.Core.Services.DiagnosticPolicy.PathsEqual(diagnosticsRoot, defaultRoot);
+        _diskEnabled = !isDefaultRoot || BetterPetitPlanet.Core.Services.DiagnosticPolicy.IsDiagnosticArtifactsEnabled;
+        EvidenceDir = _diskEnabled ? Path.Combine(root, _runId) : string.Empty;
+
+        if (!_diskEnabled)
+            return;
 
         try
         {
             Directory.CreateDirectory(EvidenceDir);
+            BetterPetitPlanet.Core.Services.DiagnosticPolicy.PruneOldEntries(
+                root, MaxRetainedRuns, directories: true, protectedPath: EvidenceDir);
             _eventStream = new StreamWriter(
                 new FileStream(Path.Combine(EvidenceDir, "events.jsonl"), FileMode.Append, FileAccess.Write, FileShare.Read),
                 new UTF8Encoding(encoderShouldEmitUTF8Identifier: false))
@@ -407,6 +416,7 @@ public sealed class NavEventWriter : IDisposable
 
     private void WriteEventLine(object payload)
     {
+        if (!_diskEnabled) return;
         lock (_sync)
         {
             if (_eventStream is null)
@@ -427,6 +437,7 @@ public sealed class NavEventWriter : IDisposable
 
     private void WriteJsonFile(string fileName, object payload)
     {
+        if (!_diskEnabled) return;
         lock (_sync)
         {
             try

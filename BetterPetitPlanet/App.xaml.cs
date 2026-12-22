@@ -122,7 +122,7 @@ public partial class App : Application
             () => (object?)_musicSession?.InputObserver.HealthSnapshot ?? new { Unavailable = "Observer not constructed" },
             HardwareInputSimulator.RequestReleaseAll,
             deadline => _musicSession?.CompleteObservationShutdownAsync(deadline) ?? Task.CompletedTask,
-            new ShutdownReportWriter(Path.Combine(AppPathResolver.InstallRoot, "data", "diagnostics")));
+            new ShutdownReportWriter(Path.Combine(AppPathResolver.InstallRoot, "data", "diagnostics"), writeOnlyOnIssueOrDiagnostics: true));
     }
 
     private static readonly IHost _host = Host.CreateDefaultBuilder()
@@ -137,9 +137,11 @@ public partial class App : Application
                     logFile,
                     outputTemplate: "[{Timestamp:HH:mm:ss.fff}] [{Level:u3}] {SourceContext}{NewLine}{Message}{NewLine}{Exception}",
                     rollingInterval: RollingInterval.Day,
-                    retainedFileCountLimit: 14)
+                    fileSizeLimitBytes: 10 * 1024 * 1024,
+                    rollOnFileSizeLimit: true,
+                    retainedFileCountLimit: 7)
                 .WriteTo.Console()
-                .MinimumLevel.Debug()
+                .MinimumLevel.ControlledBy(BetterPetitPlanet.Core.Services.DiagnosticPolicy.LogLevelSwitch)
                 .MinimumLevel.Override("Microsoft", LogEventLevel.Warning);
 
             Log.Logger = loggerConfiguration.CreateLogger();

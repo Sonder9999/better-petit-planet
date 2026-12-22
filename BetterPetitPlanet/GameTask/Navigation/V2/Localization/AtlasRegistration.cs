@@ -166,7 +166,7 @@ public sealed class AtlasRegistration
             double ry = deltaY / expY;
             if (rx is < 0.72 or > 1.28 || ry is < 0.72 or > 1.28)
             {
-                Serilog.Log.Information(
+                Serilog.Log.Debug(
                     "Localization:GridDiffScaleRejected delta=({DX:F4},{DY:F4}) expected=({EX:F4},{EY:F4}) ratio=({RX:F2},{RY:F2})",
                     deltaX, deltaY, expX, expY, rx, ry);
                 return false;
@@ -295,7 +295,7 @@ public sealed class AtlasRegistration
                 {
                     double fCol = atlasMeta.GridAtPixelZero.Col + ((fLoc.X + anchorInViewX * template.Width) / AtlasDownsample) / atlasMeta.PixelsPerCell;
                     double fRow = atlasMeta.GridAtPixelZero.Row + ((fLoc.Y + anchorInViewY * template.Height) / AtlasDownsample) / atlasMeta.PixelsPerCell;
-                    Serilog.Log.Information(
+                    Serilog.Log.Debug(
                         "Localization:FusedFallbackRejected rgbBest={Rgb:F3} rgbSecond={Rgb2:F3} fusedBest={FB:F3} fusedSecond={FS:F3} fusedMargin={FM:F3} rgbAtFused={RAtF:F3} cand=({C:F1},{R:F1}) quad={Q}",
                         bestVal, secondVal, fBest, fSecond, fMargin, rgbAtFused, fCol, fRow, searchBounds?.QuadrantLabel ?? "None");
                 }
@@ -358,7 +358,7 @@ public sealed class AtlasRegistration
         double dY = lines.Y1Norm - lines.Y0Norm;
         if (dX / expDx is < 0.72 or > 1.28 || dY / expDy is < 0.72 or > 1.28)
         {
-            Serilog.Log.Information(
+            Serilog.Log.Debug(
                 "Localization:GridDiffResolveScaleRejected delta=({DX:F4},{DY:F4}) expected=({EX:F4},{EY:F4})",
                 dX, dY, expDx, expDy);
             return false;
@@ -510,7 +510,7 @@ public sealed class AtlasRegistration
 
             if (!accepted)
             {
-                Serilog.Log.Information(
+                Serilog.Log.Debug(
                     "Localization:GridDiffRejected cands={Cnt} best=({C:F1},{R:F1},k={Kx},{Ky},rgb={Rgb:F3},grad={Grad:F3},fused={Fused:F3},rank={Rank:F3}) secondRank={S2:F3} margin={M:F3} hadPrior={HasP}",
                     candidates.Count, best.Col, best.Row, best.Kx, best.Ky, best.Rgb, best.Grad, best.Fused, best.Rank,
                     second?.Rank ?? double.NaN, rankMargin, priorCell.HasValue);
@@ -622,7 +622,7 @@ public sealed class AtlasRegistration
         if (yPeaks.Length < 2)
         {
             double yMax = yProfile.Length > 0 ? yProfile.Max() : 0;
-            Serilog.Log.Information("Localization:GridDiffNoYLines yPeaks={Cnt} yProfileMax={Max:F2} img={W}x{H}", yPeaks.Length, yMax, w, h);
+            Serilog.Log.Debug("Localization:GridDiffNoYLines yPeaks={Cnt} yProfileMax={Max:F2} img={W}x{H}", yPeaks.Length, yMax, w, h);
             return false;
         }
 
@@ -647,7 +647,7 @@ public sealed class AtlasRegistration
         if (allXPeaks.Length < 2)
         {
             double xMax = xProfile.Length > 0 ? xProfile.Max() : 0;
-            Serilog.Log.Information("Localization:GridDiffNoXLines yPeaks={YCnt} xPeaks={XCnt} xProfileMax={Max:F2}", yPeaks.Length, allXPeaks.Length, xMax);
+            Serilog.Log.Debug("Localization:GridDiffNoXLines yPeaks={YCnt} xPeaks={XCnt} xProfileMax={Max:F2}", yPeaks.Length, allXPeaks.Length, xMax);
             return false;
         }
 

@@ -69,12 +69,15 @@ public sealed partial class MapScannerPipeline
             throw new InvalidOperationException("无法将游戏窗口切至前台，请确认程序以与游戏相同的管理员权限运行。");
 
         rect = _window.GetClientRect();
-        string scanDir = Path.Combine(capturesRootDir, $"scan_{DateTime.Now:yyyyMMdd_HHmmss}");
+        string uidFolder = ResolveCaptureUidFolder(_options.CacheUid, _options.GameExecutablePath);
+        string uidCapturesDir = Path.Combine(capturesRootDir, uidFolder);
+        string scanDir = Path.Combine(uidCapturesDir, $"scan_{DateTime.Now:yyyyMMdd_HHmmss}");
         Directory.CreateDirectory(scanDir);
-        _logger?.LogInformation("Saving raw map tiles to {Dir}", scanDir);
+        _logger?.LogDebug("Saving raw map tiles to {Dir}", scanDir);
 
         var rows = new Dictionary<int, List<Mat>>();
         int tileIdx = 0;
+        bool scanSucceeded = false;
 
         try
         {
@@ -161,7 +164,7 @@ public sealed partial class MapScannerPipeline
 
                         if (next is null)
                         {
-                            _logger?.LogInformation("Row {Row} reached {Dir} boundary after {Count} tiles.",
+                            _logger?.LogDebug("Row {Row} reached {Dir} boundary after {Count} tiles.",
                                 row, movingRight ? "right" : "left", rows[row].Count);
                             hitSide = true;
                             break;
@@ -207,19 +210,101 @@ public sealed partial class MapScannerPipeline
             if (!reachedTop)
                 throw new InvalidOperationException("达到最大行数上限仍未确认地图顶部边缘。");
 
-            return await Task.Run(
+            var report = await Task.Run(
                 () => ProcessRowsAndWriteOutputs(rows, "scan-live", scanDir, outputDir, onProgress, cancellationToken),
                 cancellationToken).ConfigureAwait(false);
+            scanSucceeded = true;
+            CleanupCapturesAfterSuccess(uidCapturesDir, scanDir, _options.KeepScanCaptureImages);
+            return _options.KeepScanCaptureImages ? report : report with { CapturesDirectory = string.Empty };
+        }
+        catch
+        {
+            if (tileIdx > 0 && Directory.Exists(scanDir))
+                RetainLatestFailedCapture(uidCapturesDir, scanDir);
+            throw;
         }
         finally
         {
             _input.ReleaseAllKeys();
             DisposeRows(rows);
-            if (tileIdx == 0 && Directory.Exists(scanDir))
+            if (!scanSucceeded && tileIdx == 0 && Directory.Exists(scanDir))
             {
                 try { Directory.Delete(scanDir, recursive: true); }
                 catch { /* best-effort cleanup of empty capture dir on early abort */ }
             }
+        }
+    }
+
+    internal static string ResolveCaptureUidFolder(string? explicitUid, string? gameExecutablePath)
+    {
+        string? uid = explicitUid;
+        if (string.IsNullOrWhiteSpace(uid))
+        {
+            try
+            {
+                uid = GameCacheSnapshotService.DiscoverCacheSets(gameExecutablePath: gameExecutablePath)
+                    .OrderByDescending(s => s.LastWriteUtc)
+                    .FirstOrDefault()?.Uid;
+            }
+            catch
+            {
+                // Best-effort UID discovery; fall back to default bucket.
+            }
+        }
+
+        if (string.IsNullOrWhiteSpace(uid))
+            return "uid_default";
+
+        string sanitized = new string(uid.Trim().Where(char.IsLetterOrDigit).ToArray());
+        return string.IsNullOrEmpty(sanitized) ? "uid_default" : $"uid_{sanitized}";
+    }
+
+    internal static void CleanupCapturesAfterSuccess(string uidCapturesDir, string currentSuccessDir, bool keepCurrentSuccess)
+    {
+        if (!Directory.Exists(uidCapturesDir))
+            return;
+
+        foreach (string dir in Directory.EnumerateDirectories(uidCapturesDir))
+        {
+            bool isCurrent = BetterPetitPlanet.Core.Services.DiagnosticPolicy.PathsEqual(dir, currentSuccessDir);
+            if (isCurrent && keepCurrentSuccess)
+                continue;
+
+            try { Directory.Delete(dir, recursive: true); }
+            catch { /* best-effort cleanup */ }
+        }
+    }
+
+    internal static void RetainLatestFailedCapture(string uidCapturesDir, string currentFailedDir)
+    {
+        if (!Directory.Exists(uidCapturesDir) || !Directory.Exists(currentFailedDir))
+            return;
+
+        string targetFailedDir = currentFailedDir.EndsWith("_failed", StringComparison.OrdinalIgnoreCase)
+            ? currentFailedDir
+            : currentFailedDir + "_failed";
+
+        try
+        {
+            if (!BetterPetitPlanet.Core.Services.DiagnosticPolicy.PathsEqual(currentFailedDir, targetFailedDir))
+            {
+                if (Directory.Exists(targetFailedDir))
+                    Directory.Delete(targetFailedDir, recursive: true);
+                Directory.Move(currentFailedDir, targetFailedDir);
+            }
+        }
+        catch
+        {
+            targetFailedDir = currentFailedDir;
+        }
+
+        // Keep only the latest failed scan directory (plus at most 1 prior successful scan directory).
+        foreach (string dir in Directory.EnumerateDirectories(uidCapturesDir, "*_failed"))
+        {
+            if (BetterPetitPlanet.Core.Services.DiagnosticPolicy.PathsEqual(dir, targetFailedDir))
+                continue;
+            try { Directory.Delete(dir, recursive: true); }
+            catch { /* best-effort cleanup */ }
         }
     }
 

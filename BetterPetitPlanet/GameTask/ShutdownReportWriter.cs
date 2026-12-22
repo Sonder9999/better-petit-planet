@@ -1,9 +1,11 @@
 using System;
 using System.IO;
+using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Threading;
 using System.Threading.Tasks;
+using BetterPetitPlanet.Core.Services;
 
 namespace BetterPetitPlanet.GameTask;
 
@@ -13,8 +15,9 @@ public interface IShutdownReportWriter
 }
 
 /// <summary>Independent diagnostic evidence. Reports are never input replay instructions.</summary>
-public sealed class ShutdownReportWriter(string directory) : IShutdownReportWriter
+public sealed class ShutdownReportWriter(string directory, bool writeOnlyOnIssueOrDiagnostics = false) : IShutdownReportWriter
 {
+    private const int MaxRetainedReports = 10;
     public static JsonSerializerOptions CreateJsonOptions()
     {
         var options = new JsonSerializerOptions { WriteIndented = true };
@@ -41,6 +44,9 @@ public sealed class ShutdownReportWriter(string directory) : IShutdownReportWrit
 
     public async Task WriteAsync(ShutdownReport report, long deadlineMs)
     {
+        if (writeOnlyOnIssueOrDiagnostics && !DiagnosticPolicy.IsDiagnosticArtifactsEnabled && IsCleanShutdown(report))
+            return;
+
         long remaining = deadlineMs - Environment.TickCount64;
         if (remaining <= 0) throw new TimeoutException("PersistenceFailed: report deadline elapsed before writing.");
         using var cancellation = new CancellationTokenSource(TimeSpan.FromMilliseconds(remaining));
@@ -57,10 +63,15 @@ public sealed class ShutdownReportWriter(string directory) : IShutdownReportWrit
             }
             cancellation.Token.ThrowIfCancellationRequested();
             File.Move(temporary, destination, overwrite: true);
+            DiagnosticPolicy.PruneOldEntries(directory, MaxRetainedReports, directories: false, searchPattern: "input-shutdown-*.json", protectedPath: destination);
         }
         finally
         {
             try { if (File.Exists(temporary)) File.Delete(temporary); } catch { }
         }
     }
+
+    private static bool IsCleanShutdown(ShutdownReport report) =>
+        (report.Errors is null || report.Errors.Count == 0) &&
+        (report.Participants is null || report.Participants.All(p => p.Completed && string.IsNullOrEmpty(p.Failure)));
 }

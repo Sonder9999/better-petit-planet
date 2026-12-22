@@ -641,9 +641,11 @@ public sealed class AutoFishingService : IAutoFishingService, IFishingPatrolActi
                 if (candSummary.Length > 0) candSummary.Append(';');
                 candSummary.Append($"{normX:F2},{normY:F2},d={dist:F2},c={c.Confidence:F2},{(ok ? "Y" : "N")}");
             }
-            _logger.LogInformation("[FishingPatrol] QuickScan backend={Backend} raw={Raw} castable={Castable} tool={Tool} tab={Tab} cands=[{Cands}]",
+            _logger.LogDebug("[FishingPatrol] QuickScan backend={Backend} raw={Raw} castable={Castable} tool={Tool} tab={Tab} cands=[{Cands}]",
                 obs.SafeShadow.DetectorBackend, obs.SafeShadow.SafeCandidates.Count, castableCount, obs.CurrentTool.Tool, obs.CurrentTool.TabVisible,
                 candSummary?.ToString() ?? "");
+            PublishQuickScanPreview(frame, obs);
+            NotifyStateChanged();
             return new QuickScanResult(
                 castableCount > 0,
                 hasCenteredMoveTarget,
@@ -722,7 +724,7 @@ public sealed class AutoFishingService : IAutoFishingService, IFishingPatrolActi
         void FinishReelStatistics()
         {
             if (reelStart is null) return;
-            _logger.LogInformation(
+            _logger.LogDebug(
                 "[AutoFishing] 收线汇总 Frames={Frames} Valid={Valid} MaxMissingFrames={Missing} FirstRedMs={Red} FirstReleaseMs={Release} FirstReleaseAfterRedMs={AfterRed}",
                 reelFrames, validFrames, maxMissing, firstRed, firstRelease, firstReleaseAfterRed);
             reelStart = firstRed = firstRelease = firstReleaseAfterRed = null;
@@ -1005,7 +1007,7 @@ public sealed class AutoFishingService : IAutoFishingService, IFishingPatrolActi
                         (obs.CurrentTool.TabVisible || clock.Elapsed.TotalSeconds >= 2.0))
                     {
                         scanObserved = true;
-                        _logger.LogInformation("[FishingPatrol] Arrival scan backend={Backend} candidates={Count} tool={Tool} tab={Tab}",
+                        _logger.LogDebug("[FishingPatrol] Arrival scan backend={Backend} candidates={Count} tool={Tool} tab={Tab}",
                             obs.SafeShadow.DetectorBackend, obs.SafeShadow.SafeCandidates.Count,
                             obs.CurrentTool.Tool, obs.CurrentTool.TabVisible);
                     }
@@ -1094,7 +1096,7 @@ public sealed class AutoFishingService : IAutoFishingService, IFishingPatrolActi
                 {
                     var fromStage = lastLoggedStage;
                     var toStage = engine.Stage;
-                    _logger.LogInformation(
+                    _logger.LogDebug(
                         "[AutoFishing] 阶段切换: {From} -> {To} | Tool={Tool}(Tab={Tab},ActionUi={ActionUi}) Shadows={Shadows} AimRing={AimRing} ManualBusy={ManualBusy} Bite={Bite} Tension={Tension} Raw={Raw} WheelPx={WheelPx} Evidence={Evidence} Stations={Stations} Path={Path} Failure={Failure}",
                         fromStage,
                         toStage,
@@ -1357,73 +1359,10 @@ public sealed class AutoFishingService : IAutoFishingService, IFishingPatrolActi
         _tensionStatusText = FormatTensionStatus(obs.Tension, engine);
 
         var shadow = obs.SafeShadow;
-        bool hasGoldenNow = shadow.ShadowType == ShadowType.GoldenShadow;
-        if (hasGoldenNow && !_lastFrameHadGolden)
-            _goldenShadowCount++;
-        _lastFrameHadGolden = hasGoldenNow;
-        string backendTag = shadow.DetectorBackend.StartsWith("YOLO", StringComparison.Ordinal) ? "YOLO" : "CV";
-        int extraFishingObjs = shadow.SafeYoloDetections.Count(d => d.ClassId >= 3);
-        _shadowStatusText = !_enableShadowDetection
-            ? "已关闭"
-            : shadow.ShadowType switch
-            {
-                ShadowType.GoldenShadow => $"金色鱼影 ({backendTag} · {shadow.SafeCandidates.Count})",
-                ShadowType.FiveFishSchool => $"五条鱼群 ({backendTag} · {shadow.SafeCandidates.Count})",
-                ShadowType.SingleShadow => $"单鱼影 ({backendTag} · {shadow.SafeCandidates.Count})",
-                _ => extraFishingObjs > 0
-                    ? $"浮漂/落点 ({backendTag} · {extraFishingObjs})"
-                    : $"未检测到鱼影 ({backendTag})"
-            };
-
         var boxes = new List<VisionOverlayBox>();
         double w = Math.Max(1, obs.FrameWidth);
         double h = Math.Max(1, obs.FrameHeight);
-
-        if (_enableShadowDetection && shadow.SafeYoloDetections.Count > 0)
-        {
-            int idx = 0;
-            foreach (var det in shadow.SafeYoloDetections)
-            {
-                bool isFishClass = det.ClassId is 0 or 1 or 2;
-                if (isFishClass && _targetShadowFilter == "仅金色鱼影" && det.ClassId != 2)
-                    continue;
-                idx++;
-                boxes.Add(det.ToOverlayBox("yolo-fish", idx));
-            }
-        }
-        else if (_enableShadowDetection && shadow.SafeCandidates.Count > 0)
-        {
-            int idx = 0;
-            foreach (var cand in shadow.SafeCandidates.Take(3))
-            {
-                if (_targetShadowFilter == "仅金色鱼影" && cand.ShadowType != ShadowType.GoldenShadow)
-                    continue;
-                idx++;
-                string color = cand.ShadowType switch
-                {
-                    ShadowType.GoldenShadow => "#FFB900",
-                    ShadowType.FiveFishSchool => "#38BDF8",
-                    _ => "#34D399"
-                };
-                string label = cand.ShadowType switch
-                {
-                    ShadowType.GoldenShadow => $"鱼影 #{idx} · 金色鱼影",
-                    ShadowType.FiveFishSchool => $"鱼影 #{idx} · 五条鱼群",
-                    _ => $"鱼影 #{idx} · 普通鱼影"
-                };
-                double bw = cand.ShadowType == ShadowType.FiveFishSchool ? 0.14 : 0.09;
-                double bh = cand.ShadowType == ShadowType.FiveFishSchool ? 0.14 : 0.10;
-                boxes.Add(new VisionOverlayBox(
-                    $"shadow-{idx}",
-                    label,
-                    Math.Clamp(cand.Center.X / w - bw * 0.5, 0, 1.0 - bw),
-                    Math.Clamp(cand.Center.Y / h - bh * 0.5, 0, 1.0 - bh),
-                    bw,
-                    bh,
-                    color,
-                    IsDashed: cand.ShadowType == ShadowType.SingleShadow));
-            }
-        }
+        UpdateShadowTelemetryAndBoxes(shadow, w, h, boxes, includeShadows: _enableShadowDetection || _patrolActive);
 
         if (obs.AimRing.State != AimRingState.None &&
             obs.AimRing.RingBox.Width > 0 &&
@@ -1523,6 +1462,105 @@ public sealed class AutoFishingService : IAutoFishingService, IFishingPatrolActi
             _previewSnapshot = snap;
             _lastFrameClone?.Dispose();
             _lastFrameClone = frame.Clone();
+        }
+    }
+
+    private void PublishQuickScanPreview(Mat frame, FishingFrameObservation obs)
+    {
+        _detectedToolText = FormatToolName(obs.CurrentTool);
+        var boxes = new List<VisionOverlayBox>();
+        double w = Math.Max(1, frame.Width);
+        double h = Math.Max(1, frame.Height);
+        UpdateShadowTelemetryAndBoxes(obs.SafeShadow, w, h, boxes, includeShadows: true);
+
+        ImageSource? previewImage = CreateFrozenPreviewImage(frame);
+        var snap = new VisionPreviewSnapshot(
+            "钓鱼识别预览",
+            $"巡视扫鱼 · {_stateMachineStage}",
+            $"工具：{_detectedToolText} · 鱼影：{_shadowStatusText}",
+            boxes,
+            previewImage);
+
+        lock (_stateLock)
+        {
+            _previewSnapshot = snap;
+            _lastFrameClone?.Dispose();
+            _lastFrameClone = frame.Clone();
+        }
+    }
+
+    private void UpdateShadowTelemetryAndBoxes(
+        ShadowResult shadow,
+        double w,
+        double h,
+        List<VisionOverlayBox> boxes,
+        bool includeShadows)
+    {
+        bool hasGoldenNow = shadow.ShadowType == ShadowType.GoldenShadow;
+        if (hasGoldenNow && !_lastFrameHadGolden)
+            _goldenShadowCount++;
+        _lastFrameHadGolden = hasGoldenNow;
+        string backendTag = shadow.DetectorBackend.StartsWith("YOLO", StringComparison.Ordinal) ? "YOLO" : "CV";
+        int extraFishingObjs = shadow.SafeYoloDetections.Count(d => d.ClassId >= 3);
+        _shadowStatusText = !includeShadows
+            ? "已关闭"
+            : shadow.ShadowType switch
+            {
+                ShadowType.GoldenShadow => $"金色鱼影 ({backendTag} · {shadow.SafeCandidates.Count})",
+                ShadowType.FiveFishSchool => $"五条鱼群 ({backendTag} · {shadow.SafeCandidates.Count})",
+                ShadowType.SingleShadow => $"单鱼影 ({backendTag} · {shadow.SafeCandidates.Count})",
+                _ => extraFishingObjs > 0
+                    ? $"浮漂/落点 ({backendTag} · {extraFishingObjs})"
+                    : $"未检测到鱼影 ({backendTag})"
+            };
+
+        if (!includeShadows)
+            return;
+
+        if (shadow.SafeYoloDetections.Count > 0)
+        {
+            int idx = 0;
+            foreach (var det in shadow.SafeYoloDetections)
+            {
+                bool isFishClass = det.ClassId is 0 or 1 or 2;
+                if (isFishClass && _targetShadowFilter == "仅金色鱼影" && det.ClassId != 2)
+                    continue;
+                idx++;
+                boxes.Add(det.ToOverlayBox("yolo-fish", idx));
+            }
+        }
+        else if (shadow.SafeCandidates.Count > 0)
+        {
+            int idx = 0;
+            foreach (var cand in shadow.SafeCandidates.Take(3))
+            {
+                if (_targetShadowFilter == "仅金色鱼影" && cand.ShadowType != ShadowType.GoldenShadow)
+                    continue;
+                idx++;
+                string color = cand.ShadowType switch
+                {
+                    ShadowType.GoldenShadow => "#FFB900",
+                    ShadowType.FiveFishSchool => "#38BDF8",
+                    _ => "#34D399"
+                };
+                string label = cand.ShadowType switch
+                {
+                    ShadowType.GoldenShadow => $"鱼影 #{idx} · 金色鱼影",
+                    ShadowType.FiveFishSchool => $"鱼影 #{idx} · 五条鱼群",
+                    _ => $"鱼影 #{idx} · 普通鱼影"
+                };
+                double bw = cand.ShadowType == ShadowType.FiveFishSchool ? 0.14 : 0.09;
+                double bh = cand.ShadowType == ShadowType.FiveFishSchool ? 0.14 : 0.10;
+                boxes.Add(new VisionOverlayBox(
+                    $"shadow-{idx}",
+                    label,
+                    Math.Clamp(cand.Center.X / w - bw * 0.5, 0, 1.0 - bw),
+                    Math.Clamp(cand.Center.Y / h - bh * 0.5, 0, 1.0 - bh),
+                    bw,
+                    bh,
+                    color,
+                    IsDashed: cand.ShadowType == ShadowType.SingleShadow));
+            }
         }
     }
 
