@@ -151,7 +151,8 @@ public sealed class AtlasRegistration
         PerspectiveGridFit? perspectiveGrid = null,
         GridPoint? priorCell = null,
         double minScore = DefaultMinScore,
-        double minPeakMargin = DefaultMinPeakMargin)
+        double minPeakMargin = DefaultMinPeakMargin,
+        double? maxPriorRadiusCells = null)
     {
         if (maxZoomFrameBgr is null || maxZoomFrameBgr.Empty() || atlasBgr is null || atlasBgr.Empty())
             throw new LocalizationException(LocalizationFailure.ProjectionMissing, "Frame or atlas is empty.");
@@ -206,13 +207,16 @@ public sealed class AtlasRegistration
         double anchorInViewX = (anchorUv.X * maxZoomFrameBgr.Width - viewRect.X) / viewRect.Width;
         double anchorInViewY = (anchorUv.Y * maxZoomFrameBgr.Height - viewRect.Y) / viewRect.Height;
         var (bestVal, secondVal, bestLoc) = MatchSingleScale(
-            workAtlas, template, atlasMeta, atlasDownsample, priorCell, anchorInViewX, anchorInViewY);
+            workAtlas, template, atlasMeta, atlasDownsample, priorCell, anchorInViewX, anchorInViewY, maxPriorRadiusCells);
         double margin = bestVal - secondVal;
+        double effectiveMinScore = maxPriorRadiusCells.HasValue && priorCell.HasValue
+            ? Math.Min(minScore, 0.58)
+            : minScore;
         double effectiveMinMargin = bestVal >= 0.78 ? Math.Min(minPeakMargin, 0.025) : minPeakMargin;
         // Under nighttime lighting vs a daytime stitched atlas, NCC scores drop ~0.04-0.08 while
         // the true location still stands out with a very large peak margin (>= 0.18).
         bool strongDistinctPeak = bestVal >= 0.56 && margin >= 0.18;
-        if (!strongDistinctPeak && (bestVal < minScore || margin < effectiveMinMargin))
+        if (!strongDistinctPeak && (bestVal < effectiveMinScore || margin < effectiveMinMargin))
             throw Rejected("Registration rejected", bestVal, secondVal);
 
         double atlasX = (bestLoc.X + anchorInViewX * tplW) / atlasDownsample;
@@ -378,28 +382,84 @@ public sealed class AtlasRegistration
 
     private static (double Best, double Second, Point Loc) MatchSingleScale(
         Mat workAtlas, Mat template, Atlas atlasMeta, double downsample, GridPoint? priorCell,
-        double anchorInViewX = 0.5, double anchorInViewY = 0.5)
+        double anchorInViewX = 0.5, double anchorInViewY = 0.5, double? maxPriorRadiusCells = null)
     {
         using var scores = new Mat();
         Cv2.MatchTemplate(workAtlas, template, scores, TemplateMatchModes.CCoeffNormed);
 
         if (priorCell is { } prior)
         {
-            double priorAtlasX = (prior.Col - atlasMeta.GridAtPixelZero.Col) * atlasMeta.PixelsPerCell * downsample;
-            double priorAtlasY = (prior.Row - atlasMeta.GridAtPixelZero.Row) * atlasMeta.PixelsPerCell * downsample;
+            double cellsToWorkPx = atlasMeta.PixelsPerCell * downsample;
+            double priorAtlasX = (prior.Col - atlasMeta.GridAtPixelZero.Col) * cellsToWorkPx;
+            double priorAtlasY = (prior.Row - atlasMeta.GridAtPixelZero.Row) * cellsToWorkPx;
             int px = (int)Math.Round(priorAtlasX - anchorInViewX * template.Width);
             int py = (int)Math.Round(priorAtlasY - anchorInViewY * template.Height);
 
-            // Check a tight neighborhood around prior first so symmetric/repetitive pond grids
-            // 12-70 cells away cannot hijack a strong match near the dead-reckoned position.
-            int nearRad = Math.Max(10, (int)Math.Round(10.0 * atlasMeta.PixelsPerCell * downsample));
+            if (maxPriorRadiusCells is { } maxRadCells && maxRadCells > 0 && double.IsFinite(maxRadCells))
+            {
+                // Bounded local drift-correction mode (e.g. LongDistance with a live Digital Twin):
+                // Never jump to a distant symmetric pond 30-60 cells away. Search strictly within
+                // maxRadCells of the dead-reckoned prior, using a gentle quadratic distance preference
+                // to break symmetry between adjacent identical ponds inside the local window.
+                int boundRad = Math.Max(8, (int)Math.Round(maxRadCells * cellsToWorkPx));
+                var bounded = new Rect(px - boundRad, py - boundRad, boundRad * 2 + 1, boundRad * 2 + 1)
+                              & new Rect(0, 0, scores.Cols, scores.Rows);
+                if (bounded.Width > 4 && bounded.Height > 4)
+                {
+                    using var localScores = new Mat(scores, bounded);
+                    double bestRank = double.NegativeInfinity;
+                    double bestRaw = -1.0;
+                    Point bestPt = default;
+                    double sum = 0.0;
+                    int count = 0;
+
+                    for (int r = 0; r < bounded.Height; r++)
+                    {
+                        double dyCells = (bounded.Y + r - py) / Math.Max(1e-6, cellsToWorkPx);
+                        for (int c = 0; c < bounded.Width; c++)
+                        {
+                            double raw = localScores.At<float>(r, c);
+                            if (!double.IsFinite(raw)) continue;
+                            sum += raw;
+                            count++;
+
+                            double dxCells = (bounded.X + c - px) / Math.Max(1e-6, cellsToWorkPx);
+                            double distRatio = Math.Sqrt(dxCells * dxCells + dyCells * dyCells) / maxRadCells;
+                            if (distRatio > 1.05) continue;
+
+                            // At 2 cells: -0.0016 (negligible); at 12 cells: -0.059 (breaks symmetric-pond ties cleanly
+                            // while still letting genuine 8-12 cell drift win whenever real NCC is stronger).
+                            double rank = raw - 0.08 * distRatio * distRatio;
+                            if (rank > bestRank)
+                            {
+                                bestRank = rank;
+                                bestRaw = raw;
+                                bestPt = new Point(bounded.X + c, bounded.Y + r);
+                            }
+                        }
+                    }
+
+                    double bgMean = count > 0 ? sum / count : 0.0;
+                    double contrastOverBg = bestRaw - bgMean;
+                    // Reject flat/mismatched local windows (e.g. real wall-stuck drift > maxRadCells) so
+                    // callers fall back to Recovery full-atlas localization instead of locking onto noise.
+                    if (double.IsFinite(bestRaw) && bestRaw >= 0.58 && contrastOverBg >= 0.10)
+                        return (bestRaw, Math.Min(bestRaw - DefaultMinPeakMargin, bgMean), bestPt);
+
+                    return (double.IsFinite(bestRaw) ? bestRaw : -1.0, double.IsFinite(bestRaw) ? bestRaw : -1.0, bestPt);
+                }
+            }
+
+            // Unbounded mode (Start / Recovery): check a tight neighborhood around prior first so
+            // symmetric/repetitive pond grids 12-70 cells away cannot hijack a strong match near prior.
+            int nearRad = Math.Max(10, (int)Math.Round(10.0 * cellsToWorkPx));
             var near = new Rect(px - nearRad, py - nearRad, nearRad * 2, nearRad * 2) & new Rect(0, 0, scores.Cols, scores.Rows);
             if (near.Width > 4 && near.Height > 4)
             {
                 using var nearScores = new Mat(scores, near);
                 Cv2.MinMaxLoc(nearScores, out _, out double nv, out _, out Point npt);
                 Cv2.MinMaxLoc(scores, out _, out double globalBest);
-                if (double.IsFinite(nv) && nv >= DefaultMinScore && nv >= globalBest - 0.06)
+                if (double.IsFinite(nv) && nv >= DefaultMinScore && nv >= globalBest - 0.08)
                     return (nv, nv - DefaultMinPeakMargin, new Point(near.X + npt.X, near.Y + npt.Y));
             }
 

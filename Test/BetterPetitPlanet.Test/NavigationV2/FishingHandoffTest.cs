@@ -344,6 +344,27 @@ public class FishingHandoffTest
         var reg = new AtlasRegistration().Register(frame, atlas, atlasMeta, proj, anchor, priorCell: new(19.5, 17.5));
         Assert.InRange(reg.Point.Col, 17.0, 21.0);
         Assert.InRange(reg.Point.Row, 15.0, 19.0);
+
+        // Even when a distant symmetric twin 50 cells away scores MUCH higher than the local twin
+        // (e.g. a moving NPC / drifting cloud partially occludes the live viewport over white snow),
+        // LongDistance bounded local-window registration (maxPriorRadiusCells=14) must stay locked
+        // onto the true local pond near the Digital Twin's prior instead of jumping 50 cells away.
+        using var noisyAtlas = atlas.Clone();
+        // Partially perturb the left twin in the atlas so the distant right twin scores ~0.15 higher globally
+        Cv2.Rectangle(noisyAtlas, new Rect(13 * ppc, 14 * ppc, 5 * ppc, 4 * ppc), new Scalar(235, 240, 238), -1);
+        var boundedReg = new AtlasRegistration().Register(
+            frame, noisyAtlas, atlasMeta, proj, anchor,
+            priorCell: new(20.5, 18.0),
+            maxPriorRadiusCells: 14.0);
+        Assert.InRange(boundedReg.Point.Col, 17.0, 21.0);
+        Assert.InRange(boundedReg.Point.Row, 15.0, 19.0);
+
+        // When the prior is genuinely far from any real match (> 14 cells away in flat snow),
+        // bounded local-window registration must reject with WeakTexture so Recovery can run globally.
+        Assert.Throws<LocalizationException>(() => new AtlasRegistration().Register(
+            frame, noisyAtlas, atlasMeta, proj, anchor,
+            priorCell: new(40.0, 20.0),
+            maxPriorRadiusCells: 14.0));
     }
 
     private sealed class EmptyFrames : ICaptureFrameSource

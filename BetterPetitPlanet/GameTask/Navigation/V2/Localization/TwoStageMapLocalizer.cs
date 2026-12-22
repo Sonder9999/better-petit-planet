@@ -217,6 +217,8 @@ public sealed class TwoStageMapLocalizer : IPositionFixProvider, IDisposable
                     }
                 }
 
+                double? maxPriorRadiusCells = reason == FixReason.LongDistance && atlasPrior.HasValue ? 14.0 : null;
+
                 async Task<RegistrationResult> CalibrateViaLoadGridAsync()
                 {
                     await _input.ClickAsync(MapZoomReader.LoadGridTogglePoint, ct).ConfigureAwait(false);
@@ -230,15 +232,15 @@ public sealed class TwoStageMapLocalizer : IPositionFixProvider, IDisposable
                     AtlasRegistration.TryCalibrateProjectionFromGridDiff(maxFrame.Image, gridFrame.Image, grid.Metadata.Key, atlasMeta, out var calibrated);
                     var scale = calibrated ?? projection
                         ?? throw Failure(LocalizationFailure.ProjectionMissing, "No calibrated max-zoom projection for viewport.");
-                    var coarse = _registration.Register(maxFrame.Image, atlasBgr, atlasMeta, scale, detection.Anchor, detection.LabelBox, null, atlasPrior);
+                    var coarse = _registration.Register(maxFrame.Image, atlasBgr, atlasMeta, scale, detection.Anchor, detection.LabelBox, null, atlasPrior, maxPriorRadiusCells: maxPriorRadiusCells);
                     if (calibrated is not null)
                         _calibratedProjections[projCacheKey] = calibrated;
 
                     bool fitted = AtlasRegistration.TryFitGridDiff(maxFrame.Image, gridFrame.Image, uv =>
-                        _registration.Register(maxFrame.Image, atlasBgr, atlasMeta, scale, uv, detection.LabelBox, null, coarse.Point).Point,
+                        _registration.Register(maxFrame.Image, atlasBgr, atlasMeta, scale, uv, detection.LabelBox, null, coarse.Point, maxPriorRadiusCells: maxPriorRadiusCells).Point,
                         out var gridFit);
                     return fitted && gridFit is not null
-                        ? _registration.Register(maxFrame.Image, atlasBgr, atlasMeta, scale, detection.Anchor, detection.LabelBox, gridFit, atlasPrior)
+                        ? _registration.Register(maxFrame.Image, atlasBgr, atlasMeta, scale, detection.Anchor, detection.LabelBox, gridFit, atlasPrior, maxPriorRadiusCells: maxPriorRadiusCells)
                         : coarse;
                 }
 
@@ -275,7 +277,7 @@ public sealed class TwoStageMapLocalizer : IPositionFixProvider, IDisposable
                     {
                         try
                         {
-                            return Finish(_registration.Register(maxFrame.Image, atlasBgr, atlasMeta, projection, detection.Anchor, detection.LabelBox, null, atlasPrior));
+                            return Finish(_registration.Register(maxFrame.Image, atlasBgr, atlasMeta, projection, detection.Anchor, detection.LabelBox, null, atlasPrior, maxPriorRadiusCells: maxPriorRadiusCells));
                         }
                         catch (LocalizationException ex) when (ex.Failure == LocalizationFailure.ProjectionMissing)
                         {
@@ -287,21 +289,36 @@ public sealed class TwoStageMapLocalizer : IPositionFixProvider, IDisposable
                 catch (LocalizationException ex) when (ex.Failure == LocalizationFailure.WeakTexture)
                 {
                     Serilog.Log.Warning("Localization:WeakTexture frame={FrameId}, retrying once in map. {Detail}", maxFrame.FrameId, ex.Message);
-                    await PanTowardCenterAsync(detection.Anchor, true, ct, maxHoldMs: 35).ConfigureAwait(false);
-                    using var retry = await CaptureRequiredAsync(ct).ConfigureAwait(false);
-                    if (retry.Image.Size() != initialFrame.Image.Size() || _zoomReader.Read(retry.Image).Endpoint != MapZoomEndpoint.Max)
-                        throw Failure(LocalizationFailure.ZoomUnconfirmed, "Max zoom lost after registration pan.");
-                    maxFrame = retry;
-                    detection = _nameplateDetector.Detect(retry.Image, true, GetScopedTemplate(grid.Metadata.Key, retry.Viewport, true), _options.ExpectedPlayerName);
-                    if (detection.State != NameplateState.InView)
-                        throw NameplateFailure(retry, true, detection, "player nameplate lost after registration pan.");
+                    // Only pan when the nameplate sits near the edge; when already centered, panning risks
+                    // pushing the nameplate behind HUD while grid-diff calibration can fix projection directly.
+                    bool alreadyCentered = detection.Anchor.X is >= 0.35 and <= 0.65 && detection.Anchor.Y is >= 0.25 and <= 0.58;
+                    if (!alreadyCentered)
+                    {
+                        await PanTowardCenterAsync(detection.Anchor, true, ct, maxHoldMs: 35).ConfigureAwait(false);
+                        using var retry = await CaptureRequiredAsync(ct).ConfigureAwait(false);
+                        if (retry.Image.Size() != initialFrame.Image.Size() || _zoomReader.Read(retry.Image).Endpoint != MapZoomEndpoint.Max)
+                            throw Failure(LocalizationFailure.ZoomUnconfirmed, "Max zoom lost after registration pan.");
+                        maxFrame = retry;
+                        detection = _nameplateDetector.Detect(retry.Image, true, GetScopedTemplate(grid.Metadata.Key, retry.Viewport, true), _options.ExpectedPlayerName);
+                        if (detection.State != NameplateState.InView)
+                            throw NameplateFailure(retry, true, detection, "player nameplate lost after registration pan.");
+                        try
+                        {
+                            return Finish(await CalibrateViaLoadGridAsync().ConfigureAwait(false));
+                        }
+                        catch (LocalizationException retryError) when (retryError.Failure == LocalizationFailure.WeakTexture)
+                        {
+                            Serilog.Log.Warning("Localization:WeakTexture frame={FrameId} after map retry. {Detail}", retry.FrameId, retryError.Message);
+                            throw;
+                        }
+                    }
                     try
                     {
                         return Finish(await CalibrateViaLoadGridAsync().ConfigureAwait(false));
                     }
                     catch (LocalizationException retryError) when (retryError.Failure == LocalizationFailure.WeakTexture)
                     {
-                        Serilog.Log.Warning("Localization:WeakTexture frame={FrameId} after map retry. {Detail}", retry.FrameId, retryError.Message);
+                        Serilog.Log.Warning("Localization:WeakTexture frame={FrameId} after map retry. {Detail}", maxFrame.FrameId, retryError.Message);
                         throw;
                     }
                 }
