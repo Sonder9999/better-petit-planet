@@ -171,6 +171,17 @@ public sealed class ConfigService : IConfigService
         config.AutoPick ??= new AutoPickConfig();
         config.Music ??= new();
         config.Hotkey ??= new();
+        config.Minimap ??= new();
+        if (!Enum.IsDefined(config.Minimap.BaseLayer))
+            config.Minimap.BaseLayer = MinimapBaseLayer.Cache;
+        if (!Enum.IsDefined(config.Minimap.ViewMode))
+            config.Minimap.ViewMode = MinimapViewMode.FullIsland;
+        if (!double.IsFinite(config.Minimap.FollowRadiusCells) || config.Minimap.FollowRadiusCells < 8 || config.Minimap.FollowRadiusCells > 160)
+            config.Minimap.FollowRadiusCells = 30.0;
+        if (config.Minimap.HudSizePx < 140 || config.Minimap.HudSizePx > 420)
+            config.Minimap.HudSizePx = 224;
+        if (!double.IsFinite(config.Minimap.HudOpacity) || config.Minimap.HudOpacity < 0.35 || config.Minimap.HudOpacity > 1.0)
+            config.Minimap.HudOpacity = 0.92;
 
         if (config.Music.PreparationMs < 0 || config.Music.PreparationMs > 10000 ||
             !double.IsFinite(config.Music.PlaybackSpeed) || config.Music.PlaybackSpeed < 0.2 || config.Music.PlaybackSpeed > 5 ||

@@ -17,6 +17,7 @@ public sealed class AppConfig
     public AutoFishingConfig AutoFishing { get; set; } = new();
     public BeachcombingConfig Beachcombing { get; set; } = new();
     public MarketConfig Market { get; set; } = new();
+    public MinimapConfig Minimap { get; set; } = new();
 
     [OnDeserialized]
     internal void MigrateStaminaSetting(StreamingContext context)
@@ -24,10 +25,35 @@ public sealed class AppConfig
         General ??= new();
         AutoFishing ??= new();
         Beachcombing ??= new();
+        Minimap ??= new();
         if (AutoFishing.UsedBlue || Beachcombing.UsedBlue)
             General.SelectedColor ??= NameplateColor.Blue;
         General.StaminaSetting ??= AutoFishing.LegacyStaminaSetting;
     }
+}
+
+[JsonConverter(typeof(Newtonsoft.Json.Converters.StringEnumConverter))]
+public enum MinimapBaseLayer
+{
+    Cache = 0,
+    ScanAtlas = 1
+}
+
+[JsonConverter(typeof(Newtonsoft.Json.Converters.StringEnumConverter))]
+public enum MinimapViewMode
+{
+    FullIsland = 0,
+    FollowPlayer = 1
+}
+
+public sealed class MinimapConfig
+{
+    public bool ShowFloatingHud { get; set; } = false;
+    public MinimapBaseLayer BaseLayer { get; set; } = MinimapBaseLayer.Cache;
+    public MinimapViewMode ViewMode { get; set; } = MinimapViewMode.FullIsland;
+    public double FollowRadiusCells { get; set; } = 30.0;
+    public int HudSizePx { get; set; } = 224;
+    public double HudOpacity { get; set; } = 0.92;
 }
 
 public sealed class BeachcombingConfig

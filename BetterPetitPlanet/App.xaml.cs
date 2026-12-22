@@ -61,6 +61,7 @@ public partial class App : Application
     private HotkeyService? _hotkeys;
     private EmergencyStop? _emergencyStop;
     private MusicOverlayPresenter? _overlay;
+    private MinimapOverlayCoordinator? _minimapOverlay;
     private IRhythmGameService? _rhythmGame;
     private IMapScannerService? _mapScanner;
     private IBlueprintGuideService? _blueprintGuide;
@@ -89,6 +90,7 @@ public partial class App : Application
             new("Activation", deadline => _process?.RequestStop(deadline), () => Task.CompletedTask),
             new("Dispatch", _ => _triggers?.RequestStop(), () => Task.CompletedTask),
             new("Overlay dispatcher admission", deadline => _overlay?.RequestStop(deadline), () => _overlay?.Completion ?? Task.CompletedTask),
+            new("Minimap overlay", _ => _minimapOverlay?.Dispose(), () => Task.CompletedTask),
             new("Hotkeys", deadline => _hotkeys?.RequestStop(deadline), () => _hotkeys?.Completion ?? Task.CompletedTask),
             new("Navigation V2", deadline => _emergencyStop?.Shutdown(deadline), () => _emergencyStop?.Completion ?? Task.CompletedTask),
             new("Music session", deadline => _musicSession?.RequestStop(deadline), () => _musicSession?.Completion ?? Task.CompletedTask),
@@ -280,6 +282,7 @@ public partial class App : Application
             services.AddSingleton<IRecipeCatalogService, StubRecipeCatalogService>();
             services.AddSingleton<IVisionLabService, LiveVisionLabService>();
             services.AddSingleton<VisionOverlayCoordinator>();
+            services.AddSingleton<MinimapOverlayCoordinator>();
 
             // Beta Pages & ViewModels
             services.AddSingleton<RhythmGamePage>();
@@ -395,6 +398,8 @@ public partial class App : Application
             coordinator.Start();
 
             _host.Services.GetRequiredService<VisionOverlayCoordinator>().Initialize();
+            _minimapOverlay = _host.Services.GetRequiredService<MinimapOverlayCoordinator>();
+            _minimapOverlay.Initialize();
 
             var overlayPresenter = _host.Services.GetRequiredService<MusicOverlayPresenter>();
             _overlay = overlayPresenter;

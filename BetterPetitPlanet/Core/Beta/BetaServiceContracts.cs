@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
+using BetterPetitPlanet.Core.Config;
 using BetterPetitPlanet.GameTask.MapScanner;
 using BetterPetitPlanet.GameTask.RhythmGame;
 
@@ -59,7 +60,18 @@ public interface IModelingPreviewService : IBetaModuleService
 
 public interface IMinimapNavigationService
 {
+    MinimapBaseLayer BaseLayer { get; set; }
+    MinimapViewMode ViewMode { get; set; }
+    bool ShowFloatingHud { get; set; }
+    double FollowRadiusCells { get; set; }
+    bool HasAlignedScanAtlas { get; }
+    event Action? OptionsChanged;
     OpenCvSharp.Mat? RenderLatestBitmap(int? sizePx = null);
+    OpenCvSharp.Mat? RenderLatestBitmap(
+        int? sizePx,
+        MinimapBaseLayer? baseLayer,
+        MinimapViewMode? viewMode,
+        bool compactHud = false);
 }
 
 // 5. 自动钓鱼 (petit_fishing)

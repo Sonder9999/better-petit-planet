@@ -45,6 +45,7 @@ public interface IIslandCacheSessionService
     Task RefreshAtlasAsync(string? atlasDir = null, CancellationToken ct = default) => Task.CompletedTask;
     Mat? Render(IslandPreview options);
     bool HasTrail(int? layer) => false;
+    GridPoint? LatestTrailPoint => null;
 }
 
 // The grid, fishing positions and tree evidence always refer to one immutable revision.
@@ -226,19 +227,28 @@ public sealed class IslandMap : INavMapSource, IObjectAnchorSource
 internal sealed class IslandCacheSessionService(
     Func<DiscoveredCacheSet?, CancellationToken, IslandCacheState> load,
     MinimapRenderer renderer,
-    Func<GameCacheSnapshot, DiscoveredCacheSet?, IslandMap?, string?, CancellationToken, IslandCacheState>? realignAtlas = null) : IIslandCacheSessionService, IObjectAnchorSource
+    Func<GameCacheSnapshot, DiscoveredCacheSet?, IslandMap?, string?, CancellationToken, IslandCacheState>? realignAtlas = null) : IIslandCacheSessionService, IObjectAnchorSource, IDisposable
 {
     internal IslandCacheSessionService(Func<CancellationToken, IslandMap> loadMap, MinimapRenderer renderer)
         : this((_, ct) => new(true, Map: loadMap(ct)), renderer) { }
 
+    private const int PreviewAtlasMaxDimension = 1024;
     private readonly object _gate = new();
+    private readonly object _atlasCacheLock = new();
     private volatile IslandCacheState _state = new();
     private readonly Queue<TrailPoint> _trail = new();
+    private GridPoint? _latestTrailPoint;
     private Guid _run;
     private string? _pendingAtlasRefreshDir;
+    private Mat? _previewAtlasBgr;
+    private Atlas? _previewAtlasMeta;
+    private string? _previewAtlasPath;
+    private DateTime _previewAtlasWriteUtc;
+    private string? _previewAtlasAssetId;
     public IslandCacheState State => _state;
     public event Action? Changed;
     public event Action? TrailChanged;
+    public GridPoint? LatestTrailPoint { get { lock (_gate) return _latestTrailPoint; } }
 
     public async Task ReadAsync(bool confirm = false, CancellationToken ct = default, DiscoveredCacheSet? target = null)
     {
@@ -248,6 +258,7 @@ internal sealed class IslandCacheSessionService(
             if (_state.Loading || !confirm && !_state.Consented) return;
             _state = new(Consented: true, Loading: true);
             _trail.Clear();
+            _latestTrailPoint = null;
             _pendingAtlasRefreshDir = null;
         }
         Changed?.Invoke();
@@ -340,7 +351,10 @@ internal sealed class IslandCacheSessionService(
             if (!ReferenceEquals(next.Map, snapshotState.Map) || next.Error != snapshotState.Error || next.HasAtlas != snapshotState.HasAtlas)
             {
                 if (!ReferenceEquals(next.Map, snapshotState.Map))
+                {
                     _trail.Clear();
+                    _latestTrailPoint = null;
+                }
                 _state = next;
                 changed = true;
             }
@@ -363,10 +377,16 @@ internal sealed class IslandCacheSessionService(
             if (_state.Map is null || request.PreparedSource != _state.Map) return;
             var s = pose.State;
             if (!double.IsFinite(s.Col) || !double.IsFinite(s.Row)) return;
-            if (_run != request.RunId) _trail.Clear();
+            if (_run != request.RunId)
+            {
+                _trail.Clear();
+                _latestTrailPoint = null;
+            }
             _run = request.RunId;
             if (_trail.Count >= 1024) _trail.Dequeue();
-            _trail.Enqueue(new(new(s.Col, s.Row), s.Layer));
+            var pt = new GridPoint(s.Col, s.Row);
+            _trail.Enqueue(new(pt, s.Layer));
+            _latestTrailPoint = pt;
         }
         TrailChanged?.Invoke();
     }
@@ -385,6 +405,99 @@ internal sealed class IslandCacheSessionService(
             map = _state.Map;
             trail = options.Trail ? _trail.ToArray() : [];
         }
-        return map is null ? null : renderer.RenderIsland(map, options, trail);
+        if (map is null) return null;
+
+        Mat? previewAtlas = null;
+        Atlas? scaledMeta = null;
+        if (options.BaseLayer == MinimapBaseLayer.ScanAtlas)
+            TryClonePreviewAtlas(map, out previewAtlas, out scaledMeta);
+
+        using (previewAtlas)
+        {
+            return renderer.RenderIsland(map, options, trail, previewAtlas, scaledMeta);
+        }
+    }
+
+    internal bool TryClonePreviewAtlas(IslandMap map, out Mat? previewBgr, out Atlas? scaledMeta)
+    {
+        previewBgr = null;
+        scaledMeta = null;
+        if (map.AtlasPath is not { Length: > 0 } path || map.Grid.Metadata.Atlas is not { PixelsPerCell: > 0 } meta)
+            return false;
+        if (!File.Exists(path))
+            return false;
+
+        DateTime writeUtc;
+        try { writeUtc = File.GetLastWriteTimeUtc(path); }
+        catch { return false; }
+
+        lock (_atlasCacheLock)
+        {
+            if (_previewAtlasBgr is not null && !_previewAtlasBgr.IsDisposed &&
+                string.Equals(_previewAtlasPath, path, StringComparison.OrdinalIgnoreCase) &&
+                _previewAtlasWriteUtc == writeUtc &&
+                string.Equals(_previewAtlasAssetId, meta.AssetId, StringComparison.Ordinal) &&
+                _previewAtlasMeta is not null)
+            {
+                previewBgr = _previewAtlasBgr.Clone();
+                scaledMeta = _previewAtlasMeta;
+                return true;
+            }
+        }
+
+        try
+        {
+            using var full = Cv2.ImRead(path, ImreadModes.Color);
+            if (full.Empty())
+                return false;
+
+            Mat prepared;
+            Atlas preparedMeta;
+            int maxDim = Math.Max(full.Width, full.Height);
+            if (maxDim > PreviewAtlasMaxDimension)
+            {
+                double factor = PreviewAtlasMaxDimension / (double)maxDim;
+                int pw = Math.Max(1, (int)Math.Round(full.Width * factor));
+                int ph = Math.Max(1, (int)Math.Round(full.Height * factor));
+                prepared = new Mat();
+                Cv2.Resize(full, prepared, new Size(pw, ph), 0, 0, InterpolationFlags.Area);
+                double actualFactor = prepared.Width / (double)full.Width;
+                preparedMeta = meta with { PixelsPerCell = meta.PixelsPerCell * actualFactor };
+            }
+            else
+            {
+                prepared = full.Clone();
+                preparedMeta = meta;
+            }
+
+            lock (_atlasCacheLock)
+            {
+                _previewAtlasBgr?.Dispose();
+                _previewAtlasBgr = prepared;
+                _previewAtlasMeta = preparedMeta;
+                _previewAtlasPath = path;
+                _previewAtlasWriteUtc = writeUtc;
+                _previewAtlasAssetId = meta.AssetId;
+                previewBgr = _previewAtlasBgr.Clone();
+                scaledMeta = _previewAtlasMeta;
+            }
+            return true;
+        }
+        catch (Exception ex)
+        {
+            Serilog.Log.Debug(ex, "Preview scan atlas decode failed for {Path}; falling back to cache layer", path);
+            return false;
+        }
+    }
+
+    public void Dispose()
+    {
+        lock (_atlasCacheLock)
+        {
+            _previewAtlasBgr?.Dispose();
+            _previewAtlasBgr = null;
+            _previewAtlasMeta = null;
+            _previewAtlasPath = null;
+        }
     }
 }

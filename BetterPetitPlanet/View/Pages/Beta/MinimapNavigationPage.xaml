@@ -12,20 +12,21 @@
             </Grid.RowDefinitions>
             <Border Style="{StaticResource PetitCardStyle}" Padding="14,10" Margin="0,0,0,12">
                 <StackPanel>
-                    <StackPanel Orientation="Horizontal">
+                    <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
                         <ui:Button Content="读取缓存" Command="{Binding ReadCommand}" IsEnabled="{Binding CanRead}"
-                                   Style="{StaticResource PetitPrimaryPillButtonStyle}" />
+                                   Style="{StaticResource PetitPrimaryPillButtonStyle}" Margin="0,2,0,2" />
                         <ui:Button Content="刷新" Command="{Binding RefreshCommand}" IsEnabled="{Binding CanRefresh}"
-                                   Style="{StaticResource PetitSecondaryPillButtonStyle}" Margin="8,0,14,0" />
-                        <Border Style="{StaticResource PetitBadgeStyle}" Background="{DynamicResource PetitTintAutoBrush}">
+                                   Style="{StaticResource PetitSecondaryPillButtonStyle}" Margin="8,2,14,2" />
+                        <Border Style="{StaticResource PetitBadgeStyle}" Background="{DynamicResource PetitTintAutoBrush}"
+                                VerticalAlignment="Center" Margin="0,2,0,2">
                             <TextBlock Text="{Binding State.Status}" Foreground="{DynamicResource PetitAccentTealBrush}" />
                         </Border>
-                        <TextBlock Text="{Binding State.Hint}" Margin="10,0,0,0" VerticalAlignment="Center"
-                                   Foreground="{DynamicResource PetitAccentCoralBrush}" />
-                    </StackPanel>
+                        <TextBlock Text="{Binding State.Hint}" Margin="10,2,0,2" VerticalAlignment="Center"
+                                   TextWrapping="Wrap" Foreground="{DynamicResource PetitAccentCoralBrush}" />
+                    </WrapPanel>
                     <Border Style="{StaticResource PetitSubCardStyle}" Margin="0,10,0,0"
                             Visibility="{Binding Confirming, Converter={StaticResource BooleanToVisibilityConverter}}">
-                        <StackPanel Orientation="Horizontal">
+                        <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
                             <TextBlock Text="仅读取本地缓存，不修改游戏文件" VerticalAlignment="Center" />
                             <Border Style="{StaticResource PetitHelpDotStyle}" Margin="6,0,0,0">
                                 <Border.ToolTip>
@@ -42,18 +43,23 @@
                                 <TextBlock IsHitTestVisible="False" Text="?" HorizontalAlignment="Center" VerticalAlignment="Center"
                                            Foreground="{DynamicResource PetitDarkPillTextBrush}" />
                             </Border>
-                            <ui:Button Content="确认读取" Command="{Binding ConfirmCommand}" Margin="16,0,8,0"
+                            <ui:Button Content="确认读取" Command="{Binding ConfirmCommand}" Margin="16,2,8,2"
                                        Style="{StaticResource PetitPrimaryPillButtonStyle}" />
-                            <ui:Button Content="取消" Command="{Binding CancelCommand}" Style="{StaticResource PetitSecondaryPillButtonStyle}" />
-                        </StackPanel>
+                            <ui:Button Content="取消" Command="{Binding CancelCommand}" Margin="0,2"
+                                       Style="{StaticResource PetitSecondaryPillButtonStyle}" />
+                        </WrapPanel>
                     </Border>
                 </StackPanel>
             </Border>
-            <Grid Grid.Row="1">
+            <Grid Grid.Row="1" x:Name="MinimapLayout" SizeChanged="OnMinimapLayoutSizeChanged">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="*" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="12" />
-                    <ColumnDefinition Width="226" />
+                    <ColumnDefinition Width="240" />
                 </Grid.ColumnDefinitions>
                 <Border Style="{StaticResource PetitCardStyle}" Padding="14">
                     <Grid>
@@ -61,16 +67,17 @@
                             <RowDefinition Height="Auto" />
                             <RowDefinition Height="*" MinHeight="310" />
                         </Grid.RowDefinitions>
-                        <DockPanel Margin="0,0,0,12" LastChildFill="False">
-                            <TextBlock Text="岛屿预览" Style="{StaticResource PetitSectionTitleStyle}" VerticalAlignment="Center" />
+                        <WrapPanel Margin="0,0,0,12" Orientation="Horizontal" VerticalAlignment="Center">
+                            <TextBlock Text="岛屿预览" Style="{StaticResource PetitSectionTitleStyle}"
+                                       VerticalAlignment="Center" Margin="0,2,12,2" />
                             <ComboBox ItemsSource="{Binding Layers}" SelectedIndex="{Binding LayerIndex, Mode=TwoWay}"
-                                      IsEnabled="{Binding HasMap}" MinWidth="88" Margin="12,0,0,0" />
-                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" IsEnabled="{Binding HasMap}">
+                                      IsEnabled="{Binding HasMap}" MinWidth="84" Margin="0,2,14,2" />
+                            <StackPanel Orientation="Horizontal" IsEnabled="{Binding HasMap}" VerticalAlignment="Center" Margin="0,2">
                                 <CheckBox Content="钓点" IsChecked="{Binding ShowFishing}" ToolTip="水域与候选钓点" />
                                 <CheckBox Content="树木" IsChecked="{Binding ShowTrees}" Margin="10,0" ToolTip="可能的树木位置" />
                                 <CheckBox Content="寻路轨迹" IsChecked="{Binding ShowTrail}" />
                             </StackPanel>
-                        </DockPanel>
+                        </WrapPanel>
                         <Border Grid.Row="1" CornerRadius="12" Background="{DynamicResource PetitSubtleBrush}">
                             <Grid>
                                 <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
@@ -92,6 +99,10 @@
                                         <ImageBrush ImageSource="{Binding Preview}" Stretch="Uniform" />
                                     </Border.Background>
                                 </Border>
+                                <TextBlock Text="{Binding LayerFallbackHint}" HorizontalAlignment="Left" VerticalAlignment="Top"
+                                           Margin="10" Padding="8,4" Background="#CE17232E" Foreground="#FFF7C77E"
+                                           IsHitTestVisible="False"
+                                           Visibility="{Binding HasLayerFallbackHint, Converter={StaticResource BooleanToVisibilityConverter}}" />
                                 <TextBlock Text="{Binding TrailHint}" HorizontalAlignment="Left" VerticalAlignment="Bottom"
                                            Margin="10" Padding="8,4" Background="#CE17232E" Foreground="White" IsHitTestVisible="False">
                                     <TextBlock.Style>
@@ -108,7 +119,7 @@
                         </Border>
                     </Grid>
                 </Border>
-                <StackPanel Grid.Column="2">
+                <StackPanel x:Name="MinimapSidePanel" Grid.Column="2">
                     <Border Style="{StaticResource PetitCardStyle}">
                         <StackPanel>
                             <DockPanel>
@@ -131,10 +142,37 @@
                                 <TextBlock Text="树木数" Style="{StaticResource PetitSubtitleStyle}" VerticalAlignment="Center" />
                                 <TextBlock Text="{Binding TreeCount}" HorizontalAlignment="Right" FontWeight="SemiBold" />
                             </DockPanel>
+                            <DockPanel Margin="0,6" ToolTip="{Binding AtlasStatusDetail}">
+                                <TextBlock Text="扫图状态" Style="{StaticResource PetitSubtitleStyle}" VerticalAlignment="Center" />
+                                <TextBlock Text="{Binding AtlasStatusText}" HorizontalAlignment="Right" FontWeight="SemiBold" />
+                            </DockPanel>
                             <DockPanel Margin="0,6">
                                 <TextBlock Text="更新时间" Style="{StaticResource PetitSubtitleStyle}" VerticalAlignment="Center" />
                                 <TextBlock Text="{Binding Updated}" HorizontalAlignment="Right" FontWeight="SemiBold" />
                             </DockPanel>
+                        </StackPanel>
+                    </Border>
+                    <Border Style="{StaticResource PetitCardStyle}" Margin="0,12,0,0">
+                        <StackPanel>
+                            <TextBlock Text="小地图设置" Style="{StaticResource PetitSectionTitleStyle}" />
+                            <Rectangle Style="{StaticResource PetitDottedDividerStyle}" />
+                            <DockPanel Margin="0,4">
+                                <TextBlock Text="左下角小地图" VerticalAlignment="Center" />
+                                <ui:ToggleSwitch HorizontalAlignment="Right" IsChecked="{Binding ShowFloatingHud, Mode=TwoWay}" />
+                            </DockPanel>
+                            <DockPanel Margin="0,6,0,0">
+                                <TextBlock Text="底图图层" Style="{StaticResource PetitSubtitleStyle}" VerticalAlignment="Center" Margin="0,0,10,0" />
+                                <ComboBox HorizontalAlignment="Stretch" ItemsSource="{Binding BaseLayerOptions}"
+                                          SelectedIndex="{Binding SelectedBaseLayerIndex, Mode=TwoWay}" />
+                            </DockPanel>
+                            <DockPanel Margin="0,8,0,0">
+                                <TextBlock Text="视角模式" Style="{StaticResource PetitSubtitleStyle}" VerticalAlignment="Center" Margin="0,0,10,0" />
+                                <ComboBox HorizontalAlignment="Stretch" ItemsSource="{Binding ViewModeOptions}"
+                                          SelectedIndex="{Binding SelectedViewModeIndex, Mode=TwoWay}" />
+                            </DockPanel>
+                            <TextBlock Text="{Binding LayerFallbackHint}" Margin="0,8,0,0" FontSize="12"
+                                       TextWrapping="Wrap" Foreground="{DynamicResource PetitAccentCoralBrush}"
+                                       Visibility="{Binding HasLayerFallbackHint, Converter={StaticResource BooleanToVisibilityConverter}}" />
                         </StackPanel>
                     </Border>
                 </StackPanel>
