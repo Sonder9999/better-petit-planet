@@ -131,9 +131,42 @@ internal sealed class LakeStandGenerator(INavGridProvider grid, ObstacleView obs
                 if (bits.IsZero) continue;
                 double view = CastSectorModel.ViewYawDeg(yaw);
                 double occlusionPenalty = model.Live && HasRearCliffOcclusion(stand, yaw) ? 12.0 : 0.0;
-                yield return new(stand, yaw, bits, 2 * Profile.CameraSeconds(view) + Profile.PulseMs / 1000 + occlusionPenalty);
+                double adjacentPondPenalty = model.Live && HasAdjacentOtherPond(stand, yaw, lake.Id) ? 1.5 : 0.0;
+                double offCenterPenalty = model.Live && !HasFlankingTargetWater(stand, yaw, pond) ? 0.6 : 0.0;
+                yield return new(stand, yaw, bits,
+                    2 * Profile.CameraSeconds(view) + Profile.PulseMs / 1000 + occlusionPenalty + adjacentPondPenalty + offCenterPenalty);
             }
         }
+    }
+
+    // Prefer bank positions that have this pond's water directly ahead and on both flanks,
+    // avoiding shared corners where a slight angle or game camera snap could target a neighbouring pond.
+    private static bool HasFlankingTargetWater(CellId stand, int yaw, HashSet<(int Col, int Row)> pond)
+    {
+        var (dx, dy) = NavMath.Unit(yaw);
+        int fx = (int)Math.Round(dx), fy = (int)Math.Round(dy);
+        int lx = -fy, ly = fx;
+        int depth = pond.Contains((stand.Col + fx, stand.Row + fy)) ? 1 : 2;
+        int cx = stand.Col + fx * depth, cy = stand.Row + fy * depth;
+        return pond.Contains((cx + lx, cy + ly)) && pond.Contains((cx - lx, cy - ly));
+    }
+
+    // Penalize stands sitting right beside a different pond so the planner prefers unambiguous banks when equivalent.
+    private bool HasAdjacentOtherPond(CellId stand, int yaw, int targetLakeId)
+    {
+        var (dx, dy) = NavMath.Unit(yaw);
+        for (int r = -2; r <= 2; r++)
+        for (int c = -2; c <= 2; c++)
+        {
+            if (c == 0 && r == 0) continue;
+            if (c * dx + r * dy < -0.5) continue;
+            foreach (var cell in grid.At(stand.Col + c, stand.Row + r))
+            {
+                if ((cell.Tags & Region.Water) != 0 && cell.WaterBodyId is int id && id != targetLakeId)
+                    return true;
+            }
+        }
+        return false;
     }
 
     // Penalize stands where a higher cliff sits directly behind the player (between the overhead camera and avatar),

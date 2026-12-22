@@ -542,7 +542,14 @@ public sealed class AutoFishingService : IAutoFishingService, IFishingPatrolActi
     }
 
     private FishingPerceptionPipeline? _quickScanPipeline;
+    private FishingTemplateBank? _sharedTemplates;
     private readonly object _quickScanLock = new();
+
+    private FishingTemplateBank GetOrLoadTemplates()
+    {
+        lock (_quickScanLock)
+            return _sharedTemplates ??= FishingTemplateBank.LoadFromDirectory();
+    }
 
     internal readonly record struct QuickScanResult(
         bool HasCastable,
@@ -568,7 +575,10 @@ public sealed class AutoFishingService : IAutoFishingService, IFishingPatrolActi
         {
             try
             {
-            _quickScanPipeline ??= new FishingPerceptionPipeline(enableLineRegionLock: false, yoloModels: _yoloModels);
+            _quickScanPipeline ??= new FishingPerceptionPipeline(
+                templates: GetOrLoadTemplates(),
+                enableLineRegionLock: false,
+                yoloModels: _yoloModels);
             if (!_quickScanPipeline.HasFishingYolo) return new QuickScanResult(true, false, 0, 0, 0, 0, 0, 0);
             _quickScanPipeline.ShadowDetector.PreferGolden = _targetShadowFilter != "五条小鱼群优先";
             _quickScanPipeline.PreferFiveSchool = _targetShadowFilter == "五条小鱼群优先";
@@ -731,6 +741,7 @@ public sealed class AutoFishingService : IAutoFishingService, IFishingPatrolActi
         try
         {
             using var pipeline = new FishingPerceptionPipeline(
+                templates: GetOrLoadTemplates(),
                 enableLineRegionLock: _enableLineRegionLock,
                 yoloModels: _yoloModels);
             using var inputMonitor = new PlayerInputActivityMonitor();
@@ -1007,7 +1018,7 @@ public sealed class AutoFishingService : IAutoFishingService, IFishingPatrolActi
                         !obs.ToolWheel.IsOpen && !obs.Tension.IsReelIconPresent && recovery == StaminaGuardResult.Ready &&
                         !obs.IsManualInputBusy && !obs.IsManualMoveHeld;
                     emptySinceMs = emptyScan ? emptySinceMs ?? frameStartMs : null;
-                    bool confirmedEmpty = emptySinceMs is long start && frameStartMs - start >= 420;
+                    bool confirmedEmpty = emptySinceMs is long start && frameStartMs - start >= 260;
                     var decision = FishingPatrolStopPolicy.Evaluate(engine.Stage, engine.CompletedRounds,
                         clock.Elapsed.TotalSeconds, cfg.PatrolNoFishTimeoutSeconds, cfg.PatrolStopTimeoutSeconds,
                         obs.CurrentTool.TabVisible, confirmingTarget: hasTarget && currentOpts.AutoCastEnabled &&
@@ -1310,7 +1321,7 @@ public sealed class AutoFishingService : IAutoFishingService, IFishingPatrolActi
             // On slow CPU inference where a single frame takes >200ms, default 45ms delay would force an extra
             // full-second wait before releasing LMB; release immediately unless the user configured a larger delay.
             SolidLockConfirmMs = (finishAtStop && slowMs > 0 && _autoCastDelayMs <= 45) ? 0 : _autoCastDelayMs,
-            ShadowConfirmFrames = (finishAtStop && slowMs > 200) ? 1 : 2,
+            ShadowConfirmFrames = (finishAtStop && (navigationStop || slowMs > 200)) ? 1 : 2,
             AutoHookOnBiteEnabled = _autoHookOnBiteEnabled,
             BankPatrol = finishAtStop,
             AimingTimeoutMs = aimingTimeoutMs,
@@ -1769,6 +1780,13 @@ public sealed class AutoFishingService : IAutoFishingService, IFishingPatrolActi
     public void Dispose()
     {
         RequestStop(Environment.TickCount64 + 500);
+        lock (_quickScanLock)
+        {
+            _quickScanPipeline?.Dispose();
+            _quickScanPipeline = null;
+            _sharedTemplates?.Dispose();
+            _sharedTemplates = null;
+        }
         lock (_stateLock)
         {
             _lastFrameClone?.Dispose();

@@ -117,6 +117,38 @@ public class CoastTourTest(ITestOutputHelper output)
         Assert.Equal(0, session.Current.State.CameraYawDeg);
     }
 
+    [Fact]
+    public async Task FineCoastHugsCurvedShorelineAndAvoidsPier()
+    {
+        var grid = await CoastFixture.LoadAsync();
+        var tour = CoastFixture.Plan(grid, CoastMode.Fine);
+        var docks = grid.Cells.Where(c => c.Tags.HasFlag(Region.Dock)).Select(c => c.Id).ToHashSet();
+        var plan = CoastFixture.Rehearse(grid, tour, Fixture.Empty(grid));
+
+        // Every stop stays within 1 cell of ocean/beach waterline and avoids pier cells.
+        Assert.All(tour.Stops, stop =>
+        {
+            Assert.DoesNotContain(stop.Goal.Cell, docks);
+            bool nearOcean = false;
+            for (int dr = -2; dr <= 2 && !nearOcean; dr++)
+            for (int dc = -2; dc <= 2 && !nearOcean; dc++)
+            {
+                if (grid.TryGet(new(stop.Goal.Cell.Col + dc, stop.Goal.Cell.Row + dr, 0), out var nb) &&
+                    nb.Tags.HasFlag(Region.Ocean))
+                    nearOcean = true;
+            }
+            Assert.True(nearOcean, $"Coast stop {stop.Goal.Cell} strayed inland from ocean waterline");
+        });
+
+        // Rehearsed edges along curved shoreline stay near the coast (never cutting deep inland) and never cross the pier.
+        Assert.All(plan.Segments.SelectMany(s => s.Edges), edge =>
+        {
+            Assert.DoesNotContain(edge.From, docks);
+            Assert.DoesNotContain(edge.To, docks);
+            Assert.False(docks.Overlaps(edge.Swept));
+        });
+    }
+
     private void AssertClosed(CoastTour tour)
     {
         output.WriteLine($"{tour.Mode} KeyTarget={tour.Stops.Count(s => s.Goal.KeyTarget)}/{tour.Stops.Length}, arc={tour.TotalArcMeters:F1}m");

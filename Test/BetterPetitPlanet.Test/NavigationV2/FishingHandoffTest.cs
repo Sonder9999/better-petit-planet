@@ -233,6 +233,35 @@ public class FishingHandoffTest
     }
 
     [Fact]
+    public void GridInCastWindowStrictlyIsolatesAdjacentSideBySidePonds()
+    {
+        var spec = new GridSpec(30, 30, 0.6, 0.6, 0);
+        var meta = new MapMetadata(new("test", "1"), spec, null, null, [], false, false);
+        var cells = new List<NavCell>();
+        for (int r = 0; r < 30; r++)
+        for (int c = 0; c < 30; c++)
+        {
+            // Left Pond 1: cols 5..10, rows 8..13; 1-cell vertical dike at col 11; Right Pond 2: cols 12..17, rows 8..13
+            if (c is >= 5 and <= 10 && r is >= 8 and <= 13)
+                cells.Add(new(new(c, r, 0), 0, Region.Water, Surface.Blocked, 0, 0, 1, 0, 0));
+            else if (c is >= 12 and <= 17 && r is >= 8 and <= 13)
+                cells.Add(new(new(c, r, 0), 0, Region.Water, Surface.Blocked, 0, 0, 2, 0, 0));
+            else
+                cells.Add(new(new(c, r, 0), 0, Region.OpenArea, Surface.Clear, 1, 0, null, null, null));
+        }
+        var grid = GridEdgeBuilder.Build(meta, cells, []);
+        // Standing on south bank of Left Pond 1 near its eastern edge (col 10, row 14) facing north.
+        var stop = new PatrolStop(new(new(10, 14, 0), 0.7, false, null), 0, 1, [new(9, 11, 0)], ViewYawDeg: 0);
+        var pose = default(TwinState) with { Col = 10, Row = 14, Layer = 0, CameraYawDeg = 0 };
+
+        // Fish directly ahead / slightly left inside Pond 1 is accepted.
+        Assert.True(LiveFishingStopRunner.InCastWindow(stop, pose, 0.45, 0.38, grid));
+        // Fish to the right across the 1-cell dike inside Pond 2 is strictly rejected.
+        Assert.False(LiveFishingStopRunner.InCastWindow(stop, pose, 0.72, 0.38, grid));
+        Assert.False(LiveFishingStopRunner.InCastWindow(stop, pose, 0.80, 0.40, grid));
+    }
+
+    [Fact]
     public void ElevationParallaxCompensatesLayer2WithoutShiftingLayer0()
     {
         var spec = new GridSpec(20, 20, 0.6, 0.6, 0);

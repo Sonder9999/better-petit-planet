@@ -112,4 +112,32 @@ public sealed class FishingCancelRetractTest
         engine.Step(MakeObs(1100, tabVisible: false, hasActionUi: true));
         Assert.Equal(FishingAssistStage.Idle, engine.Stage);
     }
+
+    [Fact]
+    public void Aiming_WhenTabStaysVisibleWithoutAimRing_SetsCastEntryRejected()
+    {
+        var engine = new FishingReelAssistEngine(new FishingControlOptions
+        {
+            AutoCastEnabled = true,
+            BankPatrol = true,
+            ShadowConfirmFrames = 1,
+            AimEntryRejectMs = 450
+        });
+
+        // Enter Aiming from Idle with a fish shadow.
+        var enterCmds = engine.Step(MakeObs(100, tabVisible: true, hasShadow: true));
+        Assert.Equal(FishingAssistStage.Aiming, engine.Stage);
+        Assert.Contains(enterCmds, c => c is FishingMouseButtonCommand { Pressed: true });
+
+        // Still before AimEntryRejectMs -> stays Aiming.
+        engine.Step(MakeObs(400, tabVisible: true, ringState: AimRingState.None, hasShadow: true));
+        Assert.Equal(FishingAssistStage.Aiming, engine.Stage);
+
+        // Past AimEntryRejectMs with Tab still visible & no ring (character shook head / too far from water).
+        var rejectCmds = engine.Step(MakeObs(600, tabVisible: true, ringState: AimRingState.None, hasShadow: true));
+        Assert.Equal(FishingAssistStage.Idle, engine.Stage);
+        Assert.True(engine.BankCastRejected);
+        Assert.Equal("CastEntryRejected", engine.LastRejectReason);
+        Assert.Contains(rejectCmds, c => c is FishingMouseButtonCommand { Pressed: false });
+    }
 }

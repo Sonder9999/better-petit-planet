@@ -37,7 +37,7 @@ public sealed class FishingReelAssistEngine
     private int AimDragMaxDx => _options.BankPatrol ? 1200 : 140;
     private int AimDragMaxDy => _options.BankPatrol ? 960 : 95;
     private const int CancelDragStepMs = 70;
-    private const int EdgeStallAbortSteps = 3;
+    private const int EdgeStallAbortSteps = 2;
     private const int RetractInitialDelayMs = 1050;
     private const int RetractRetryIntervalMs = 1800;
     private const int MaxRetractClicks = 2;
@@ -574,7 +574,7 @@ public sealed class FishingReelAssistEngine
         }
 
         // A frame captured just after pressing LMB can take longer than the rejection window to analyze.
-        // Only reject when Tab was still visible at a sufficiently late capture.
+        // Only reject when Tab was still visible at a sufficiently late capture (character shook head / too far from water).
         if (obs.CurrentTool.TabVisible &&
             ring == AimRingState.None &&
             (obs.TimestampMs - _stageEnteredMs) >= _options.AimEntryRejectMs)
@@ -583,7 +583,11 @@ public sealed class FishingReelAssistEngine
                 _pendingCastUntilMs = nowMs + Math.Clamp(_options.CastCooldownMs, 0, 1000);
             _lastCastEndedMs = nowMs;
             if (_options.BankPatrol)
+            {
+                BankCastRejected = true;
+                LastRejectReason = "CastEntryRejected";
                 BlacklistLockedOrCurrentTarget(obs, nowMs);
+            }
             EnterStage(FishingAssistStage.Idle, nowMs, cmds);
             SetInterval(NormalIntervalMs, cmds);
             return;
@@ -1229,7 +1233,9 @@ public sealed class FishingReelAssistEngine
             // (allowing a wider match radius since the aiming camera pans/zooms when LMB is pressed).
             // The zoom changes screen coordinates. Track the chosen fish locally, never
             // reacquire an unrelated shadow from a neighbouring pool after zoom.
-            double maxRadius = _aimCameraAnchored ? 0.16 : StopTargetFilter is null ? 0.28 : 0.18;
+            double maxRadius = _aimCameraAnchored
+                ? (StopTargetFilter is null ? 0.16 : 0.12)
+                : (StopTargetFilter is null ? 0.28 : 0.14);
             double bestDistSq = maxRadius * maxRadius;
             ShadowCandidate? closest = null;
 
@@ -1237,6 +1243,14 @@ public sealed class FishingReelAssistEngine
             {
                 double nx = ToNormX(cand.Center.X, obs.FrameWidth);
                 double ny = ToNormY(cand.Center.Y, obs.FrameHeight);
+
+                // For anchored inland ponds (StopTargetFilter != null), never allow target tracking
+                // to jump laterally across a dividing dike onto a neighbouring pond's fish.
+                if (StopTargetFilter is not null && _lockedTargetNorm is { } anchorLock)
+                {
+                    if (Math.Abs(nx - anchorLock.X) > 0.14)
+                        continue;
+                }
 
                 // Ignore bright halo artifacts sitting right on top of the active cast ring after anchoring.
                 if (_aimCameraAnchored && ringCenterNorm is { } rc)

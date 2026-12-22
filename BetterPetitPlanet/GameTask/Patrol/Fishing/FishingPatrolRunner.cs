@@ -130,7 +130,12 @@ public sealed class FishingPatrolRunner(ILakeCoveragePlanner lakePlanner, ICoast
                                     }
                                     try
                                     {
-                                        arrival = await session.NavigateAsync(firstStop.Goal, InlandPolicy, token).ConfigureAwait(false);
+                                        var curState = session.Current.State;
+                                        double legDist = NavMath.Distance(firstStop.Goal.Cell.Col - curState.Col, firstStop.Goal.Cell.Row - curState.Row);
+                                        var legPolicy = (curState.Layer == firstStop.Goal.Cell.Layer && legDist > 10.0)
+                                            ? InlandSprintPolicy
+                                            : InlandPolicy;
+                                        arrival = await session.NavigateAsync(firstStop.Goal, legPolicy, token).ConfigureAwait(false);
                                         if (!arrival.IsSafeStand)
                                             throw new NavPlanException("UnsafeStand", firstStop.Goal.Cell, "lake");
                                     }

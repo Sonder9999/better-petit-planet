@@ -66,10 +66,14 @@ public sealed class CoastPatrolPlanner : ICoastPatrolPlanner
             if (!CoastContour.Dry(cell)) continue;
             if (fine)
             {
+                // Strongly hug the exact waterline (dist=0) and penalize inland chords so the player walks
+                // right along curved beaches instead of cutting inland out of rod casting range.
                 if (!waterlineDist.TryGetValue(cell.Id, out int d))
-                    inland[cell.Id] = 0.90;
+                    inland[cell.Id] = 2.80;
                 else if (d == 2)
-                    inland[cell.Id] = 0.50;
+                    inland[cell.Id] = 1.20;
+                else if (d == 1)
+                    inland[cell.Id] = 0.35;
             }
             else if ((cell.Tags & CoastContour.Band) == 0)
             {
@@ -98,16 +102,21 @@ public sealed class CoastPatrolPlanner : ICoastPatrolPlanner
         var covered = ImmutableHashSet.CreateBuilder<CellId>();
         covered.Add(first.Cell);
         Stop(first, keyTarget: true);
-        double spacing = (fine ? 16 : 5) * grid.Metadata.Spec.MetersPerCell;
+        // Tighter contour-following spacing on fine coast scans (10 cells vs 16) plus chord-deviation vertices
+        // so curved bays and coves stay tightly hugged by the patrol path without cutting inland.
+        double spacing = (fine ? 10 : 5) * grid.Metadata.Spec.MetersPerCell;
         double along = 0;
         var previous = first;
+        int prevIdx = 0;
         for (int i = 1; i <= points.Count; i++)
         {
             ct.ThrowIfCancellationRequested();
             var point = At(i);
             along += coast.Length(At(i - 1).Cell, point.Cell);
             if (i < points.Count) covered.Add(point.Cell);
-            if (i < points.Count && along < spacing && !Corner(i)) continue;
+            bool curvedAway = fine && i < points.Count && i - prevIdx >= 3 &&
+                MaxChordDeviation(prevIdx, i) >= 1.8;
+            if (i < points.Count && along < spacing && !Corner(i) && !curvedAway) continue;
 
             var path = graph.Connect(previous.Cell, point.Cell);
             for (int j = 0; j < path.Count; j++)
@@ -121,11 +130,29 @@ public sealed class CoastPatrolPlanner : ICoastPatrolPlanner
             }
             Stop(point, keyTarget: i == points.Count);
             previous = point;
+            prevIdx = i;
             along = 0;
         }
         return new(stops.ToImmutable(), policy, departure.Path, uncovered, arc, mode);
 
         CoastContour.Point At(int i) => points[(begin + i + points.Count) % points.Count];
+
+        double MaxChordDeviation(int startI, int endI)
+        {
+            var a = At(startI).Cell;
+            var b = At(endI).Cell;
+            double dx = b.Col - a.Col, dy = b.Row - a.Row;
+            double len = NavMath.Distance(dx, dy);
+            if (len < 1e-6) return 0;
+            double maxDev = 0;
+            for (int k = startI + 1; k < endI; k++)
+            {
+                var p = At(k).Cell;
+                double dev = Math.Abs((p.Col - a.Col) * dy - (p.Row - a.Row) * dx) / len;
+                if (dev > maxDev) maxDev = dev;
+            }
+            return maxDev;
+        }
 
         bool Corner(int i)
         {
