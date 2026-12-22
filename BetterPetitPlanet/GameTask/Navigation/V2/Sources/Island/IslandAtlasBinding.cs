@@ -181,6 +181,14 @@ public sealed record IslandAtlasBinding(string Directory, string SnapshotDigest,
                 }
 
                 Scanner.ChunkGrid? measuredGrid = summary.ChunkGrid;
+                if (measuredGrid is not null &&
+                    (measuredGrid.AspectRatioYOverX < 0.75 || measuredGrid.AspectRatioYOverX > 1.05))
+                {
+                    Serilog.Log.Information(
+                        "On-demand map scan alignment: cached ChunkGrid has implausible aspect ratio {Ratio:F3} ({Cx}x{Cy}) in {Dir}, re-detecting from raw stitched scan",
+                        measuredGrid.AspectRatioYOverX, measuredGrid.ChunksX, measuredGrid.ChunksY, fullDir);
+                    measuredGrid = null;
+                }
                 if (measuredGrid is null)
                 {
                     Serilog.Log.Information("On-demand map scan alignment: ChunkGrid missing in {Dir}, detecting from raw stitched scan", fullDir);

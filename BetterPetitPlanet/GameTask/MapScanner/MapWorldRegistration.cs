@@ -58,7 +58,7 @@ internal static class MapWorldRegistration
         var best = new Match(0, 0, -1, 0, 0);
         for (int y = -5; y <= 5; y++)
             for (int x = -6; x <= 6; x++)
-                Evaluate((Margin + x) * Chunk, (Margin + y) * Chunk);
+                Evaluate((Margin + x) * Chunk, (Margin + y) * Chunk, includeCoverage: true, ref best);
 
         if (best.Score < 0)
         {
@@ -68,17 +68,21 @@ internal static class MapWorldRegistration
             return null;
         }
         // The measured lattice is authoritative. Sub-chunk offsets diagnose mismatched cache or bad scans.
+        // Exclude the coverage bonus during local refinement so narrower scans (e.g. 12x12 vs 13x12)
+        // are not pulled inward solely to increase seen-cell fraction.
         var coarse = best;
+        var refined = new Match(coarse.X, coarse.Y, -1, coarse.IoU, coarse.Coverage);
         for (int y = -4; y <= 4; y++)
             for (int x = -4; x <= 4; x++)
-                Evaluate(coarse.X + x, coarse.Y + y);
+                Evaluate(coarse.X + x, coarse.Y + y, includeCoverage: false, ref refined);
 
-        int dx = best.X - coarse.X, dy = best.Y - coarse.Y;
-        if (coarse.IoU < LandAlignmentMin || Math.Abs(dx) > 2 || Math.Abs(dy) > 2)
+        int dx = refined.X - coarse.X, dy = refined.Y - coarse.Y;
+        int maxResidual = coarse.IoU >= 0.60 ? 3 : 2;
+        if (coarse.IoU < LandAlignmentMin || Math.Abs(dx) > maxResidual || Math.Abs(dy) > maxResidual)
         {
             Serilog.Log.Warning(
-                "MapWorldRegistration rejected alignment: iou={IoU:F3}(min={Min:F2}) cov={Cov:F3} score={Score:F3} residual=({Dx},{Dy}) measured={Cx}x{Cy} world={W}x{H}",
-                coarse.IoU, LandAlignmentMin, coarse.Coverage, coarse.Score, dx, dy,
+                "MapWorldRegistration rejected alignment: iou={IoU:F3}(min={Min:F2}) cov={Cov:F3} score={Score:F3} residual=({Dx},{Dy})(max={MaxRes}) measured={Cx}x{Cy} world={W}x{H}",
+                coarse.IoU, LandAlignmentMin, coarse.Coverage, coarse.Score, dx, dy, maxResidual,
                 measured.ChunksX, measured.ChunksY, width, height);
             return null;
         }
@@ -91,7 +95,7 @@ internal static class MapWorldRegistration
         };
         return new(aligned, world.MetersPerCell, dx, dy, coarse.Score, coarse.IoU, coarse.Coverage);
 
-        void Evaluate(int left, int top)
+        void Evaluate(int left, int top, bool includeCoverage, ref Match target)
         {
             stop.ThrowIfCancellationRequested();
             int seen = 0, union = 0, overlap = 0, edgeCount = 0;
@@ -118,8 +122,8 @@ internal static class MapWorldRegistration
             double fraction = seen / area;
             if (fraction < 0.45 || overlap == 0 || edgeCount == 0 || edgeCount >= area) return;
             double iou = (double)overlap / union;
-            double score = iou + 0.35 * (on / edgeCount - off / (area - edgeCount)) + 0.15 * fraction;
-            if (score > best.Score) best = new(left, top, score, iou, fraction);
+            double score = iou + 0.35 * (on / edgeCount - off / (area - edgeCount)) + (includeCoverage ? 0.15 * fraction : 0.0);
+            if (score > target.Score) target = new(left, top, score, iou, fraction);
         }
     }
 
