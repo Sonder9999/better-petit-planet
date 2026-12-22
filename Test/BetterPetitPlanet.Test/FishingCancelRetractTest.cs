@@ -396,4 +396,63 @@ public sealed class FishingCancelRetractTest
         Assert.Equal(FishingAssistStage.Casting, engine.Stage);
         Assert.Contains(timeoutCast, c => c is FishingMouseButtonCommand { Pressed: false });
     }
+
+    [Fact]
+    public void DashedNotLocked_FishMovesBeyondLocalTrackRadius_ReacquiresLiveFishInsteadOfFreezingOnGhost()
+    {
+        var engine = new FishingReelAssistEngine(new FishingControlOptions
+        {
+            AutoCastEnabled = true,
+            AutoAimYawEnabled = true,
+            AllowIdleYaw = false,
+            BankPatrol = true,
+            ShadowConfirmFrames = 1,
+            OutOfRangeTimeoutMs = 2200
+        });
+
+        // Replay the real 01:36:54..01:36:56 bug (2560x1440 scaled to 1920x1080 norm):
+        // Initial fish at (0.6865, 0.5382), then after aiming zoom/swim the fish is at (0.525, 0.635) (dist ~= 0.188 > 0.16).
+        var initialFish = new FishingPoint2f(1920f * 0.6865f, 1080f * 0.5382f);
+        var movedFish = new FishingPoint2f(1920f * 0.525f, 1080f * 0.635f);
+
+        engine.Step(MakeAimFrame(100, tabVisible: true, AimRingState.None, default, initialFish));
+        Assert.Equal(FishingAssistStage.Aiming, engine.Stage);
+
+        // Anchor onto initialFish at t=200 and t=280.
+        engine.Step(MakeAimFrame(200, tabVisible: false, AimRingState.DashedNotLocked, new(0.674f, 0.362f), initialFish));
+        engine.Step(MakeAimFrame(280, tabVisible: false, AimRingState.DashedNotLocked, new(0.674f, 0.400f), initialFish));
+
+        // 500ms later, dashed ring is parked right on top of the old ghost (0.686, 0.540),
+        // while the live fish is now at (0.525, 0.635). Must re-acquire and steer LEFT (-X) and DOWN (+Y)!
+        var reacquireCmds = engine.Step(MakeAimFrame(780, tabVisible: false, AimRingState.DashedNotLocked, new(0.686f, 0.540f), movedFish));
+        Assert.Equal(FishingAssistStage.Aiming, engine.Stage);
+        var move = Assert.Single(reacquireCmds.OfType<FishingMouseMoveRelativeCommand>());
+        Assert.True(move.Dx < 0 && move.Dy > 0, $"Expected drag left-down toward live fish (0.525, 0.635), got ({move.Dx}, {move.Dy})");
+    }
+
+    [Fact]
+    public void Cancelling_RingOnRightSide_PullsInwardLeftTowardBeachFirstInsteadOfSweepingRightToSea()
+    {
+        var engine = new FishingReelAssistEngine(new FishingControlOptions
+        {
+            AutoCastEnabled = true,
+            AutoAimYawEnabled = true,
+            AllowIdleYaw = false,
+            BankPatrol = true,
+            ShadowConfirmFrames = 1,
+            OutOfRangeTimeoutMs = 300
+        });
+
+        var fish = new FishingPoint2f(1920f * 0.68f, 1080f * 0.52f);
+        engine.Step(MakeAimFrame(100, tabVisible: true, AimRingState.None, default, fish));
+        engine.Step(MakeAimFrame(150, tabVisible: false, AimRingState.DashedNotLocked, new(0.68f, 0.52f), fish));
+        engine.Step(MakeAimFrame(500, tabVisible: false, AimRingState.DashedNotLocked, new(0.68f, 0.52f), fish));
+        Assert.Equal(FishingAssistStage.Cancelling, engine.Stage);
+
+        // Two tab-hidden frames in Cancelling with ring on right side (x=0.69): must pull LEFT (Dx < 0) and DOWN (Dy > 0).
+        engine.Step(MakeAimFrame(550, tabVisible: false, AimRingState.DashedNotLocked, new(0.69f, 0.54f), fish));
+        var cancelCmds = engine.Step(MakeAimFrame(620, tabVisible: false, AimRingState.DashedNotLocked, new(0.69f, 0.54f), fish));
+        var move = Assert.Single(cancelCmds.OfType<FishingMouseMoveRelativeCommand>());
+        Assert.True(move.Dx < 0 && move.Dy > 0, $"Expected inward-left/down cancel drag from right-side ring, got ({move.Dx}, {move.Dy})");
+    }
 }

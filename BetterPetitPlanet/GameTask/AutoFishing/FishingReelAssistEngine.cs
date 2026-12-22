@@ -29,13 +29,13 @@ public sealed class FishingReelAssistEngine
     private const double AimYawGainPx = 300.0;
     private const int AimYawMaxStepPx = 120;
     private const int MaxIdleYawAttempts = 3;
-    private int AimDragCooldownMs => _options.BankPatrol ? 45 : 130;
+    private int AimDragCooldownMs => _options.BankPatrol ? 75 : 130;
     private const double DefaultSteerScaleX = 3800.0;
     private const double DefaultSteerScaleY = 3200.0;
     private const double MinSteerScale = 800.0;
-    private const double MaxSteerScale = 12000.0;
-    private int AimDragMaxDx => _options.BankPatrol ? 1200 : 140;
-    private int AimDragMaxDy => _options.BankPatrol ? 960 : 95;
+    private const double MaxSteerScale = 6200.0;
+    private int AimDragMaxDx => _options.BankPatrol ? 680 : 140;
+    private int AimDragMaxDy => _options.BankPatrol ? 500 : 95;
     private const int CancelDragStepMs = 70;
     private const int EdgeStallAbortSteps = 2;
     private const int MaxSolidCenterSteps = 6;
@@ -612,7 +612,7 @@ public sealed class FishingReelAssistEngine
 
                     if (dist > centerTol)
                     {
-                        int fineCooldownMs = _options.BankPatrol ? 45 : 70;
+                        int fineCooldownMs = _options.BankPatrol ? 55 : 70;
                         if (_lastAimDragMs is null || (nowMs - _lastAimDragMs.Value) >= fineCooldownMs)
                         {
                             const double fineGain = 0.62;
@@ -734,13 +734,13 @@ public sealed class FishingReelAssistEngine
                     if (Math.Abs(errNx) > 0.014 || Math.Abs(errNy) > 0.014)
                     {
                         double scaleBoost = _options.BankPatrol
-                            ? (dist > 0.12 ? 0.95 : dist > 0.06 ? 0.85 : 0.70)
+                            ? (dist > 0.14 ? 0.72 : dist > 0.07 ? 0.65 : 0.55)
                             : 1.0;
                         int stepMaxDx = _options.BankPatrol
-                            ? (dist > 0.12 ? AimDragMaxDx : dist > 0.06 ? 480 : 240)
+                            ? (dist > 0.14 ? AimDragMaxDx : dist > 0.07 ? 380 : 220)
                             : AimDragMaxDx;
                         int stepMaxDy = _options.BankPatrol
-                            ? (dist > 0.12 ? AimDragMaxDy : dist > 0.06 ? 380 : 180)
+                            ? (dist > 0.14 ? AimDragMaxDy : dist > 0.07 ? 290 : 170)
                             : AimDragMaxDy;
                         int dx = Math.Clamp((int)Math.Round(errNx * _steerScaleX * scaleBoost), -stepMaxDx, stepMaxDx);
                         int dy = Math.Clamp((int)Math.Round(errNy * _steerScaleY * scaleBoost), -stepMaxDy, stepMaxDy);
@@ -845,18 +845,35 @@ public sealed class FishingReelAssistEngine
         if (_lastCancelDragMs is null || (nowMs - _lastCancelDragMs.Value) >= CancelDragStepMs)
         {
             int dx = 0;
+            int dy = _options.BankPatrol ? 750 : 140;
             if (_options.BankPatrol)
             {
-                // Sweep decisively down-left, then down-right, then wide down-left so the cast ring hits dry land
-                // regardless of whether the shoreline is directly behind, to the left, or to the right of the player.
-                if (elapsedMs < 550)
-                    dx = -450;
-                else if (elapsedMs < 1100)
-                    dx = 900;
+                bool hasRing = obs.AimRing.NormalizedCenter.X > 0f || obs.AimRing.NormalizedCenter.Y > 0f;
+                // First pull inward toward the player's feet (center-bottom dry beach) instead of sweeping out to sea;
+                // only sweep laterally left/right if center-bottom did not hit dry land.
+                if (elapsedMs < 700)
+                {
+                    if (hasRing)
+                    {
+                        double toCenterX = 0.48 - obs.AimRing.NormalizedCenter.X;
+                        dx = Math.Clamp((int)Math.Round(toCenterX * 3200.0), -750, 750);
+                    }
+                    else
+                    {
+                        dx = -350;
+                    }
+                    dy = 750;
+                }
+                else if (elapsedMs < 1400)
+                {
+                    dx = -820;
+                    dy = 480;
+                }
                 else
                 {
-                    int phase = (int)((elapsedMs - 1100) / 350);
-                    dx = (phase % 2 == 0) ? -950 : 950;
+                    int phase = (int)((elapsedMs - 1400) / 400);
+                    dx = (phase % 2 == 0) ? 820 : -820;
+                    dy = 520;
                 }
             }
             else if (obs.AimRing.NormalizedCenter.X > 0f)
@@ -865,7 +882,7 @@ public sealed class FishingReelAssistEngine
                 dx = Math.Clamp((int)Math.Round(errCenter * 260.0), -80, 80);
             }
             // Pull decisively downward toward the dry beach under the player's feet so the ring turns red before releasing LMB.
-            cmds.Add(new FishingMouseMoveRelativeCommand(dx, _options.BankPatrol ? 950 : 140));
+            cmds.Add(new FishingMouseMoveRelativeCommand(dx, dy));
             _lastCancelDragMs = nowMs;
         }
     }
@@ -910,16 +927,16 @@ public sealed class FishingReelAssistEngine
         double dny = currentRingNorm.Y - prev.Y;
         double moved = Math.Sqrt(dnx * dnx + dny * dny);
 
-        if (Math.Abs(_pendingMoveDx) >= 20 && Math.Abs(dnx) >= 0.008 && Math.Sign(_pendingMoveDx) == Math.Sign(dnx))
+        if (Math.Abs(_pendingMoveDx) >= 24 && Math.Abs(dnx) >= 0.015 && Math.Sign(_pendingMoveDx) == Math.Sign(dnx))
         {
             double obsScaleX = Math.Clamp(_pendingMoveDx / dnx, MinSteerScale, MaxSteerScale);
-            _steerScaleX = _steerScaleX * 0.60 + obsScaleX * 0.40;
+            _steerScaleX = _steerScaleX * 0.80 + obsScaleX * 0.20;
         }
 
-        if (Math.Abs(_pendingMoveDy) >= 16 && Math.Abs(dny) >= 0.008 && Math.Sign(_pendingMoveDy) == Math.Sign(dny))
+        if (Math.Abs(_pendingMoveDy) >= 20 && Math.Abs(dny) >= 0.015 && Math.Sign(_pendingMoveDy) == Math.Sign(dny))
         {
             double obsScaleY = Math.Clamp(_pendingMoveDy / dny, MinSteerScale, MaxSteerScale);
-            _steerScaleY = _steerScaleY * 0.60 + obsScaleY * 0.40;
+            _steerScaleY = _steerScaleY * 0.80 + obsScaleY * 0.20;
         }
 
         bool significantCommand = Math.Abs(_pendingMoveDx) >= 24 || Math.Abs(_pendingMoveDy) >= 18;
@@ -1415,6 +1432,63 @@ public sealed class FishingReelAssistEngine
                 _lockedTargetNorm = updated;
                 _lastTargetUpdateMs = nowMs;
                 return updated;
+            }
+
+            // Re-acquire a live fish shadow if the previously locked point has gone stale (fish swam or aiming
+            // camera panned beyond local trackRadius) instead of freezing the dashed ring on empty water until timeout.
+            if (_lockedTargetNorm is { } staleLock)
+            {
+                long staleMs = _lastTargetUpdateMs is { } lastUpd ? (nowMs - lastUpd) : long.MaxValue;
+                bool ringParkedAtGhost = ringCenterNorm is { } rcp &&
+                    Math.Abs(rcp.X - staleLock.X) <= 0.025 &&
+                    Math.Abs(rcp.Y - staleLock.Y) <= 0.025;
+                if (staleMs >= (ringParkedAtGhost ? 150 : 280))
+                {
+                    double reacquireRadius = StopTargetFilter is null ? 0.38 : 0.22;
+                    double bestReacquireD2 = reacquireRadius * reacquireRadius;
+                    ShadowCandidate? reacquired = null;
+                    foreach (var cand in shadow.SafeCandidates)
+                    {
+                        if (_options.BankPatrol && cand.Confidence > 0f && cand.Confidence < BankPatrolMinConfidence)
+                            continue;
+                        double nx = ToNormX(cand.Center.X, obs.FrameWidth);
+                        double ny = ToNormY(cand.Center.Y, obs.FrameHeight);
+                        if (nx is < 0.08 or > 0.92 || ny is < 0.08 or > 0.78)
+                            continue;
+                        if (StopTargetFilter is not null)
+                        {
+                            if (!StopTargetFilter(nx, ny) || Math.Abs(nx - staleLock.X) > 0.22)
+                                continue;
+                        }
+                        if (IsUnreachable(nx, ny))
+                            continue;
+                        if (_aimCameraAnchored && ringCenterNorm is { } rc)
+                        {
+                            bool nearRing = Math.Abs(nx - rc.X) < 0.045 && Math.Abs(ny - rc.Y) < 0.045;
+                            bool farFromLock = Math.Abs(nx - staleLock.X) > 0.06 || Math.Abs(ny - staleLock.Y) > 0.06;
+                            if (nearRing && farFromLock)
+                                continue;
+                        }
+
+                        double dx = nx - staleLock.X;
+                        double dy = ny - staleLock.Y;
+                        double d2 = dx * dx + dy * dy;
+                        if (d2 < bestReacquireD2)
+                        {
+                            bestReacquireD2 = d2;
+                            reacquired = cand;
+                        }
+                    }
+
+                    if (reacquired is not null)
+                    {
+                        var updated = new FishingPoint2f(
+                            (float)ToNormX(reacquired.Center.X, obs.FrameWidth),
+                            (float)ToNormY(reacquired.Center.Y, obs.FrameHeight));
+                        UpdateLockedTargetVelocity(updated, nowMs, resetVelocity: true);
+                        return updated;
+                    }
+                }
             }
         }
 
