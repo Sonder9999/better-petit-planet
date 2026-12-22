@@ -10,8 +10,12 @@ using OpenCvSharp;
 namespace BetterPetitPlanet.GameTask.Backpack;
 
 public readonly record struct SlotKey(BackpackTab TabId, int LogicalRow, int Col);
+public enum BackpackSlotVisualState { Scanning, FastMatched, ClickOcr, Pending, Empty }
+public sealed record BackpackSlotVisual(BackpackTab Tab, int VisibleRow, int Col, RelativeRegion Region,
+    BackpackSlotVisualState State, string? Label = null, int? Quantity = null, StarRating Rating = StarRating.None);
 public sealed record BackpackScanProgress(string Stage, string Detail, BackpackTab? CurrentTab = null,
-    int PagesCaptured = 0, int IdentifiedSlots = 0, int UnknownSlots = 0);
+    int PagesCaptured = 0, int IdentifiedSlots = 0, int UnknownSlots = 0,
+    BackpackSlotVisual? ActiveSlot = null, IReadOnlyList<BackpackSlotVisual>? PageSlots = null);
 public sealed record BackpackAssetSummary(int DatasetTemplates, int CatalogItems, int RuntimePrototypes,
     bool HasDataset, bool HasCatalog);
 public sealed record BackpackSlot(SlotKey Key, ItemIdentity? Item, Quantity Quantity, NameMatch Name,

@@ -7,8 +7,11 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
+using System.Windows.Threading;
 using BetterPetitPlanet.Core.Process;
 using BetterPetitPlanet.GameTask.Backpack;
+using BetterPetitPlanet.GameTask.Music.Overlay;
+using BetterPetitPlanet.View.Windows;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 
@@ -24,6 +27,9 @@ public partial class BackpackScannerPageViewModel : ObservableObject
     public const string ModeOfflineLabel = "快速纯图扫描（仅截屏）";
 
     private readonly GameProcessDetector _detector;
+    private readonly GameWindowTracker _windowTracker;
+    private BackpackLiveOverlayWindow? _overlayWindow;
+    private DispatcherTimer? _overlayPositionTimer;
     private CancellationTokenSource? _cts;
     private BackpackResult? _lastResult;
 
@@ -33,6 +39,14 @@ public partial class BackpackScannerPageViewModel : ObservableObject
     [ObservableProperty] private string _selectedScanMode = ModeHybridLabel;
     [ObservableProperty] private string _selectedOpenKey = "E";
     [ObservableProperty] private bool _useGameAssetSeeds = true;
+    [ObservableProperty] private bool _enableInGameOverlay = true;
+    [ObservableProperty] private IReadOnlyList<BackpackSlotVisual>? _currentPageSlots;
+
+    partial void OnEnableInGameOverlayChanged(bool value)
+    {
+        if (!value) HideLiveOverlay();
+        else if (IsRunning) EnsureLiveOverlayStarted();
+    }
 
     [ObservableProperty] private bool _tabMaterials = true;
     [ObservableProperty] private bool _tabConsumables = true;
@@ -75,6 +89,7 @@ public partial class BackpackScannerPageViewModel : ObservableObject
     public BackpackScannerPageViewModel(GameProcessDetector detector)
     {
         _detector = detector;
+        _windowTracker = new GameWindowTracker(detector);
         RefreshAssets();
     }
 
@@ -146,6 +161,8 @@ public partial class BackpackScannerPageViewModel : ObservableObject
         BackpackTab[] tabs)
     {
         IsRunning = true;
+        CurrentPageSlots = null;
+        if (EnableInGameOverlay) EnsureLiveOverlayStarted();
         _cts?.Dispose();
         _cts = new CancellationTokenSource();
         var sw = Stopwatch.StartNew();
@@ -156,6 +173,10 @@ public partial class BackpackScannerPageViewModel : ObservableObject
             ElapsedText = $"{sw.Elapsed.TotalSeconds:F1} s";
             if (p.IdentifiedSlots + p.UnknownSlots > 0)
                 SlotStatsText = $"{p.IdentifiedSlots} 已识 / {p.UnknownSlots} 待补";
+            if (p.PageSlots is not null)
+                CurrentPageSlots = p.PageSlots;
+            if (EnableInGameOverlay)
+                _overlayWindow?.UpdateProgress(p);
         });
 
         try
@@ -205,9 +226,57 @@ public partial class BackpackScannerPageViewModel : ObservableObject
         {
             await Application.Current.Dispatcher.InvokeAsync(() =>
             {
+                HideLiveOverlay();
                 IsRunning = false;
                 OnPropertyChanged(nameof(CanResolveUncertain));
             });
+        }
+    }
+
+    private void EnsureLiveOverlayStarted()
+    {
+        if (Application.Current is null) return;
+        if (_overlayWindow is null)
+            _overlayWindow = new BackpackLiveOverlayWindow();
+        _overlayWindow.ResetSession();
+
+        if (_overlayPositionTimer is null)
+        {
+            _overlayPositionTimer = new DispatcherTimer(DispatcherPriority.Render)
+            {
+                Interval = TimeSpan.FromMilliseconds(120)
+            };
+            _overlayPositionTimer.Tick += (_, _) => SyncOverlayWindowPosition();
+        }
+        if (!_overlayPositionTimer.IsEnabled)
+            _overlayPositionTimer.Start();
+        SyncOverlayWindowPosition();
+    }
+
+    private void SyncOverlayWindowPosition()
+    {
+        if (_overlayWindow is null || !IsRunning || !EnableInGameOverlay)
+        {
+            HideLiveOverlay();
+            return;
+        }
+        var state = _windowTracker.Sample();
+        var dip = state.DipBounds;
+        if (!state.Exists || !state.Foreground || dip.Width < 320 || dip.Height < 200)
+        {
+            if (_overlayWindow.IsVisible) _overlayWindow.Hide();
+            return;
+        }
+        GameWindowTracker.Position(_overlayWindow, state);
+        if (!_overlayWindow.IsVisible) _overlayWindow.Show();
+    }
+
+    private void HideLiveOverlay()
+    {
+        _overlayPositionTimer?.Stop();
+        if (_overlayWindow is not null && _overlayWindow.IsVisible)
+        {
+            try { _overlayWindow.Hide(); } catch { }
         }
     }
 
