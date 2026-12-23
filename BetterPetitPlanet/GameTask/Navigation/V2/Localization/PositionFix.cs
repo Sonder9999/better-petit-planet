@@ -124,9 +124,13 @@ internal static class FrameRoiMath
         return gray;
     }
 
-    public static double MatchGrayRoi(Mat frame, UvRect searchRoi, Mat templateGray, out Uv matchedCenter)
+    public static double MatchGrayRoi(Mat frame, UvRect searchRoi, Mat templateGray, out Uv matchedCenter) =>
+        MatchGrayRoi(frame, searchRoi, templateGray, out matchedCenter, out _);
+
+    public static double MatchGrayRoi(Mat frame, UvRect searchRoi, Mat templateGray, out Uv matchedCenter, out UvRect matchedRect)
     {
         matchedCenter = default;
+        matchedRect = default;
         if (frame.Empty() || templateGray.Empty()) return -1;
         if (!TryPixelRect(frame.Width, frame.Height, searchRoi, out var searchRect)) return -1;
 
@@ -145,9 +149,9 @@ internal static class FrameRoiMath
             {
                 using var resized = new Mat();
                 Cv2.Resize(tpl, resized, new Size(Math.Min(tpl.Width, searchGray.Width), Math.Min(tpl.Height, searchGray.Height)), 0, 0, InterpolationFlags.Area);
-                return MatchPrepared(searchGray, resized, searchRect, frame.Width, frame.Height, out matchedCenter);
+                return MatchPrepared(searchGray, resized, searchRect, frame.Width, frame.Height, out matchedCenter, out matchedRect);
             }
-            return MatchPrepared(searchGray, tpl, searchRect, frame.Width, frame.Height, out matchedCenter);
+            return MatchPrepared(searchGray, tpl, searchRect, frame.Width, frame.Height, out matchedCenter, out matchedRect);
         }
         finally
         {
@@ -171,18 +175,22 @@ internal static class FrameRoiMath
         return double.IsFinite(maxVal) ? maxVal : -1;
     }
 
-    private static double MatchPrepared(Mat searchGray, Mat tplGray, Rect searchRect, int frameW, int frameH, out Uv center)
+    private static double MatchPrepared(Mat searchGray, Mat tplGray, Rect searchRect, int frameW, int frameH, out Uv center, out UvRect rect)
     {
         center = default;
+        rect = default;
         if (tplGray.Width <= 0 || tplGray.Height <= 0 || tplGray.Width > searchGray.Width || tplGray.Height > searchGray.Height)
             return -1;
         using var scores = new Mat();
         Cv2.MatchTemplate(searchGray, tplGray, scores, TemplateMatchModes.CCoeffNormed);
         Cv2.MinMaxLoc(scores, out _, out double maxVal, out _, out Point loc);
         if (!double.IsFinite(maxVal)) return -1;
-        double cx = searchRect.X + loc.X + tplGray.Width * 0.5;
-        double cy = searchRect.Y + loc.Y + tplGray.Height * 0.5;
+        double left = searchRect.X + loc.X;
+        double top = searchRect.Y + loc.Y;
+        double cx = left + tplGray.Width * 0.5;
+        double cy = top + tplGray.Height * 0.5;
         center = new Uv(cx / frameW, cy / frameH);
+        rect = new UvRect(left / frameW, top / frameH, (left + tplGray.Width) / frameW, (top + tplGray.Height) / frameH);
         return maxVal;
     }
 }

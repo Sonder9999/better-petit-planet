@@ -177,10 +177,10 @@ public sealed class RescueDialogReader
     // Phase 0.1 normalized ROIs and click points (CN baseline 2560x1440).
     public static readonly UvRect HudRoi = new(0.030, 0.900, 0.136, 0.979);
     public static readonly UvRect PhoneTemplateRoi = new(0.120, 0.826, 0.357, 0.886);
-    public static readonly UvRect PhoneSearchRoi = new(0.076, 0.780, 0.405, 0.929);
+    public static readonly UvRect PhoneSearchRoi = new(0.050, 0.760, 0.450, 0.940);
     public static readonly Uv PhoneListScrollPoint = new(0.260, 0.570);
     public static readonly UvRect UnstuckIconTemplateRoi = new(0.183, 0.645, 0.233, 0.739);
-    public static readonly UvRect UnstuckIconSearchRoi = new(0.095, 0.550, 0.340, 0.788);
+    public static readonly UvRect UnstuckIconSearchRoi = new(0.060, 0.160, 0.440, 0.835);
     public static readonly UvRect DialogTextRoi = new(0.300, 0.800, 0.700, 0.875);
     public static readonly UvRect DialogBackgroundRoi = new(0.320, 0.739, 0.680, 0.930);
     public static readonly Uv AdvanceClickPoint = new(0.500, 0.836);
@@ -194,7 +194,9 @@ public sealed class RescueDialogReader
     public const double ResampledHudThreshold = 0.62;
     public const double TabKeyHudThreshold = 0.78;
     public const double PhoneThreshold = 0.84;
-    public const double UnstuckIconThreshold = 0.88;
+    public const double ResampledPhoneThreshold = 0.78;
+    public const double UnstuckIconThreshold = 0.82;
+    public const double ResampledUnstuckIconThreshold = 0.76;
     public const double DialogTemplateThreshold = 0.82;
     public const double DialogTemplateMargin = 0.08;
     public const double OptionTemplateThreshold = 0.80;
@@ -276,13 +278,31 @@ public sealed class RescueDialogReader
         return ratio >= 0.48;
     }
 
-    public bool IsPhoneVisible(Mat frameBgr, out double score)
+    public bool HasUnstuckIconTemplate => _templates?.UnstuckIconTemplate is { } tpl && !tpl.Empty();
+
+    public bool IsPhoneVisible(Mat frameBgr, out double score) =>
+        TryFindPhoneBar(frameBgr, out _, out score);
+
+    public bool TryFindPhoneBar(Mat frameBgr, out UvRect barRect, out double score)
     {
+        barRect = default;
         score = -1;
         if (_templates?.PhoneBarTemplate is not { } tpl || tpl.Empty()) return false;
-        using var scaled = ResampleForFrame(tpl, frameBgr.Width, frameBgr.Height, _templates.ReferenceWidth, _templates.ReferenceHeight);
-        score = FrameRoiMath.MatchGrayRoi(frameBgr, PhoneSearchRoi, scaled, out _);
-        return score >= PhoneThreshold;
+        score = MatchScaledGrayTemplate(frameBgr, PhoneSearchRoi, tpl, out _, out barRect);
+        double threshold = IsReferenceResolution(frameBgr) ? PhoneThreshold : ResampledPhoneThreshold;
+        return score >= threshold;
+    }
+
+    public Uv GetPhoneScrollPoint(Mat frameBgr)
+    {
+        if (TryFindPhoneBar(frameBgr, out var barRect, out _))
+        {
+            double cx = (barRect.Left + barRect.Right) * 0.5;
+            double barH = barRect.Bottom - barRect.Top;
+            double cy = Math.Clamp(barRect.Top - barH * 4.2, 0.35, 0.72);
+            return new Uv(cx, cy);
+        }
+        return PhoneListScrollPoint;
     }
 
     public bool TryFindUnstuckIcon(Mat frameBgr, out Uv center, out double score)
@@ -290,9 +310,78 @@ public sealed class RescueDialogReader
         center = default;
         score = -1;
         if (_templates?.UnstuckIconTemplate is not { } tpl || tpl.Empty()) return false;
-        using var scaled = ResampleForFrame(tpl, frameBgr.Width, frameBgr.Height, _templates.ReferenceWidth, _templates.ReferenceHeight);
-        score = FrameRoiMath.MatchGrayRoi(frameBgr, UnstuckIconSearchRoi, scaled, out center);
-        return score > UnstuckIconThreshold;
+        UvRect searchRoi = ResolveUnstuckSearchRoi(frameBgr);
+        score = MatchScaledGrayTemplate(frameBgr, searchRoi, tpl, out center, out _);
+        double threshold = IsReferenceResolution(frameBgr) ? UnstuckIconThreshold : ResampledUnstuckIconThreshold;
+        return score > threshold;
+    }
+
+    private UvRect ResolveUnstuckSearchRoi(Mat frameBgr)
+    {
+        if (TryFindPhoneBar(frameBgr, out var barRect, out _))
+        {
+            double barW = barRect.Right - barRect.Left;
+            double barH = barRect.Bottom - barRect.Top;
+            if (barW > 0.05 && barH > 0.01)
+            {
+                double left = Math.Max(0.0, barRect.Left - barW * 0.15);
+                double right = Math.Min(1.0, barRect.Right + barW * 0.15);
+                double bottom = Math.Min(1.0, barRect.Top + barH * 0.15);
+                double top = Math.Max(0.12, barRect.Top - barH * 11.5);
+                if (right > left && bottom > top)
+                    return new UvRect(left, top, right, bottom);
+            }
+        }
+        return UnstuckIconSearchRoi;
+    }
+
+    private bool IsReferenceResolution(Mat frameBgr) =>
+        _templates is not null &&
+        frameBgr.Width == _templates.ReferenceWidth &&
+        frameBgr.Height == _templates.ReferenceHeight;
+
+    private double MatchScaledGrayTemplate(Mat frameBgr, UvRect searchRoi, Mat tpl, out Uv bestCenter, out UvRect bestRect)
+    {
+        bestCenter = default;
+        bestRect = default;
+        if (_templates is null || frameBgr is null || frameBgr.Empty() || tpl.Empty()) return -1;
+
+        int refW = _templates.ReferenceWidth;
+        int refH = _templates.ReferenceHeight;
+        if (refW <= 0 || refH <= 0 || (frameBgr.Width == refW && frameBgr.Height == refH))
+            return FrameRoiMath.MatchGrayRoi(frameBgr, searchRoi, tpl, out bestCenter, out bestRect);
+
+        double sx = frameBgr.Width / (double)refW;
+        double sy = frameBgr.Height / (double)refH;
+        double scaleMin = Math.Min(sx, sy);
+        double scaleMax = Math.Max(sx, sy);
+
+        using var scaledPrimary = ResampleUniform(tpl, scaleMin);
+        double bestScore = FrameRoiMath.MatchGrayRoi(frameBgr, searchRoi, scaledPrimary, out bestCenter, out bestRect);
+
+        if (Math.Abs(scaleMax - scaleMin) > 0.01)
+        {
+            using var scaledAlt = ResampleUniform(tpl, scaleMax);
+            double altScore = FrameRoiMath.MatchGrayRoi(frameBgr, searchRoi, scaledAlt, out var altCenter, out var altRect);
+            if (altScore > bestScore)
+            {
+                bestScore = altScore;
+                bestCenter = altCenter;
+                bestRect = altRect;
+            }
+        }
+
+        return bestScore;
+    }
+
+    private static Mat ResampleUniform(Mat tpl, double scale)
+    {
+        int targetW = Math.Max(2, (int)Math.Round(tpl.Width * scale));
+        int targetH = Math.Max(2, (int)Math.Round(tpl.Height * scale));
+        var interp = scale < 1.0 ? InterpolationFlags.Area : InterpolationFlags.Linear;
+        var resized = new Mat();
+        Cv2.Resize(tpl, resized, new Size(targetW, targetH), 0, 0, interp);
+        return resized;
     }
 
     public bool IsArrivingOrSuccessDialogue(Mat frameBgr, out bool isSuccess)

@@ -21,6 +21,7 @@ public sealed record UnstuckTimingOptions
     public TimeSpan PollInterval { get; init; } = TimeSpan.FromMilliseconds(120);
     public TimeSpan PhoneOpenWait { get; init; } = TimeSpan.FromMilliseconds(900);
     public int PhoneScrollDetents { get; init; } = -8;
+    public int MaxPhoneScrollAttempts { get; init; } = 2;
     public TimeSpan PhoneScrollSpacing { get; init; } = TimeSpan.FromMilliseconds(63);
     public TimeSpan PhoneScrollSettle { get; init; } = TimeSpan.FromMilliseconds(500);
     public TimeSpan DialogTypingWait { get; init; } = TimeSpan.FromMilliseconds(1940);
@@ -99,29 +100,8 @@ public sealed class UnstuckService : IUnstuckService
             int maxPasses = intent == RescueIntent.ChainToEntrance ? 2 : 1;
             for (int pass = 0; pass < maxPasses; pass++)
             {
-                if (pass == 0)
-                {
-                    await _input.ScrollAsync(RescueDialogReader.PhoneListScrollPoint, _timing.PhoneScrollDetents, _timing.PhoneScrollSpacing, ct).ConfigureAwait(false);
-                    await _delayAsync(_timing.PhoneScrollSettle, ct).ConfigureAwait(false);
-                }
-
-                var iconFrame = await CaptureRequiredAsync(ct).ConfigureAwait(false);
-                Uv iconCenter;
-                bool foundIcon;
-                using (iconFrame)
-                {
-                    lastEvidence = iconFrame.FrameId;
-                    foundIcon = _reader.TryFindUnstuckIcon(iconFrame.Image, out iconCenter, out _);
-                }
-                if (!foundIcon && pass > 0)
-                {
-                    // If Phone scrolled back to top after Nearby rescue, scroll down once inside the still-open Phone UI.
-                    await _input.ScrollAsync(RescueDialogReader.PhoneListScrollPoint, _timing.PhoneScrollDetents, _timing.PhoneScrollSpacing, ct).ConfigureAwait(false);
-                    await _delayAsync(_timing.PhoneScrollSettle, ct).ConfigureAwait(false);
-                    using var retryFrame = await CaptureRequiredAsync(ct).ConfigureAwait(false);
-                    lastEvidence = retryFrame.FrameId;
-                    foundIcon = _reader.TryFindUnstuckIcon(retryFrame.Image, out iconCenter, out _);
-                }
+                var (foundIcon, iconCenter, iconEvidence) = await TryLocateUnstuckIconInPhoneAsync(ct).ConfigureAwait(false);
+                lastEvidence = iconEvidence;
                 if (!foundIcon)
                 {
                     bool closed = await ClosePhoneToHudAsync(ct).ConfigureAwait(false);
@@ -221,6 +201,45 @@ public sealed class UnstuckService : IUnstuckService
         {
             _input.Mode = previousMode;
         }
+    }
+
+    private async Task<(bool Found, Uv Center, string EvidenceId)> TryLocateUnstuckIconInPhoneAsync(CancellationToken ct)
+    {
+        double bestScore = -1;
+        string lastSize = "null";
+        string lastEvidence;
+        Uv scrollPoint = RescueDialogReader.PhoneListScrollPoint;
+
+        using (var initialFrame = await CaptureRequiredAsync(ct).ConfigureAwait(false))
+        {
+            lastEvidence = initialFrame.FrameId;
+            lastSize = $"{initialFrame.Image.Width}x{initialFrame.Image.Height}";
+            scrollPoint = _reader.GetPhoneScrollPoint(initialFrame.Image);
+            if (_reader.TryFindUnstuckIcon(initialFrame.Image, out var initialCenter, out double initialScore))
+                return (true, initialCenter, lastEvidence);
+            bestScore = Math.Max(bestScore, initialScore);
+        }
+
+        if (!_reader.HasUnstuckIconTemplate)
+            return (false, default, lastEvidence);
+
+        int maxScrolls = Math.Max(0, _timing.MaxPhoneScrollAttempts);
+        for (int attempt = 0; attempt < maxScrolls; attempt++)
+        {
+            await _input.ScrollAsync(scrollPoint, _timing.PhoneScrollDetents, _timing.PhoneScrollSpacing, ct).ConfigureAwait(false);
+            await _delayAsync(_timing.PhoneScrollSettle, ct).ConfigureAwait(false);
+
+            using var scrolledFrame = await CaptureRequiredAsync(ct).ConfigureAwait(false);
+            lastEvidence = scrolledFrame.FrameId;
+            lastSize = $"{scrolledFrame.Image.Width}x{scrolledFrame.Image.Height}";
+            if (_reader.TryFindUnstuckIcon(scrolledFrame.Image, out var center, out double score))
+                return (true, center, lastEvidence);
+            bestScore = Math.Max(bestScore, score);
+        }
+
+        Serilog.Log.Warning("Unstuck icon not found in phone menu: size={Size} bestScore={Score:F4} scrolls={Scrolls}",
+            lastSize, bestScore, maxScrolls);
+        return (false, default, lastEvidence);
     }
 
     private async Task<bool> CompleteNearbyRescueAsync(CancellationToken ct)
