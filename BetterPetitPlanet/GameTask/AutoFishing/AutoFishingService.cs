@@ -187,6 +187,58 @@ public sealed class AutoFishingService : IAutoFishingService, IFishingPatrolActi
         }
     }
 
+    public IReadOnlyList<string> AvailableModels =>
+        _yoloModels.GetAvailableModels(YoloModelKind.Fishing).Select(m => m.FileName).ToArray();
+
+    public string ModelsDirectoryPath => YoloModelManager.GetYoloModelsDirectory();
+
+    public string SelectedModel
+    {
+        get => _yoloModels.GetActiveModelFileName(YoloModelKind.Fishing) ?? string.Empty;
+        set
+        {
+            if (_isRunning) return;
+            string next = string.IsNullOrWhiteSpace(value) ? string.Empty : Path.GetFileName(value.Trim());
+            var available = _yoloModels.GetAvailableModels(YoloModelKind.Fishing);
+            if (!string.IsNullOrEmpty(next) &&
+                !available.Any(m => string.Equals(m.FileName, next, StringComparison.OrdinalIgnoreCase)))
+            {
+                return;
+            }
+
+            if (string.Equals(_configService.Config.AutoFishing.ModelFileName, next, StringComparison.OrdinalIgnoreCase) &&
+                string.Equals(_yoloModels.GetActiveModelFileName(YoloModelKind.Fishing), next, StringComparison.OrdinalIgnoreCase))
+            {
+                return;
+            }
+
+            _configService.Config.AutoFishing.ModelFileName = next;
+            _configService.Save();
+            _yoloModels.SetActiveModel(YoloModelKind.Fishing, next);
+            lock (_quickScanLock)
+            {
+                _quickScanPipeline?.Dispose();
+                _quickScanPipeline = null;
+            }
+            NotifyStateChanged();
+        }
+    }
+
+    public void RefreshAvailableModels()
+    {
+        _yoloModels.GetAvailableModels(YoloModelKind.Fishing, forceRefresh: true);
+        if (!_isRunning)
+        {
+            string? active = _yoloModels.GetActiveModelFileName(YoloModelKind.Fishing);
+            if (!string.IsNullOrEmpty(active) &&
+                !string.Equals(_configService.Config.AutoFishing.ModelFileName, active, StringComparison.OrdinalIgnoreCase))
+            {
+                _yoloModels.SetActiveModel(YoloModelKind.Fishing, active);
+            }
+        }
+        NotifyStateChanged();
+    }
+
     public bool RedLineTapControlEnabled
     {
         get => _redLineTapControlEnabled;

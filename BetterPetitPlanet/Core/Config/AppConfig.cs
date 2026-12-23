@@ -91,6 +91,8 @@ public sealed class AutoFishingConfig
     public bool EnableLineRegionLock { get; set; } = true;
     public bool EnableShadowDetection { get; set; } = true;
     public string ShadowFilter { get; set; } = "金色优先 + 全钓";
+    /// <summary>用户选择的钓鱼 ONNX 模型文件名（留空则自动选择目录中优先级最高的兼容模型）。</summary>
+    public string ModelFileName { get; set; } = string.Empty;
 
     // Read old profiles without writing a second toggle on the next save.
     internal bool? LegacyStaminaSetting { get; private set; }

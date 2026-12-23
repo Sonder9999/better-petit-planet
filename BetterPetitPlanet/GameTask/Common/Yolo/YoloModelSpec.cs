@@ -67,11 +67,11 @@ public static class YoloModelCatalog
 {
     public static readonly YoloModelSpec Fishing = new(
         YoloModelKind.Fishing,
-        "fishing_v4",
-        "fishing_v4.onnx",
+        "fishing",
+        "fishing.onnx",
         "yolo_fishing",
-        "YOLO · 钓鱼感知 (fishing_v4)",
-        "960px · 6类：单鱼影 / 五条鱼群 / 金色鱼影 / 浮漂 / 实虚落点圈（全时段与多水质泛化）",
+        "YOLO · 钓鱼感知",
+        "鱼影 / 浮漂 / 落点圈目标检测（自动适配兼容 ONNX 模型）",
         960,
         0.40f,
         0.45f,

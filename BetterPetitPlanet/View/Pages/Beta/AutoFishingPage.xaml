@@ -39,6 +39,20 @@
                                       DisplayMemberPath="Label" SelectedValuePath="Value"
                                       SelectedValue="{Binding FishingMode, Mode=TwoWay}" />
                         </DockPanel>
+                        <DockPanel Margin="0,8,0,0">
+                            <TextBlock Text="鱼影模型" VerticalAlignment="Center" Margin="0,0,12,0" />
+                            <ui:Button DockPanel.Dock="Right" Padding="6,4" Margin="6,0,0,0"
+                                       ToolTip="打开模型目录，放入兼容的 ONNX 模型后点击刷新"
+                                       Command="{Binding OpenModelsFolderCommand}"
+                                       Icon="{ui:SymbolIcon FolderOpen20}" />
+                            <ui:Button DockPanel.Dock="Right" Padding="6,4" Margin="6,0,0,0"
+                                       ToolTip="重新扫描兼容模型"
+                                       Command="{Binding RefreshModelsCommand}"
+                                       Icon="{ui:SymbolIcon ArrowSync20}" />
+                            <ComboBox HorizontalAlignment="Stretch" ItemsSource="{Binding AvailableModels}"
+                                      SelectedItem="{Binding SelectedModel, Mode=TwoWay}"
+                                      IsEnabled="{Binding CanChangeModel}" />
+                        </DockPanel>
                         <Rectangle Style="{StaticResource PetitDottedDividerStyle}" />
                         <DockPanel Margin="0,2">
                             <TextBlock Text="自动抛竿" VerticalAlignment="Center" />

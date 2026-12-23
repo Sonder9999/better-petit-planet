@@ -80,6 +80,10 @@ public interface IAutoFishingService : IBetaModuleService, IVisionPreviewProvide
     BetterPetitPlanet.GameTask.AutoFishing.FishingPatrolMode PatrolMode { get; set; }
     string FishingMode { get; set; }
     string TargetShadowFilter { get; set; }
+    IReadOnlyList<string> AvailableModels { get; }
+    string SelectedModel { get; set; }
+    string ModelsDirectoryPath { get; }
+    void RefreshAvailableModels();
     bool RedLineTapControlEnabled { get; set; }
     bool AutoEquipRodEnabled { get; set; }
     bool AutoCastEnabled { get; set; }

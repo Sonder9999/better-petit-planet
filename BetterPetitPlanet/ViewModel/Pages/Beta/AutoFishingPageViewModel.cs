@@ -1,6 +1,8 @@
 using BetterPetitPlanet.GameTask.Navigation.V2.Sources.Island;
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
 using System.Threading.Tasks;
 using System.Linq;
 using System.Windows;
@@ -31,7 +33,12 @@ public partial class AutoFishingPageViewModel : IslandAwareViewModel
     public IReadOnlyList<string> PatrolModes { get; } = Array.ConvertAll(Modes, mode => mode.DisplayName());
     public override bool RequiresIsland => SelectedPatrolModeIndex > 0;
     public override bool CanChangePatrol => !IsRunning && !IsStarting;
+    public bool CanChangeModel => !IsRunning && !IsStarting && AvailableModels.Count > 0;
     [ObservableProperty] private int _selectedPatrolModeIndex;
+
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(CanChangeModel))]
+    private IReadOnlyList<string> _availableModels = Array.Empty<string>();
+    [ObservableProperty] private string _selectedModel = string.Empty;
 
     [ObservableProperty] private string _fishingMode;
     [ObservableProperty] private string _targetShadowFilter;
@@ -42,7 +49,7 @@ public partial class AutoFishingPageViewModel : IslandAwareViewModel
     [ObservableProperty] private bool _showRoiOverlay;
     public string Activity => DisplayStatus(StatusMessage, IsRunning, "钓鱼中");
     [ObservableProperty, NotifyPropertyChangedFor(nameof(Activity))] private string _statusMessage;
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(CanChangePatrol), nameof(CanStart), nameof(CanReadCache), nameof(Activity))]
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(CanChangePatrol), nameof(CanChangeModel), nameof(CanStart), nameof(CanReadCache), nameof(Activity))]
     private bool _isRunning;
 
     public string StateMachineStage => IsRunning ? (RequiresIsland ? _service.StateMachineStage :
@@ -58,6 +65,8 @@ public partial class AutoFishingPageViewModel : IslandAwareViewModel
     {
         _service = service;
         _selectedPatrolModeIndex = Array.IndexOf(Modes, service.PatrolMode);
+        _availableModels = service.AvailableModels;
+        _selectedModel = service.SelectedModel;
         _fishingMode = service.FishingMode;
         _targetShadowFilter = service.TargetShadowFilter;
         _autoCastEnabled = service.AutoCastEnabled;
@@ -86,6 +95,11 @@ public partial class AutoFishingPageViewModel : IslandAwareViewModel
     {
         IsRunning = _service.IsRunning;
         SelectedPatrolModeIndex = Array.IndexOf(Modes, _service.PatrolMode);
+        var models = _service.AvailableModels;
+        if (!AvailableModels.SequenceEqual(models, StringComparer.OrdinalIgnoreCase))
+            AvailableModels = models;
+        if (!string.Equals(SelectedModel, _service.SelectedModel, StringComparison.OrdinalIgnoreCase))
+            SelectedModel = _service.SelectedModel;
         StatusMessage = _service.StatusText;
         OnPropertyChanged(nameof(StateMachineStage));
         OnPropertyChanged(nameof(TensionStatusText));
@@ -94,6 +108,13 @@ public partial class AutoFishingPageViewModel : IslandAwareViewModel
         OnPropertyChanged(nameof(CaughtCount));
         OnPropertyChanged(nameof(GoldenShadowCount));
         OnPropertyChanged(nameof(Preview));
+    }
+
+    partial void OnSelectedModelChanged(string value)
+    {
+        if (!CanChangeModel || string.IsNullOrWhiteSpace(value)) return;
+        if (string.Equals(_service.SelectedModel, value, StringComparison.OrdinalIgnoreCase)) return;
+        _service.SelectedModel = value;
     }
 
     partial void OnFishingModeChanged(string value) => _service.FishingMode = value;
@@ -145,4 +166,20 @@ public partial class AutoFishingPageViewModel : IslandAwareViewModel
 
     [RelayCommand]
     private async Task CaptureSnapshotAsync() => StatusMessage = await _service.CaptureSnapshotAsync();
+
+    [RelayCommand]
+    private void RefreshModels()
+    {
+        _service.RefreshAvailableModels();
+        RefreshFromService();
+    }
+
+    [RelayCommand]
+    private void OpenModelsFolder()
+    {
+        string dir = _service.ModelsDirectoryPath;
+        if (string.IsNullOrWhiteSpace(dir)) return;
+        Directory.CreateDirectory(dir);
+        Process.Start(new ProcessStartInfo { FileName = dir, UseShellExecute = true });
+    }
 }

@@ -70,6 +70,10 @@ public sealed class StubAutoFishingService : BetaModuleStubBase, IAutoFishingSer
 
     public string FishingMode { get; set; } = "黄线预泄压·运动门控 (推荐)";
     public string TargetShadowFilter { get; set; } = "金色优先 + 全钓";
+    public IReadOnlyList<string> AvailableModels { get; } = Array.Empty<string>();
+    public string SelectedModel { get; set; } = string.Empty;
+    public string ModelsDirectoryPath => string.Empty;
+    public void RefreshAvailableModels() { }
     public bool RedLineTapControlEnabled { get; set; } = false;
     public bool AutoEquipRodEnabled { get; set; } = true;
     public bool AutoCastEnabled { get; set; } = true;

@@ -20,12 +20,18 @@ public sealed class DirectMlYoloDetector : IDisposable
     private readonly object _inferenceLock = new();
     private InferenceSession? _session;
     private string _inputName = "images";
+    private int _inputWidth;
+    private int _inputHeight;
+    private int[] _classToCanonicalMap = [];
     private float[] _inputBuffer = [];
     private bool _isDisposed;
 
     public YoloModelSpec Spec { get; }
     public string? ModelPath { get; private set; }
     public string ExecutionProviderName { get; private set; } = "Unavailable";
+    public int InputWidth => _inputWidth;
+    public int InputHeight => _inputHeight;
+    public YoloModelInspectionResult? Inspection { get; private set; }
     public bool IsAvailable => _session is not null && !_isDisposed;
 
     public DirectMlYoloDetector(YoloModelSpec spec, ILogger? logger = null, string? explicitModelPath = null, int deviceId = 0)
@@ -45,19 +51,31 @@ public sealed class DirectMlYoloDetector : IDisposable
             return;
         }
 
-        int s = Spec.InputSize;
-        _inputBuffer = new float[3 * s * s];
+        var inspection = YoloModelInspector.Inspect(ModelPath, Spec);
+        Inspection = inspection;
+        if (!inspection.IsCompatible)
+        {
+            _logger?.LogWarning("[YOLO] Rejected incompatible model {Path} for {ModelId}: {Reason}",
+                ModelPath, Spec.Id, inspection.IncompatibleReason);
+            ExecutionProviderName = "Incompatible";
+            return;
+        }
+
+        _inputWidth = inspection.InputWidth;
+        _inputHeight = inspection.InputHeight;
+        _classToCanonicalMap = inspection.ClassToCanonicalMap;
+        _inputBuffer = new float[3 * _inputWidth * _inputHeight];
 
         try
         {
             _session = DirectMlSessionFactory.Create(ModelPath, _deviceId, _logger,
-                session => Warmup(session, s), TimeSpan.FromSeconds(12), out bool accelerated);
+                session => Warmup(session, _inputWidth, _inputHeight), TimeSpan.FromSeconds(12), out bool accelerated);
             _inputName = _session.InputMetadata.Keys.FirstOrDefault() ?? "images";
             ExecutionProviderName = accelerated ? "DirectML" : "CPU";
 
             _logger?.LogInformation(
-                "[YOLO] Loaded {ModelId} ({InputSize}px, {Classes} classes) via {Provider} from {Path}",
-                Spec.Id, Spec.InputSize, Spec.Classes.Count, ExecutionProviderName, ModelPath);
+                "[YOLO] Loaded {ModelId} ({Width}x{Height}, {Mapped}/{Raw} classes) via {Provider} from {Path}",
+                Spec.Id, _inputWidth, _inputHeight, inspection.MappedClassCount, inspection.RawClassCount, ExecutionProviderName, ModelPath);
         }
         catch (Exception ex)
         {
@@ -89,10 +107,10 @@ public sealed class DirectMlYoloDetector : IDisposable
         return null;
     }
 
-    private static bool Warmup(InferenceSession session, int inputSize)
+    private static bool Warmup(InferenceSession session, int inputWidth, int inputHeight)
     {
         string inputName = session.InputMetadata.Keys.FirstOrDefault() ?? "images";
-        var dummy = new DenseTensor<float>([1, 3, inputSize, inputSize]);
+        var dummy = new DenseTensor<float>([1, 3, inputHeight, inputWidth]);
         var inputs = new List<NamedOnnxValue> { NamedOnnxValue.CreateFromTensor(inputName, dummy) };
         using var res = session.Run(inputs);
         return res.Count > 0;
@@ -105,7 +123,8 @@ public sealed class DirectMlYoloDetector : IDisposable
 
         float conf = confThreshold ?? Spec.DefaultConfThreshold;
         float iou = nmsIouThreshold ?? Spec.NmsIouThreshold;
-        int targetSize = Spec.InputSize;
+        int targetW = _inputWidth > 0 ? _inputWidth : Spec.InputSize;
+        int targetH = _inputHeight > 0 ? _inputHeight : Spec.InputSize;
 
         lock (_inferenceLock)
         {
@@ -117,13 +136,13 @@ public sealed class DirectMlYoloDetector : IDisposable
                 int origW = bgrFrame.Width;
                 int origH = bgrFrame.Height;
 
-                float scale = Math.Min((float)targetSize / origW, (float)targetSize / origH);
+                float scale = Math.Min((float)targetW / origW, (float)targetH / origH);
                 int newW = Math.Max(1, (int)Math.Round(origW * scale));
                 int newH = Math.Max(1, (int)Math.Round(origH * scale));
-                int padLeft = (targetSize - newW) / 2;
-                int padTop = (targetSize - newH) / 2;
-                int padRight = targetSize - newW - padLeft;
-                int padBottom = targetSize - newH - padTop;
+                int padLeft = (targetW - newW) / 2;
+                int padTop = (targetH - newH) / 2;
+                int padRight = targetW - newW - padLeft;
+                int padBottom = targetH - newH - padTop;
 
                 using Mat resized = new();
                 Cv2.Resize(bgrFrame, resized, new Size(newW, newH), 0, 0,
@@ -141,9 +160,9 @@ public sealed class DirectMlYoloDetector : IDisposable
                 else
                     Cv2.CvtColor(padded, rgb, ColorConversionCodes.GRAY2RGB);
 
-                PackRgbToChwBuffer(rgb, _inputBuffer, targetSize);
+                PackRgbToChwBuffer(rgb, _inputBuffer, targetW, targetH);
 
-                var inputTensor = new DenseTensor<float>(_inputBuffer, [1, 3, targetSize, targetSize]);
+                var inputTensor = new DenseTensor<float>(_inputBuffer, [1, 3, targetH, targetW]);
                 var inputs = new List<NamedOnnxValue>
                 {
                     NamedOnnxValue.CreateFromTensor(_inputName, inputTensor)
@@ -162,9 +181,9 @@ public sealed class DirectMlYoloDetector : IDisposable
         }
     }
 
-    private static unsafe void PackRgbToChwBuffer(Mat rgbMat, float[] dst, int size)
+    private static unsafe void PackRgbToChwBuffer(Mat rgbMat, float[] dst, int width, int height)
     {
-        int planeSize = size * size;
+        int planeSize = width * height;
         const float inv255 = 1.0f / 255.0f;
 
         if (rgbMat.IsContinuous())
@@ -195,11 +214,11 @@ public sealed class DirectMlYoloDetector : IDisposable
             float* gPlane = pDst + planeSize;
             float* bPlane = pDst + planeSize * 2;
 
-            for (int y = 0; y < size; y++)
+            for (int y = 0; y < height; y++)
             {
                 byte* row = basePtr + y * stride;
-                int rowOffset = y * size;
-                for (int x = 0; x < size; x++)
+                int rowOffset = y * width;
+                for (int x = 0; x < width; x++)
                 {
                     int sIdx = x * 3;
                     int dIdx = rowOffset + x;
@@ -229,13 +248,15 @@ public sealed class DirectMlYoloDetector : IDisposable
 
         int dim1 = dims[1];
         int dim2 = dims[2];
-        int expectedChannels = 4 + Spec.Classes.Count;
+        int[] classMap = _classToCanonicalMap;
+        int expectedChannels = 4 + (classMap.Length > 0 ? classMap.Length : Spec.Classes.Count);
 
         // Standard Ultralytics YOLO11 export is [1, 4 + numClasses, numAnchors]
         bool channelFirst = dim1 == expectedChannels || dim1 < dim2;
         int numChannels = channelFirst ? dim1 : dim2;
         int numAnchors = channelFirst ? dim2 : dim1;
-        int numClasses = Math.Min(Spec.Classes.Count, numChannels - 4);
+        int mapLimit = classMap.Length > 0 ? classMap.Length : Spec.Classes.Count;
+        int numClasses = Math.Min(mapLimit, numChannels - 4);
         if (numClasses <= 0 || numAnchors <= 0)
             return Array.Empty<YoloDetection>();
 
@@ -251,11 +272,15 @@ public sealed class DirectMlYoloDetector : IDisposable
                 float bestScore = confThreshold;
                 for (int c = 0; c < numClasses; c++)
                 {
+                    int canonicalId = classMap.Length > 0 ? classMap[c] : c;
+                    if (canonicalId < 0 || canonicalId >= Spec.Classes.Count)
+                        continue;
+
                     float score = span[(4 + c) * stride + a];
                     if (score >= bestScore)
                     {
                         bestScore = score;
-                        bestCls = c;
+                        bestCls = canonicalId;
                     }
                 }
 
@@ -284,11 +309,15 @@ public sealed class DirectMlYoloDetector : IDisposable
                 float bestScore = confThreshold;
                 for (int c = 0; c < numClasses; c++)
                 {
+                    int canonicalId = classMap.Length > 0 ? classMap[c] : c;
+                    if (canonicalId < 0 || canonicalId >= Spec.Classes.Count)
+                        continue;
+
                     float score = channelFirst ? output[0, 4 + c, a] : output[0, a, 4 + c];
                     if (score >= bestScore)
                     {
                         bestScore = score;
-                        bestCls = c;
+                        bestCls = canonicalId;
                     }
                 }
 
