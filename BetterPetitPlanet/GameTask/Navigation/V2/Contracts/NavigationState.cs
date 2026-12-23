@@ -11,16 +11,30 @@ public enum KeyMask : ushort {
 }
 public readonly record struct TwinState(double Col, double Row, int Layer,
     double ElevationM, double CameraYawDeg, double BodyYawDeg, double SpeedMps,
-    KeyMask ActiveKeys, double EstimatedDriftCells, double CameraOffsetFromNorthDeg);
+    KeyMask ActiveKeys, double EstimatedDriftCells, double CameraOffsetFromNorthDeg)
+{
+    // Before a directional observation the radial error has equal variance on both axes.
+    internal double? ShoreNormalDeg { get; init; }
+    internal double AlongShoreCells { get; init; }
+
+    internal double DriftAlong(double yaw)
+    {
+        double along = ShoreNormalDeg.HasValue ? Math.Min(AlongShoreCells, EstimatedDriftCells) : 0;
+        double projected = along * Math.Sin((yaw - ShoreNormalDeg.GetValueOrDefault()) * Math.PI / 180);
+        double residual = (EstimatedDriftCells * EstimatedDriftCells - along * along) / 2;
+        return Math.Sqrt(projected * projected + residual);
+    }
+}
 public enum MotionPhase { Idle, Turning, Moving, Jumping, Landing, Blocked, Sliding, Frozen, WaitingForPrompt }
 public readonly record struct TwinFrame(long Seq, long MonoMs, TwinState State,
     MotionPhase Phase, bool PositionValid, bool BodyKnown, bool NorthTrusted,
     bool PitchLocked, long OverlayVersion);
-public enum MotionEventKind { Down, Up, CameraDx, Tick, JumpSeen, Landed, Contact, Reset, TurnPulse, Settled }
+public enum MotionEventKind { Down, Up, CameraDx, Tick, JumpSeen, Landed, Contact, Reset, TurnPulse, Settled, Waterline, NorthReset }
 public readonly record struct MotionEvent(long Seq, long MonoMs, MotionEventKind Kind,
     KeyMask Keys, int Dx, double ForwardM, double LateralM, bool InWorld)
 {
     public InputMode Mode { get; init; }
+    internal double ShoreNormalDeg { get; init; }
     public bool WaitingForStepPrompt { get; init; }
     public long PulseMs { get; init; }
     public CellId? Landing { get; init; }

@@ -4,6 +4,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using BetterPetitPlanet.GameTask.Navigation.V2.Contracts;
 using BetterPetitPlanet.GameTask.Navigation.V2.Input;
+using BetterPetitPlanet.GameTask.Navigation.V2.Twin;
 using BetterPetitPlanet.GameTask.Navigation.V2.Planning;
 
 namespace BetterPetitPlanet.GameTask.Navigation.V2.Runtime;
@@ -169,35 +170,17 @@ public sealed class NavigationSession : INavigationSession
             if (!double.IsFinite(worldYawDeg))
                 throw new ArgumentOutOfRangeException(nameof(worldYawDeg));
             double delta = NavMath.Wrap180(worldYawDeg - Current.State.CameraYawDeg);
-            if (Math.Abs(delta) <= 1e-3) return;
+            if (Math.Abs(delta) <= MotionProfile.TurnToleranceDeg) return;
 
             double beforeYaw = Current.State.CameraYawDeg;
-            var receipt = await _camera.TurnAsync(delta, token).ConfigureAwait(false);
+            var receipt = await _camera.TurnContinuousAsync(delta, token).ConfigureAwait(false);
             _executor.RecordCamera(receipt, "Turn");
-            Serilog.Log.Information("Camera Turn reason=CoastView from={Before:F1} to={Target:F1} delta={Delta:F1} netDx={NetDx}",
+            Serilog.Log.Information("Camera Turn reason=ContinuousView from={Before:F1} to={Target:F1} delta={Delta:F1} netDx={NetDx}",
                 beforeYaw, worldYawDeg, delta, receipt.NetDx);
         }
 
-        bool completedNormally = false;
-        try
-        {
-            await action(FaceViewAsync, ct).ConfigureAwait(false);
-            completedNormally = !ct.IsCancellationRequested;
-        }
-        finally
-        {
-            if (completedNormally && _camera.PendingDepth > 0)
-            {
-                double beforeRestore = Current.State.CameraYawDeg;
-                var restored = await _camera.RestoreToNorthShortestAsync(ct).ConfigureAwait(false);
-                if (restored is not null)
-                {
-                    _executor.RecordCamera(restored, "Restore");
-                    Serilog.Log.Information("Camera Restore reason=CoastViewExit from={Before:F1} to={After:F1} netDx={NetDx}",
-                        beforeRestore, Current.State.CameraYawDeg, restored.NetDx);
-                }
-            }
-        }
+        // A continuous view belongs to the session. The next cluster turns directly from here.
+        await action(FaceViewAsync, ct).ConfigureAwait(false);
     }
 
     public async ValueTask DisposeAsync()

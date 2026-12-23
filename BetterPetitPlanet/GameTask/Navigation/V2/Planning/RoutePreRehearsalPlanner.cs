@@ -32,7 +32,8 @@ public sealed class RoutePreRehearsalPlanner(MotionProfile? profile = null) : IR
         foreach (var goal in request.Goals)
             if (!GridEdgeBuilder.NonNegative(goal.ToleranceCells) || goal.FacingDeg is double yaw && !double.IsFinite(yaw))
                 throw new NavPlanException("InvalidGoal", goal.Cell, "Invalid tolerance or heading.");
-        if (overlay.RiskSeconds.Values.Concat(request.Policy.ExtraSeconds.Values).Any(v => !GridEdgeBuilder.NonNegative(v)))
+        var policies = request.Goals.Select(g => g.TravelPolicy ?? request.Policy).Append(request.Policy).Distinct();
+        if (overlay.RiskSeconds.Values.Concat(policies.SelectMany(p => p.ExtraSeconds.Values)).Any(v => !GridEdgeBuilder.NonNegative(v)))
             throw new NavPlanException("InvalidCost", target, "Invalid risk.");
         CellId id;
         try
@@ -46,7 +47,8 @@ public sealed class RoutePreRehearsalPlanner(MotionProfile? profile = null) : IR
         if (!grid.TryGet(id, out var cell) || cell.ElevationM is not double h || Math.Abs(h - s.ElevationM) > .20 ||
             cell.ClearanceM < _profile.RadiusM + _profile.StopMarginM)
             throw new NavPlanException("UnsupportedStart", target, id.ToString());
-        var model = new MotionModel(_profile, spec.MetersPerCell);
+        var motion = request.Policy.AnchorDistanceM is double distance ? _profile with { AnchorMeters = distance } : _profile;
+        var model = new MotionModel(motion, spec.MetersPerCell);
         var search = new TimeCostSearch(grid, overlay, request.Policy, model);
         return new SegmentCompiler(grid, model, search, request).Compile(request, ct);
     }

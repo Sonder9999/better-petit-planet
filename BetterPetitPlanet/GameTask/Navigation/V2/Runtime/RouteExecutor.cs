@@ -4,6 +4,7 @@ using System.Collections.Immutable;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using BetterPetitPlanet.GameTask.Patrol.Fishing.Telemetry;
 using BetterPetitPlanet.GameTask.Navigation.V2.Contracts;
 using BetterPetitPlanet.GameTask.Navigation.V2.Diagnostics;
 using BetterPetitPlanet.GameTask.Navigation.V2.Input;
@@ -29,8 +30,9 @@ public sealed record RouteExecutionResult(
 /// turns, reversible camera transactions, and single/double steps), detects stale overlay versions,
 /// and invokes RecoveryPolicy on collisions.
 /// </summary>
-public sealed class RouteExecutor
+public sealed partial class RouteExecutor
 {
+    private readonly FishingRunTelemetry? _telemetry;
     private readonly INavGridProvider _grid;
     private readonly IRoutePlanner _planner;
     private readonly IObstacleOverlay _overlay;
@@ -55,9 +57,9 @@ public sealed class RouteExecutor
 
     public int MapOpens => _anchorPolicy.MapOpens;
     internal Func<TwinFrame, CancellationToken, Task>? OnTargetInterrupt { get; set; }
-    internal void RequestPositionCheck() => _recheckAfterView = true;
-    private bool _recheckAfterView;
-    private bool _allowMapFixInView;
+    internal void RequestPositionCheck() => _positionCheckRequested = true;
+    private bool _positionCheckRequested;
+    private int _viewDepth;
 
     public RouteExecutor(
         INavGridProvider grid,
@@ -74,13 +76,15 @@ public sealed class RouteExecutor
         NavEventWriter? events = null,
         Func<long>? clockMs = null,
         Action<TwinFrame, RoutePlan?, PositionFix?, int, string>? onProgress = null,
-        Func<CancellationToken, Task<bool>>? relockPitchAsync = null)
+        Func<CancellationToken, Task<bool>>? relockPitchAsync = null,
+        FishingRunTelemetry? telemetry = null)
     {
         _grid = grid ?? throw new ArgumentNullException(nameof(grid));
         _planner = planner ?? throw new ArgumentNullException(nameof(planner));
         _overlay = overlay ?? throw new ArgumentNullException(nameof(overlay));
         _twin = twin ?? throw new ArgumentNullException(nameof(twin));
         _groundMotion = groundMotion ?? throw new ArgumentNullException(nameof(groundMotion));
+        _telemetry = telemetry;
         _camera = camera ?? throw new ArgumentNullException(nameof(camera));
         _anchorPolicy = anchorPolicy ?? throw new ArgumentNullException(nameof(anchorPolicy));
         _stepExecutor = stepExecutor;
@@ -99,6 +103,7 @@ public sealed class RouteExecutor
         CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(request);
+        using var travel = _telemetry?.Measure(FishingActivity.Walk);
         var arrivals = ImmutableArray.CreateBuilder<Arrival>();
         // A caller may own a reversible observation view across short ground legs.
         int outerDepth = _camera.PendingDepth;
@@ -116,7 +121,7 @@ public sealed class RouteExecutor
 
         try
         {
-            _allowMapFixInView = request.Policy.AllowMapFixInView;
+            _viewDepth = request.Policy.AllowMapFixInView ? outerDepth : 0;
             while (goalIdx < request.Goals.Length)
             {
                 ct.ThrowIfCancellationRequested();
@@ -126,26 +131,12 @@ public sealed class RouteExecutor
                 var overlaySnap = _overlay.Snapshot(_clockMs());
                 var startFrame = _twin.Current with { OverlayVersion = overlaySnap.Version };
                 var first = remainingGoals[0];
-                if (outerDepth > 0 && (first.KeyTarget || (!_allowMapFixInView && _anchorPolicy.FixPending && !IsLongDistanceDeferred())))
-                    return Fail("RestoreView");
-                if ((outerDepth == 0 || _allowMapFixInView) && _recheckAfterView && _localizer is not null)
+                if (_positionCheckRequested && _localizer is not null)
                 {
-                    _recheckAfterView = false;
-                    try
-                    {
-                        var pending = await TryAnchorAsync(0, true, Suppression.None, null, true, goalIdx, -1, ct).ConfigureAwait(false);
-                        if (pending is null) return Fail("PendingFixFailed");
-                        lastFix = pending;
-                        startFrame = _twin.Current with { OverlayVersion = overlaySnap.Version };
-                    }
-                    catch (LocalizationException ex) when (ex.Failure is LocalizationFailure.WeakTexture
-                        or LocalizationFailure.NameplateNotFound
-                        or LocalizationFailure.ZoomUnconfirmed
-                        or LocalizationFailure.CenteringBudgetExceeded)
-                    {
-                        _nextLongDistanceRetryAtM = _anchorPolicy.DistanceM + 15.0;
-                        Serilog.Log.Warning("Post-view recheck {Failure} at leg {Leg}; deferring 15m to move to a textured landmark.", ex.Failure, goalIdx);
-                    }
+                    var (pending, deferred) = await CheckPendingAsync(goalIdx, ct).ConfigureAwait(false);
+                    if (pending is null && !deferred) return Fail("PendingFixFailed");
+                    lastFix = pending ?? lastFix;
+                    startFrame = _twin.Current with { OverlayVersion = overlaySnap.Version };
                 }
                 // A safe stop can already satisfy the goal from an adjacent cell.
                 if (activeTurns.Count == 0 && CanStopHere(first, startFrame, overlaySnap))
@@ -160,6 +151,7 @@ public sealed class RouteExecutor
 
                 var subRequest = request with
                 {
+                    DistanceSinceFixM = _anchorPolicy.DistanceM,
                     Start = PositionFixSupport.SnapStartFrameToSupported(_grid, overlaySnap, startFrame),
                     Goals = remainingGoals
                 };
@@ -172,7 +164,7 @@ public sealed class RouteExecutor
                 catch (NavPlanException ex) when (
                     (ex.Code is "UnsupportedStart" or "NoPath" ||
                      (ex.Code == "UnsafeEndpoint" && !IsStoppableStart(_grid, overlaySnap, request.Policy, subRequest.Start))) &&
-                    !startRechecked && _localizer is not null && (_camera.PendingDepth == 0 || _allowMapFixInView))
+                    !startRechecked && _localizer is not null && _camera.PendingDepth == outerDepth)
                 {
                     // A bank pulse, partial step-jump, isolated pocket, or coast drift may leave the predicted start
                     // unsupported, disconnected, or on a non-stoppable cell. Re-measure once without relaxing clearance checks.
@@ -187,10 +179,6 @@ public sealed class RouteExecutor
                 {
                     return Fail(ex.Code);
                 }
-
-                if (outerDepth > 0 && (plan.Segments.Any(s => s.Kind is not (SegmentKind.Axis or SegmentKind.Diagonal45)) ||
-                    (!_allowMapFixInView && _anchorPolicy.DistanceM + plan.Segments.Sum(s => s.Edges.Sum(e => e.LengthM)) >= Math.Max(_anchorPolicy.ThresholdMeters, _nextLongDistanceRetryAtM))))
-                    return Fail("RestoreView");
 
                 _activePlan = plan;
                 _events?.WritePlan(plan);
@@ -209,9 +197,13 @@ public sealed class RouteExecutor
                     // A snapped origin is not evidence of arrival outside the actual tolerance.
                     if (subRequest.Start != startFrame && !WithinTolerance(goal, _twin.Current))
                         return Fail("ArrivalTolerance");
-                    await CompleteGoalAsync(goal).ConfigureAwait(false);
+                    if (await CompleteGoalAsync(goal).ConfigureAwait(false))
+                    {
+                        needReplan = true;
+                        break;
+                    }
                 }
-
+                if (needReplan) continue;
                 for (int segIdx = 0; segIdx < plan.Segments.Length; segIdx++)
                 {
                     ct.ThrowIfCancellationRequested();
@@ -251,7 +243,7 @@ public sealed class RouteExecutor
                             }
                             else
                             {
-                                await _camera.RestoreAllAsync(ct).ConfigureAwait(false);
+                                await _camera.RestoreToDepthAsync(outerDepth, ct).ConfigureAwait(false);
                                 activeTurns.Clear();
                             }
                             _anchorPolicy.Evaluate(0, safeStop: false, suppressed: Suppression.Restore);
@@ -271,6 +263,7 @@ public sealed class RouteExecutor
                             if (_stepExecutor is null)
                                 return new RouteExecutionResult(false, "StepExecutorUnavailable", goalIdx, MapOpens, lastFix, lastArrivalError, arrivals.ToImmutable());
 
+                            using var stepTiming = _telemetry?.Measure(FishingActivity.Step);
                             var stepRes = await _stepExecutor.ExecuteSegmentAsync(seg, ct).ConfigureAwait(false);
                             foreach (var trig in stepRes.Triggers)
                             {
@@ -283,13 +276,16 @@ public sealed class RouteExecutor
                             _anchorPolicy.Evaluate(segDistanceM, safeStop: false, suppressed: suppression);
                             if (!stepRes.Succeeded)
                             {
+                                using var recovery = _telemetry?.Measure(FishingActivity.Recovery);
                                 var code = stepRes.FailureCode ?? "StepUnconfirmed";
                                 bool recoverableNoPrompt = code == "PromptNotAppeared" && stepRes.ExecutedSteps == 0;
                                 bool recoverableLanding = code == "UnconfirmedLanding" && _localizer is not null;
                                 if ((!recoverableNoPrompt && !recoverableLanding) ||
                                     seg.Edges.IsDefaultOrEmpty || stepReplans >= 5)
                                 {
-                                    if (stepRes.ExecutedSteps > 0) _recheckAfterView = true;
+                                    if (EvidenceEnabled && stepRes.ExecutedSteps > 0)
+                                        await RefreshLayerAsync(goalIdx, segIdx, ct).ConfigureAwait(false);
+                                    if (stepRes.ExecutedSteps > 0) _positionCheckRequested = true;
                                     return Fail(code);
                                 }
 
@@ -301,7 +297,7 @@ public sealed class RouteExecutor
                                     activeTurns.Remove(pair.Key);
                                     RecordCamera(restored, "Restore");
                                 }
-                                if (_camera.PendingDepth != 0) return Fail(code);
+                                if (_camera.PendingDepth != outerDepth) return Fail(code);
                                 var edge = seg.Edges[0];
                                 if (recoverableNoPrompt)
                                     _overlay.BlockStep(edge);
@@ -322,7 +318,17 @@ public sealed class RouteExecutor
                             }
                             else
                             {
-                                await _groundMotion.SettleAsync(ct).ConfigureAwait(false);
+                                bool settled = await _groundMotion.SettleAsync(ct).ConfigureAwait(false);
+                                if (EvidenceEnabled)
+                                {
+                                    if (!settled) return Fail("StepNotStationary");
+                                    OnMovement?.Invoke();
+                                    QueueLanding();
+                                    // Distance was already accumulated under step suppression.
+                                    segDistanceM = 0;
+                                    suppression = SuppressionFor(SegmentKind.Axis, activeTurns.Count > 0,
+                                        seg.CanAnchorAfter && IsStoppableStart(_grid, overlaySnap, request.Policy, _twin.Current));
+                                }
                             }
                             break;
                         }
@@ -331,114 +337,50 @@ public sealed class RouteExecutor
                         case SegmentKind.Diagonal45:
                         case SegmentKind.Stair:
                         {
+                            using var stair = seg.Kind == SegmentKind.Stair ? _telemetry?.Measure(FishingActivity.Step) : null;
+                            var origin = _twin.Current.State;
                             var moveRes = await _groundMotion.ExecuteSegmentAsync(seg, ct).ConfigureAwait(false);
                             if (moveRes.PausedForFocus)
                             {
+                                OnMovement?.Invoke();
+                                if (EvidenceEnabled) _positionCheckRequested = true;
                                 await _groundMotion.SettleAsync(ct).ConfigureAwait(false);
                                 verifiedRecent.Clear();
                                 needReplan = true;
                                 break;
                             }
+                            if (EvidenceEnabled && seg.Kind == SegmentKind.Stair) QueueLanding();
                             if (!moveRes.Completed)
                             {
-                                if (!await _groundMotion.SettleAsync(ct).ConfigureAwait(false) || activeTurns.Count != 0)
-                                    return Fail("RecoveryNotStationary");
+                                var recovery = await RecoverAsync(request, plan, segIdx, goalIdx, moveRes, overlaySnap,
+                                    verifiedRecent, planSig, rescued, activeTurns.Count != 0, reachedGoal,
+                                    goal => CanStopHere(goal, _twin.Current, overlaySnap), ct).ConfigureAwait(false);
+                                lastFix = recovery.Fix ?? lastFix;
+                                rescued = recovery.Rescued;
+                                if (recovery.Failure is { } failure) return Fail(failure);
+                                needReplan = !recovery.Arrived;
+                                break;
+                            }
 
-                                if (outerDepth > 0)
-                                {
-                                    _recheckAfterView = true;
-                                    return Fail("RestoreView");
-                                }
-                                // Held keys still advance the prediction while low flow is being confirmed.
-                                // Resolve multi-cell uncertainty before marking a wall or choosing a reverse step.
-                                var current = CurrentCell(_twin.Current);
-                                bool fixedBefore = current is null || CurrentCell(moveRes.LastTrustedFrame) is not { } trusted ||
-                                    !WithinOneStep(current.Value, trusted);
-                                if (fixedBefore)
-                                {
-                                    var fix = await TryAnchorAsync(0, true, Suppression.None, null, true, goalIdx, segIdx, ct).ConfigureAwait(false);
-                                    if (fix is null) return Fail("RecoveryFixUnavailable");
-                                    lastFix = fix;
-                                    current = CurrentCell(_twin.Current);
-                                }
-
-                                if (seg.CanAnchorAfter && reachedGoal is not null &&
-                                    CanStopHere(reachedGoal, _twin.Current, overlaySnap))
-                                    break;
-
-                                CellId? suspected = ContactAhead(plan.Segments, segIdx, current, overlaySnap);
-                                // A fix can put the last segment's origin several cells away. It is no longer a short retreat.
-                                var nearby = verifiedRecent.Where(id => current is { } here && WithinOneStep(here, id) &&
-                                    id != suspected).ToArray();
-                                var decision = _recoveryPolicy.Decide(
-                                    _grid, _overlay, _twin.Current, moveRes.Assessment,
-                                    suspected, nearby, planSig, _clockMs(), rescueCooldownReady: !rescued);
-                                _events?.WriteRecovery(_twin.Current.Seq, _clockMs(), moveRes.Assessment, decision, planSig);
-
-                                if (decision.Action == RecoveryActionKind.Unstuck)
-                                {
-                                    if (_unstuck is null)
-                                        return Fail("RecoveryUnstuckUnavailable");
-                                    var rescue = await _unstuck.UnstuckAsync(RescueIntent.Any, ct).ConfigureAwait(false);
-                                    if (!rescue.Confirmed || !rescue.HudReady)
-                                        return Fail($"UnstuckFailed:{rescue.Text}");
-                                    if (_relockPitchAsync is not null)
-                                    {
-                                        bool pitchOk = await _relockPitchAsync(ct).ConfigureAwait(false);
-                                        Serilog.Log.Information("Post-unstuck PitchLock verified={Verified} rescue={Text}", pitchOk, rescue.Text);
-                                        if (!pitchOk)
-                                            return Fail("PostUnstuckPitchUnverified");
-                                    }
-                                    rescued = true;
-                                    verifiedRecent.Clear();
-                                }
-
-                                if (decision.Action == RecoveryActionKind.Fail)
-                                    return Fail(decision.Reason);
-
-                                bool needFix = decision.NeedPositionFix && (!fixedBefore || decision.Action == RecoveryActionKind.Unstuck);
-                                if (decision.Action == RecoveryActionKind.RetreatAndRehearse &&
-                                    decision.RetreatCell is { } retreat && current != retreat)
-                                {
-                                    var step = PlanRetreat(request, current, retreat, suspected, ct);
-                                    if (step is not null)
-                                    {
-                                        var back = await _groundMotion.ExecuteSegmentAsync(step, ct).ConfigureAwait(false);
-                                        if (!back.Completed) return Fail("RetreatBlocked");
-                                        if (!await _groundMotion.SettleAsync(ct).ConfigureAwait(false))
-                                            return Fail("RetreatNotStationary");
-                                        needFix |= CurrentCell(back.FinalFrame) != retreat;
-                                        _events?.WriteStateChange(back.FinalFrame.Seq, _clockMs(), "Retreat", "Idle",
-                                            $"target={retreat},actual={CurrentCell(back.FinalFrame)}");
-                                    }
-                                    else if (!fixedBefore)
-                                        needFix = true;
-                                }
-
-                                if (needFix)
-                                {
-                                    var fix = await TryAnchorAsync(0, safeStop: true, Suppression.None, keyTarget: null, confirmedFault: true, goalIdx, segIdx, ct).ConfigureAwait(false);
-                                    if (fix is null) return Fail("RecoveryFixUnavailable");
-                                    lastFix = fix;
-                                }
-
-                                if (CurrentCell(_twin.Current) is not { } footing ||
-                                    !_recoveryPolicy.IsSafeDryStandingCell(_grid, footing, _twin.Current.State.ElevationM))
-                                    return Fail("RecoveryUnsafeFooting");
+                            if (EvidenceEnabled && _afterLanding && seg.Kind != SegmentKind.Stair)
+                                await CheckLandingFlowAsync(moveRes, goalIdx, segIdx, ct).ConfigureAwait(false);
+                            if (moveRes.InterruptedForTarget && OnTargetInterrupt is { } onTarget)
+                            {
+                                if (!await _groundMotion.SettleAsync(ct).ConfigureAwait(false)) return Fail("TargetNotStationary");
+                                var stopped = _twin.Current.State;
+                                double walked = NavMath.Distance(stopped.Col - origin.Col, stopped.Row - origin.Row);
+                                _anchorPolicy.Evaluate(walked * _grid.Metadata.Spec.MetersPerCell, safeStop: false);
+                                await onTarget(_twin.Current, ct).ConfigureAwait(false);
                                 needReplan = true;
                                 break;
                             }
 
-                            if (moveRes.InterruptedForTarget && OnTargetInterrupt is { } onTarget)
+                            if (seg.Kind == SegmentKind.Stair && _twin.Current.State.Layer != seg.ExpectedEnd.Layer)
                             {
-                                if (await _groundMotion.SettleAsync(ct).ConfigureAwait(false))
-                                {
-                                    await onTarget(_twin.Current, ct).ConfigureAwait(false);
-                                    needReplan = true;
-                                    break;
-                                }
+                                if (EvidenceEnabled) await RefreshLayerAsync(goalIdx, segIdx, ct).ConfigureAwait(false);
+                                _positionCheckRequested = true;
+                                return Fail("UnconfirmedLanding");
                             }
-
                             if (!seg.Edges.IsDefaultOrEmpty)
                                 foreach (var e in seg.Edges) verifiedRecent.Add(e.To);
                             break;
@@ -454,6 +396,8 @@ public sealed class RouteExecutor
                     // Evaluate AnchorPolicy only at safe boundaries when not suppressed.
                     bool canAnchorHere = seg.CanAnchorAfter && activeTurns.Count == 0 && suppression == Suppression.None;
                     bool anchorChangedPose = false;
+                    if (EvidenceEnabled && _afterLanding && !IsStoppableStart(_grid, overlaySnap, request.Policy, _twin.Current))
+                        canAnchorHere = false;
                     if (canAnchorHere)
                     {
                         CellId? keyTarget = reachedGoal is { KeyTarget: true } g ? g.Cell : null;
@@ -477,11 +421,24 @@ public sealed class RouteExecutor
                         _anchorPolicy.Evaluate(segDistanceM, safeStop: false, suppressed: suppression);
                     }
 
-                    if (reachedGoal is not null)
+                    // Point and sweep endpoints can share the same segment boundary.
+                    while (nextLocalGoal < plan.GoalEndIndices.Length && plan.GoalEndIndices[nextLocalGoal] == segIdx)
                     {
-                        await CompleteGoalAsync(reachedGoal).ConfigureAwait(false);
-                        nextLocalGoal++;
+                        var goal = remainingGoals[nextLocalGoal++];
+                        if (goal.KeyTarget && (!canAnchorHere || goal != reachedGoal))
+                        {
+                            var fix = await TryAnchorAsync(0, true, Suppression.None, goal.Cell, false,
+                                goalIdx, segIdx, ct).ConfigureAwait(false);
+                            if (fix is not null)
+                            {
+                                lastFix = fix;
+                                if (!WithinTolerance(goal, _twin.Current)) { needReplan = true; break; }
+                                anchorChangedPose = true;
+                            }
+                        }
+                        if (await CompleteGoalAsync(goal).ConfigureAwait(false)) { needReplan = true; break; }
                     }
+                    if (needReplan) break;
                     if (segIdx + 1 < plan.Segments.Length && anchorChangedPose)
                     {
                         needReplan = true;
@@ -495,38 +452,7 @@ public sealed class RouteExecutor
         }
         finally
         {
-            // A failed segment can exit before its paired Restore. Never counter-rotate after cancellation.
-            if (!ct.IsCancellationRequested && (activeTurns.Count > 0 || _camera.PendingDepth > outerDepth))
-            {
-                foreach (var receipt in activeTurns.Values.OrderByDescending(r => r.Id))
-                {
-                    if (ct.IsCancellationRequested) break;
-                    try
-                    {
-                        var restoreReceipt = await _camera.RestoreAsync(receipt, ct).ConfigureAwait(false);
-                        RecordCamera(restoreReceipt, "Restore");
-                    }
-                    catch (Exception ex) when (ex is not OperationCanceledException)
-                    {
-                        System.Diagnostics.Trace.TraceWarning("Camera restore failed for receipt {0}: {1}", receipt.Id, ex);
-                        break;
-                    }
-                }
-
-                if (!ct.IsCancellationRequested && _camera.PendingDepth > outerDepth)
-                {
-                    try
-                    {
-                        await _camera.RestoreAllAsync(ct).ConfigureAwait(false);
-                    }
-                    catch (Exception ex) when (ex is not OperationCanceledException)
-                    {
-                        System.Diagnostics.Trace.TraceWarning("Camera cleanup failed on route exit: {0}", ex);
-                    }
-                }
-                activeTurns.Clear();
-                _allowMapFixInView = false;
-            }
+            await RestoreRouteTurnsAsync(activeTurns, outerDepth, ct).ConfigureAwait(false);
         }
 
         return new RouteExecutionResult(
@@ -545,11 +471,12 @@ public sealed class RouteExecutor
         bool CanStopHere(NavGoal goal, TwinFrame pose, ObstacleView view) =>
             goal.FacingDeg is null && pose.BodyKnown && pose.NorthTrusted && pose.PitchLocked && WithinTolerance(goal, pose) &&
             CurrentCell(pose) is { } here && !view.Blocked.Contains(here) && !view.Blocked.Contains(goal.Cell) &&
-            !request.Policy.Forbidden.Contains(here) && !request.Policy.Forbidden.Contains(goal.Cell) &&
+            !(goal.TravelPolicy ?? request.Policy).Forbidden.Contains(here) &&
+            !(goal.TravelPolicy ?? request.Policy).Forbidden.Contains(goal.Cell) &&
             _recoveryPolicy.IsSafeDryStandingCell(_grid, here, pose.State.ElevationM) &&
             _recoveryPolicy.IsSafeDryStandingCell(_grid, goal.Cell);
 
-        async Task CompleteGoalAsync(NavGoal goal)
+        async Task<bool> CompleteGoalAsync(NavGoal goal)
         {
             var pose = _twin.Current;
             double err = NavMath.Distance(pose.State.Col - goal.Cell.Col, pose.State.Row - goal.Cell.Row);
@@ -563,240 +490,11 @@ public sealed class RouteExecutor
                 _recoveryPolicy.BeginNewLeg();
                 rescued = false;
                 startRechecked = false;
+                stepReplans = 0;
+                // A fishing callback may turn, sidestep or request an anchor. Discard only the stale suffix.
+                return pose.State != _twin.Current.State || (_positionCheckRequested && _localizer is not null);
             }
-        }
-    }
-
-    private static bool WithinOneStep(CellId a, CellId b) =>
-        a.Layer == b.Layer && Math.Abs(a.Col - b.Col) <= 1 && Math.Abs(a.Row - b.Row) <= 1;
-
-    private static CellId? ContactAhead(ImmutableArray<RouteSegment> segments, int segIdx, CellId? current, ObstacleView overlaySnap)
-    {
-        if (current is not { } cell) return null;
-        var seg = segments[segIdx];
-        // If an earlier short segment (< StartupGrace) actually stalled near current before reaching seg,
-        // blame the actual planned edge leaving current instead of applying seg's heading to an unrelated cell.
-        if (segIdx > 0 && !seg.Edges.IsDefaultOrEmpty &&
-            NavMath.Distance(cell.Col - seg.Edges[0].From.Col, cell.Row - seg.Edges[0].From.Row) > 1.5)
-        {
-            for (int i = 0; i <= segIdx; i++)
-            {
-                var edges = segments[i].Edges;
-                if (edges.IsDefaultOrEmpty) continue;
-                foreach (var e in edges)
-                {
-                    if (e.To != cell && !overlaySnap.Blocked.Contains(e.To) &&
-                        WithinOneStep(cell, e.From))
-                        return e.To;
-                }
-            }
-        }
-        if (!seg.Edges.IsDefaultOrEmpty)
-        {
-            var edge = seg.Edges[0];
-            var candidate = new CellId(cell.Col + edge.To.Col - edge.From.Col, cell.Row + edge.To.Row - edge.From.Row, cell.Layer);
-            if (!overlaySnap.Blocked.Contains(candidate))
-                return candidate;
-        }
-        // Fallback: first unblocked planned target cell in segments[0..segIdx] so replanning always changes the route.
-        for (int i = 0; i <= segIdx; i++)
-        {
-            var edges = segments[i].Edges;
-            if (edges.IsDefaultOrEmpty) continue;
-            foreach (var e in edges)
-            {
-                if (e.To != cell && !overlaySnap.Blocked.Contains(e.To))
-                    return e.To;
-            }
-        }
-        if (seg.Edges.IsDefaultOrEmpty) return null;
-        var lastEdge = seg.Edges[0];
-        return new CellId(cell.Col + lastEdge.To.Col - lastEdge.From.Col, cell.Row + lastEdge.To.Row - lastEdge.From.Row, cell.Layer);
-    }
-
-    private RouteSegment? PlanRetreat(RouteRequest request, CellId? current, CellId target, CellId? contact, CancellationToken ct)
-    {
-        if (current is not { } from || !WithinOneStep(from, target) || target == contact ||
-            !_recoveryPolicy.IsSafeDryStandingCell(_grid, target, _twin.Current.State.ElevationM) ||
-            !_grid.EdgesFrom(from).Any(e => e.To == target && e.Kind == EdgeKind.Ground) ||
-            !_groundMotion.InputsReleased || _twin.Current.Phase != MotionPhase.Idle)
-            return null;
-
-        var snap = _overlay.Snapshot(_clockMs());
-        var reverse = request with
-        {
-            Start = PositionFixSupport.SnapStartFrameToSupported(_grid, snap,
-                _twin.Current with { OverlayVersion = snap.Version }),
-            Goals = [new(target, .75, false, null)],
-            Policy = request.Policy with { Mode = TravelMode.Walk }
-        };
-        try
-        {
-            var plan = _planner.Rehearse(_grid, snap, reverse, ct);
-            if (plan.Segments is [{ Kind: SegmentKind.Axis or SegmentKind.Diagonal45, Edges: [var edge] } step] &&
-                edge.From == from && edge.To == target && edge.Kind == EdgeKind.Ground &&
-                !edge.Swept.Any(id => id == contact))
-                return step;
-        }
-        catch (NavPlanException ex) when (ex.Code is "NoPath" or "UnsafeEndpoint" or "UnsupportedStart" or "UnsafeSweep")
-        {
-            _events?.WriteStateChange(_twin.Current.Seq, _clockMs(), "Retreat", "Skipped", ex.Code);
-        }
-        return null;
-    }
-
-    private bool IsLongDistanceDeferred() =>
-        _nextLongDistanceRetryAtM > 0 && _anchorPolicy.DistanceM < _nextLongDistanceRetryAtM;
-
-    private async Task<PositionFix?> TryAnchorAsync(
-        double distanceM,
-        bool safeStop,
-        Suppression suppressed,
-        CellId? keyTarget,
-        bool confirmedFault,
-        int leg,
-        int segment,
-        CancellationToken ct)
-    {
-        var cur = _twin.Current;
-        if (_camera.PendingDepth > 0 && !_allowMapFixInView) suppressed |= Suppression.CameraTransaction;
-        var permit = _anchorPolicy.Evaluate(
-            distanceM,
-            safeStop,
-            suppressed,
-            keyTarget,
-            confirmedFault,
-            northAndPitchReady: cur.NorthTrusted && cur.PitchLocked);
-
-        if (permit is null)
-            return null;
-
-        bool accepted = false;
-        try
-        {
-            if (_localizer is null) return null;
-            if (permit.Reason == FixReason.LongDistance &&
-                _nextLongDistanceRetryAtM > 0 &&
-                _anchorPolicy.DistanceM < _nextLongDistanceRetryAtM)
-            {
-                return null;
-            }
-            if (permit.UsesMap)
-                _anchorPolicy.MapOpened(permit);
-
-            GridPoint? prior = cur.PositionValid && double.IsFinite(cur.State.Col) && double.IsFinite(cur.State.Row)
-                ? new GridPoint(cur.State.Col, cur.State.Row)
-                : null;
-
-            var predictedBefore = _twin.Current;
-            PositionFix fix;
-            try
-            {
-                fix = await _localizer.LocateAsync(_grid, permit.Reason, prior, ct).ConfigureAwait(false);
-            }
-            catch (LocalizationException ex) when (!_longDistanceFixDeferred &&
-                (TwoStageMapLocalizer.CanDefer(permit.Reason, ex) ||
-                 (permit.Reason == FixReason.LongDistance && ex.Failure == LocalizationFailure.MapOpenFailed)))
-            {
-                ct.ThrowIfCancellationRequested();
-                // Complete(false) keeps the anchor pending, even across patrol legs.
-                _longDistanceFixDeferred = true;
-                double retryGap = Math.Min(12.0, _anchorPolicy.ThresholdMeters * 0.25);
-                _nextLongDistanceRetryAtM = _anchorPolicy.DistanceM + retryGap;
-                Serilog.Log.Warning("LongDistance localization {Failure} at leg {Leg} segment {Segment}, retrying after {Gap:F1}m. {Detail}",
-                    ex.Failure, leg, segment, retryGap, ex.Message);
-                return null;
-            }
-            var curBeforeCorrect = _twin.Current;
-            if (fix.CapturedMs > curBeforeCorrect.MonoMs)
-            {
-                _twin.Apply(new MotionEvent(curBeforeCorrect.Seq + 1, fix.CapturedMs, MotionEventKind.Tick, KeyMask.None, 0, 0, 0, InWorld: true)
-                {
-                    Mode = InputMode.World
-                });
-            }
-            // The map arrow only gives a coarse quadrant. Preserve a known heading mid-route.
-            if (permit.Reason == FixReason.LongDistance && cur.BodyKnown)
-                fix = fix with { BodyYawDeg = null };
-            fix = PositionFixSupport.SnapToSupportedCell(_grid, fix, curBeforeCorrect.State.Layer);
-            if (permit.Reason == FixReason.LongDistance && fix.ErrorCells > 6.0)
-            {
-                _nextLongDistanceRetryAtM = _anchorPolicy.DistanceM + 25.0;
-                Serilog.Log.Warning("LongDistance fix at ({Col:F2},{Row:F2}) has outlier error={Error:F2} (>6.0); deferring 25m to prevent drift lockout.",
-                    fix.Point.Col, fix.Point.Row, fix.ErrorCells);
-                return null;
-            }
-            try
-            {
-                _twin.Correct(fix);
-            }
-            catch (InvalidOperationException ex) when (permit.Reason == FixReason.LongDistance)
-            {
-                _nextLongDistanceRetryAtM = _anchorPolicy.DistanceM + 25.0;
-                Serilog.Log.Warning("LongDistance fix at ({Col:F2},{Row:F2}) rejected by twin ({Reason}); deferring 25m to next clean stop.",
-                    fix.Point.Col, fix.Point.Row, ex.Message);
-                return null;
-            }
-            _longDistanceFixDeferred = false;
-            _nextLongDistanceRetryAtM = 0;
-            accepted = true;
-            _events?.WriteFixApplied(_grid.Metadata.Key, predictedBefore, fix, permit.Reason,
-                _grid.Metadata.Spec.MetersPerCell, MapOpens, ownedKeys: 0, leg, segment);
-            _onProgress?.Invoke(_twin.Current, _activePlan, fix, MapOpens, $"MapFix:{permit.Reason}");
-            return fix;
-        }
-        finally
-        {
-            _anchorPolicy.Complete(permit, accepted);
-        }
-    }
-
-    private static Suppression SuppressionFor(SegmentKind kind, bool cameraOpen, bool canAnchorAfter)
-    {
-        Suppression s = cameraOpen ? Suppression.CameraTransaction : Suppression.None;
-        s |= kind switch
-        {
-            SegmentKind.Face => Suppression.BodyTurn,
-            SegmentKind.Turn => Suppression.CameraTransaction,
-            SegmentKind.Restore => Suppression.Restore,
-            SegmentKind.SingleStep => Suppression.SingleStep,
-            SegmentKind.DoubleStep => Suppression.DoubleStep,
-            _ => Suppression.None
-        };
-        if (!canAnchorAfter) s |= Suppression.NarrowLanding;
-        return s;
-    }
-
-    private static bool IsStoppableStart(INavGridProvider grid, ObstacleView overlay, RoutePolicy policy, TwinFrame frame)
-    {
-        if (!frame.PositionValid || !double.IsFinite(frame.State.Col) || !double.IsFinite(frame.State.Row))
             return false;
-        try
-        {
-            var id = NavMath.Round(new(frame.State.Col, frame.State.Row), frame.State.Layer, grid.Metadata.Spec);
-            return !policy.Forbidden.Contains(id) && !overlay.Blocked.Contains(id) &&
-                grid.TryGet(id, out var cell) && GridEdgeBuilder.Walkable(cell) && !cell.StairOnly && !cell.Narrow;
-        }
-        catch (ArgumentOutOfRangeException) { return false; }
-    }
-
-    private CellId? CurrentCell(TwinFrame frame)
-    {
-        if (!frame.PositionValid || !double.IsFinite(frame.State.Col) || !double.IsFinite(frame.State.Row))
-            return null;
-        try
-        {
-            return NavMath.Round(new(frame.State.Col, frame.State.Row), frame.State.Layer, _grid.Metadata.Spec);
-        }
-        catch (ArgumentOutOfRangeException) { return null; }
-    }
-
-    private void TrackVerifiedCell(List<CellId> recent, TwinFrame frame)
-    {
-        if (CurrentCell(frame) is { } cell && (recent.Count == 0 || recent[^1] != cell))
-        {
-            recent.Add(cell);
-            if (recent.Count > 32) recent.RemoveAt(0);
         }
     }
 }

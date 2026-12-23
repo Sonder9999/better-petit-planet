@@ -49,12 +49,18 @@ internal static class IslandGridAdapter
             bool ocean = coast.Ocean[y, x];
             bool fall = fusion.WaterfallSpoutMask?[y, x] == true;
             bool shoal = coast.IsShallowShoal(point) && second >= .55;
+            bool inDock = coast.DockMask.Contains(point);
+            bool dockWalkable = inDock && !p.HardColliders[y, x] && !inland && !fall &&
+                fusion.Model.CliffMaskGrid[y, x] == 0 &&
+                h.HasValue && double.IsFinite(h.Value) &&
+                first is >= .55 and <= 1 && second is >= .45 and <= 1 &&
+                (!ocean || h.Value > .02);
             Region tags = Region.None;
             foreach (var (name, tag) in Masks)
                 if (fusion.Layers.TryGetValue(name, out var mask) && mask[y, x]) tags |= tag;
-            if (coast.DockMask.Contains(point)) tags |= Region.Dock;
-            if (inland || ocean || fall) tags |= Region.Water;
-            if (ocean) tags |= Region.Ocean;
+            if (inDock) tags |= Region.Dock;
+            if (inland || fall || (ocean && !dockWalkable)) tags |= Region.Water;
+            if (ocean && !dockWalkable) tags |= Region.Ocean;
             if (fall) tags |= Region.Waterfall;
             if (shoal) tags |= Region.Shoal;
 
@@ -71,7 +77,7 @@ internal static class IslandGridAdapter
             bool unsafeLanding = p.BuildingPerimeter?[y, x] == true || p.Surface1Clearance?[y, x] == true ||
                 cost >= 1.5f && (first < .90f || second < .85f) || second is not (>= .35f and <= 1);
             samples.Add(new(id, h, nav.Flags[y, x], first, second, tags, cost,
-                p.HardColliders[y, x] || node is null && !seam, unsafeLanding, seam,
+                p.HardColliders[y, x] || node is null && !seam && !dockWalkable, unsafeLanding, seam,
                 StairOnly: interiors.Contains(point), BankLayer: bank,
                 WaterSurface: bank * metadata.Spec.LevelMeters,
                 SupportedPerimeter: p.BuildingPerimeter?[y, x] == true && p.Surface1Clearance?[y, x] != true &&
@@ -116,8 +122,11 @@ internal static class IslandGridAdapter
         {
             var tags = s.Flag == 16 ? s.Tags | Region.Crop : s.Tags;
             var surface = s.Flag switch { 0 or 1 or 16 => Surface.Clear, 8 => Surface.Buffer, _ => Surface.Unknown };
-            if (s.Height is not double h || !double.IsFinite(h) || s.Coverage is not (>= .75 and <= 1) ||
-                s.Second is not (> 0 and <= 1)) surface = Surface.Unknown;
+            bool dockSurface = !s.Hard && tags.HasFlag(Region.Dock);
+            double minCoverage = dockSurface ? .55 : .75;
+            double minSecond = dockSurface ? .45 : 0;
+            if (s.Height is not double h || !double.IsFinite(h) || s.Coverage < minCoverage || s.Coverage > 1 ||
+                s.Second is not double sec || sec <= 0 || sec < minSecond || sec > 1) surface = Surface.Unknown;
             if (s.Hard || s.Seam || (tags & (Region.Water | Region.Waterfall | Region.Ocean)) != 0 ||
                 !s.StairOnly && tags.HasFlag(Region.Cliff)) surface = Surface.Blocked;
             double risk = Math.Max(s.SoftCost, surface == Surface.Buffer ? .15 : 0) * scale / MotionProfile.WalkMps;
