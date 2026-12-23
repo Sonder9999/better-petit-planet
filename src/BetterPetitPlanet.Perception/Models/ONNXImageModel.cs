@@ -24,7 +24,17 @@ internal sealed class ONNXImageModel : IDisposable
 
     public static ONNXImageModel? Open(ModelSpecification model, int deviceId)
     {
-        int preferred = Math.Max(0, deviceId);
+        if (deviceId < 0)
+        {
+            try { return Create(model.Path, null); }
+            catch (Exception error) when (IsModelFailure(error))
+            {
+                Trace.TraceWarning("VisionModelCPUUnavailable ModelKey={0} ErrorType={1}", model.Key, error.GetType().Name);
+                return null;
+            }
+        }
+
+        int preferred = deviceId;
         foreach (int adapter in Adapters(preferred))
         {
             try

@@ -56,15 +56,18 @@
                                        Style="{StaticResource PetitSecondaryPillButtonStyle}" />
                         </StackPanel>
 
-                        <StackPanel>
+                        <StackPanel Margin="0,0,12,0">
                             <TextBlock FontSize="15"
                                        FontWeight="Bold"
                                        Foreground="{DynamicResource PetitTextPrimaryBrush}"
-                                       Text="{DynamicResource UI.Starsea.MapTitle}" />
+                                       Text="{DynamicResource UI.Starsea.MapTitle}"
+                                       TextTrimming="CharacterEllipsis" />
                             <TextBlock Margin="0,3,0,0"
                                        FontSize="12"
                                        Foreground="{DynamicResource PetitTextSecondaryBrush}"
-                                       Text="{DynamicResource UI.Starsea.MapHint}" />
+                                       Text="{DynamicResource UI.Starsea.MapHint}"
+                                       TextTrimming="CharacterEllipsis"
+                                       ToolTip="{DynamicResource UI.Starsea.MapHint}" />
                         </StackPanel>
                     </DockPanel>
                 </Border>

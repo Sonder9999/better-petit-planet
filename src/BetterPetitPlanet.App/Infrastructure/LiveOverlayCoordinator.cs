@@ -1,11 +1,15 @@
 using System.Diagnostics;
+using System.IO;
 using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
+using BetterPetitPlanet.App.Pages;
 using BetterPetitPlanet.App.Windows;
 using BetterPetitPlanet.Automation;
+using BetterPetitPlanet.Automation.IslandCache;
 using BetterPetitPlanet.Automation.Modules.Backpack;
+using BetterPetitPlanet.Automation.Modules.BlueprintGuide;
 using BetterPetitPlanet.Automation.Navigation.Contracts;
 using BetterPetitPlanet.Automation.Navigation.Runtime;
 using BetterPetitPlanet.Core.Config;
@@ -30,6 +34,7 @@ public sealed class LiveOverlayCoordinator : IDisposable
     private readonly IConfigService _config;
     private readonly UILocalization _text;
     private readonly INavigationService? _navigation;
+    private readonly IIslandCacheSession? _cache;
     private readonly Dictionary<string, ModuleStatus> _activeModules = new(StringComparer.Ordinal);
     private LiveAutomationOverlayWindow? _automationWindow;
     private BackpackLiveOverlayWindow? _backpackWindow;
@@ -38,6 +43,9 @@ public sealed class LiveOverlayCoordinator : IDisposable
     private NavigationLiveSnapshot? _latestNav;
     private BitmapSource? _navBaseMap;
     private INavGridProvider? _renderedGrid;
+    private Guid? _renderedRevisionId;
+    private MinimapBaseLayer _renderedBaseLayer;
+    private string? _renderedAtlasPath;
     private bool _rendering;
     private bool _backpackActive;
     private volatile bool _disposed;
@@ -47,7 +55,8 @@ public sealed class LiveOverlayCoordinator : IDisposable
         IGameWindowMonitor windows,
         IConfigService config,
         UILocalization text,
-        INavigationService? navigation = null)
+        INavigationService? navigation = null,
+        IIslandCacheSession? cache = null)
     {
         _host = host;
         _windows = windows;
@@ -56,14 +65,20 @@ public sealed class LiveOverlayCoordinator : IDisposable
         _adapters = new(text);
         _text.Changed += OnLocaleChanged;
         _navigation = navigation;
+        _cache = cache;
         _host.StatusChanged += OnModuleStatusChanged;
         if (_navigation is not null)
         {
             _navigation.SnapshotUpdated += OnNavigationSnapshotUpdated;
             _latestNav = _navigation.LatestSnapshot;
         }
-        if (_latestNav is { IsActive: true }) RefreshEnabled();
+        if (_cache is not null)
+            _cache.Changed += OnCacheChanged;
+        if (_latestNav is { IsActive: true } || (_config.Config.Minimap.ShowFloatingHUD && _cache?.Current is not null))
+            RefreshEnabled();
     }
+
+    private void OnCacheChanged(IslandCacheState state) => RunOnUi(SyncWindows);
 
     public void RefreshEnabled() => RunOnUi(SyncWindows);
 
@@ -121,25 +136,62 @@ public sealed class LiveOverlayCoordinator : IDisposable
         });
     }
 
-    private async void RefreshNavBaseMap()
+    private async void RefreshNavBaseMap(bool navigating)
     {
-        var grid = _latestNav?.RadarGrid;
-        if (ReferenceEquals(grid, _renderedGrid)) return;
+        var grid = navigating ? _latestNav?.RadarGrid : null;
+        var revision = _cache?.Current;
+        var layer = _config.Config.Minimap.BaseLayer;
+        string? atlasPath = layer != MinimapBaseLayer.Cache && revision?.Atlas is { } atlas && File.Exists(atlas.ImagePath)
+            ? atlas.ImagePath
+            : null;
+        Guid? revisionId = revision?.RevisionId;
+
+        if (ReferenceEquals(grid, _renderedGrid) &&
+            revisionId == _renderedRevisionId &&
+            layer == _renderedBaseLayer &&
+            string.Equals(atlasPath, _renderedAtlasPath, StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
         _navBaseMap = null;
-        if (_rendering || grid is null) return;
+        if (_rendering || (grid is null && revision is null)) return;
         _renderedGrid = grid;
+        _renderedRevisionId = revisionId;
+        _renderedBaseLayer = layer;
+        _renderedAtlasPath = atlasPath;
         _rendering = true;
         try
         {
             var bmp = await Task.Run(() =>
             {
-                var rendered = NavigationRadarRenderer.RenderBaseMap(grid, 640);
-                var image = BitmapSource.Create(rendered.Width, rendered.Height, 96, 96,
-                    PixelFormats.Bgra32, null, rendered.BgraPixels, rendered.Stride);
-                image.Freeze();
-                return image;
+                BitmapSource cacheImage;
+                if (grid is not null)
+                {
+                    var rendered = NavigationRadarRenderer.RenderBaseMap(grid, 640);
+                    cacheImage = BitmapSource.Create(rendered.Width, rendered.Height, 96, 96,
+                        PixelFormats.Bgra32, null, rendered.BgraPixels, rendered.Stride);
+                    cacheImage.Freeze();
+                }
+                else
+                {
+                    cacheImage = IslandCacheMapRenderer.Render(
+                        revision!.FusedTerrain,
+                        revision.Diagnostics,
+                        BlueprintLayerFilter.DeltaOverview,
+                        new IslandCacheOverlayOptions(ShowFishingSpots: true, ShowTrees: true, ShowWaterBodyBoxes: false));
+                }
+
+                return atlasPath is not null
+                    ? IslandCachePageViewModel.ComposeAtlasPreview(cacheImage, atlasPath, layer == MinimapBaseLayer.Hybrid)
+                    : cacheImage;
             });
-            if (!_disposed && ReferenceEquals(_renderedGrid, grid)) _navBaseMap = bmp;
+            if (!_disposed && ReferenceEquals(_renderedGrid, grid) && _renderedRevisionId == revisionId && _renderedBaseLayer == layer)
+            {
+                _navBaseMap = bmp;
+                _navRadarWindow?.UpdateState(_latestNav, _navBaseMap,
+                    _config.Config.Minimap.ViewMode == MinimapViewMode.FollowPlayer);
+            }
         }
         catch (Exception error)
         {
@@ -168,9 +220,12 @@ public sealed class LiveOverlayCoordinator : IDisposable
         if (_disposed) return;
         ReconcileActiveModules();
         bool navigating = _latestNav is { IsActive: true };
-        if (!navigating || !ReferenceEquals(_latestNav?.RadarGrid, _renderedGrid)) ClearBaseMap();
+        var minimap = _config.Config.Minimap;
+        bool showStandaloneMinimap = minimap.ShowFloatingHUD && _cache?.Current is not null;
+        bool showNavRadar = navigating || showStandaloneMinimap;
+        if (!showNavRadar) ClearBaseMap();
         if (!_config.Config.General.EnableLiveOverlay ||
-            (!_backpackActive && _activeModules.Count == 0 && !navigating))
+            (!_backpackActive && _activeModules.Count == 0 && !showNavRadar))
         {
             CloseWindows();
             return;
@@ -224,18 +279,20 @@ public sealed class LiveOverlayCoordinator : IDisposable
             _automationWindow?.HideSmooth();
         }
 
-        if (navigating)
+        if (showNavRadar)
         {
-            RefreshNavBaseMap();
+            RefreshNavBaseMap(navigating);
             if (_navRadarWindow is null)
             {
                 _navRadarWindow = new NavMiniOverlayWindow(_text);
                 _navRadarWindow.PositionChanged += SaveRadarPosition;
             }
             var options = _config.Config.General;
+            _navRadarWindow.Radar.Opacity = Math.Clamp(minimap.HUDOpacity, 0.35, 1.0);
             _navRadarWindow.DockAtBottomLeft(client, NavMiniOverlayWindow.BottomReservedDip(_hud),
                 options.RadarXRatio, options.RadarYRatio);
-            _navRadarWindow.UpdateState(_latestNav, _navBaseMap);
+            _navRadarWindow.UpdateState(navigating ? _latestNav : null, _navBaseMap,
+                followPlayerZoom: navigating && minimap.ViewMode == MinimapViewMode.FollowPlayer);
             _navRadarWindow.ShowSmooth();
         }
         else
@@ -292,9 +349,12 @@ public sealed class LiveOverlayCoordinator : IDisposable
 
     private void ClearBaseMap()
     {
-        if (_renderedGrid is not null) _navRadarWindow?.UpdateState(null, null);
+        if (_renderedGrid is not null || _renderedRevisionId is not null)
+            _navRadarWindow?.UpdateState(null, null);
         _navBaseMap = null;
         _renderedGrid = null;
+        _renderedRevisionId = null;
+        _renderedAtlasPath = null;
     }
 
     private static void RunOnUi(Action action)
@@ -312,6 +372,7 @@ public sealed class LiveOverlayCoordinator : IDisposable
         _text.Changed -= OnLocaleChanged;
         _host.StatusChanged -= OnModuleStatusChanged;
         if (_navigation is not null) _navigation.SnapshotUpdated -= OnNavigationSnapshotUpdated;
+        if (_cache is not null) _cache.Changed -= OnCacheChanged;
         RunOnUi(() =>
         {
             CloseWindows();

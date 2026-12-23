@@ -5,6 +5,7 @@
     <ApplicationIcon>Assets\Brand\app.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <SatelliteResourceLanguages>zh-Hans;en;ja</SatelliteResourceLanguages>
   </PropertyGroup>
   <ItemGroup>
     <None Remove="Assets\Brand\**" />

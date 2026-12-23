@@ -75,7 +75,7 @@
                         <ItemsControl Margin="0,0,4,12" ItemsSource="{Binding Items}">
                             <ItemsControl.ItemsPanel>
                                 <ItemsPanelTemplate>
-                                    <UniformGrid Rows="1" Columns="{Binding ColumnCount}" />
+                                    <UniformGrid Rows="1" Columns="{Binding Columns}" />
                                 </ItemsPanelTemplate>
                             </ItemsControl.ItemsPanel>
                             <ItemsControl.ItemTemplate>

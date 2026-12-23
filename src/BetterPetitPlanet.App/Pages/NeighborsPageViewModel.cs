@@ -189,7 +189,7 @@ public partial class NeighborsPageViewModel : ObservableObject
     public void UpdateColumnsForWidth(double availableWidth)
     {
         int nextCols = CardRow<NeighborCardItemViewModel>.ComputeColumns(
-            availableWidth, CardMinWidth, CardHorizontalGap, CardMaxColumns);
+            availableWidth, CardMinWidth, CardHorizontalGap, maxColumns: CardMaxColumns);
         if (nextCols == _columnCount)
         {
             return;

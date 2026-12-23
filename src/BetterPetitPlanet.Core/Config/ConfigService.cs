@@ -29,6 +29,8 @@ public sealed class ConfigService : IConfigService
             new JsonStringEnumConverter<FishingPatrolPlannerMode>(allowIntegerValues: false),
             new JsonStringEnumConverter<FishingShadowPreference>(allowIntegerValues: false),
             new JsonStringEnumConverter<NameplateColor>(allowIntegerValues: false),
+            new JsonStringEnumConverter<MinimapBaseLayer>(allowIntegerValues: false),
+            new JsonStringEnumConverter<MinimapViewMode>(allowIntegerValues: false),
             new JsonStringEnumConverter<InstrumentInputMode>(allowIntegerValues: true),
             new JsonStringEnumConverter<InstrumentPlaybackMode>(allowIntegerValues: true)
         }
@@ -373,6 +375,7 @@ public sealed class ConfigService : IConfigService
             EatCooldownMs = Math.Max(stamina.EatCooldownMs, 1_000)
         } : new(),
         Navigation = config.Navigation ?? new(),
+        Minimap = (config.Minimap ?? new()).Sanitize(),
         ClientProfiles = (config.ClientProfiles ?? new()).WithDefaults(),
         GameKeys = config.GameKeys ?? new(),
         VisionModels = SanitizeVisionModels(config.VisionModels)

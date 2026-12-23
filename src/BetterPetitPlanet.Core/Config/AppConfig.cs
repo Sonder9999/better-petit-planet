@@ -22,6 +22,7 @@ public sealed record AppConfig
     public HotkeyConfig Hotkey { get; init; } = new();
     public StaminaConfig Stamina { get; init; } = new();
     public NavigationConfig Navigation { get; init; } = new();
+    public MinimapConfig Minimap { get; init; } = new();
     public GameClientRegion ActiveClientRegion { get; init; } = GameClientRegion.CN;
     public GameClientProfiles ClientProfiles { get; init; } = new();
     public GameKeyBindings GameKeys { get; init; } = new();
@@ -126,6 +127,7 @@ public sealed record GeneralConfig
     public bool BlueprintGuideDisclaimerAccepted { get; init; }
     public bool EnableBlueprintGuide { get; init; } = true;
     public bool EnableHomeDynamicBackground { get; init; } = true;
+    public bool AutoStartCapture { get; init; }
     public bool EnableLiveOverlay { get; init; } = true;
     public string LogLevel { get; init; } = "Information";
     public bool EnableDiagnosticArtifacts { get; init; }
@@ -179,24 +181,6 @@ public sealed record CoastRoutingConfig
     public double ThirdRowPenaltySec { get; init; } = 0.90;
     public double InlandPenaltySec { get; init; } = 2.60;
     public double StraightSprintCells { get; init; } = 8;
-}
-
-public sealed record CoastApproachConfig
-{
-    public double MaxOffsetCells { get; init; } = 4.5;
-    public float MinConfidence { get; init; } = 0.68f;
-    public double MinX { get; init; } = 0.10;
-    public double MaxX { get; init; } = 0.90;
-    public double MinY { get; init; } = 0.01;
-    public double MaxY { get; init; } = 0.64;
-    public double MaxDistance { get; init; } = 0.62;
-    public double RetryDistance { get; init; } = 0.54;
-    public int ConfirmFrames { get; init; } = 2;
-    public int ConfirmWindowMs { get; init; } = 950;
-    public int LateralMs { get; init; } = 340;
-    public int ForwardMs { get; init; } = 380;
-    public int FarForwardMs { get; init; } = 500;
-    public int AimRetryMs { get; init; } = 420;
 }
 
 public sealed record FishingReelConfig
@@ -263,7 +247,6 @@ public sealed record FishingTourConfig
     public double ReplanDriftCells { get; init; } = 3;
     public int SelectorTimeLimitMs { get; init; } = 1500;
     public CoastRoutingConfig CoastRouting { get; init; } = new();
-    public CoastApproachConfig CoastApproach { get; init; } = new();
     public FishingReelConfig Reel { get; init; } = new();
     public FishingWatchdogConfig Watchdog { get; init; } = new();
 }
@@ -471,4 +454,25 @@ public sealed record NavigationConfig
     public int CameraStableFrames { get; init; } = 2;
     public string? ExpectedPlayerName { get; init; }
     public bool ToggleLoadGridForCalibration { get; init; }
+}
+
+public enum MinimapBaseLayer { Cache, Scan, Hybrid }
+
+public enum MinimapViewMode { FullIsland, FollowPlayer }
+
+public sealed record MinimapConfig
+{
+    public bool ShowFloatingHUD { get; init; }
+    public MinimapBaseLayer BaseLayer { get; init; } = MinimapBaseLayer.Cache;
+    public MinimapViewMode ViewMode { get; init; } = MinimapViewMode.FullIsland;
+    public double FollowRadiusCells { get; init; } = 30.0;
+    public double HUDOpacity { get; init; } = 0.92;
+
+    public MinimapConfig Sanitize() => this with
+    {
+        BaseLayer = Enum.IsDefined(BaseLayer) ? BaseLayer : MinimapBaseLayer.Cache,
+        ViewMode = Enum.IsDefined(ViewMode) ? ViewMode : MinimapViewMode.FullIsland,
+        FollowRadiusCells = double.IsFinite(FollowRadiusCells) ? Math.Clamp(FollowRadiusCells, 10.0, 120.0) : 30.0,
+        HUDOpacity = double.IsFinite(HUDOpacity) ? Math.Clamp(HUDOpacity, 0.35, 1.0) : 0.92
+    };
 }

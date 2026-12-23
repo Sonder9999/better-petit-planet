@@ -62,7 +62,6 @@ public static class AppServices
         services.AddPage<AutoFishingPage, AutoFishingPageViewModel>();
         services.AddPage<BeachcombingPage, BeachcombingViewModel>();
         services.AddPage<BugCatchingPage, BugCatchingViewModel>();
-        services.AddPage<BugDetectionPage, BugDetectionViewModel>();
         services.AddPage<DailyRoutinePage, DailyRoutinePageViewModel>();
         services.AddPage<MapScannerPage, MapScannerPageViewModel>();
         services.AddPage<BackpackScannerPage, BackpackScannerPageViewModel>();

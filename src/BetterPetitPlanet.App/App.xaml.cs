@@ -42,6 +42,7 @@ public partial class App : Application
             if (_closing is not null)
                 return;
 
+            _services.GetRequiredService<Pages.HomePageViewModel>().StartInitialCaptureOnce();
             var lifetime = _services.GetRequiredService<AppLifetime>();
             var updates = _services.GetRequiredService<ShellUpdates>();
             updates.ExitForUpdateRequested += (_, _) => _ = CloseAsync();

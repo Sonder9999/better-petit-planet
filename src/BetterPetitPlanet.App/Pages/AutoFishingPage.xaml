@@ -102,6 +102,24 @@
                                            Icon="{ui:SymbolIcon FolderOpen20}" />
                             </Grid>
 
+                            <Grid Margin="0,2,0,8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0"
+                                           VerticalAlignment="Center"
+                                           Margin="0,0,10,0"
+                                           FontWeight="SemiBold"
+                                           Text="{DynamicResource UI.Fishing.ShadowPreference}"
+                                           ToolTip="{DynamicResource UI.Fishing.ShadowPreferenceTooltip}" />
+                                <ComboBox Grid.Column="1"
+                                          HorizontalAlignment="Stretch"
+                                          ItemsSource="{Binding ShadowPreferences}"
+                                          DisplayMemberPath="Label"
+                                          SelectedItem="{Binding SelectedShadowPreference, Mode=TwoWay}" />
+                            </Grid>
+
                             <Rectangle Style="{StaticResource PetitDottedDividerStyle}" />
 
                             <Grid Margin="0,4,0,8">

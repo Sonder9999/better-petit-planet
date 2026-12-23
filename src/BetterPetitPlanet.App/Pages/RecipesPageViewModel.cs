@@ -175,7 +175,7 @@ public partial class RecipesPageViewModel : ObservableObject
     public void UpdateColumnsForWidth(double availableWidth)
     {
         int nextCols = CardRow<RecipeCardViewModel>.ComputeColumns(
-            availableWidth, CardMinWidth, CardHorizontalGap, CardMaxColumns);
+            availableWidth, CardMinWidth, CardHorizontalGap, maxColumns: CardMaxColumns);
         if (nextCols == _columnCount)
         {
             return;

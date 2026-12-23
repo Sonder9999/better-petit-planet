@@ -273,10 +273,95 @@
                                 </Border>
                             </DockPanel>
                             <Rectangle Style="{StaticResource PetitDottedDividerStyle}" />
-                            <DockPanel Margin="0,6">
+                            <DockPanel Margin="0,5">
+                                <TextBlock Style="{StaticResource PetitSubtitleStyle}" Text="{DynamicResource UI.IslandCache.Elevations}" VerticalAlignment="Center" />
+                                <TextBlock HorizontalAlignment="Right" TextAlignment="Right" TextWrapping="Wrap" FontWeight="SemiBold" Text="{Binding ElevationsText}" />
+                            </DockPanel>
+                            <DockPanel Margin="0,5" ToolTip="{Binding FishingSummaryText}">
+                                <TextBlock Style="{StaticResource PetitSubtitleStyle}" Text="{DynamicResource UI.IslandCache.ShorelineSpots}" VerticalAlignment="Center" />
+                                <TextBlock HorizontalAlignment="Right" FontWeight="SemiBold" Text="{Binding ShorelineSpotsText}" />
+                            </DockPanel>
+                            <DockPanel Margin="0,5">
+                                <TextBlock Style="{StaticResource PetitSubtitleStyle}" Text="{DynamicResource UI.IslandCache.TreesLabel}" VerticalAlignment="Center" />
+                                <TextBlock HorizontalAlignment="Right" FontWeight="SemiBold" Text="{Binding TreesSummaryText}" />
+                            </DockPanel>
+                            <DockPanel Margin="0,5">
+                                <TextBlock Style="{StaticResource PetitSubtitleStyle}" Text="{DynamicResource UI.IslandCache.AtlasStatus}" VerticalAlignment="Center" />
+                                <TextBlock HorizontalAlignment="Right" FontWeight="SemiBold" Text="{Binding AtlasStatusText}" />
+                            </DockPanel>
+                            <DockPanel Margin="0,5">
                                 <TextBlock Style="{StaticResource PetitSubtitleStyle}" Text="{DynamicResource UI.IslandCache.UpdatedAt}" VerticalAlignment="Center" />
                                 <TextBlock HorizontalAlignment="Right" FontWeight="SemiBold" Text="{Binding UpdatedText}" />
                             </DockPanel>
+                        </StackPanel>
+                    </Border>
+
+                    <Border Style="{StaticResource PetitCardStyle}" Margin="0,12,0,0">
+                        <StackPanel>
+                            <TextBlock Style="{StaticResource PetitSectionTitleStyle}" Text="{DynamicResource UI.IslandCache.MinimapTitle}" />
+                            <Rectangle Style="{StaticResource PetitDottedDividerStyle}" />
+
+                            <Grid Margin="0,4">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel VerticalAlignment="Center" Margin="0,0,8,0">
+                                    <TextBlock FontWeight="SemiBold" Text="{DynamicResource UI.IslandCache.ShowFloatingHUD}" />
+                                    <TextBlock Margin="0,2,0,0" Style="{StaticResource PetitSubtitleStyle}"
+                                               Text="{DynamicResource UI.IslandCache.ShowFloatingHUDHint}"
+                                               TextWrapping="Wrap" />
+                                </StackPanel>
+                                <ui:ToggleSwitch Grid.Column="1" VerticalAlignment="Center"
+                                                 IsChecked="{Binding ShowFloatingHUD, Mode=TwoWay}" />
+                            </Grid>
+
+                            <Grid Margin="0,8,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Style="{StaticResource PetitSubtitleStyle}"
+                                           Text="{DynamicResource UI.IslandCache.BaseLayer}"
+                                           VerticalAlignment="Center"
+                                           Margin="0,0,10,0" />
+                                <ComboBox Grid.Column="1"
+                                          HorizontalAlignment="Stretch"
+                                          ItemsSource="{Binding BaseLayerOptions}"
+                                          DisplayMemberPath="Label"
+                                          SelectedValuePath="Value"
+                                          SelectedValue="{Binding BaseLayer, Mode=TwoWay}" />
+                            </Grid>
+
+                            <Grid Margin="0,8,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Style="{StaticResource PetitSubtitleStyle}"
+                                           Text="{DynamicResource UI.IslandCache.ViewMode}"
+                                           VerticalAlignment="Center"
+                                           Margin="0,0,10,0" />
+                                <ComboBox Grid.Column="1"
+                                          HorizontalAlignment="Stretch"
+                                          ItemsSource="{Binding ViewModeOptions}"
+                                          DisplayMemberPath="Label"
+                                          SelectedValuePath="Value"
+                                          SelectedValue="{Binding ViewMode, Mode=TwoWay}" />
+                            </Grid>
+
+                            <TextBlock Margin="0,8,0,0"
+                                       FontSize="11.5"
+                                       TextWrapping="Wrap"
+                                       Foreground="{DynamicResource PetitAccentCoralBrush}"
+                                       Text="{DynamicResource UI.IslandCache.ScanFallbackHint}"
+                                       Visibility="{Binding HasScanFallbackHint, Converter={StaticResource BooleanToVisibilityConverter}}" />
+
+                            <ui:Button Margin="0,10,0,0"
+                                       HorizontalAlignment="Stretch"
+                                       Command="{Binding ResetRadarPositionCommand}"
+                                       Content="{DynamicResource UI.IslandCache.ResetRadarPos}"
+                                       Style="{StaticResource PetitSecondaryPillButtonStyle}" />
                         </StackPanel>
                     </Border>
                 </StackPanel>

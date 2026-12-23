@@ -1,7 +1,7 @@
 {
   "models": {
     "fishing": {
-      "file": "YOLO/fishing_v4.onnx",
+      "file": "YOLO/fishing_v5.onnx",
       "inputSize": 960,
       "confidence": 0.25,
       "nmsIou": 0.45,

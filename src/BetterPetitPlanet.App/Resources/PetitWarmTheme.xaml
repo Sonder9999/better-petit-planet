@@ -27,14 +27,14 @@
     <!-- 模块点缀色与轻底色 -->
     <SolidColorBrush x:Key="PetitAccentYellowBrush" Color="#F4C85D" />
     <SolidColorBrush x:Key="PetitAccentYellowTextBrush" Color="#3B332D" />
-    <SolidColorBrush x:Key="PetitAccentCaramelBrush" Color="#D99B4E" />
+    <SolidColorBrush x:Key="PetitAccentCaramelBrush" Color="#A8681E" />
     <SolidColorBrush x:Key="PetitTintMarketBrush" Color="#FBF1D4" />
     <SolidColorBrush x:Key="PetitTintMusicBrush" Color="#F8ECE0" />
 
-    <SolidColorBrush x:Key="PetitAccentTealBrush" Color="#6CA69E" />
+    <SolidColorBrush x:Key="PetitAccentTealBrush" Color="#3E7C74" />
     <SolidColorBrush x:Key="PetitTintAutoBrush" Color="#E4F0EE" />
 
-    <SolidColorBrush x:Key="PetitAccentGreenBrush" Color="#8BBF71" />
+    <SolidColorBrush x:Key="PetitAccentGreenBrush" Color="#4D8A38" />
     <SolidColorBrush x:Key="PetitTintPlantBrush" Color="#EAF3E3" />
 
     <SolidColorBrush x:Key="PetitAccentCoralBrush" Color="#D96B5C" />

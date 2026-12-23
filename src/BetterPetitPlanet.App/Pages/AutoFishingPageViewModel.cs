@@ -117,6 +117,28 @@ public sealed partial class AutoFishingPageViewModel(UILocalization text, AppLif
 
     public bool IsPatrolMode => config.Config.AutoFishing.PatrolMode != FishingPatrolMode.Fixed;
 
+    public IReadOnlyList<LocalizedChoice<FishingShadowPreference>> ShadowPreferences { get; } =
+    [
+        text.Choice(FishingShadowPreference.GoldenFirst, "UI.Fishing.ShadowPref.GoldenFirst"),
+        text.Choice(FishingShadowPreference.GoldenOnly, "UI.Fishing.ShadowPref.GoldenOnly"),
+        text.Choice(FishingShadowPreference.FiveFishFirst, "UI.Fishing.ShadowPref.FiveFishFirst")
+    ];
+
+    public LocalizedChoice<FishingShadowPreference> SelectedShadowPreference
+    {
+        get => ShadowPreferences.First(item => item.Value == config.Config.AutoFishing.GetShadowPreference());
+        set
+        {
+            if (value is null || value == SelectedShadowPreference)
+                return;
+            TryChange(() => config.Update(current => current with
+            {
+                AutoFishing = current.AutoFishing with { ShadowFilter = value.Value.ToString() }
+            }));
+            OnPropertyChanged();
+        }
+    }
+
     public bool ContinuousLoop
     {
         get => config.Config.AutoFishing.ContinuousLoop;

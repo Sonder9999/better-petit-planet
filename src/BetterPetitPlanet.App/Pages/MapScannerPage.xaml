@@ -12,36 +12,24 @@
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
-        <!-- Page Header -->
-        <Grid Grid.Row="0" Margin="0,0,0,12">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="*" />
-                <ColumnDefinition Width="Auto" />
-            </Grid.ColumnDefinitions>
-            <TextBlock Grid.Column="0"
-                       VerticalAlignment="Center"
-                       FontSize="20"
-                       FontWeight="SemiBold"
-                       Foreground="{DynamicResource TextFillColorPrimaryBrush}"
-                       Text="{DynamicResource UI.Page.MapScanner}" />
-
-            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-                <ui:Button Margin="0,0,8,0" Style="{StaticResource PetitPrimaryPillButtonStyle}"
-                           IsEnabled="{Binding IsStopped}"
-                           Command="{Binding StartCommand}"
-                           Content="{DynamicResource UI.Map.StartIslandScan}" Icon="{ui:SymbolIcon Play24}" />
-                <ui:Button Margin="0,0,8,0"
-                           IsEnabled="{Binding IsRunning}"
-                           Command="{Binding StopCommand}"
-                           Content="{DynamicResource UI.Stop}" Icon="{ui:SymbolIcon Stop24}" />
-                <ui:Button Margin="0,0,8,0"
-                           IsEnabled="{Binding IsStopped}"
-                           Command="{Binding StitchCommand}"
-                           Content="{DynamicResource UI.Map.OfflineStitch}" Icon="{ui:SymbolIcon FolderOpen24}" />
-                <ui:Button Command="{Binding OpenExportsCommand}"
-                           Content="{DynamicResource UI.Map.OutputFolder}" Icon="{ui:SymbolIcon Folder24}" />
-            </StackPanel>
-        </Grid>
+        <!-- Action Bar (Shell header already displays page title & subtitle) -->
+        <WrapPanel Grid.Row="0" Margin="0,0,0,10" Orientation="Horizontal" VerticalAlignment="Center">
+            <ui:Button Margin="0,2,8,2" Style="{StaticResource PetitPrimaryPillButtonStyle}"
+                       IsEnabled="{Binding IsStopped}"
+                       Command="{Binding StartCommand}"
+                       Content="{DynamicResource UI.Map.StartIslandScan}" Icon="{ui:SymbolIcon Play24}" />
+            <ui:Button Margin="0,2,8,2"
+                       IsEnabled="{Binding IsRunning}"
+                       Command="{Binding StopCommand}"
+                       Content="{DynamicResource UI.Stop}" Icon="{ui:SymbolIcon Stop24}" />
+            <ui:Button Margin="0,2,8,2"
+                       IsEnabled="{Binding IsStopped}"
+                       Command="{Binding StitchCommand}"
+                       Content="{DynamicResource UI.Map.OfflineStitch}" Icon="{ui:SymbolIcon FolderOpen24}" />
+            <ui:Button Margin="0,2,0,2"
+                       Command="{Binding OpenExportsCommand}"
+                       Content="{DynamicResource UI.Map.OutputFolder}" Icon="{ui:SymbolIcon Folder24}" />
+        </WrapPanel>
 
         <UniformGrid Grid.Row="1" Columns="2" Margin="0,0,0,12">
             <Border Style="{StaticResource BppCardStyle}" Margin="0,0,6,0" Padding="12">

@@ -244,7 +244,7 @@ public partial class FlowerBreedingPageViewModel : ObservableObject
     public void UpdateColumnsForWidth(double availableWidth)
     {
         int nextCols = CardRow<GametaFlowerBreedingGroup>.ComputeColumns(
-            availableWidth, CardMinWidth, CardHorizontalGap, CardMaxColumns);
+            availableWidth, CardMinWidth, CardHorizontalGap, maxColumns: CardMaxColumns);
         if (nextCols == _columnCount)
         {
             return;

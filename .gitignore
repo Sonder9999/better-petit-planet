@@ -18,6 +18,10 @@ release-dist/
 docs/
 tests/
 test/
+tools/
+*.ps1
+*.cmd
+*.bat
 AGENTS.md
 CLAUDE.md
 

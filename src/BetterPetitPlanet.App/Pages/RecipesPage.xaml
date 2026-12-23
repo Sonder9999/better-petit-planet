@@ -22,7 +22,7 @@
                 <RowDefinition Height="*" />
             </Grid.RowDefinitions>
 
-            <!-- 顶部搜索、解锁筛选、品质排序与同步栏 -->
+            <!-- 顶部搜索、解锁筛选、品质排序与同步栏（双行自适应，960px/1024px 三语零裁剪） -->
             <Border Grid.Row="0"
                     Margin="0,0,0,10"
                     Padding="12,10"
@@ -30,10 +30,41 @@
                     BorderBrush="{DynamicResource PetitBorderBrush}"
                     BorderThickness="1"
                     CornerRadius="16">
-                <DockPanel>
-                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                <StackPanel>
+                    <DockPanel>
+                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="10,0,0,0">
+                            <TextBlock Margin="0,0,10,0"
+                                       VerticalAlignment="Center"
+                                       FontSize="12"
+                                       FontWeight="SemiBold"
+                                       Foreground="{DynamicResource PetitAccentGreenBrush}"
+                                       Text="{Binding UnlockedSummaryLabel}" />
+                            <TextBlock Margin="0,0,10,0"
+                                       VerticalAlignment="Center"
+                                       FontSize="12"
+                                       FontWeight="SemiBold"
+                                       Foreground="{DynamicResource PetitTextPrimaryBrush}"
+                                       Text="{Binding CountLabel}" />
+                            <ui:Button Margin="0,0,8,0"
+                                       Command="{Binding OpenGametaWebCommand}"
+                                       Content="{DynamicResource UI.Wiki.OpenGameta}"
+                                       Style="{StaticResource PetitSecondaryPillButtonStyle}"
+                                       ToolTip="{DynamicResource UI.Recipes.OpenGametaHint}" />
+                            <ui:Button Command="{Binding SyncCommand}"
+                                       Content="{DynamicResource UI.Wiki.Sync}"
+                                       Style="{StaticResource PetitSecondaryPillButtonStyle}" />
+                        </StackPanel>
+
+                        <ui:TextBox MinWidth="180"
+                                    MaxWidth="320"
+                                    HorizontalAlignment="Left"
+                                    PlaceholderText="{DynamicResource UI.Recipes.Search}"
+                                    Text="{Binding SearchKeyword, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                    </DockPanel>
+
+                    <WrapPanel Margin="0,8,0,0" Orientation="Horizontal" VerticalAlignment="Center">
                         <!-- 解锁状态三态筛选 -->
-                        <Border Margin="0,0,10,0"
+                        <Border Margin="0,2,10,2"
                                 Padding="3"
                                 Background="{DynamicResource PetitSubtleBrush}"
                                 CornerRadius="14">
@@ -60,7 +91,7 @@
                                             <Style.Triggers>
                                                 <DataTrigger Binding="{Binding IsFilterUnlocked}" Value="True">
                                                     <Setter Property="Background" Value="{DynamicResource PetitAccentGreenBrush}" />
-                                                    <Setter Property="Foreground" Value="#1E261B" />
+                                                    <Setter Property="Foreground" Value="#FFFDF6" />
                                                 </DataTrigger>
                                             </Style.Triggers>
                                         </Style>
@@ -84,7 +115,7 @@
                         </Border>
 
                         <!-- 手头食材反查开关 -->
-                        <Button Margin="0,0,10,0"
+                        <Button Margin="0,2,10,2"
                                 Height="30"
                                 Padding="11,0"
                                 Cursor="Hand"
@@ -94,7 +125,7 @@
                                 Style="{StaticResource RecipePantryModeButtonStyle}" />
 
                         <!-- 品质排序切换 -->
-                        <Button Margin="0,0,10,0"
+                        <Button Margin="0,2,10,2"
                                 Height="30"
                                 Padding="11,0"
                                 Cursor="Hand"
@@ -103,38 +134,13 @@
                                 ToolTip="{DynamicResource UI.Recipes.SortHint}"
                                 Style="{StaticResource RecipeQualitySortButtonStyle}" />
 
-                        <CheckBox Margin="0,0,12,0"
+                        <CheckBox Margin="0,2,10,2"
                                   VerticalAlignment="Center"
                                   Content="{DynamicResource UI.Recipes.EffectsOnly}"
                                   Foreground="{DynamicResource PetitTextSecondaryBrush}"
                                   IsChecked="{Binding OnlyWithEffect, Mode=TwoWay}" />
-                        <TextBlock Margin="0,0,10,0"
-                                   VerticalAlignment="Center"
-                                   FontSize="12"
-                                   FontWeight="SemiBold"
-                                   Foreground="{DynamicResource PetitAccentGreenBrush}"
-                                   Text="{Binding UnlockedSummaryLabel}" />
-                        <TextBlock Margin="0,0,10,0"
-                                   VerticalAlignment="Center"
-                                   FontSize="12"
-                                   FontWeight="SemiBold"
-                                   Foreground="{DynamicResource PetitTextPrimaryBrush}"
-                                   Text="{Binding CountLabel}" />
-                        <ui:Button Margin="0,0,8,0"
-                                   Command="{Binding OpenGametaWebCommand}"
-                                   Content="{DynamicResource UI.Wiki.OpenGameta}"
-                                   Style="{StaticResource PetitSecondaryPillButtonStyle}"
-                                   ToolTip="{DynamicResource UI.Recipes.OpenGametaHint}" />
-                        <ui:Button Command="{Binding SyncCommand}"
-                                   Content="{DynamicResource UI.Wiki.Sync}"
-                                   Style="{StaticResource PetitSecondaryPillButtonStyle}" />
-                    </StackPanel>
-
-                    <ui:TextBox MaxWidth="300"
-                                HorizontalAlignment="Left"
-                                PlaceholderText="{DynamicResource UI.Recipes.Search}"
-                                Text="{Binding SearchKeyword, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
-                </DockPanel>
+                    </WrapPanel>
+                </StackPanel>
             </Border>
 
             <!-- 分类胶囊栏 -->
@@ -289,7 +295,7 @@
                         <ItemsControl Margin="0,0,4,10" ItemsSource="{Binding Items}">
                             <ItemsControl.ItemsPanel>
                                 <ItemsPanelTemplate>
-                                    <UniformGrid Rows="1" Columns="{Binding ColumnCount}" />
+                                    <UniformGrid Rows="1" Columns="{Binding Columns}" />
                                 </ItemsPanelTemplate>
                             </ItemsControl.ItemsPanel>
                             <ItemsControl.ItemTemplate>
@@ -331,7 +337,7 @@
                                                 <StackPanel Grid.Column="1" Margin="12,4,4,4" VerticalAlignment="Center">
                                                     <TextBlock FontSize="14.5"
                                                                FontWeight="Bold"
-                                                               Foreground="{DynamicResource PetitAccentYellowBrush}"
+                                                               Foreground="{DynamicResource PetitAccentCaramelBrush}"
                                                                Text="{DynamicResource UI.Recipes.DisplaySettings}" />
                                                     <TextBlock Margin="0,6,0,0"
                                                                FontSize="11.5"
@@ -492,7 +498,7 @@
                                                                            conv:RemoteImageHelper.SourceURL="{Binding EffectIconURL}" />
                                                                     <TextBlock FontSize="10.5"
                                                                                FontWeight="SemiBold"
-                                                                               Foreground="{DynamicResource PetitAccentYellowBrush}"
+                                                                               Foreground="{DynamicResource PetitAccentCaramelBrush}"
                                                                                Text="{Binding EffectName}" />
                                                                 </StackPanel>
                                                             </Border>

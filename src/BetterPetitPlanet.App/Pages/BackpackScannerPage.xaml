@@ -12,60 +12,51 @@
     <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
         <StackPanel Margin="{DynamicResource PagePadding}">
 
-            <!-- Header -->
-            <StackPanel Margin="0,0,0,14">
-                <StackPanel VerticalAlignment="Center">
-                    <TextBlock Style="{StaticResource PetitPageTitleStyle}" Text="{DynamicResource UI.Page.BackpackScanner}" />
-                    <TextBlock Margin="0,4,0,0"
-                               FontSize="12"
-                               Foreground="{DynamicResource PetitTextSecondaryBrush}"
-                               TextWrapping="Wrap" Text="{DynamicResource UI.Shell.Subtitle.BackpackScanner}" />
-                </StackPanel>
+            <!-- Action Bar (Shell header already displays page title & subtitle) -->
+            <WrapPanel Margin="0,0,0,12">
+                <ui:Button Margin="0,2,8,2"
+                        Command="{Binding StartScanCommand}"
+                        IsEnabled="{Binding CanStart}"
+                        Style="{StaticResource PetitPrimaryPillButtonStyle}">
+                    <StackPanel Orientation="Horizontal">
+                        <ui:SymbolIcon Margin="0,0,6,0" FontSize="14" Symbol="Play24" />
+                        <TextBlock Text="{DynamicResource UI.Backpack.Start}" />
+                    </StackPanel>
+                </ui:Button>
 
-                <WrapPanel Margin="0,12,0,0">
-                    <ui:Button Margin="0,0,8,0"
-                            Command="{Binding StartScanCommand}"
-                            IsEnabled="{Binding CanStart}"
-                            Style="{StaticResource PetitPrimaryPillButtonStyle}">
-                        <StackPanel Orientation="Horizontal">
-                            <ui:SymbolIcon Margin="0,0,6,0" FontSize="14" Symbol="Play24" />
-                            <TextBlock Text="{DynamicResource UI.Backpack.Start}" />
-                        </StackPanel>
-                    </ui:Button>
+                <ui:Button Margin="0,2,8,2"
+                        Command="{Binding ResolveUncertainCommand}"
+                        IsEnabled="{Binding CanResolveUncertain}"
+                        Style="{StaticResource PetitSecondaryPillButtonStyle}"
+                        ToolTip="{DynamicResource UI.Backpack.ResolveTip}">
+                    <StackPanel Orientation="Horizontal">
+                        <ui:SymbolIcon Margin="0,0,6,0" FontSize="14" Symbol="Search24" />
+                        <TextBlock Text="{DynamicResource UI.Backpack.Resolve}" />
+                    </StackPanel>
+                </ui:Button>
 
-                    <ui:Button Margin="0,0,8,0"
-                            Command="{Binding ResolveUncertainCommand}"
-                            IsEnabled="{Binding CanResolveUncertain}"
-                            Style="{StaticResource PetitSecondaryPillButtonStyle}"
-                            ToolTip="{DynamicResource UI.Backpack.ResolveTip}">
-                        <StackPanel Orientation="Horizontal">
-                            <ui:SymbolIcon Margin="0,0,6,0" FontSize="14" Symbol="Search24" />
-                            <TextBlock Text="{DynamicResource UI.Backpack.Resolve}" />
-                        </StackPanel>
-                    </ui:Button>
+                <ui:Button Margin="0,2,8,2"
+                        Command="{Binding StopCommand}"
+                        IsEnabled="{Binding CanStop}"
+                        Style="{StaticResource PetitSecondaryPillButtonStyle}">
+                    <StackPanel Orientation="Horizontal">
+                        <ui:SymbolIcon Margin="0,0,6,0" FontSize="14" Symbol="Stop24" />
+                        <TextBlock Text="{DynamicResource UI.Backpack.Stop}" />
+                    </StackPanel>
+                </ui:Button>
 
-                    <ui:Button Margin="0,0,8,0"
-                            Command="{Binding StopCommand}"
-                            IsEnabled="{Binding CanStop}"
-                            Style="{StaticResource PetitSecondaryPillButtonStyle}">
-                        <StackPanel Orientation="Horizontal">
-                            <ui:SymbolIcon Margin="0,0,6,0" FontSize="14" Symbol="Stop24" />
-                            <TextBlock Text="{DynamicResource UI.Backpack.Stop}" />
-                        </StackPanel>
-                    </ui:Button>
-
-                    <ui:Button Command="{Binding OpenDiagnosticsCommand}"
-                            IsEnabled="{Binding HasDiagnosticsDirectory}"
-                            Style="{StaticResource PetitSecondaryPillButtonStyle}"
-                            ToolTip="{DynamicResource UI.Backpack.Folder}">
-                        <ui:SymbolIcon FontSize="14" Symbol="FolderOpen24" />
-                    </ui:Button>
-                    <ui:Button Margin="8,0,0,0" Command="{Binding ExportCommand}" IsEnabled="{Binding CanUseResult}"
-                               Content="{DynamicResource UI.Backpack.Export}" />
-                    <ui:Button Margin="8,0,0,0" Command="{Binding SyncCommand}" IsEnabled="{Binding CanUseResult}"
-                               Content="{DynamicResource UI.Backpack.Sync}" />
-                </WrapPanel>
-            </StackPanel>
+                <ui:Button Margin="0,2,8,2"
+                        Command="{Binding OpenDiagnosticsCommand}"
+                        IsEnabled="{Binding HasDiagnosticsDirectory}"
+                        Style="{StaticResource PetitSecondaryPillButtonStyle}"
+                        ToolTip="{DynamicResource UI.Backpack.Folder}">
+                    <ui:SymbolIcon FontSize="14" Symbol="FolderOpen24" />
+                </ui:Button>
+                <ui:Button Margin="0,2,8,2" Command="{Binding ExportCommand}" IsEnabled="{Binding CanUseResult}"
+                           Content="{DynamicResource UI.Backpack.Export}" />
+                <ui:Button Margin="0,2,0,2" Command="{Binding SyncCommand}" IsEnabled="{Binding CanUseResult}"
+                           Content="{DynamicResource UI.Backpack.Sync}" />
+            </WrapPanel>
 
             <!-- Status / KPI Strip -->
             <UniformGrid Margin="0,0,0,14" Columns="4">

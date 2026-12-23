@@ -17,7 +17,7 @@ internal static class UpdatePaths
                 relative.EndsWith(".onnx", StringComparison.OrdinalIgnoreCase)) ||
                 relative.Equals("Assets/Models/manifest.json", StringComparison.OrdinalIgnoreCase),
             PackageKind.Songs => Under(relative, "data/songs"),
-            PackageKind.MusicSkins => Under(relative, "data/music-skins"),
+            PackageKind.MusicSkins => Under(relative, "data/music-skins") || Under(relative, "data/instrument-skins"),
             PackageKind.BackpackAssets => Under(relative, "data/backpack_assets"),
             _ => (!Under(relative, "data") ||
                   (schemaVersion == 1 && Under(relative, "data/ocr"))) &&

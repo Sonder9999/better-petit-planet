@@ -16,6 +16,15 @@ public sealed class InstrumentSkinRepository(AppPathResolver paths, IConfigServi
     internal InstrumentSkinPackageValidator PackageValidator => validator;
     public string SkinsDirectory => paths.DataPath(config.Config.AutoInstrument.SkinDirectory);
 
+    private IEnumerable<string> SkinSearchDirectories()
+    {
+        string primary = SkinsDirectory;
+        yield return primary;
+        string legacyUpdaterDir = paths.DataPath("music-skins");
+        if (!string.Equals(primary, legacyUpdaterDir, StringComparison.OrdinalIgnoreCase))
+            yield return legacyUpdaterDir;
+    }
+
     public IReadOnlyList<InstrumentSkinInfo> Browse()
     {
         var defaultDef = references.Find(InstrumentSkin.DefaultId);
@@ -55,44 +64,47 @@ public sealed class InstrumentSkinRepository(AppPathResolver paths, IConfigServi
                 Backdrop: definition.Backdrop is > 0 ? definition.Backdrop : 0x12313A));
         }
 
-        string root = SkinsDirectory;
-        if (!Directory.Exists(root))
-            return list;
-        InstrumentSkinPackageValidator.RejectReparsePoints(root);
-        foreach (string directory in Directory.EnumerateDirectories(root).Order(StringComparer.OrdinalIgnoreCase))
+        var seenIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (string root in SkinSearchDirectories())
         {
-            string id = Path.GetFileName(directory);
-            if (id.StartsWith('.') || id.Equals("assets", StringComparison.OrdinalIgnoreCase))
+            if (!Directory.Exists(root))
                 continue;
-            try
+            InstrumentSkinPackageValidator.RejectReparsePoints(root);
+            foreach (string directory in Directory.EnumerateDirectories(root).Order(StringComparer.OrdinalIgnoreCase))
             {
-                var manifest = validator.ReadManifest(directory, id);
-                string? previewPath = null;
-                if (!string.IsNullOrWhiteSpace(manifest.Preview))
+                string id = Path.GetFileName(directory);
+                if (id.StartsWith('.') || id.Equals("assets", StringComparison.OrdinalIgnoreCase) || !seenIds.Add(id))
+                    continue;
+                try
                 {
-                    string resolved = InstrumentSkinPackageValidator.ResolvePath(directory, manifest.Preview);
-                    if (File.Exists(resolved))
-                        previewPath = resolved;
-                }
+                    var manifest = validator.ReadManifest(directory, id);
+                    string? previewPath = null;
+                    if (!string.IsNullOrWhiteSpace(manifest.Preview))
+                    {
+                        string resolved = InstrumentSkinPackageValidator.ResolvePath(directory, manifest.Preview);
+                        if (File.Exists(resolved))
+                            previewPath = resolved;
+                    }
 
-                var palette = ToPalette(manifest.Colors);
-                list.Add(new(
-                    id,
-                    manifest.DisplayName,
-                    manifest.Author,
-                    IsBuiltIn: false,
-                    Character: null,
-                    RegionLocalizationKey: "AutoInstrument.Skin.CustomRegion",
-                    DescriptionLocalizationKey: manifest.Author is { Length: > 0 }
-                        ? "AutoInstrument.Skin.AuthorDescription" : "AutoInstrument.Skin.ImportedDescription",
-                    PreviewImagePath: previewPath,
-                    AccentPrimary: ToRGB(palette.Primary),
-                    AccentSecondary: ToRGB(palette.Secondary),
-                    Backdrop: ToRGB(palette.Background)));
-            }
-            catch (Exception error) when (IsResourceError(error))
-            {
-                Trace.TraceWarning("AutoInstrument.SkinMetadataSkipped ErrorType={0}", error.GetType().Name);
+                    var palette = ToPalette(manifest.Colors);
+                    list.Add(new(
+                        id,
+                        manifest.DisplayName,
+                        manifest.Author,
+                        IsBuiltIn: false,
+                        Character: null,
+                        RegionLocalizationKey: "AutoInstrument.Skin.CustomRegion",
+                        DescriptionLocalizationKey: manifest.Author is { Length: > 0 }
+                            ? "AutoInstrument.Skin.AuthorDescription" : "AutoInstrument.Skin.ImportedDescription",
+                        PreviewImagePath: previewPath,
+                        AccentPrimary: ToRGB(palette.Primary),
+                        AccentSecondary: ToRGB(palette.Secondary),
+                        Backdrop: ToRGB(palette.Background)));
+                }
+                catch (Exception error) when (IsResourceError(error))
+                {
+                    Trace.TraceWarning("AutoInstrument.SkinMetadataSkipped ErrorType={0}", error.GetType().Name);
+                }
             }
         }
 
@@ -123,10 +135,20 @@ public sealed class InstrumentSkinRepository(AppPathResolver paths, IConfigServi
         try
         {
             InstrumentSkinPackageValidator.ValidateId(id);
-            string root = SkinsDirectory;
-            InstrumentSkinPackageValidator.RejectReparsePoints(root);
-            string directory = Path.Combine(root, id);
-            if (!Directory.Exists(directory))
+            string? directory = null;
+            foreach (string root in SkinSearchDirectories())
+            {
+                if (!Directory.Exists(root))
+                    continue;
+                InstrumentSkinPackageValidator.RejectReparsePoints(root);
+                string candidate = Path.Combine(root, id);
+                if (Directory.Exists(candidate))
+                {
+                    directory = candidate;
+                    break;
+                }
+            }
+            if (directory is null)
                 return new(id, InstrumentSkin.Default, InstrumentSkinLoadCode.Missing);
 
             var manifest = validator.ValidateDirectory(directory, id, token);
@@ -164,9 +186,10 @@ public sealed class InstrumentSkinRepository(AppPathResolver paths, IConfigServi
             string bundled = InstrumentSkinPackageValidator.ResolvePath(references.AssetDirectory, relative);
             if (File.Exists(bundled))
                 return bundled;
-            string root = SkinsDirectory;
-            if (Directory.Exists(root))
+            foreach (string root in SkinSearchDirectories())
             {
+                if (!Directory.Exists(root))
+                    continue;
                 string external = InstrumentSkinPackageValidator.ResolvePath(root, relative);
                 if (File.Exists(external))
                     return external;

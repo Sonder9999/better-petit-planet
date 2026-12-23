@@ -1,8 +1,11 @@
 using System.Diagnostics;
+using System.IO;
+using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using BetterPetitPlanet.App.Controls;
 using BetterPetitPlanet.Automation.IslandCache;
 using BetterPetitPlanet.Automation.Modules.BlueprintGuide;
+using BetterPetitPlanet.Core.Config;
 using Microsoft.Win32;
 
 namespace BetterPetitPlanet.App.Pages;
@@ -22,6 +25,8 @@ public sealed partial class IslandCachePageViewModel : ObservableObject, IBluepr
     private readonly IIslandCacheSession _cache;
     private readonly UILocalization _text;
     private readonly AppLifetime _lifetime;
+    private readonly IConfigService _config;
+    private readonly LiveOverlayCoordinator? _overlay;
     private readonly System.Windows.Threading.Dispatcher _dispatcher;
     private string? _manualDirectory;
     private LiveCacheLoadResult? _live;
@@ -48,17 +53,27 @@ public sealed partial class IslandCachePageViewModel : ObservableObject, IBluepr
 
     public event Action<GridRect?>? FocusRequested;
 
+    public IReadOnlyList<LocalizedChoice<MinimapBaseLayer>> BaseLayerOptions { get; }
+    public IReadOnlyList<LocalizedChoice<MinimapViewMode>> ViewModeOptions { get; }
+
     public IslandCachePageViewModel(
         BlueprintGuideService service,
         IIslandCacheSession cache,
         UILocalization text,
-        AppLifetime lifetime)
+        AppLifetime lifetime,
+        IConfigService config,
+        LiveOverlayCoordinator? overlay = null)
     {
         _service = service;
         _cache = cache;
         _text = text;
         _lifetime = lifetime;
+        _config = config;
+        _overlay = overlay;
         _dispatcher = System.Windows.Threading.Dispatcher.CurrentDispatcher;
+
+        BaseLayerOptions = text.Choices(Enum.GetValues<MinimapBaseLayer>(), "UI.IslandCache.BaseLayer.");
+        ViewModeOptions = text.Choices(Enum.GetValues<MinimapViewMode>(), "UI.IslandCache.ViewMode.");
 
         cache.Changed += _ => _dispatcher.InvokeAsync(OnSharedSessionChanged);
         text.Changed += (_, _) => RefreshLabels();
@@ -75,6 +90,69 @@ public sealed partial class IslandCachePageViewModel : ObservableObject, IBluepr
     public string? SearchDirectory => _manualDirectory;
 
     public string StateBadge => _text.Get(_cache.AtlasReady ? "UI.IslandCache.Aligned" : $"UI.IslandCache.State.{_cache.State}");
+    public string AtlasStatusText => _text.Get(_cache.AtlasReady ? "UI.IslandCache.Aligned" : "UI.IslandCache.AtlasNotAligned");
+    public bool HasScanFallbackHint => BaseLayer != MinimapBaseLayer.Cache && HasMap && !_cache.AtlasReady;
+
+    public bool ShowFloatingHUD
+    {
+        get => _config.Config.Minimap.ShowFloatingHUD;
+        set
+        {
+            if (value == ShowFloatingHUD) return;
+            UpdateMinimap(m => m with { ShowFloatingHUD = value });
+            OnPropertyChanged();
+        }
+    }
+
+    public MinimapBaseLayer BaseLayer
+    {
+        get => _config.Config.Minimap.BaseLayer;
+        set
+        {
+            if (value == BaseLayer) return;
+            UpdateMinimap(m => m with { BaseLayer = value });
+            OnPropertiesChanged(nameof(BaseLayer), nameof(HasScanFallbackHint));
+            Render();
+        }
+    }
+
+    public MinimapViewMode ViewMode
+    {
+        get => _config.Config.Minimap.ViewMode;
+        set
+        {
+            if (value == ViewMode) return;
+            UpdateMinimap(m => m with { ViewMode = value });
+            OnPropertyChanged();
+        }
+    }
+
+    [RelayCommand]
+    private void ResetRadarPosition()
+    {
+        try
+        {
+            _config.Update(c => c with { General = c.General with { RadarXRatio = null, RadarYRatio = null } });
+            _overlay?.RefreshEnabled();
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            Fail("UI.Blueprint.ConfigError", error);
+        }
+    }
+
+    private void UpdateMinimap(Func<MinimapConfig, MinimapConfig> edit)
+    {
+        try
+        {
+            _config.Update(c => c with { Minimap = edit(c.Minimap) });
+            _overlay?.RefreshEnabled();
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            Fail("UI.Blueprint.ConfigError", error);
+        }
+    }
 
     [RelayCommand]
     private Task AlignAtlasAsync() => RunAsync(async stop =>
@@ -363,7 +441,8 @@ public sealed partial class IslandCachePageViewModel : ObservableObject, IBluepr
 
         OnPropertiesChanged(
             nameof(HasConsent), nameof(HasMap), nameof(IsEmpty), nameof(CanRead), nameof(CanRefresh),
-            nameof(StateBadge), nameof(EmptyText), nameof(ElevationsText), nameof(FishingSummaryText),
+            nameof(StateBadge), nameof(AtlasStatusText), nameof(HasScanFallbackHint),
+            nameof(EmptyText), nameof(ElevationsText), nameof(FishingSummaryText),
             nameof(ShorelineSpotsText), nameof(TreesSummaryText),
             nameof(HabitatSummaryText), nameof(ObjectsSummaryText), nameof(UpdatedText), nameof(WaterBodyItems));
     }
@@ -386,10 +465,54 @@ public sealed partial class IslandCachePageViewModel : ObservableObject, IBluepr
     {
         var filter = Layer?.Filter ?? BlueprintLayerFilter.DeltaOverview;
         var overlays = new IslandCacheOverlayOptions(ShowFishingSpots, ShowTrees, ShowWaterBodyBoxes);
-        Preview = _live is { } live
+        BitmapSource? rendered = _live is { } live
             ? IslandCacheMapRenderer.Render(live.Fused, live.Diagnostics, filter, overlays, _selectedWater)
             : null;
-        OnPropertiesChanged(nameof(IsEmpty), nameof(HasMap));
+
+        if (rendered is not null && BaseLayer != MinimapBaseLayer.Cache &&
+            _cache.Current?.Atlas is { } atlas && File.Exists(atlas.ImagePath))
+        {
+            rendered = ComposeAtlasPreview(rendered, atlas.ImagePath, BaseLayer == MinimapBaseLayer.Hybrid);
+        }
+
+        Preview = rendered;
+        OnPropertiesChanged(nameof(IsEmpty), nameof(HasMap), nameof(AtlasStatusText), nameof(HasScanFallbackHint));
+    }
+
+    internal static BitmapSource ComposeAtlasPreview(BitmapSource cacheBitmap, string scanImagePath, bool hybrid)
+    {
+        try
+        {
+            var scan = new BitmapImage();
+            scan.BeginInit();
+            scan.CacheOption = BitmapCacheOption.OnLoad;
+            scan.UriSource = new Uri(scanImagePath, UriKind.Absolute);
+            scan.EndInit();
+            scan.Freeze();
+
+            if (!hybrid)
+                return scan;
+
+            int w = cacheBitmap.PixelWidth;
+            int h = cacheBitmap.PixelHeight;
+            var visual = new DrawingVisual();
+            using (var dc = visual.RenderOpen())
+            {
+                dc.DrawImage(scan, new System.Windows.Rect(0, 0, w, h));
+                dc.PushOpacity(0.55);
+                dc.DrawImage(cacheBitmap, new System.Windows.Rect(0, 0, w, h));
+                dc.Pop();
+            }
+            var rtb = new RenderTargetBitmap(w, h, 96, 96, PixelFormats.Pbgra32);
+            rtb.Render(visual);
+            rtb.Freeze();
+            return rtb;
+        }
+        catch (Exception error) when (error is IOException or NotSupportedException or InvalidOperationException)
+        {
+            Trace.TraceWarning("IslandCacheAtlasPreviewFailed ErrorType={0}", error.GetType().Name);
+            return cacheBitmap;
+        }
     }
 
     public (int Width, int Height) Dimensions(bool mini = false) =>

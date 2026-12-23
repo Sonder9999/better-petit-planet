@@ -163,6 +163,9 @@ public partial class HomePage : Page
         }
     }
 
+    private void OpenOfficialWebsite_Click(object sender, RoutedEventArgs e) =>
+        ShellLinks.OpenURL("https://bpp.hodaru.com");
+
     private void OpenGitHub_Click(object sender, RoutedEventArgs e) =>
         ShellLinks.OpenURL("https://github.com/Sonder9999/better-petit-planet");
 
