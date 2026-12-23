@@ -4,8 +4,9 @@ using OpenCvSharp;
 namespace BetterPetitPlanet.GameTask.AutoFishing;
 
 /// <summary>Wheel-gated ridge tracking with the original strict red detector as a safety net.</summary>
-public sealed class FishingTensionDetector : IDisposable
+public sealed class FishingTensionDetector(Core.Config.FishingReelConfig? reel = null) : IDisposable
 {
+    private readonly int _wheelMaxWhitePx = (reel ?? new()).WheelMaxWhitePx1080p;
     private readonly RoundLineRegionTracker _prediction = new();
     private readonly Mat _buttonHsv = new(), _buttonWhite = new(), _hsv = new();
     private readonly Mat _red = new(), _bright = new(), _ridge = new(), _small = new();
@@ -50,7 +51,7 @@ public sealed class FishingTensionDetector : IDisposable
         Cv2.InRange(sharedHsv is null ? _buttonHsv : button,
             new Scalar(0, 0, 170), new Scalar(180, 60, 255), _buttonWhite);
         whitePx = (int)Math.Round(Cv2.CountNonZero(_buttonWhite) / area);
-        return whitePx is >= 2000 and <= 7000;
+        return whitePx >= 2000 && whitePx <= _wheelMaxWhitePx && whitePx < button.Total() / area;
     }
 
     private TensionResult DetectLine(Mat bgr, Mat? sharedHsv, long nowMs, RoundLineRegionTracker tracker,

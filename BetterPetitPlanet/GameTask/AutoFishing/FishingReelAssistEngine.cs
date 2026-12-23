@@ -88,6 +88,7 @@ public sealed class FishingReelAssistEngine
     private int _invalidTerrainStreak;
     private int _waitAwayStreak;
     private long? _lastWaitShadowMs;
+    private double? _lastWaitDistance;
     private FishingPoint2f? _landing;
     private bool _wheelRetried;
     private long? _lastTargetUpdateMs;
@@ -999,6 +1000,7 @@ public sealed class FishingReelAssistEngine
         else
         {
             _waitAwayStreak = 0;
+            _lastWaitDistance = null;
             _waitHudAbsentSinceMs ??= nowMs;
             if ((nowMs - _waitHudAbsentSinceMs.Value) >= WaitBiteHudAbsentAbortMs)
             {
@@ -1019,30 +1021,30 @@ public sealed class FishingReelAssistEngine
             return;
         }
 
-        // Two-stage adaptive wait timeout:
-        // Stage 1 (>= 5s): if low-frequency shadow checks still see fish in the frame, but every detected fish
-        // is clearly away from the bobber landing point (>0.095 norm dist) for 3 consecutive checks, retract early
-        // so missed/swum-away casts do not stall for the full timeout.
-        // Stage 2 (hard timeout, 16s in patrol): gives nibbling fish enough time for 5-6 bobber bumps.
+        // Only fresh, persistently distant samples can shorten the hard timeout.
         if (_options.AutoCastEnabled && !obs.IsManualInputBusy && !obs.IsManualMoveHeld &&
             _waitingFromAutoCast && !obs.Bite.IsBiting && !obs.Tension.IsReelIconPresent &&
             obs.CurrentTool.HasFishingActionUi)
         {
             long waitElapsedMs = nowMs - _stageEnteredMs;
             var waitShadow = obs.SafeShadow;
-            if (waitElapsedMs >= 5000 && _landing is { } castPt && waitShadow.SampledAtMs is long sampled &&
+            var limits = _options.Reel;
+            if (_landing is { } castPt && waitShadow.SampledAtMs is long sampled &&
                 sampled >= _stageEnteredMs && sampled <= nowMs && (_lastWaitShadowMs is null || sampled > _lastWaitShadowMs))
             {
                 _lastWaitShadowMs = sampled;
-                bool Far(FishingPoint2f center) => double.Hypot(ToNormX(center.X, obs.FrameWidth) - castPt.X,
-                    ToNormY(center.Y, obs.FrameHeight) - castPt.Y) > 0.095;
-                bool away = waitShadow.SafeCandidates.Count > 0
-                    ? waitShadow.SafeCandidates.All(c => Far(c.Center))
-                    : waitShadow.Center is { } center && Far(center);
-                _waitAwayStreak = away ? _waitAwayStreak + 1 : 0;
+                double Distance(FishingPoint2f center) => double.Hypot(ToNormX(center.X, obs.FrameWidth) - castPt.X,
+                    ToNormY(center.Y, obs.FrameHeight) - castPt.Y);
+                double? nearest = waitShadow.SafeCandidates.Count > 0
+                    ? waitShadow.SafeCandidates.Min(c => Distance(c.Center))
+                    : waitShadow.Center is { } center ? Distance(center) : null;
+                bool approaching = _lastWaitDistance - nearest >= limits.WaitApproachDelta;
+                _lastWaitDistance = nearest;
+                _waitAwayStreak = sampled - _stageEnteredMs >= limits.WaitAwayStartMs &&
+                    nearest > limits.WaitAwayDistance && !approaching ? _waitAwayStreak + 1 : 0;
             }
 
-            if (_waitAwayStreak >= 3 || waitElapsedMs >= _options.WaitBiteTimeoutMs)
+            if (_waitAwayStreak >= Math.Max(1, limits.WaitAwaySamples) || waitElapsedMs >= _options.WaitBiteTimeoutMs)
             {
                 LastRejectReason = "NoBite";
                 cmds.Add(new FishingMouseClickCommand(45));
@@ -1241,6 +1243,7 @@ public sealed class FishingReelAssistEngine
             _aimTabHiddenStreak = 0;
         _invalidTerrainStreak = 0;
         _waitAwayStreak = 0;
+        _lastWaitDistance = null;
         _lastWaitShadowMs = null;
         if (next is FishingAssistStage.Idle or FishingAssistStage.Aiming) _landing = null;
         if (next == FishingAssistStage.EquippingRod)
@@ -1278,6 +1281,7 @@ public sealed class FishingReelAssistEngine
         _aimTabHiddenStreak = 0;
         _invalidTerrainStreak = 0;
         _waitAwayStreak = 0;
+        _lastWaitDistance = null;
         _lastTargetUpdateMs = null;
         _targetVelNx = 0.0;
         _targetVelNy = 0.0;

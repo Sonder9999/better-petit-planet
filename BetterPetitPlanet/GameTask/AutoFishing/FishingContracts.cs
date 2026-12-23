@@ -212,6 +212,7 @@ public sealed record FishingControlOptions
     public int ManualMouseSettleMs { get; init; } = 300;
     public int CastFlightGraceMs { get; init; } = 350;
     public int WaitBiteTimeoutMs { get; init; } = 18000;
+    public Core.Config.FishingReelConfig Reel { get; init; } = new();
     public int CastCooldownMs { get; init; } = 700;
     public int UnreachableCooldownMs { get; init; } = 30000;
     public double UnreachableRadiusNorm { get; init; } = 0.09;

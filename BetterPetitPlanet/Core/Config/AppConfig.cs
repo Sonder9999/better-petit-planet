@@ -14,6 +14,8 @@ public sealed class AppConfig
     public HotkeyConfig Hotkey { get; set; } = new();
     public RhythmGameConfig RhythmGame { get; set; } = new();
     public MapScannerConfig MapScanner { get; set; } = new();
+    public FishingConfig Fishing { get; set; } = new();
+    public NavigationConfig Nav { get; set; } = new();
     public AutoFishingConfig AutoFishing { get; set; } = new();
     public BeachcombingConfig Beachcombing { get; set; } = new();
     public MarketConfig Market { get; set; } = new();
@@ -24,6 +26,8 @@ public sealed class AppConfig
     {
         General ??= new();
         AutoFishing ??= new();
+        Fishing ??= new();
+        Nav ??= new();
         Beachcombing ??= new();
         Minimap ??= new();
         if (AutoFishing.UsedBlue || Beachcombing.UsedBlue)

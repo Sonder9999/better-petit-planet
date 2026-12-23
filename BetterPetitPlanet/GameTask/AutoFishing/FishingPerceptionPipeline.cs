@@ -40,7 +40,7 @@ public sealed class FishingPerceptionPipeline : IDisposable
         FishingTemplateBank? templates = null,
         bool enableLineRegionLock = true,
         bool preferGoldenShadow = true,
-        YoloModelManager? yoloModels = null)
+        YoloModelManager? yoloModels = null, Core.Config.FishingReelConfig? reel = null)
     {
         _ownsTemplates = templates is null;
         _yoloModels = yoloModels;
@@ -49,7 +49,7 @@ public sealed class FishingPerceptionPipeline : IDisposable
         ToolWheelDetector = new ToolWheelDetector(Templates);
         HighlightPinDetector = new HighlightPinDetector(Templates);
         BiteDetector = new FishingBiteDetector(HighlightPinDetector);
-        TensionDetector = new FishingTensionDetector();
+        TensionDetector = new FishingTensionDetector(reel);
         FishMotionTracker = new FishingFishMotionTracker();
         ShadowDetector = new FishingShadowDetector(preferGolden: preferGoldenShadow);
         LineRegionTracker = enableLineRegionLock ? new RoundLineRegionTracker() : null;
