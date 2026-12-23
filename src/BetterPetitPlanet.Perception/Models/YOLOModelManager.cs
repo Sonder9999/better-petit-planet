@@ -132,6 +132,13 @@ public sealed partial class YOLOModelManager(ModelManifest manifest, IConfigServ
     public bool HasModel(string key) =>
         ResolveActiveSpec(key, config.Config.GetActiveClientProfile().ClientLocale ?? "common") is not null;
 
+    public bool TryDetectMat(string key, OpenCvSharp.Mat frame, out ImmutableArray<YOLODetection> detections)
+    {
+        detections = [];
+        var detector = GetOrLoad(key);
+        return detector is not null && detector.TryDetectMat(frame, out detections);
+    }
+
     public async Task<YOLOObservation> DetectLatestAsync(
         string key, CaptureFrame image, CancellationToken cancellationToken = default)
     {

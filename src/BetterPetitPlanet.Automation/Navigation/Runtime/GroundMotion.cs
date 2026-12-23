@@ -125,7 +125,7 @@ public sealed class GroundMotion
         bool collided = false;
         bool interruptedForTarget = false;
         bool pausedForFocus = false;
-        bool moveScanTooSlow = false;
+        int slowMoveScans = 0;
         long downMs = NextMonoMs();
         long upMs = downMs;
         long lastMoveScanMs = downMs;
@@ -210,7 +210,7 @@ public sealed class GroundMotion
                                 }
                             }
 
-                            if (allowMoveScan && segment.Kind != SegmentKind.Stair && !moveScanTooSlow &&
+                            if (allowMoveScan && segment.Kind != SegmentKind.Stair && slowMoveScans < 3 &&
                                 MoveScanPredicate is { } moveScan &&
                                 elapsedSec >= 0.10 &&
                                 (deadlineMs - NextMonoMs()) >= 120 &&
@@ -220,8 +220,10 @@ public sealed class GroundMotion
                                 long scanBeforeMs = NextMonoMs();
                                 bool hit = moveScan(currentFrame.Image);
                                 long scanAfterMs = NextMonoMs();
-                                if (scanAfterMs - scanBeforeMs > 200)
-                                    moveScanTooSlow = true;
+                                if (scanAfterMs - scanBeforeMs > 450)
+                                    slowMoveScans++;
+                                else
+                                    slowMoveScans = 0;
                                 if (hit)
                                 {
                                     interruptedForTarget = true;

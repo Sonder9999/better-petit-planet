@@ -42,10 +42,17 @@ public sealed partial class RouteExecutor
             !WithinOneStep(current.Value, trusted);
         if (fixedBefore)
         {
+            OnMovement?.Invoke();
+            var beforeAnchor = _twin.Current.State;
             var fix = await TryAnchorAsync(0, true, Suppression.None, null, true, goalIdx, segIdx, ct).ConfigureAwait(false);
             if (fix is null) return new("RecoveryFixUnavailable", false, rescued, null);
             lastFix = fix;
             current = CurrentCell(_twin.Current);
+            if (IsDisplaced(moveRes.LastTrustedFrame.State, _twin.Current, request.Policy) ||
+                IsDisplaced(beforeAnchor, _twin.Current, request.Policy))
+            {
+                return new("RouteDisplaced", false, rescued, lastFix);
+            }
         }
 
         var seg = plan.Segments[segIdx];
@@ -92,7 +99,7 @@ public sealed partial class RouteExecutor
             var step = PlanRetreat(request, current, retreat, suspected, ct);
             if (step is not null)
             {
-                var back = await _groundMotion.ExecuteSegmentAsync(step, ct).ConfigureAwait(false);
+                var back = await _groundMotion.ExecuteSegmentAsync(step, ct, allowMoveScan: false).ConfigureAwait(false);
                 if (!back.Completed) return new("RetreatBlocked", false, rescued, lastFix);
                 if (!await _groundMotion.SettleAsync(ct).ConfigureAwait(false))
                     return new("RetreatNotStationary", false, rescued, lastFix);
@@ -276,6 +283,18 @@ public sealed partial class RouteExecutor
             Trace.TraceInformation("RetreatSkipped Code={0}", ex.Code);
         }
         return null;
+    }
+
+    private bool IsDisplaced(TwinState before, TwinFrame after, RoutePolicy policy)
+    {
+        if (ReplanDriftCells is not double limit || !after.PositionValid)
+            return false;
+        if (CurrentCell(after) is { } hereCell &&
+            policy.Forbidden.Contains(hereCell) &&
+            _grid.TryGet(hereCell, out var hc) && hc.Tags.HasFlag(Region.Dock))
+            return true;
+        return after.State.Layer != before.Layer ||
+            NavMath.Distance(before.Col - after.State.Col, before.Row - after.State.Row) > limit;
     }
 
     private static bool WithinOneStep(CellId a, CellId b) =>

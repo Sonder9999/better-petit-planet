@@ -239,6 +239,7 @@ public sealed class NavigationService(
         public IObstacleOverlay Overlay { get; }
         public int MapOpens => _executor.MapOpens + _localizer.MapOpenCount;
         public bool PitchLocked => _twin.Current.PitchLocked;
+        public bool IsPausedForFocus => _groundMotion.IsPausedForFocus;
 
         public NavigationSession(
             INavGridProvider grid,
@@ -430,6 +431,45 @@ public sealed class NavigationService(
             _tourPath = path;
             _tourSummary = summary;
             EmitSnapshot(NavigationLiveState.Travelling, "UI.Overlay.Nav.State.Travelling");
+        }
+
+        public IDisposable ConfigureMoveScan(Func<Mat, bool>? predicate, Func<TwinFrame, CancellationToken, Task>? onTargetInterrupt)
+        {
+            var prevPredicate = _groundMotion.MoveScanPredicate;
+            var prevInterrupt = _executor.OnTargetInterrupt;
+            _groundMotion.MoveScanPredicate = predicate;
+            _executor.OnTargetInterrupt = onTargetInterrupt;
+            return new ScopeRestore(() =>
+            {
+                _groundMotion.MoveScanPredicate = prevPredicate;
+                _executor.OnTargetInterrupt = prevInterrupt;
+            });
+        }
+
+        public IDisposable ConfigureTourWatchdog(double? replanDriftCells, Action? onMovement)
+        {
+            var prevDrift = _executor.ReplanDriftCells;
+            var prevExecMove = _executor.OnMovement;
+            var prevGroundMove = _groundMotion.OnMovement;
+            _executor.ReplanDriftCells = replanDriftCells;
+            _executor.OnMovement = onMovement;
+            _groundMotion.OnMovement = onMovement;
+            return new ScopeRestore(() =>
+            {
+                _executor.ReplanDriftCells = prevDrift;
+                _executor.OnMovement = prevExecMove;
+                _groundMotion.OnMovement = prevGroundMove;
+            });
+        }
+
+        private sealed class ScopeRestore(Action restore) : IDisposable
+        {
+            private int _restored;
+            public void Dispose()
+            {
+                if (Interlocked.Exchange(ref _restored, 1) == 0)
+                    restore();
+            }
         }
 
         public async Task NudgeAsync(KeyMask keys, int milliseconds, CancellationToken ct)

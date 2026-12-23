@@ -29,6 +29,7 @@ public interface INavigationSession : IAsyncDisposable
     IObstacleOverlay Overlay { get; }
     int MapOpens { get; }
     bool PitchLocked { get; }
+    bool IsPausedForFocus { get; }
 
     Task<PitchLockResult> LockPitchAsync(CancellationToken ct);
     Task<PositionFix> LocalizeAsync(FixReason reason, GridPoint? prior, CancellationToken ct);
@@ -43,6 +44,8 @@ public interface INavigationSession : IAsyncDisposable
     Task WithContinuousViewAsync(Func<Func<double, CancellationToken, Task>, CancellationToken, Task> body, CancellationToken ct);
     void RecordWaterline(double shoreNormalDeg);
     void SetTourOverlay(ImmutableArray<RadarTourNode> nodes, ImmutableArray<GridPoint> path, RadarTourSummary? summary);
+    IDisposable ConfigureMoveScan(Func<Mat, bool>? predicate, Func<TwinFrame, CancellationToken, Task>? onTargetInterrupt);
+    IDisposable ConfigureTourWatchdog(double? replanDriftCells, Action? onMovement);
     Task NudgeAsync(KeyMask keys, int milliseconds, CancellationToken ct);
     Task BumpForwardWithoutTwinAsync(int milliseconds, CancellationToken ct);
     Task<Mat?> CaptureWorldFrameAsync(CancellationToken ct);

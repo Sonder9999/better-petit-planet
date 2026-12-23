@@ -11,6 +11,7 @@ using BetterPetitPlanet.Automation.Navigation.Runtime;
 using BetterPetitPlanet.Automation.Navigation.Twin;
 using BetterPetitPlanet.Core;
 using BetterPetitPlanet.Core.Config;
+using BetterPetitPlanet.Perception;
 using OpenCvSharp;
 
 namespace BetterPetitPlanet.Automation.Modules.AutoFishing.Patrol;
@@ -33,7 +34,9 @@ public sealed partial class FishingPatrolCoordinator(
     INavigationService navigation,
     FishingHotspotRecorder? hotspots = null,
     AppPathResolver? paths = null,
-    TimeProvider? clock = null)
+    TimeProvider? clock = null,
+    YOLOModelManager? models = null,
+    IConfigService? config = null)
 {
     private readonly TimeProvider _clock = clock ?? TimeProvider.System;
     public async Task<FishingPatrolSummary> RunAsync(

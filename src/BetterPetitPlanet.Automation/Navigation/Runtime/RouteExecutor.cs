@@ -45,6 +45,8 @@ public sealed partial class RouteExecutor
 
     public int MapOpens => _anchorPolicy.MapOpens;
     internal Func<TwinFrame, CancellationToken, Task>? OnTargetInterrupt { get; set; }
+    internal double? ReplanDriftCells { get; set; }
+    internal Action? OnMovement { get; set; }
     internal void RequestPositionCheck() => _recheckAfterView = true;
 
     public RouteExecutor(
@@ -190,8 +192,13 @@ public sealed partial class RouteExecutor
                     if (fix is not null) lastFix = fix;
                     if (subRequest.Start != startFrame && !WithinTolerance(goal, _twin.Current))
                         return Fail("ArrivalTolerance");
-                    await CompleteGoalAsync(goal).ConfigureAwait(false);
+                    if (await CompleteGoalAsync(goal).ConfigureAwait(false))
+                    {
+                        needReplan = true;
+                        break;
+                    }
                 }
+                if (needReplan) continue;
 
                 for (int segIdx = 0; segIdx < plan.Segments.Length; segIdx++)
                 {
@@ -294,9 +301,11 @@ public sealed partial class RouteExecutor
                         case SegmentKind.Diagonal45:
                         case SegmentKind.Stair:
                         {
+                            var origin = _twin.Current.State;
                             var moveRes = await _groundMotion.ExecuteSegmentAsync(seg, ct).ConfigureAwait(false);
                             if (moveRes.PausedForFocus)
                             {
+                                OnMovement?.Invoke();
                                 await _groundMotion.SettleAsync(ct).ConfigureAwait(false);
                                 verifiedRecent.Clear();
                                 needReplan = true;
@@ -317,13 +326,15 @@ public sealed partial class RouteExecutor
 
                             if (moveRes.InterruptedForTarget && OnTargetInterrupt is { } onTarget)
                             {
-                                if (await _groundMotion.SettleAsync(ct).ConfigureAwait(false))
-                                {
-                                    ct.ThrowIfCancellationRequested();
-                                    await onTarget(_twin.Current, ct).ConfigureAwait(false);
-                                    needReplan = true;
-                                    break;
-                                }
+                                if (!await _groundMotion.SettleAsync(ct).ConfigureAwait(false))
+                                    return Fail("TargetNotStationary");
+                                var stopped = _twin.Current.State;
+                                double walked = NavMath.Distance(stopped.Col - origin.Col, stopped.Row - origin.Row);
+                                _anchorPolicy.Evaluate(walked * _grid.Metadata.Spec.MetersPerCell, safeStop: false);
+                                ct.ThrowIfCancellationRequested();
+                                await onTarget(_twin.Current, ct).ConfigureAwait(false);
+                                needReplan = true;
+                                break;
                             }
 
                             if (!seg.Edges.IsDefaultOrEmpty)
@@ -343,10 +354,13 @@ public sealed partial class RouteExecutor
                         CellId? keyTarget = reachedGoal is { KeyTarget: true } g ? g.Cell : null;
                         var prevCell = CurrentCell(_twin.Current);
                         double prevBody = _twin.Current.State.BodyYawDeg;
+                        var beforeAnchor = _twin.Current.State;
                         var fix = await TryAnchorAsync(segDistanceM, safeStop: true, Suppression.None, keyTarget, confirmedFault: false, goalIdx, segIdx, ct).ConfigureAwait(false);
                         if (fix is not null)
                         {
                             lastFix = fix;
+                            if (IsDisplaced(beforeAnchor, _twin.Current, request.Policy))
+                                return Fail("RouteDisplaced");
                             if (reachedGoal is not null && !WithinTolerance(reachedGoal, _twin.Current))
                             {
                                 needReplan = true;
@@ -361,11 +375,27 @@ public sealed partial class RouteExecutor
                         _anchorPolicy.Evaluate(segDistanceM, safeStop: false, suppressed: suppression);
                     }
 
-                    if (reachedGoal is not null)
+                    // Point and sweep endpoints can share the same segment boundary.
+                    while (nextLocalGoal < plan.GoalEndIndices.Length && plan.GoalEndIndices[nextLocalGoal] == segIdx)
                     {
-                        await CompleteGoalAsync(reachedGoal).ConfigureAwait(false);
-                        nextLocalGoal++;
+                        var goal = remainingGoals[nextLocalGoal++];
+                        if (goal.KeyTarget && (!canAnchorHere || goal != reachedGoal))
+                        {
+                            var beforeAnchor = _twin.Current.State;
+                            var fix = await TryAnchorAsync(0, true, Suppression.None, goal.Cell, false,
+                                goalIdx, segIdx, ct).ConfigureAwait(false);
+                            if (fix is not null)
+                            {
+                                lastFix = fix;
+                                if (IsDisplaced(beforeAnchor, _twin.Current, goal.TravelPolicy ?? request.Policy))
+                                    return Fail("RouteDisplaced");
+                                if (!WithinTolerance(goal, _twin.Current)) { needReplan = true; break; }
+                                anchorChangedPose = true;
+                            }
+                        }
+                        if (await CompleteGoalAsync(goal).ConfigureAwait(false)) { needReplan = true; break; }
                     }
+                    if (needReplan) break;
                     if (segIdx + 1 < plan.Segments.Length && anchorChangedPose)
                     {
                         needReplan = true;
@@ -399,11 +429,12 @@ public sealed partial class RouteExecutor
         bool CanStopHere(NavGoal goal, TwinFrame pose, ObstacleView view) =>
             goal.FacingDeg is null && pose.BodyKnown && pose.NorthTrusted && pose.PitchLocked && WithinTolerance(goal, pose) &&
             CurrentCell(pose) is { } here && !view.Blocked.Contains(here) && !view.Blocked.Contains(goal.Cell) &&
-            !request.Policy.Forbidden.Contains(here) && !request.Policy.Forbidden.Contains(goal.Cell) &&
+            !(goal.TravelPolicy ?? request.Policy).Forbidden.Contains(here) &&
+            !(goal.TravelPolicy ?? request.Policy).Forbidden.Contains(goal.Cell) &&
             _recoveryPolicy.IsSafeDryStandingCell(_grid, here, pose.State.ElevationM) &&
             _recoveryPolicy.IsSafeDryStandingCell(_grid, goal.Cell);
 
-        async Task CompleteGoalAsync(NavGoal goal)
+        async Task<bool> CompleteGoalAsync(NavGoal goal)
         {
             ct.ThrowIfCancellationRequested();
             if (!_groundMotion.InputsReleased)
@@ -421,7 +452,11 @@ public sealed partial class RouteExecutor
                 _recoveryPolicy.BeginNewLeg();
                 rescued = false;
                 startRechecked = false;
+                stepReplans = 0;
+                // A callback (e.g. ViewAsync, fishing, or sidestep) may rotate camera/body or request an anchor.
+                return pose.State != _twin.Current.State || (_recheckAfterView && _localizer is not null);
             }
+            return false;
         }
     }
 }

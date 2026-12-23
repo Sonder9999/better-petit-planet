@@ -183,6 +183,24 @@ public sealed record CoastRoutingConfig
     public double StraightSprintCells { get; init; } = 8;
 }
 
+public sealed record CoastApproachConfig
+{
+    public double MaxOffsetCells { get; init; } = 4.5;
+    public float MinConfidence { get; init; } = 0.68f;
+    public double MinX { get; init; } = 0.10;
+    public double MaxX { get; init; } = 0.90;
+    public double MinY { get; init; } = 0.01;
+    public double MaxY { get; init; } = 0.64;
+    public double MaxDistance { get; init; } = 0.62;
+    public double RetryDistance { get; init; } = 0.54;
+    public int ConfirmFrames { get; init; } = 2;
+    public int ConfirmWindowMs { get; init; } = 950;
+    public int LateralMs { get; init; } = 340;
+    public int ForwardMs { get; init; } = 380;
+    public int FarForwardMs { get; init; } = 500;
+    public int AimRetryMs { get; init; } = 420;
+}
+
 public sealed record FishingReelConfig
 {
     public int WheelMaxWhitePx1080p { get; init; } = 9500;
@@ -247,6 +265,7 @@ public sealed record FishingTourConfig
     public double ReplanDriftCells { get; init; } = 3;
     public int SelectorTimeLimitMs { get; init; } = 1500;
     public CoastRoutingConfig CoastRouting { get; init; } = new();
+    public CoastApproachConfig CoastApproach { get; init; } = new();
     public FishingReelConfig Reel { get; init; } = new();
     public FishingWatchdogConfig Watchdog { get; init; } = new();
 }
