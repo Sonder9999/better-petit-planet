@@ -313,25 +313,35 @@ internal sealed partial class FishingStateMachine
             ? Math.Min(Math.Max(0, _roundOptions.WaitBiteTimeoutMs), 16_000)
             : Math.Max(0, _roundOptions.WaitBiteTimeoutMs);
         if (elapsed >= timeoutMs) return true;
-        if (elapsed < 5_000 || _castPoint is not { } landing ||
+        if (_castPoint is not { } landing ||
             observation.Shadows is not { } shadows ||
             shadows.Source.Generation != observation.Frame.Generation || shadows.Source.CapturedTimestamp < started)
         {
             _awayStreak = 0;
+            _lastWaitDistance = null;
             return false;
         }
         if (shadows.Candidates.Count == 0 && !shadows.FromYOLO)
         {
             _awayStreak = 0;
+            _lastWaitDistance = null;
             return false;
         }
         // Several host ticks can share the same asynchronous YOLO result.
         if (shadows.Source.FrameSeq <= _lastShadowFrame) return false;
         _lastShadowFrame = shadows.Source.FrameSeq;
-        bool away = shadows.Candidates.Count == 0 || shadows.Candidates.All(fish =>
-            double.Hypot(fish.Center.X - landing.X, fish.Center.Y - landing.Y) > .095);
+        var limits = _roundOptions.Tour.Reel;
+        double? nearest = shadows.Candidates.Count > 0
+            ? shadows.Candidates.Min(fish => double.Hypot(fish.Center.X - landing.X, fish.Center.Y - landing.Y))
+            : null;
+        bool approaching = _lastWaitDistance.HasValue && nearest.HasValue &&
+            (_lastWaitDistance.Value - nearest.Value) >= limits.WaitApproachDelta;
+        _lastWaitDistance = nearest;
+        double sampleElapsed = ElapsedMs(started, shadows.Source.CapturedTimestamp);
+        bool away = sampleElapsed >= limits.WaitAwayStartMs &&
+            (nearest is null || nearest.Value > limits.WaitAwayDistance) && !approaching;
         _awayStreak = away ? _awayStreak + 1 : 0;
-        return _awayStreak >= 3;
+        return _awayStreak >= Math.Max(1, limits.WaitAwaySamples);
     }
 
     private AutomationTickResult StepHooking(FishingObservation observation, long now, long? pulseReleasedAt)

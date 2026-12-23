@@ -92,6 +92,8 @@ public sealed class NavigationDigitalTwin : INavigationDigitalTwin
                 Layer = layer,
                 ElevationM = fix.ElevationM ?? cell.ElevationM!.Value,
                 EstimatedDriftCells = fix.ErrorCells,
+                ShoreNormalDeg = null,
+                AlongShoreCells = 0,
                 BodyYawDeg = fix.BodyYawDeg is double yaw ? NavMath.Wrap360(yaw) : frame.State.BodyYawDeg
             };
             cursor = cursor with
@@ -212,6 +214,11 @@ public sealed class NavigationDigitalTwin : INavigationDigitalTwin
                     if (Math.Abs(NavMath.Wrap180(yaw - cursor.InitialBody)) > 1e-6)
                         s = _model.Pulse(s with { BodyYawDeg = cursor.InitialBody }, yaw, e.MonoMs - cursor.Since);
                 }
+                // A completed stair walk changes layer only at the rehearsed exit cell.
+                if (world && e.Kind == MotionEventKind.Up && e.Landing is { } exit &&
+                    Math.Round(s.Col) == exit.Col && Math.Round(s.Row) == exit.Row &&
+                    _grid.TryGet(exit, out var stair) && stair.ElevationM is double elevation)
+                    s = s with { Layer = exit.Layer, ElevationM = elevation };
                 bool moving = world && (keys & MotionModel.Directions) != 0;
                 if (moving)
                 {
@@ -276,6 +283,17 @@ public sealed class NavigationDigitalTwin : INavigationDigitalTwin
                     throw new InvalidOperationException("Settling requires a stopped contact or landing.");
                 f = f with { Phase = MotionPhase.Idle };
                 cursor = cursor with { Since = e.MonoMs, InitialBody = s.BodyYawDeg, World = true };
+                break;
+            case MotionEventKind.Waterline when world:
+                if (!f.PositionValid || f.Phase != MotionPhase.Idle || keys != KeyMask.None || !double.IsFinite(e.ShoreNormalDeg))
+                    throw new InvalidOperationException("Waterline alignment requires a stationary pose.");
+                double along = s.DriftAlong(e.ShoreNormalDeg + 90);
+                s = s with { ShoreNormalDeg = e.ShoreNormalDeg, AlongShoreCells = along, EstimatedDriftCells = along };
+                break;
+            case MotionEventKind.NorthReset when world:
+                if (f.Phase != MotionPhase.Idle || keys != KeyMask.None)
+                    throw new InvalidOperationException("North reset requires a stationary pose.");
+                s = MotionModel.Rotate(s, -s.CameraOffsetFromNorthDeg);
                 break;
             case MotionEventKind.Reset:
                 keys = KeyMask.None;

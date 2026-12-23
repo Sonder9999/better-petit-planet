@@ -268,6 +268,42 @@ public sealed class NavLiveRadarControl : FrameworkElement
             dc.DrawRectangle(HardObsBrush, null, new Rect(p.X - cellPx * 0.7, p.Y - cellPx * 0.7, cellPx * 1.4, cellPx * 1.4));
         }
 
+        // SpotTour closed-cycle route preview and color-coded station nodes
+        if (!snap.TourPath.IsDefaultOrEmpty && snap.TourPath.Length >= 2)
+        {
+            var tourPen = new Pen(new SolidColorBrush(Color.FromArgb(145, 96, 210, 224)), 1.5)
+            {
+                DashStyle = new DashStyle([4, 3], 0),
+                StartLineCap = PenLineCap.Round,
+                EndLineCap = PenLineCap.Round
+            };
+            tourPen.Freeze();
+            for (int i = 1; i < snap.TourPath.Length; i++)
+                dc.DrawLine(tourPen, toPt(snap.TourPath[i - 1].Col, snap.TourPath[i - 1].Row),
+                    toPt(snap.TourPath[i].Col, snap.TourPath[i].Row));
+        }
+
+        if (!snap.TourNodes.IsDefaultOrEmpty)
+        {
+            foreach (var node in snap.TourNodes)
+            {
+                var np = toPt(node.Point.Col, node.Point.Row);
+                Color fill = node.State switch
+                {
+                    RadarTourNodeState.Current => Color.FromRgb(255, 216, 102),
+                    RadarTourNodeState.Visited => Color.FromRgb(110, 220, 152),
+                    RadarTourNodeState.Skipped => Color.FromRgb(150, 156, 166),
+                    RadarTourNodeState.Blacklisted => Color.FromRgb(236, 98, 98),
+                    RadarTourNodeState.Unreachable => Color.FromRgb(236, 156, 84),
+                    _ => Color.FromArgb(190, 114, 214, 232)
+                };
+                var brush = new SolidColorBrush(fill);
+                brush.Freeze();
+                double radius = node.State == RadarTourNodeState.Current ? 4.4 + 1.2 * Math.Sin(now * 6.0) : 2.9;
+                dc.DrawEllipse(brush, null, np, radius, radius);
+            }
+        }
+
         // Planned A* path with cubic-eased reveal, glow under-stroke, marching gold dashes, and goal reticle
         if (!snap.PlannedPath.IsDefaultOrEmpty && snap.PlannedPath.Length >= 2)
         {

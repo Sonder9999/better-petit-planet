@@ -24,6 +24,22 @@ public sealed class ModelManifest
         _models = manifest?.Models ?? [];
     }
 
+    public string YoloModelsDirectory => _paths.AssetPath(Path.Combine("Models", "YOLO"));
+
+    public IReadOnlyList<string> GetModelSearchDirectories() =>
+    [
+        _paths.AssetPath(Path.Combine("Models", "YOLO")),
+        _paths.AssetPath("Models")
+    ];
+
+    public ModelSpecification? GetTemplate(string key)
+    {
+        if (!_models.TryGetValue(key, out var entry) || entry is null)
+            return null;
+        return new(key, string.Empty, entry.InputSize, entry.Confidence, entry.NMSIou,
+            (entry.Classes ?? []).ToImmutableArray(), entry.AllowCPUFallback);
+    }
+
     public ModelSpecification? Resolve(string key, string locale = "common")
     {
         if (!_models.TryGetValue(key, out var entry) || entry is null)

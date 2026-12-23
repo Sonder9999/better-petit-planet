@@ -84,13 +84,18 @@ public static class IslandGridAdapter
             bool fall = spouts is not null && spouts[y, x];
             bool dock = coast.DockMask[y, x];
             bool shoal = coast.ShallowShoal[y, x] && second >= .55;
+            bool dockWalkable = dock && !(colliders is not null && colliders[y, x] && IsFlatInterior(y, x)) &&
+                !inland && !fall && fusion.Model.CliffMaskGrid[y, x] == 0 &&
+                h.HasValue && double.IsFinite(h.Value) &&
+                first is >= .55 and <= 1 && second is >= .45 and <= 1 &&
+                (!ocean || h.Value > .02);
 
             Region tags = Region.None;
             foreach (var (name, tag) in Masks)
                 if (fusion.Layers.TryGetValue(name, out var mask) && mask[y, x]) tags |= tag;
             if (dock) tags |= Region.Dock;
-            if (inland || ocean || fall) tags |= Region.Water;
-            if (ocean) tags |= Region.Ocean;
+            if (inland || fall || (ocean && !dockWalkable)) tags |= Region.Water;
+            if (ocean && !dockWalkable) tags |= Region.Ocean;
             if (fall) tags |= Region.Waterfall;
             if (shoal) tags |= Region.Shoal;
 
@@ -101,10 +106,10 @@ public static class IslandGridAdapter
             // Only flat interior cutouts are true hard colliders; riverbank lips and terrace step rims
             // have partial NVDB coverage due to elevation drops and must remain passable/seam candidates.
             bool hardCollider = colliders is not null && colliders[y, x] && IsFlatInterior(y, x);
-            bool terrainWalkable = fusion.Model.TerrainGrid[y, x] is 2 or 3 or 4 || shoal;
-            bool walkableCandidate = !hardCollider && terrainWalkable && fusion.Model.CliffMaskGrid[y, x] == 0 &&
+            bool terrainWalkable = fusion.Model.TerrainGrid[y, x] is 2 or 3 or 4 || shoal || dockWalkable;
+            bool walkableCandidate = dockWalkable || (!hardCollider && terrainWalkable && fusion.Model.CliffMaskGrid[y, x] == 0 &&
                 h.HasValue && first >= 0.75 && second >= 0.35 &&
-                (tags & (Region.Water | Region.Ocean | Region.Waterfall | Region.Cliff)) == 0;
+                (tags & (Region.Water | Region.Ocean | Region.Waterfall | Region.Cliff)) == 0);
             bool seam = !walkableCandidate && first is >= .15f and <= 1 && fusion.Model.CliffMaskGrid[y, x] == 0 &&
                 h.HasValue && fusion.Model.TerrainGrid[y, x] is 2 or 3 or 4 &&
                 !hardCollider && (tags & (Region.Cliff | Region.Water | Region.Dock)) == 0;
@@ -141,8 +146,11 @@ public static class IslandGridAdapter
         {
             var tags = s.Flag == 16 ? s.Tags | Region.Crop : s.Tags;
             var surface = s.Flag switch { 0 or 1 or 16 => Surface.Clear, 8 => Surface.Buffer, _ => Surface.Unknown };
-            if (s.Height is not double h || !double.IsFinite(h) || s.Coverage is not (>= .75 and <= 1) ||
-                s.Second is not (> 0 and <= 1)) surface = Surface.Unknown;
+            bool dockSurface = !s.Hard && tags.HasFlag(Region.Dock);
+            double minCoverage = dockSurface ? .55 : .75;
+            double minSecond = dockSurface ? .45 : 0;
+            if (s.Height is not double h || !double.IsFinite(h) || s.Coverage < minCoverage || s.Coverage > 1 ||
+                s.Second is not double sec || sec <= 0 || sec < minSecond || sec > 1) surface = Surface.Unknown;
             if (s.StairOnly && !s.Hard && s.Height.HasValue && s.Coverage >= 0.60 && s.Second >= 0.35)
                 surface = Surface.Clear;
             if (s.Hard || s.Seam || (tags & (Region.Water | Region.Waterfall | Region.Ocean)) != 0 ||

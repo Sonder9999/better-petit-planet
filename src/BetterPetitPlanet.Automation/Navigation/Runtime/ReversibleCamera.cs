@@ -1,4 +1,6 @@
 using System.Collections.Immutable;
+using System.Diagnostics;
+using BetterPetitPlanet.Automation.Modules.AutoFishing.Telemetry;
 using BetterPetitPlanet.Automation.Navigation.Contracts;
 using BetterPetitPlanet.Automation.Navigation.Twin;
 using BetterPetitPlanet.Core.Config;
@@ -23,11 +25,13 @@ public sealed record CameraReceipt(
 /// </summary>
 public sealed class ReversibleCamera
 {
+    private readonly FishingRunTelemetry? _telemetry;
     private readonly INavInput _input;
     private readonly INavigationDigitalTwin? _twin;
     private readonly Func<long> _clockMs;
     private readonly Func<TimeSpan, CancellationToken, Task> _delayAsync;
     private readonly TimeSpan _settleDelay;
+    private readonly IFrameStabilityProbe? _stabilityProbe;
     private readonly Stack<CameraReceipt> _stack = new();
     private long _nextReceiptId;
 
@@ -42,11 +46,15 @@ public sealed class ReversibleCamera
         INavigationDigitalTwin? twin = null,
         TimeSpan? settleDelay = null,
         Func<long>? clockMs = null,
-        Func<TimeSpan, CancellationToken, Task>? delayAsync = null)
+        Func<TimeSpan, CancellationToken, Task>? delayAsync = null,
+        FishingRunTelemetry? telemetry = null,
+        IFrameStabilityProbe? stabilityProbe = null)
     {
         _input = input ?? throw new ArgumentNullException(nameof(input));
         _twin = twin;
-        _settleDelay = settleDelay ?? TimeSpan.FromMilliseconds(500);
+        _telemetry = telemetry;
+        _stabilityProbe = stabilityProbe;
+        _settleDelay = settleDelay ?? TimeSpan.FromMilliseconds(new NavigationConfig().CameraSettleMaxMs);
         _clockMs = clockMs ?? (() => Environment.TickCount64);
         _delayAsync = delayAsync ?? ((d, ct) => d <= TimeSpan.Zero ? Task.CompletedTask : Task.Delay(d, ct));
     }
@@ -134,9 +142,19 @@ public sealed class ReversibleCamera
         return restoreReceipt;
     }
 
-    public async Task RestoreAllAsync(CancellationToken ct)
+    internal async Task<CameraReceipt> TurnContinuousAsync(double deltaDeg, CancellationToken ct)
     {
-        while (_stack.Count > 0)
+        if (PendingDepth != 0) throw new InvalidOperationException("Continuous view inside reversible turn.");
+        var receipt = await TurnAsync(deltaDeg, ct).ConfigureAwait(false);
+        _stack.Pop();
+        return receipt;
+    }
+
+    public Task RestoreAllAsync(CancellationToken ct) => RestoreToDepthAsync(0, ct);
+
+    internal async Task RestoreToDepthAsync(int depth, CancellationToken ct)
+    {
+        while (_stack.Count > depth)
             await RestoreAsync(_stack.Peek(), ct).ConfigureAwait(false);
     }
 
@@ -177,6 +195,7 @@ public sealed class ReversibleCamera
 
     private async Task<(ImmutableArray<int> Sent, bool Completed)> ExecuteStepsAsync(ImmutableArray<int> steps, CancellationToken ct)
     {
+        using var turning = steps.IsEmpty ? null : _telemetry?.Measure(FishingActivity.Turn);
         var sent = ImmutableArray.CreateBuilder<int>(steps.Length);
         var interval = TimeSpan.FromMilliseconds(Math.Max(0, _input.Camera.YawIntervalMs));
 
@@ -215,11 +234,12 @@ public sealed class ReversibleCamera
             }
         }
 
-        if (_settleDelay > TimeSpan.Zero)
+        if (!steps.IsEmpty && _settleDelay > TimeSpan.Zero)
         {
             try
             {
-                await _delayAsync(_settleDelay, ct).ConfigureAwait(false);
+                using var settling = _telemetry?.Measure(FishingActivity.Settle);
+                await WaitForSettleAsync(ct).ConfigureAwait(false);
             }
             catch (OperationCanceledException)
             {
@@ -228,6 +248,30 @@ public sealed class ReversibleCamera
         }
 
         return (sent.ToImmutable(), true);
+    }
+
+    private async Task WaitForSettleAsync(CancellationToken ct)
+    {
+        if (_stabilityProbe is null)
+        {
+            await _delayAsync(_settleDelay, ct).ConfigureAwait(false);
+            return;
+        }
+        using var budget = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        budget.CancelAfter(_settleDelay);
+        long start = Stopwatch.GetTimestamp();
+        try
+        {
+            await _stabilityProbe.WaitUntilStableAsync(budget.Token).WaitAsync(budget.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (budget.IsCancellationRequested && !ct.IsCancellationRequested) { }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            Trace.TraceWarning("CameraStabilityProbeFailed Error={0}", ex.Message);
+            var remaining = _settleDelay - Stopwatch.GetElapsedTime(start);
+            if (remaining > TimeSpan.Zero) await _delayAsync(remaining, ct).ConfigureAwait(false);
+        }
+        ct.ThrowIfCancellationRequested();
     }
 
     private void EnsureStationaryWorldMode()

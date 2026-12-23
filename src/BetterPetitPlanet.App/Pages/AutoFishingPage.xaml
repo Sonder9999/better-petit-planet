@@ -70,6 +70,38 @@
                                 <ui:ToggleSwitch Grid.Column="1" IsChecked="{Binding ContinuousLoop, Mode=TwoWay}" />
                             </Grid>
 
+                            <Grid Margin="0,2,0,8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0"
+                                           VerticalAlignment="Center"
+                                           Margin="0,0,10,0"
+                                           FontWeight="SemiBold"
+                                           Text="{DynamicResource UI.Fishing.Model}"
+                                           ToolTip="{DynamicResource UI.Fishing.ModelTooltip}" />
+                                <ComboBox Grid.Column="1"
+                                          HorizontalAlignment="Stretch"
+                                          ItemsSource="{Binding AvailableModels}"
+                                          SelectedItem="{Binding SelectedModel, Mode=TwoWay}"
+                                          IsEnabled="{Binding IsStopped}" />
+                                <ui:Button Grid.Column="2"
+                                           Padding="6,4"
+                                           Margin="6,0,0,0"
+                                           ToolTip="{DynamicResource UI.Fishing.ModelRefreshTooltip}"
+                                           Command="{Binding RefreshModelsCommand}"
+                                           Icon="{ui:SymbolIcon ArrowSync20}" />
+                                <ui:Button Grid.Column="3"
+                                           Padding="6,4"
+                                           Margin="6,0,0,0"
+                                           ToolTip="{DynamicResource UI.Fishing.ModelOpenFolderTooltip}"
+                                           Command="{Binding OpenModelsFolderCommand}"
+                                           Icon="{ui:SymbolIcon FolderOpen20}" />
+                            </Grid>
+
                             <Rectangle Style="{StaticResource PetitDottedDividerStyle}" />
 
                             <Grid Margin="0,4,0,8">

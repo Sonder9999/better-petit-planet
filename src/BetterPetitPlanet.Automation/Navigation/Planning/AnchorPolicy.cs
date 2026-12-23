@@ -64,6 +64,9 @@ public sealed class AnchorPolicy
         return _active = new(++_issued, Anchored ? _pending!.Value : FixReason.Start, _usesMap);
     }
 
+    // A landing queues evidence even when a narrow ledge or camera transaction still suppresses the map.
+    internal void QueueLayerChange() => Queue(FixReason.Recovery);
+
     public void MapOpened(AnchorPermit permit)
     {
         Check(permit);

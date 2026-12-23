@@ -24,6 +24,7 @@ public sealed record NavigationSessionOptions
 public interface INavigationSession : IAsyncDisposable
 {
     INavGridProvider Grid { get; }
+    Twin.MotionProfile Profile { get; }
     INavigationDigitalTwin Twin { get; }
     IObstacleOverlay Overlay { get; }
     int MapOpens { get; }
@@ -39,6 +40,9 @@ public interface INavigationSession : IAsyncDisposable
     Task<CameraReceipt> TurnCameraAsync(double deltaDeg, CancellationToken ct);
     Task<CameraReceipt> RestoreCameraAsync(CameraReceipt receipt, CancellationToken ct);
     Task RestoreAllCameraAsync(CancellationToken ct);
+    Task WithContinuousViewAsync(Func<Func<double, CancellationToken, Task>, CancellationToken, Task> body, CancellationToken ct);
+    void RecordWaterline(double shoreNormalDeg);
+    void SetTourOverlay(ImmutableArray<RadarTourNode> nodes, ImmutableArray<GridPoint> path, RadarTourSummary? summary);
     Task NudgeAsync(KeyMask keys, int milliseconds, CancellationToken ct);
     Task BumpForwardWithoutTwinAsync(int milliseconds, CancellationToken ct);
     Task<Mat?> CaptureWorldFrameAsync(CancellationToken ct);

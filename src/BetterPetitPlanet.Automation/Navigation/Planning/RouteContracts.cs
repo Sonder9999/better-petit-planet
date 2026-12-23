@@ -8,6 +8,8 @@ public enum SegmentKind { Axis, Diagonal45, Stair, SingleStep, DoubleStep, Turn,
 
 public sealed record NavGoal(CellId Cell, double ToleranceCells, bool KeyTarget, double? FacingDeg)
 {
+    // Each goal can select its own gait while retaining the shoreline costs.
+    internal RoutePolicy? TravelPolicy { get; init; }
     public bool AllowPerimeterStop { get; init; }
 }
 
@@ -20,13 +22,19 @@ public sealed record RoutePolicy(bool AllowDiagonal, TravelMode Mode,
         Forbidden: [],
         ExtraSeconds: ImmutableDictionary<CellId, double>.Empty);
 
+    internal double? AnchorDistanceM { get; init; }
     public bool PreserveDriftUntilFix { get; init; }
-    public bool AllowMapFixInView { get; init; }
+    public bool AllowMapFixInView { get; init; } = true;
+    internal bool KeepViewOnStep { get; init; }
     public double TurnPenaltySeconds { get; init; }
+    internal ImmutableHashSet<CellId> OpenShore { get; init; } = [];
 }
 
 public sealed record RouteRequest(TwinFrame Start, ImmutableArray<NavGoal> Goals,
-    RoutePolicy Policy, string ProfileId);
+    RoutePolicy Policy, string ProfileId)
+{
+    internal double DistanceSinceFixM { get; init; }
+}
 
 public sealed record RouteSegment(SegmentKind Kind, ImmutableArray<NavEdge> Edges,
     KeyMask Keys, double TurnDeg, int? TurnPairId, double HoldMs, double ExpectedSeconds,
@@ -41,6 +49,7 @@ public sealed record RoutePlan(MapKey Map, long OverlayVersion, long StartSeq,
     string ProfileId, ImmutableArray<RouteSegment> Segments,
     ImmutableArray<int> GoalEndIndices, double TotalSeconds)
 {
+    internal double DistanceSinceFixM { get; init; }
     public ImmutableArray<TracePoint> Trajectory { get; init; } = [];
     public ImmutableArray<PlannedFix> Anchors { get; init; } = [];
     public bool Calibrated { get; init; }

@@ -1,10 +1,13 @@
-using System.Collections.Immutable;
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading;
 using BetterPetitPlanet.Automation.Navigation.Contracts;
 using BetterPetitPlanet.Automation.Navigation.Planning;
 
 namespace BetterPetitPlanet.Automation.Modules.AutoFishing.Patrol;
 
-public sealed class CoastContour
+internal sealed class CoastContour
 {
     internal readonly record struct Point(CellId Cell, double WaterYawDeg, int? WaterBodyId);
     internal const Region Band = Region.Beach | Region.SeaCatching | Region.Shoal;
@@ -12,13 +15,13 @@ public sealed class CoastContour
     private static readonly (int X, int Y)[] Directions = [(0, -1), (1, 0), (0, 1), (-1, 0)];
     private static readonly (int X, int Y)[] Neighbors =
         [.. Directions, (1, -1), (1, 1), (-1, 1), (-1, -1), (0, -2), (2, 0), (0, 2), (-2, 0)];
-    private readonly Dictionary<(int, int), int?> _sea = new();
-    private readonly double _metersPerCell;
+    private readonly Dictionary<(int, int), int?> sea = new();
+    private readonly double metersPerCell;
 
     internal CoastContour(INavGridProvider grid, CancellationToken ct)
     {
         var spec = grid.Metadata.Spec;
-        _metersPerCell = spec.MetersPerCell;
+        metersPerCell = spec.MetersPerCell;
         var water = new Dictionary<(int, int), int?>();
         var queue = new Queue<(int, int)>();
         foreach (var cell in grid.Cells)
@@ -30,24 +33,25 @@ public sealed class CoastContour
             if ((cell.Tags & Region.Ocean) != 0 || x == 0 || y == 0 ||
                 x == spec.Width - 1 || y == spec.Height - 1)
             {
-                if (_sea.TryAdd(key, cell.WaterBodyId)) queue.Enqueue(key);
+                if (sea.TryAdd(key, cell.WaterBodyId)) queue.Enqueue(key);
             }
             else water.TryAdd(key, cell.WaterBodyId);
         }
 
+        // A lake separated from the sea even by a diagonal pinch stays inland.
         while (queue.TryDequeue(out var p))
         {
             ct.ThrowIfCancellationRequested();
             foreach (var (dx, dy) in Directions)
             {
                 var next = (p.Item1 + dx, p.Item2 + dy);
-                if (water.Remove(next, out var body) && _sea.TryAdd(next, body)) queue.Enqueue(next);
+                if (water.Remove(next, out var body) && sea.TryAdd(next, body)) queue.Enqueue(next);
             }
         }
     }
 
     internal static bool Dry(NavCell cell) => GridEdgeBuilder.Walkable(cell) &&
-        (cell.Tags & (Wet | Region.Dock | Region.Cliff)) == 0 && !cell.StepSeam &&
+        (cell.Tags & (Wet | Region.Dock | Region.Cliff | Region.Waterfall | Region.Crop)) == 0 && !cell.StepSeam &&
         !cell.NoLanding && !cell.Narrow && !cell.StairOnly && cell.SupportsTerrace is null;
 
     internal List<Point> Trace(INavGridProvider grid, ObstacleView obstacles, bool clockwise,
@@ -56,14 +60,18 @@ public sealed class CoastContour
         var points = new List<Point>();
         var seen = new HashSet<CellId>();
         bool IsForbidden(CellId id) => obstacles.Blocked.Contains(id) || (forbidden?.Contains(id) ?? false);
+        bool Eligible(NavCell cell) => Dry(cell) && !IsForbidden(cell.Id) &&
+            ((cell.Tags & Band) != 0 || cell.Id.Layer == 0 && Directions.Any(d =>
+                sea.ContainsKey((cell.Id.Col + d.X, cell.Id.Row + d.Y))));
         foreach (var cell in grid.Cells)
         {
             ct.ThrowIfCancellationRequested();
-            if (!Dry(cell) || (cell.Tags & Band) == 0 || IsForbidden(cell.Id)) continue;
+            if (!Eligible(cell)) continue;
             var (x, y, layer) = cell.Id;
             foreach (var (dx, dy) in Neighbors)
             {
-                if (!_sea.TryGetValue((x + dx, y + dy), out var body)) continue;
+                if (!sea.TryGetValue((x + dx, y + dy), out var body)) continue;
+                // Use the second row only where the row closer to the sea is unavailable.
                 if (Closer(dx, 0) || Closer(0, dy)) break;
                 var target = cell.Id;
                 int? waterBody = body ?? cell.WaterBodyId;
@@ -86,7 +94,7 @@ public sealed class CoastContour
             {
                 if (dx == 0 && dy == 0) return false;
                 var next = new CellId(x + Math.Sign(dx), y + Math.Sign(dy), layer);
-                return grid.TryGet(next, out var n) && Dry(n) && (n.Tags & Band) != 0 && !IsForbidden(next);
+                return grid.TryGet(next, out var n) && Eligible(n);
             }
         }
         if (points.Count <= 2) return points;
@@ -95,9 +103,12 @@ public sealed class CoastContour
         return ordered;
     }
 
+    // Order shoreline points by walking along adjacent coastline neighbors rather than polar angle,
+    // preventing zig-zag jumps across concave coves or dock bays.
     private static List<Point> OrderConnectedLoop(List<Point> points)
     {
         double cx = points.Average(p => p.Cell.Col), cy = points.Average(p => p.Cell.Row);
+        // Start at the northmost (smallest Row, then smallest Col) shoreline point.
         int startIdx = 0;
         for (int i = 1; i < points.Count; i++)
         {
@@ -110,6 +121,7 @@ public sealed class CoastContour
         var ordered = new List<Point>(points.Count) { points[startIdx] };
         remaining.Remove(startIdx);
 
+        // Pick initial neighbor matching clockwise tangent around island center.
         int cur = startIdx;
         if (remaining.Count > 0)
         {
@@ -117,13 +129,16 @@ public sealed class CoastContour
             double bestScore = double.PositiveInfinity;
             var curCell = points[cur].Cell;
             double rx = curCell.Col - cx, ry = curCell.Row - cy;
-            double tx = -ry, ty = rx;
+            // In screen/grid coords (x right, y down), clockwise tangent is (-ry, rx).
+            double tx = -ry;
+            double ty = rx;
             foreach (int idx in remaining)
             {
                 var cand = points[idx].Cell;
                 double dx = cand.Col - curCell.Col, dy = cand.Row - curCell.Row;
                 double dist = NavMath.Distance(dx, dy);
                 double align = dx * tx + dy * ty;
+                // Prefer immediate neighbors moving in the requested loop orientation.
                 double score = dist + (align < 0 ? 6.0 : 0.0);
                 if (score < bestScore) { bestScore = score; firstNext = idx; }
             }
@@ -171,7 +186,7 @@ public sealed class CoastContour
         for (int dx = -3; dx <= 3; dx++)
         {
             if (dx == 0 && dy == 0) continue;
-            if (!_sea.ContainsKey((x + dx, y + dy))) continue;
+            if (!sea.ContainsKey((x + dx, y + dy))) continue;
             double w = 1.0 / (dx * dx + dy * dy);
             nx += dx * w;
             ny += dy * w;
@@ -182,74 +197,13 @@ public sealed class CoastContour
     internal Point NearestWater(CellId cell)
     {
         foreach (var (dx, dy) in Neighbors)
-            if (_sea.TryGetValue((cell.Col + dx, cell.Row + dy), out var body))
+            if (sea.TryGetValue((cell.Col + dx, cell.Row + dy), out var body))
                 return new(cell, NavMath.Bearing(dx, dy), body);
 
-        var (x, y) = _sea.Keys.MinBy(p => NavMath.Distance(p.Item1 - cell.Col, p.Item2 - cell.Row));
-        return new(cell, NavMath.Bearing(x - cell.Col, y - cell.Row), _sea[(x, y)]);
+        var (x, y) = sea.Keys.MinBy(p => NavMath.Distance(p.Item1 - cell.Col, p.Item2 - cell.Row));
+        return new(cell, NavMath.Bearing(x - cell.Col, y - cell.Row), sea[(x, y)]);
     }
 
-    internal double Length(CellId from, CellId to) => _metersPerCell *
+    internal double Length(CellId from, CellId to) => metersPerCell *
         NavMath.Distance(to.Col - from.Col, to.Row - from.Row);
-}
-
-internal sealed record DockDeparture(CellId Exit, ImmutableArray<CellId> Path, ImmutableHashSet<CellId> Forbidden)
-{
-    private static readonly (int X, int Y)[] Directions = [(0, -1), (1, 0), (0, 1), (-1, 0)];
-
-    internal static DockDeparture Find(INavGridProvider grid, ObstacleView obstacles, CellId start, CancellationToken ct)
-    {
-        var docks = ImmutableHashSet.CreateBuilder<CellId>();
-        foreach (var cell in grid.Cells)
-        {
-            ct.ThrowIfCancellationRequested();
-            if ((cell.Tags & Region.Dock) != 0) docks.Add(cell.Id);
-        }
-        var forbidden = docks.ToImmutable();
-        if (!forbidden.Contains(start)) return new(start, [], forbidden);
-
-        var parent = new Dictionary<CellId, CellId>();
-        var depth = new Dictionary<CellId, int> { [start] = 0 };
-        var score = new Dictionary<CellId, int> { [start] = 0 };
-        var queue = new Queue<CellId>();
-        queue.Enqueue(start);
-        CellId? exit = null;
-        while (queue.TryDequeue(out var current))
-        {
-            ct.ThrowIfCancellationRequested();
-            int steps = depth[current] + 1;
-            if (exit.HasValue && steps > depth[exit.Value]) break;
-            foreach (var (dx, dy) in Directions)
-            {
-                var next = new CellId(current.Col + dx, current.Row + dy, current.Layer);
-                if (obstacles.Blocked.Contains(next) || !grid.TryGet(next, out var cell)) continue;
-                bool dock = forbidden.Contains(next);
-                if (!dock && (!CoastContour.Dry(cell) || (cell.Tags & Region.Beach) == 0)) continue;
-                if (depth.TryGetValue(next, out int seen) && seen < steps) continue;
-
-                int value = score[current] + Math.Min(Span(dy, -dx), Span(-dy, dx));
-                if (seen == steps && score[next] >= value) continue;
-                parent[next] = current;
-                depth[next] = steps;
-                score[next] = value;
-                if (dock)
-                {
-                    if (seen == 0) queue.Enqueue(next);
-                }
-                else if (!exit.HasValue || value > score[exit.Value]) exit = next;
-            }
-
-            int Span(int dx, int dy)
-            {
-                int n = 0;
-                while (forbidden.Contains(new(current.Col + (n + 1) * dx, current.Row + (n + 1) * dy, current.Layer))) n++;
-                return n;
-            }
-        }
-        if (exit is not { } beach) throw new NavPlanException("DockExitMissing", start, "No dry beach exit");
-        var path = new List<CellId> { beach };
-        while (path[^1] != start) path.Add(parent[path[^1]]);
-        path.Reverse();
-        return new(beach, [.. path], forbidden);
-    }
 }

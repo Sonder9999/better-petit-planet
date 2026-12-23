@@ -58,9 +58,11 @@ public sealed class GroundMotion
         _delayAsync = delayAsync ?? ((d, ct) => d <= TimeSpan.Zero ? Task.CompletedTask : Task.Delay(d, ct));
     }
 
+    internal Action? OnMovement { get; set; }
     internal Func<Mat, bool>? MoveScanPredicate { get; set; }
 
     internal bool InputsReleased => _twin.Current.State.ActiveKeys == KeyMask.None && !_input.HasPendingInputs;
+    internal bool IsPausedForFocus => _input.IsPausedForFocus;
 
     internal async Task<bool> SettleAsync(CancellationToken ct)
     {
@@ -76,7 +78,10 @@ public sealed class GroundMotion
         return _twin.Current.Phase == MotionPhase.Idle;
     }
 
-    public async Task<GroundMotionResult> ExecuteSegmentAsync(RouteSegment segment, CancellationToken ct)
+    public Task<GroundMotionResult> ExecuteSegmentAsync(RouteSegment segment, CancellationToken ct) =>
+        ExecuteSegmentAsync(segment, ct, allowMoveScan: true);
+
+    internal async Task<GroundMotionResult> ExecuteSegmentAsync(RouteSegment segment, CancellationToken ct, bool allowMoveScan)
     {
         ArgumentNullException.ThrowIfNull(segment);
         if (_input.Mode != InputMode.World)
@@ -84,6 +89,7 @@ public sealed class GroundMotion
 
         var startFrame = _twin.Current;
         var lastTrusted = startFrame;
+        segment = segment with { Keys = ViewDirection.ForSegment(segment, startFrame.State.CameraYawDeg) };
 
         if (segment.Kind == SegmentKind.Face)
         {
@@ -195,6 +201,7 @@ public sealed class GroundMotion
                                 if (latestAssessment.State == CollisionState.Free && latestAssessment.ConsecutiveLowFlow == 0)
                                 {
                                     lastTrusted = _twin.Current;
+                                    if (obs.IsKnown && obs.ForwardNormPerSec > 0) OnMovement?.Invoke();
                                 }
                                 else if (latestAssessment.State is CollisionState.WallStop or CollisionState.Slide or CollisionState.Stuck)
                                 {
@@ -203,7 +210,7 @@ public sealed class GroundMotion
                                 }
                             }
 
-                            if (!moveScanTooSlow &&
+                            if (allowMoveScan && segment.Kind != SegmentKind.Stair && !moveScanTooSlow &&
                                 MoveScanPredicate is { } moveScan &&
                                 elapsedSec >= 0.10 &&
                                 (deadlineMs - NextMonoMs()) >= 120 &&
@@ -237,7 +244,9 @@ public sealed class GroundMotion
             }
 
             upMs = NextMonoMs();
-            ApplyTwin(MotionEventKind.Up, segment.Keys, upMs);
+            CellId? stairExit = segment.Kind == SegmentKind.Stair && !segment.Edges.IsDefaultOrEmpty &&
+                !collided && !interruptedForTarget && !pausedForFocus ? segment.Edges[^1].To : null;
+            ApplyTwin(MotionEventKind.Up, segment.Keys, upMs, landing: stairExit);
 
             if (pausedForFocus)
             {
@@ -278,6 +287,8 @@ public sealed class GroundMotion
         finally
         {
             prevImage?.Dispose();
+            if (ct.IsCancellationRequested && (_twin.Current.State.ActiveKeys & segment.Keys) != 0)
+                ApplyTwin(MotionEventKind.Up, segment.Keys, NextMonoMs());
         }
     }
 
@@ -329,14 +340,15 @@ public sealed class GroundMotion
         return true;
     }
 
-    private TwinFrame ApplyTwin(MotionEventKind kind, KeyMask keys, long monoMs, long pulseMs = 0)
+    private TwinFrame ApplyTwin(MotionEventKind kind, KeyMask keys, long monoMs, long pulseMs = 0, CellId? landing = null)
     {
         var cur = _twin.Current;
         long ts = Math.Max(cur.MonoMs, monoMs);
         return _twin.Apply(new MotionEvent(cur.Seq + 1, ts, kind, keys, 0, 0, 0, InWorld: true)
         {
             Mode = InputMode.World,
-            PulseMs = pulseMs
+            PulseMs = pulseMs,
+            Landing = landing
         });
     }
 

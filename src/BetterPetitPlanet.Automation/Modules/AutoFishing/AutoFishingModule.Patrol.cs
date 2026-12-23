@@ -31,7 +31,9 @@ public sealed partial class AutoFishingModule
                     ct => state.WaitStaminaOutcomeAsync(ct),
                     (session, stop, arrival, filter, ct) => ExecuteStopWithRetryAsync(state, strategy, session, stop, filter, ct),
                     progress => state.PublishProgress(progress),
-                    linked.Token).ConfigureAwait(false);
+                    linked.Token,
+                    config.Config.AutoFishing.Tour,
+                    config.Config.Navigation).ConfigureAwait(false);
             }
             catch (OperationCanceledException) when (linked.IsCancellationRequested)
             {

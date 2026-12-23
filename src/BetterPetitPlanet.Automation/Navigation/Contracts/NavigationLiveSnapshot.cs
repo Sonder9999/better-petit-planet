@@ -24,6 +24,21 @@ public sealed record ObservedFixMarker(
     double ErrorCells,
     FixReason Reason);
 
+public enum RadarTourNodeState { Pending, Current, Visited, Skipped, Blacklisted, Unreachable }
+
+public sealed record RadarTourNode(
+    int Id,
+    GridPoint Point,
+    double ViewYawDeg,
+    RadarTourNodeState State = RadarTourNodeState.Pending,
+    GridPoint? SweepEnd = null);
+
+public sealed record RadarTourSummary(
+    int Loop,
+    double EstimatedSeconds,
+    double ElapsedSeconds,
+    double RatePerHour);
+
 /// <summary>
 /// Immutable live telemetry snapshot emitted by INavigationService for the path-planning radar overlay.
 /// </summary>
@@ -48,5 +63,8 @@ public sealed record NavigationLiveSnapshot(
     // Follow the route's read-only grid across cache reloads.
     [System.Text.Json.Serialization.JsonIgnore]
     public INavGridProvider? RadarGrid { get; init; }
+    public ImmutableArray<RadarTourNode> TourNodes { get; init; } = [];
+    public ImmutableArray<GridPoint> TourPath { get; init; } = [];
+    public RadarTourSummary? TourSummary { get; init; }
     public bool IsActive => State is not (NavigationLiveState.Idle or NavigationLiveState.Completed or NavigationLiveState.Failed);
 }

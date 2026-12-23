@@ -174,7 +174,8 @@ public sealed class FishingPerception(VisionOverrides overrides, YOLOModelManage
             {
                 stop.ThrowIfCancellationRequested();
                 var size = frame.Info.ClientScreenRect.Size;
-                double scale = Math.Min(1, 960.0 / Math.Max(size.Width, size.Height));
+                int maxInputDim = Math.Clamp(models.GetActiveInputMaxDimension(ModelKey, 960), 320, 1920);
+                double scale = Math.Min(1, (double)maxInputDim / Math.Max(size.Width, size.Height));
                 image = frame.CaptureROI(new Rectangle(Point.Empty, size),
                     new Size(Math.Max(1, (int)Math.Round(size.Width * scale)), Math.Max(1, (int)Math.Round(size.Height * scale))));
             }

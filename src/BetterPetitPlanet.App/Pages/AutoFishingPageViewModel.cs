@@ -1,3 +1,6 @@
+using System.Collections.ObjectModel;
+using System.Diagnostics;
+using System.IO;
 using BetterPetitPlanet.App.Controls;
 using BetterPetitPlanet.Automation;
 using BetterPetitPlanet.Automation.IslandCache;
@@ -6,17 +9,90 @@ using BetterPetitPlanet.Automation.Modules.AutoFishing.Algorithms;
 using BetterPetitPlanet.Capture;
 using BetterPetitPlanet.Core.Config;
 using BetterPetitPlanet.Core.Geometry;
+using BetterPetitPlanet.Perception;
 using BetterPetitPlanet.Perception.Fishing;
 
 namespace BetterPetitPlanet.App.Pages;
 
 public sealed partial class AutoFishingPageViewModel(UILocalization text, AppLifetime lifetime, ICaptureHub capture,
-    IAutomationHost host, ShellAutomation automation, IConfigService config, IMapRevisionView cache)
+    IAutomationHost host, ShellAutomation automation, IConfigService config, IMapRevisionView cache, YOLOModelManager models)
     : ModulePageViewModel(text, lifetime, capture, host, AutoFishingModule.Id)
 {
     private readonly System.Windows.Threading.Dispatcher _dispatcher = System.Windows.Threading.Dispatcher.CurrentDispatcher;
     private bool _cacheSubscribed;
+    private bool _modelsLoaded;
     private FishingTelemetry? _fishing;
+
+    public ObservableCollection<string> AvailableModels { get; } = [];
+
+    public string? SelectedModel
+    {
+        get => models.GetActiveModelFileName(YOLOModelManager.FishingModelKey);
+        set
+        {
+            if (IsRunning)
+                return;
+            string next = string.IsNullOrWhiteSpace(value) ? string.Empty : Path.GetFileName(value.Trim());
+            var available = models.GetAvailableModels(YOLOModelManager.FishingModelKey);
+            if (!string.IsNullOrEmpty(next) &&
+                !available.Any(m => string.Equals(m.FileName, next, StringComparison.OrdinalIgnoreCase)))
+            {
+                return;
+            }
+            if (string.Equals(config.Config.AutoFishing.ModelFileName, next, StringComparison.OrdinalIgnoreCase) &&
+                string.Equals(models.GetActiveModelFileName(YOLOModelManager.FishingModelKey), next, StringComparison.OrdinalIgnoreCase))
+            {
+                return;
+            }
+            TryChange(() => config.Update(current => current with
+            {
+                AutoFishing = current.AutoFishing with { ModelFileName = next }
+            }));
+            models.SetActiveModel(YOLOModelManager.FishingModelKey, next);
+            OnPropertyChanged();
+        }
+    }
+
+    [RelayCommand]
+    private void RefreshModels()
+    {
+        ReloadModels(forceRefresh: true);
+    }
+
+    [RelayCommand]
+    private void OpenModelsFolder()
+    {
+        try
+        {
+            string dir = models.YoloModelsDirectory;
+            Directory.CreateDirectory(dir);
+            Process.Start(new ProcessStartInfo { FileName = dir, UseShellExecute = true });
+        }
+        catch (Exception ex)
+        {
+            Trace.TraceWarning("OpenModelsFolderFailed ErrorType={0}", ex.GetType().Name);
+        }
+    }
+
+    private void ReloadModels(bool forceRefresh)
+    {
+        var discovered = models.GetAvailableModels(YOLOModelManager.FishingModelKey, forceRefresh);
+        AvailableModels.Clear();
+        foreach (var item in discovered)
+            AvailableModels.Add(item.FileName);
+
+        if (forceRefresh && IsStopped)
+        {
+            string? active = models.GetActiveModelFileName(YOLOModelManager.FishingModelKey);
+            if (!string.IsNullOrEmpty(active) &&
+                !string.Equals(config.Config.AutoFishing.ModelFileName, active, StringComparison.OrdinalIgnoreCase))
+            {
+                models.SetActiveModel(YOLOModelManager.FishingModelKey, active);
+            }
+        }
+        _modelsLoaded = true;
+        OnPropertyChanged(nameof(SelectedModel));
+    }
     public IReadOnlyList<LocalizedChoice<FishingReelAlgorithmDescriptor>> Algorithms { get; } =
         FishingReelAlgorithmRegistry.All.Select(algorithm => text.Choice(algorithm, algorithm.LocalizationKey)).ToArray();
 
@@ -284,6 +360,10 @@ public sealed partial class AutoFishingPageViewModel(UILocalization text, AppLif
             _cacheSubscribed = true;
             cache.Changed += _ => _dispatcher.InvokeAsync(() => OnPropertyChanged(nameof(IslandCacheSummaryText)));
         }
+        if (!_modelsLoaded)
+            ReloadModels(forceRefresh: false);
+        else
+            OnPropertyChanged(nameof(SelectedModel));
         OnPropertiesChanged(nameof(StaminaText), nameof(IslandCacheSummaryText));
         return base.OnVisitAsync(token);
     }

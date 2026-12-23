@@ -14,31 +14,41 @@ public sealed class DirectMLYOLODetector : IDisposable
 {
     private readonly object _gate = new();
     private readonly VisionOverrides _overrides;
+    private readonly int _inputWidth;
+    private readonly int _inputHeight;
+    private readonly int[] _classToCanonicalMap = [];
     private ONNXImageModel? _model;
 
-    internal DirectMLYOLODetector(ModelSpecification spec, int deviceId, VisionOverrides overrides)
+    internal DirectMLYOLODetector(ModelSpecification spec, int deviceId, VisionOverrides overrides,
+        YOLOModelInspectionResult? precomputedInspection = null)
     {
         Specification = spec;
         _overrides = overrides;
-        if (spec.InputSize is >= 32 and <= 2048 && !spec.Classes.IsDefaultOrEmpty &&
-            spec.Classes.Length <= 512 && spec.Classes.All(key => !string.IsNullOrWhiteSpace(key)))
+        if (spec.Classes.IsDefaultOrEmpty || spec.Classes.Length > 512 ||
+            spec.Classes.Any(key => string.IsNullOrWhiteSpace(key)))
         {
-            var model = ONNXImageModel.Open(spec, deviceId);
-            if (model is not null &&
-                (model.InputWidth > 0 && model.InputWidth != spec.InputSize ||
-                 model.InputHeight > 0 && model.InputHeight != spec.InputSize))
-            {
-                model.Dispose();
-                Trace.TraceWarning("YOLOInputShapeMismatch ModelKey={0}", spec.Key);
-            }
-            else
-            {
-                _model = model;
-            }
+            return;
         }
+
+        var inspection = precomputedInspection ?? YOLOModelInspector.Inspect(spec.Path, spec);
+        Inspection = inspection;
+        if (!inspection.IsCompatible)
+        {
+            Trace.TraceWarning("YOLOIncompatibleModel ModelKey={0} Path={1} Reason={2}",
+                spec.Key, spec.Path, inspection.IncompatibleReason);
+            return;
+        }
+
+        _inputWidth = inspection.InputWidth;
+        _inputHeight = inspection.InputHeight;
+        _classToCanonicalMap = inspection.ClassToCanonicalMap;
+        _model = ONNXImageModel.Open(spec, deviceId);
     }
 
     public ModelSpecification Specification { get; }
+    public int InputWidth => _inputWidth;
+    public int InputHeight => _inputHeight;
+    public YOLOModelInspectionResult? Inspection { get; }
 
     public bool IsAvailable
     {
@@ -53,16 +63,17 @@ public sealed class DirectMLYOLODetector : IDisposable
                 return new(image.Info, SignalStatus.Unavailable, []);
             try
             {
-                int inputSize = Specification.InputSize;
-                float scale = Math.Min((float)inputSize / image.Width, (float)inputSize / image.Height);
+                int targetW = _inputWidth > 0 ? _inputWidth : Specification.InputSize;
+                int targetH = _inputHeight > 0 ? _inputHeight : Specification.InputSize;
+                float scale = Math.Min((float)targetW / image.Width, (float)targetH / image.Height);
                 int width = Math.Max(1, (int)Math.Round(image.Width * scale));
                 int height = Math.Max(1, (int)Math.Round(image.Height * scale));
-                int left = (inputSize - width) / 2, top = (inputSize - height) / 2;
+                int left = (targetW - width) / 2, top = (targetH - height) / 2;
                 using var bgr = VisionPixels.Convert(image, ColorConversionCodes.BGRA2BGR);
                 using var resized = new Mat();
                 using var padded = new Mat();
                 Cv2.Resize(bgr, resized, new Size(width, height), interpolation: scale < 1 ? InterpolationFlags.Area : InterpolationFlags.Linear);
-                Cv2.CopyMakeBorder(resized, padded, top, inputSize - height - top, left, inputSize - width - left,
+                Cv2.CopyMakeBorder(resized, padded, top, targetH - height - top, left, targetW - width - left,
                     BorderTypes.Constant, Scalar.All(114));
 
                 var tuning = _overrides.Current;
@@ -87,28 +98,40 @@ public sealed class DirectMLYOLODetector : IDisposable
     private ImmutableArray<YOLODetection> Decode(Tensor<float> tensor, CaptureFrame image,
         float scale, int left, int top, float confidence, float iou)
     {
-        int channels = Specification.Classes.Length + 4;
         var dimensions = tensor.Dimensions;
-        if (dimensions.Length != 3 || dimensions[0] != 1 ||
-            dimensions[1] != channels && dimensions[2] != channels)
+        if (dimensions.Length != 3 || dimensions[0] != 1)
             return default;
-        bool channelFirst = dimensions[1] == channels;
-        int anchors = dimensions[channelFirst ? 2 : 1];
+
+        int[] classMap = _classToCanonicalMap;
+        int mapLimit = classMap.Length > 0 ? classMap.Length : Specification.Classes.Length;
+        int expectedChannels = mapLimit + 4;
+        int dim1 = dimensions[1];
+        int dim2 = dimensions[2];
+        bool channelFirst = dim1 == expectedChannels || (dim2 != expectedChannels && dim1 < dim2);
+        int channels = channelFirst ? dim1 : dim2;
+        int anchors = channelFirst ? dim2 : dim1;
+        int numClasses = Math.Min(mapLimit, channels - 4);
+        if (numClasses <= 0 || anchors <= 0)
+            return default;
+
         var output = tensor.ToDenseTensor().Buffer.Span;
         var candidates = new List<YOLODetection>();
         float scaleX = image.SourceROI.Width / (float)image.Width;
         float scaleY = image.SourceROI.Height / (float)image.Height;
         for (int a = 0; a < anchors; a++)
         {
-            int classId = -1;
+            int bestCanonicalId = -1;
             float score = confidence;
-            for (int c = 4; c < channels; c++)
+            for (int c = 0; c < numClasses; c++)
             {
-                float candidate = At(output, channelFirst, channels, anchors, c, a);
+                int canonicalId = classMap.Length > 0 ? classMap[c] : c;
+                if (canonicalId < 0 || canonicalId >= Specification.Classes.Length)
+                    continue;
+                float candidate = At(output, channelFirst, channels, anchors, 4 + c, a);
                 if (float.IsFinite(candidate) && candidate >= score)
-                    (classId, score) = (c - 4, candidate);
+                    (bestCanonicalId, score) = (canonicalId, candidate);
             }
-            if (classId < 0)
+            if (bestCanonicalId < 0)
                 continue;
 
             float cx = At(output, channelFirst, channels, anchors, 0, a);
@@ -125,7 +148,7 @@ public sealed class DirectMLYOLODetector : IDisposable
                 continue;
             var bounds = new PixelRect(image.SourceROI.X + x1 * scaleX, image.SourceROI.Y + y1 * scaleY,
                 (x2 - x1) * scaleX, (y2 - y1) * scaleY);
-            candidates.Add(new(classId, Specification.Classes[classId], score, bounds));
+            candidates.Add(new(bestCanonicalId, Specification.Classes[bestCanonicalId], score, bounds));
         }
 
         var kept = ImmutableArray.CreateBuilder<YOLODetection>();

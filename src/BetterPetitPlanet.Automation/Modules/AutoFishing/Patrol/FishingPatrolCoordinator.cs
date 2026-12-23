@@ -1,9 +1,15 @@
+using System.Collections.Immutable;
 using System.Diagnostics;
+using BetterPetitPlanet.Automation.Modules.AutoFishing.Patrol.Execution;
+using BetterPetitPlanet.Automation.Modules.AutoFishing.Patrol.Planning;
+using BetterPetitPlanet.Automation.Modules.AutoFishing.Patrol.Sites;
+using BetterPetitPlanet.Automation.Modules.AutoFishing.Telemetry;
 using BetterPetitPlanet.Automation.Navigation.Contracts;
 using BetterPetitPlanet.Automation.Navigation.Localization;
 using BetterPetitPlanet.Automation.Navigation.Planning;
 using BetterPetitPlanet.Automation.Navigation.Runtime;
 using BetterPetitPlanet.Automation.Navigation.Twin;
+using BetterPetitPlanet.Core.Config;
 using OpenCvSharp;
 
 namespace BetterPetitPlanet.Automation.Modules.AutoFishing.Patrol;
@@ -19,10 +25,10 @@ public sealed record FishingPatrolProgress(
 public sealed record PatrolStopExecutionResult(FishingStopOutcome Outcome, int CaughtCount);
 
 /// <summary>
-/// Unidirectional fishing patrol coordinator: consumes INavigationService + IFishingPatrolStrategy
+/// Unidirectional fishing patrol coordinator: consumes INavigationService + IFishingPatrolStrategy / SpotTour
 /// + FishingStateMachine stop execution + global StaminaGuardStatus. Navigation never calls back into fishing.
 /// </summary>
-public sealed class FishingPatrolCoordinator(
+public sealed partial class FishingPatrolCoordinator(
     INavigationService navigation,
     FishingHotspotRecorder? hotspots = null)
 {
@@ -32,11 +38,19 @@ public sealed class FishingPatrolCoordinator(
         Func<CancellationToken, Task<StaminaOutcome>> checkStaminaAsync,
         Func<INavigationSession, PatrolStop, Arrival, Func<double, double, bool>?, CancellationToken, Task<PatrolStopExecutionResult>> fishStopAsync,
         Action<FishingPatrolProgress>? onProgress,
-        CancellationToken ct)
+        CancellationToken ct,
+        FishingTourConfig? tourConfig = null,
+        NavigationConfig? navigationConfig = null)
     {
         ArgumentNullException.ThrowIfNull(strategy);
         ArgumentNullException.ThrowIfNull(checkStaminaAsync);
         ArgumentNullException.ThrowIfNull(fishStopAsync);
+
+        if ((tourConfig?.PatrolPlanner ?? FishingPatrolPlannerMode.SpotTour) == FishingPatrolPlannerMode.SpotTour)
+        {
+            return await RunSpotTourAsync(strategy, continuousLoop, checkStaminaAsync, fishStopAsync, onProgress,
+                tourConfig ?? new(), navigationConfig ?? new(), ct).ConfigureAwait(false);
+        }
 
         int completedLoops = 0, visited = 0, caught = 0, noFish = 0, rejected = 0, skipped = 0;
         double coverage = 0;

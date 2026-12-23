@@ -41,6 +41,7 @@ internal sealed partial class FishingStateMachine(TimeProvider clock, FishingCon
     private int _hiddenAimFrames;
     private ClientPoint? _castPoint;
     private int _awayStreak;
+    private double? _lastWaitDistance;
     private long _lastShadowFrame;
     private long? _missingWaitHUDAt;
     private long _lastPromptLossFrame;
@@ -394,6 +395,7 @@ internal sealed partial class FishingStateMachine(TimeProvider clock, FishingCon
         _round = null;
         _castPoint = null;
         _hiddenAimFrames = _awayStreak = 0;
+        _lastWaitDistance = null;
         _lastShadowFrame = 0;
         _targetShadow = ShadowType.None;
         _firstSolidAt = _outOfRangeAt = _lastAimMoveAt = _lastCancelMoveAt = _missingWaitHUDAt = _missingLineAt = _missingIconAt = null;

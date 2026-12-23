@@ -100,7 +100,8 @@ public sealed class NavigationService(
             },
             delayAsync: (d, token) => d <= TimeSpan.Zero ? Task.CompletedTask : Task.Delay(d, clock, token));
 
-        var overlay = new SessionObstacleOverlay(grid, persistencePath: opts.ObstaclePersistencePath);
+        var overlay = new SessionObstacleOverlay(grid, persistencePath: opts.ObstaclePersistencePath,
+            confirmationCount: cfg.Navigation.ObstacleConfirmationCount);
         long nowMs = Environment.TickCount64;
         var initialState = new TwinState(double.NaN, double.NaN, 0, double.NaN, 0, 0, 0, KeyMask.None, 0, 0);
         var initialFrame = new TwinFrame(0, nowMs, initialState, MotionPhase.Idle,
@@ -108,8 +109,10 @@ public sealed class NavigationService(
         var twin = new NavigationDigitalTwin(grid, profile, initialFrame);
         string captureConsumer = $"navigation.{Guid.NewGuid():N}";
         capture.AcquireSession(captureConsumer);
+        var stabilityProbe = new FrameStabilityProbe(navFrames, cfg.Navigation);
         var session = new NavigationSession(grid, profile, twin, overlay, navInput, navFrames, localizer, unstuck,
-            capture, captureConsumer, clock, snapshot => PublishSnapshot(captureConsumer, snapshot));
+            capture, captureConsumer, clock, snapshot => PublishSnapshot(captureConsumer, snapshot), stabilityProbe,
+            TimeSpan.FromMilliseconds(cfg.Navigation.CameraSettleMaxMs));
 
         try
         {
@@ -224,10 +227,14 @@ public sealed class NavigationService(
         private readonly List<ObservedFixMarker> _fixes = [];
         private ImmutableArray<GridPoint> _plannedPath = [];
         private ImmutableArray<CellId> _stepCells = [];
+        private ImmutableArray<RadarTourNode> _tourNodes = [];
+        private ImmutableArray<GridPoint> _tourPath = [];
+        private RadarTourSummary? _tourSummary;
         private long _lastFixSeq = -1;
         private int _disposed;
 
         public INavGridProvider Grid { get; }
+        public MotionProfile Profile => _profile;
         public INavigationDigitalTwin Twin => _twin;
         public IObstacleOverlay Overlay { get; }
         public int MapOpens => _executor.MapOpens + _localizer.MapOpenCount;
@@ -245,7 +252,9 @@ public sealed class NavigationService(
             ICaptureHub capture,
             string captureConsumer,
             TimeProvider clock,
-            Action<NavigationLiveSnapshot> publish)
+            Action<NavigationLiveSnapshot> publish,
+            IFrameStabilityProbe? stabilityProbe = null,
+            TimeSpan? cameraSettleDelay = null)
         {
             Grid = grid;
             _profile = profile;
@@ -263,7 +272,7 @@ public sealed class NavigationService(
             Func<TimeSpan, CancellationToken, Task> delay = (d, token) => d <= TimeSpan.Zero ? Task.CompletedTask : Task.Delay(d, clock, token);
 
             _pitchLock = new PitchLock(input, frames, delayAsync: delay);
-            _camera = new ReversibleCamera(input, twin, delayAsync: delay);
+            _camera = new ReversibleCamera(input, twin, settleDelay: cameraSettleDelay, delayAsync: delay, stabilityProbe: stabilityProbe);
             _groundMotion = new GroundMotion(input, twin, frames, delayAsync: delay);
             var stepExecutor = new StepSequenceExecutor(input, frames, _promptDetector, twin, delayAsync: delay);
             var planner = new RoutePreRehearsalPlanner(profile);
@@ -376,6 +385,53 @@ public sealed class NavigationService(
             finally { await _input.ReleaseAsync().ConfigureAwait(false); }
         }
 
+        public async Task WithContinuousViewAsync(Func<Func<double, CancellationToken, Task>, CancellationToken, Task> body, CancellationToken ct)
+        {
+            ArgumentNullException.ThrowIfNull(body);
+            try
+            {
+                await body(async (targetYawDeg, token) =>
+                {
+                    double delta = NavMath.Wrap180(targetYawDeg - _twin.Current.State.CameraYawDeg);
+                    if (Math.Abs(delta) <= MotionProfile.TurnToleranceDeg) return;
+                    try { await _camera.TurnContinuousAsync(delta, token).ConfigureAwait(false); }
+                    finally { await _input.ReleaseAsync().ConfigureAwait(false); }
+                }, ct).ConfigureAwait(false);
+            }
+            finally
+            {
+                double back = NavMath.Wrap180(-_twin.Current.State.CameraOffsetFromNorthDeg);
+                if (!ct.IsCancellationRequested && _camera.PendingDepth == 0 && Math.Abs(back) > MotionProfile.TurnToleranceDeg)
+                {
+                    try { await _camera.TurnContinuousAsync(back, ct).ConfigureAwait(false); }
+                    catch (Exception ex) when (ex is not OperationCanceledException)
+                    { Trace.TraceWarning("ContinuousViewRestoreFailed Error={0}", ex.Message); }
+                    finally { await _input.ReleaseAsync().ConfigureAwait(false); }
+                }
+            }
+        }
+
+        public void RecordWaterline(double shoreNormalDeg)
+        {
+            var cur = _twin.Current;
+            if (!cur.PositionValid || cur.Phase != MotionPhase.Idle || cur.State.ActiveKeys != KeyMask.None)
+                return;
+            _twin.Apply(new MotionEvent(cur.Seq + 1, Math.Max(cur.MonoMs, Environment.TickCount64),
+                MotionEventKind.Waterline, KeyMask.None, 0, 0, 0, InWorld: true)
+            {
+                Mode = InputMode.World,
+                ShoreNormalDeg = shoreNormalDeg
+            });
+        }
+
+        public void SetTourOverlay(ImmutableArray<RadarTourNode> nodes, ImmutableArray<GridPoint> path, RadarTourSummary? summary)
+        {
+            _tourNodes = nodes;
+            _tourPath = path;
+            _tourSummary = summary;
+            EmitSnapshot(NavigationLiveState.Travelling, "UI.Overlay.Nav.State.Travelling");
+        }
+
         public async Task NudgeAsync(KeyMask keys, int milliseconds, CancellationToken ct)
         {
             try
@@ -440,7 +496,13 @@ public sealed class NavigationService(
                 _stepCells,
                 MapOpens,
                 statusKey,
-                detail) { RadarGrid = state is NavigationLiveState.Completed or NavigationLiveState.Failed ? null : Grid });
+                detail)
+            {
+                RadarGrid = state is NavigationLiveState.Completed or NavigationLiveState.Failed ? null : Grid,
+                TourNodes = _tourNodes,
+                TourPath = _tourPath,
+                TourSummary = _tourSummary
+            });
         }
 
         private void OnRouteProgress(TwinFrame frame, RoutePlan? plan, PositionFix? lastFix, int mapOpens, string status)

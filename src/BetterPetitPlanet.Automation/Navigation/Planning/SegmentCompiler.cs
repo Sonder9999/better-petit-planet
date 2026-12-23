@@ -8,8 +8,8 @@ internal sealed class SegmentCompiler
 {
     private readonly INavGridProvider _grid;
     private readonly MotionModel _model;
-    private readonly TimeCostSearch _search;
-    private readonly KeyMask _gait;
+    private TimeCostSearch _search;
+    private KeyMask _gait;
     private readonly MotionProfile _profile;
     private readonly AnchorPolicy _anchors;
     private readonly ImmutableArray<RouteSegment>.Builder _segments = ImmutableArray.CreateBuilder<RouteSegment>();
@@ -28,16 +28,11 @@ internal sealed class SegmentCompiler
         _profile = model.Profile;
         _search = search;
         _pose = request.Start.State;
-        _gait = request.Policy.Mode switch
-        {
-            TravelMode.Sprint => KeyMask.Shift,
-            TravelMode.Slow => KeyMask.Ctrl,
-            _ => KeyMask.None
-        };
-        _calibrated = _profile.Gait(_gait).Error.Calibrated;
+        _calibrated = true;
         _anchors = new(grid.Metadata.SupportsMapUI, _profile.AnchorMeters);
         _trace.Add(new(-1, 0, _pose, true));
         Schedule(0, true);
+        if (request.Policy.AnchorDistanceM.HasValue) _anchors.Evaluate(request.DistanceSinceFixM, false);
     }
 
     public RoutePlan Compile(RouteRequest request, CancellationToken ct)
@@ -45,6 +40,15 @@ internal sealed class SegmentCompiler
         foreach (var goal in request.Goals)
         {
             ct.ThrowIfCancellationRequested();
+            var policy = goal.TravelPolicy ?? request.Policy;
+            _search = _search.ForPolicy(policy);
+            _gait = policy.Mode switch
+            {
+                TravelMode.Sprint => KeyMask.Shift,
+                TravelMode.Slow => KeyMask.Ctrl,
+                _ => KeyMask.None
+            };
+            _calibrated &= _profile.Gait(_gait).Error.Calibrated;
             var path = _search.Find(_pose, goal, ct, distanceM: _anchors.DistanceM, initialLeg: _ends.Count == 0);
             for (int i = 0; i < path.Length;)
             {
@@ -59,6 +63,8 @@ internal sealed class SegmentCompiler
                     while (i < path.Length && path[i].Continue) i++;
                     Ground(path[start..i]);
                 }
+                if (policy.AnchorDistanceM.HasValue && first.Kind is EdgeKind.Step or EdgeKind.Stair)
+                    _anchors.QueueLayerChange();
                 if (i < path.Length) Schedule(0, _segments[^1].CanAnchorAfter);
             }
 
@@ -77,6 +83,7 @@ internal sealed class SegmentCompiler
         return new(_grid.Metadata.Key, request.Start.OverlayVersion, request.Start.Seq, request.ProfileId,
             _segments.ToImmutable(), _ends.ToImmutable(), _elapsed)
         {
+            DistanceSinceFixM = _anchors.DistanceM,
             Anchors = _fixes.ToImmutable(),
             Trajectory = _trace.ToImmutable(),
             Calibrated = _calibrated,
@@ -126,6 +133,7 @@ internal sealed class SegmentCompiler
             Camera(move.Turn, pair.Value, false);
         }
         if (move.PulseMs > 0) Face(first.BearingDeg);
+        var direction = Keys(first.BearingDeg);
         double duration = _profile.JumpDuration(move.Edges.Length, first.DeltaM > 0);
         double trigger = _profile.ApproachSeconds + _profile.PromptSeconds;
         double lastTrigger = duration - _profile.JumpSeconds;
@@ -133,17 +141,17 @@ internal sealed class SegmentCompiler
         {
             var e = move.Edges[i];
             double at = _elapsed + move.PulseMs / 1000 + (i == 0 ? trigger : lastTrigger);
-            _pose = _pose with { ActiveKeys = KeyMask.W | KeyMask.Space };
+            _pose = _pose with { ActiveKeys = direction | KeyMask.Space };
             _trace.Add(new(_segments.Count, at, _pose, false));
             double half = _profile.JumpSeconds / 2;
-            _pose = _model.Jump(_pose, e.BearingDeg, e.LengthM, 0, half) with { ActiveKeys = KeyMask.W };
+            _pose = _model.Jump(_pose, e.BearingDeg, e.LengthM, 0, half) with { ActiveKeys = direction };
             _trace.Add(new(_segments.Count, at + half, _pose, false));
             _pose = _model.Jump(_pose, e.BearingDeg, e.LengthM, half, _profile.JumpSeconds);
             Check(e);
             if (i == 0 && twice) _trace.Add(new(_segments.Count, at + _profile.JumpSeconds, _pose, false));
         }
         _pose = _pose with { ActiveKeys = KeyMask.None };
-        Add(twice ? SegmentKind.DoubleStep : SegmentKind.SingleStep, move.Edges, KeyMask.W | KeyMask.Space,
+        Add(twice ? SegmentKind.DoubleStep : SegmentKind.SingleStep, move.Edges, direction | KeyMask.Space,
             0, pair, (lastTrigger + .45) * 1000, duration + move.PulseMs / 1000,
             move.Cost - move.Seconds, !pair.HasValue, move.PulseMs);
         Schedule(move.Edges.Sum(e => e.LengthM), false, suppressed:
@@ -202,21 +210,5 @@ internal sealed class SegmentCompiler
         });
     }
 
-    private KeyMask Keys(double bearing)
-    {
-        double sector = NavMath.Wrap360(bearing - _pose.CameraYawDeg) / 45;
-        if (Math.Abs(sector - Math.Round(sector)) * 45.0 > MotionProfile.TurnToleranceDeg)
-            throw new NavPlanException("UnalignedDirection", default, $"bearing={bearing}");
-        return ((int)Math.Round(sector) % 8) switch
-        {
-            0 => KeyMask.W,
-            1 => KeyMask.W | KeyMask.D,
-            2 => KeyMask.D,
-            3 => KeyMask.S | KeyMask.D,
-            4 => KeyMask.S,
-            5 => KeyMask.S | KeyMask.A,
-            6 => KeyMask.A,
-            _ => KeyMask.W | KeyMask.A
-        };
-    }
+    private KeyMask Keys(double bearing) => ViewDirection.Keys(bearing, _pose.CameraYawDeg);
 }
