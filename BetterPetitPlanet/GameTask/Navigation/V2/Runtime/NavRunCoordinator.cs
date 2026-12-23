@@ -5,6 +5,9 @@ using System.Collections.Immutable;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using BetterPetitPlanet.GameTask.Patrol.Fishing.Telemetry;
+using BetterPetitPlanet.GameTask.Patrol.Fishing.Planning;
+using BetterPetitPlanet.GameTask.Patrol.Fishing.Execution;
 using BetterPetitPlanet.GameTask.Navigation.V2.Contracts;
 using BetterPetitPlanet.GameTask.Navigation.V2.Diagnostics;
 using BetterPetitPlanet.GameTask.Navigation.V2.Input;
@@ -24,7 +27,7 @@ namespace BetterPetitPlanet.GameTask.Navigation.V2.Runtime;
 /// Enforces cross-process mutex + single-run gate, state machine progression, duplicate/stale stop semantics,
 /// offline Rehearse/Replay vs Live execution, and strict release verification (OWNED_KEYS==0).
 /// </summary>
-public sealed class NavRunCoordinator : INavRunCoordinator
+public sealed partial class NavRunCoordinator : INavRunCoordinator
 {
     private readonly INavMapSource _mapSource;
     private readonly IRoutePlanner _planner;
@@ -176,13 +179,16 @@ public sealed class NavRunCoordinator : INavRunCoordinator
                         DateTime.UtcNow.ToString("O")));
                 }
                 double anchorMeters = (_options.MotionProfile ?? new MotionProfile()).AnchorMeters;
-                if (request.Case == NavCase.FishCoast)
+                var spotPlanner = SpotPlanner(request, _options.MotionProfile ?? new MotionProfile());
+                if (spotPlanner is not null)
+                    anchorMeters = spotPlanner.AnchorDistance(request.Case == NavCase.FishCoast);
+                else if (request.Case == NavCase.FishCoast)
                     anchorMeters = Math.Max(anchorMeters, 155.0);
                 else if (request.Case == NavCase.FishInland)
                     anchorMeters = Math.Min(anchorMeters, 24.0);
                 anchorPolicy = new AnchorPolicy(grid.Metadata.SupportsMapUi, anchorMeters, anchored: false);
                 (outcome, failureCode, completedGoals, arrivalError, mapOpens) =
-                    await ExecuteLiveOrReplayAsync(request, grid, liveCtx, anchorPolicy, writer, runCts.Token).ConfigureAwait(false);
+                    await ExecuteLiveOrReplayAsync(request, grid, liveCtx, anchorPolicy, writer, runCts.Token, spotPlanner).ConfigureAwait(false);
             }
         }
         catch (OperationCanceledException)
@@ -238,7 +244,8 @@ public sealed class NavRunCoordinator : INavRunCoordinator
     {
         ct.ThrowIfCancellationRequested();
         var profile = _options.MotionProfile ?? new MotionProfile();
-        var overlay = new SessionObstacleOverlay(grid);
+        var spotPlanner = SpotPlanner(request, profile);
+        var overlay = new SessionObstacleOverlay(grid, persistencePath: spotPlanner is null ? null : LearnedPath);
         var initialPose = BuildInitialTwinFrame(grid, overlay.Snapshot(_clockMs()).Version);
         var twin = new NavigationDigitalTwin(grid, profile, initialPose);
         PublishState(request, NavCoordinatorState.Anchored, "OfflineAnchorReady", null, writer.EvidenceDir, 0);
@@ -265,10 +272,18 @@ public sealed class NavRunCoordinator : INavRunCoordinator
             return ("Completed", null, 0, 0.0, 0);
         }
 
+        FishingTourMap? preview = null;
+        if (request.Case is NavCase.FishInland or NavCase.FishCoast)
+            preview = new(initialPose, profile.Walk)
+            {
+                PreviewReady = () => UpdateMinimap(grid, null, initialPose, overlay.Snapshot(_clockMs()),
+                    [], [], 0, "None", $"Rehearse:{request.Case}", preview)
+            };
+
         void PatrolComplete(RoutePlan route, TwinFrame end, ImmutableArray<GridPoint> points)
         {
             PublishState(request, NavCoordinatorState.Rehearsed, $"Rehearsed:{route.Segments.Length}segs", null, writer.EvidenceDir, 0);
-            UpdateMinimap(grid, route, end, overlay.Snapshot(_clockMs()), points, [], 0, "None", $"Rehearse:{request.Case}");
+            UpdateMinimap(grid, route, end, overlay.Snapshot(_clockMs()), points, [], 0, "None", $"Rehearse:{request.Case}", preview, route);
             string status = request.Case is NavCase.CoastV1 or NavCase.CoastV2 ? "CoastCompleted" : $"{request.Case}Completed";
             PublishState(request, NavCoordinatorState.AtGoal, status, null, writer.EvidenceDir, 0);
         }
@@ -279,7 +294,7 @@ public sealed class NavRunCoordinator : INavRunCoordinator
                 _treeDiscovery, _treePlanner, _planner, writer, _clockMs, PatrolComplete, ct);
         if (request.Case is NavCase.LakeCover or NavCase.FishInland or NavCase.FishCoast)
             return FishingRunHelper.ExecuteRehearse(request, grid, initialPose, overlay, _lakePlanner,
-                _coastPlanner, _planner, writer, _clockMs, PatrolComplete, ct);
+                _coastPlanner, _planner, writer, _clockMs, PatrolComplete, ct, preview, spotPlanner);
         if (request.Case is NavCase.CoastV1 or NavCase.CoastV2)
             return CoastRunHelper.ExecuteRehearse(request, grid, initialPose, overlay, _coastPlanner,
                 _planner, writer, _clockMs, PatrolComplete, ct);
@@ -309,255 +324,6 @@ public sealed class NavRunCoordinator : INavRunCoordinator
         UpdateMinimap(grid, plan, endFrame, overlay.Snapshot(_clockMs()), trail, [], 0, "None", "RehearseCompleted");
         PublishState(request, NavCoordinatorState.AtGoal, $"AtGoal:{goals.Length}", null, writer.EvidenceDir, 0);
         return ("Completed", null, goals.Length, err, 0);
-    }
-
-    private async Task<(string Outcome, string? Failure, int Goals, double? Error, int MapOpens)> ExecuteLiveOrReplayAsync(
-        NavRunRequest request, INavGridProvider grid, NavLiveRuntimeContext ctx, AnchorPolicy anchorPolicy, NavEventWriter writer, CancellationToken ct)
-    {
-        var profile = _options.MotionProfile ?? new MotionProfile();
-        string? obstaclePath = null;
-        if (request.Mode == RunMode.Live)
-        {
-            string revTag = grid.Metadata.Key.Revision.Length > 12 ? grid.Metadata.Key.Revision[..12] : grid.Metadata.Key.Revision;
-            obstaclePath = System.IO.Path.Combine(AppPathResolver.InstallRoot, "data", "navigation", $"obstacles_{grid.Metadata.Key.Id}_{revTag}.json");
-        }
-        var overlay = new SessionObstacleOverlay(grid, persistencePath: obstaclePath);
-        var twin = new NavigationDigitalTwin(grid, profile, BuildUnanchoredFrame(overlay.Snapshot(_clockMs()).Version));
-        var camera = new ReversibleCamera(ctx.Input, twin, clockMs: _clockMs);
-
-        if (request.Case is NavCase.NorthReset or NavCase.EntranceReset)
-        {
-            if (ctx.Unstuck is null) return ("Failed", "UnstuckUnavailable", 0, null, 0);
-            var intent = request.Case == NavCase.EntranceReset ? RescueIntent.ChainToEntrance : RescueIntent.NorthOnly;
-            var res = await ctx.Unstuck.UnstuckAsync(intent, ct).ConfigureAwait(false);
-            if (!res.Confirmed || !res.HudReady || res.Text == RescueText.Cooling ||
-                (request.Case == NavCase.EntranceReset && res.Text != RescueText.Entrance))
-            {
-                string code = res.Text == RescueText.Cooling
-                    ? $"RescueCooling:{res.EvidenceId}"
-                    : $"RescueFailed:{res.Text}:{res.EvidenceId}";
-                return ("Failed", code, 0, null, 0);
-            }
-            PublishState(request, NavCoordinatorState.NorthReady, $"Rescue:{res.Text}", null, writer.EvidenceDir, 0);
-            if (request.Case == NavCase.NorthReset) return ("Completed", null, 1, 0.0, 0);
-        }
-
-        // Standalone Locate case does not force 3D pitch-lock or rescue; verify HUD and run two-stage map fix directly.
-        if (request.Case == NavCase.Locate)
-        {
-            var locateFix = await TryAcquireInitialAnchorAsync(grid, ctx, anchorPolicy, overlay, writer, ct).ConfigureAwait(false);
-            if (locateFix is null) return ("Failed", "AnchorUnavailable", 0, null, anchorPolicy.MapOpens);
-            var locateOverlay = overlay.Snapshot(_clockMs());
-            var locateFrame = BuildAnchoredFrame(grid, locateFix, locateOverlay.Version);
-            _options.ObservePose?.Invoke(request, locateFrame);
-            UpdateMinimap(grid, null, locateFrame, locateOverlay,
-                [locateFix.Point],
-                [new ObservedFixMarker(locateFrame.Seq, null, locateFix.Point, locateFrame.State.Layer, locateFix.ErrorCells, FixReason.Start)],
-                anchorPolicy.MapOpens, "None", $"Anchored:({locateFix.Point.Col:F1},{locateFix.Point.Row:F1})");
-            PublishState(request, NavCoordinatorState.Anchored, $"Anchored:({locateFix.Point.Col:F1},{locateFix.Point.Row:F1})", null, writer.EvidenceDir, anchorPolicy.MapOpens);
-            return ("Completed", null, 1, locateFix.ErrorCells, anchorPolicy.MapOpens);
-        }
-
-        // Ensure live patrol tasks always start with a True-North (0 deg) camera, even if a prior run
-        // was interrupted mid-turn or left the camera rotated away from north.
-        if (request.Mode == RunMode.Live &&
-            request.Case is NavCase.FishCoast or NavCase.FishInland or NavCase.HarvestTrees or NavCase.DiscoverTrees
-                or NavCase.PointToPoint or NavCase.JumpChain or NavCase.CoastV1 or NavCase.CoastV2 or NavCase.LakeCover &&
-            grid.Metadata.SupportsRescue &&
-            ctx.Unstuck is not null)
-        {
-            var northRes = await ctx.Unstuck.UnstuckAsync(RescueIntent.NorthOnly, ct).ConfigureAwait(false);
-            if (northRes.Confirmed && northRes.HudReady && northRes.Text != RescueText.Cooling)
-            {
-                Serilog.Log.Information("Startup NorthReset succeeded before {Case}: {Text}", request.Case, northRes.Text);
-                PublishState(request, NavCoordinatorState.NorthReady, $"StartupNorth:{northRes.Text}", null, writer.EvidenceDir, 0);
-            }
-            else
-            {
-                Serilog.Log.Warning("Startup NorthReset skipped/unconfirmed before {Case}: text={Text} confirmed={Confirmed} hudReady={HudReady}",
-                    request.Case, northRes.Text, northRes.Confirmed, northRes.HudReady);
-            }
-        }
-
-        // Default startup sequence for live navigation: pitch lock + reversible turn or anchored route execution.
-        var pitchLock = new PitchLock(ctx.Input, ctx.Frames, delayAsync: _delayAsync);
-        var pitchRes = await pitchLock.LockAsync(ct).ConfigureAwait(false);
-        if (!pitchRes.Verified)
-            return ("Failed", pitchRes.FailureReason ?? "PitchUnverified", 0, null, anchorPolicy.MapOpens);
-        PublishState(request, NavCoordinatorState.PitchLocked, $"PitchLocked:{pitchRes.TotalStepsSent}steps", null, writer.EvidenceDir, anchorPolicy.MapOpens);
-        if (request.Case == NavCase.EntranceReset) return ("Completed", null, 1, 0.0, 0);
-
-        if (request.Case == NavCase.ReversibleTurn)
-        {
-            double deg = request.TurnDeg ?? 90.0;
-            var t = await camera.TurnAsync(deg, ct).ConfigureAwait(false);
-            writer.WriteTurn(twin.Current.Seq, _clockMs(), t, ctx.Input.Profile.YawIntervalMs, "LiveTurn");
-            var r = await camera.RestoreAsync(t, ct).ConfigureAwait(false);
-            writer.WriteTurn(twin.Current.Seq, _clockMs(), r, ctx.Input.Profile.YawIntervalMs, "LiveRestore");
-            return (t.NetDx + r.NetDx == 0 ? "Completed" : "Failed", t.NetDx + r.NetDx == 0 ? null : "NonZeroNetDx", 1, 0.0, 0);
-        }
-
-        PositionFix? startFix = null;
-        for (int anchorAttempt = 0; anchorAttempt < 3; anchorAttempt++)
-        {
-            try
-            {
-                startFix = await TryAcquireInitialAnchorAsync(grid, ctx, anchorPolicy, overlay, writer, ct).ConfigureAwait(false);
-                break;
-            }
-            catch (LocalizationException ex) when (anchorAttempt < 2 &&
-                request.Mode == RunMode.Live &&
-                request.Case is NavCase.FishCoast or NavCase.FishInland &&
-                ex.Failure is LocalizationFailure.NameplateNotFound or LocalizationFailure.WeakTexture)
-            {
-                // When starting at an extreme shoreline/ocean edge, the map nameplate can clip against the top HUD
-                // or the zoomed map window can be dominated by uniform ocean (WeakTexture).
-                // Step briefly inland and retry initial localization.
-                Serilog.Log.Warning("Initial anchor attempt {Attempt} failed ({Failure}); stepping inland and retrying localization.",
-                    anchorAttempt + 1, ex.Failure);
-                ctx.Input.Mode = InputMode.World;
-                await ctx.Input.HoldAsync(KeyMask.S, TimeSpan.FromMilliseconds(1500), ct).ConfigureAwait(false);
-                await _delayAsync(TimeSpan.FromMilliseconds(350), ct).ConfigureAwait(false);
-            }
-        }
-        if (startFix is null) return ("Failed", "AnchorUnavailable", 0, null, anchorPolicy.MapOpens);
-        var anchored = BuildAnchoredFrame(grid, startFix, overlay.Snapshot(_clockMs()).Version);
-        twin = new NavigationDigitalTwin(grid, profile, anchored);
-        _options.ObservePose?.Invoke(request, anchored);
-        camera = new ReversibleCamera(ctx.Input, twin, clockMs: _clockMs);
-        PublishState(request, NavCoordinatorState.Anchored, $"Anchored:({startFix.Point.Col:F1},{startFix.Point.Row:F1})", null, writer.EvidenceDir, anchorPolicy.MapOpens);
-
-        var liveSync = new object();
-        var liveTrail = new List<GridPoint> { startFix.Point };
-        var liveFixes = new List<ObservedFixMarker>
-        {
-            new(anchored.Seq, null, startFix.Point, anchored.State.Layer, startFix.ErrorCells, FixReason.Start)
-        };
-        RoutePlan? livePlan = null;
-        string liveStatus = $"Anchored:({startFix.Point.Col:F1},{startFix.Point.Row:F1})";
-        int liveOpens = anchorPolicy.MapOpens;
-
-        void PushLiveMinimap(TwinFrame frame, RoutePlan? plan, PositionFix? fix, int opens, string status)
-        {
-            ImmutableArray<GridPoint> trailSnap;
-            ImmutableArray<ObservedFixMarker> fixSnap;
-            RoutePlan? planSnap;
-            string statusSnap;
-            int opensSnap;
-            lock (liveSync)
-            {
-                if (plan is not null) livePlan = plan;
-                planSnap = livePlan;
-                liveOpens = Math.Max(liveOpens, opens);
-                opensSnap = liveOpens;
-                if (!string.IsNullOrWhiteSpace(status)) liveStatus = status;
-                statusSnap = liveStatus;
-
-                if (frame.PositionValid && double.IsFinite(frame.State.Col) && double.IsFinite(frame.State.Row))
-                {
-                    var pt = new GridPoint(frame.State.Col, frame.State.Row);
-                    if (liveTrail.Count == 0 || NavMath.Distance(liveTrail[^1].Col - pt.Col, liveTrail[^1].Row - pt.Row) >= 0.25)
-                    {
-                        liveTrail.Add(pt);
-                        if (liveTrail.Count > 600) liveTrail.RemoveAt(0);
-                    }
-                }
-
-                if (fix is not null && (liveFixes.Count == 0 || liveFixes[^1].Seq != frame.Seq ||
-                    NavMath.Distance(liveFixes[^1].Observed.Col - fix.Point.Col, liveFixes[^1].Observed.Row - fix.Point.Row) > 0.05))
-                {
-                    GridPoint? prev = liveTrail.Count >= 2 ? liveTrail[^2] : null;
-                    liveFixes.Add(new ObservedFixMarker(frame.Seq, prev, fix.Point,
-                        fix.Layer ?? frame.State.Layer, fix.ErrorCells, FixReason.LongDistance));
-                    if (liveFixes.Count > 40) liveFixes.RemoveAt(0);
-                }
-
-                trailSnap = [.. liveTrail];
-                fixSnap = [.. liveFixes];
-            }
-            UpdateMinimap(grid, planSnap, frame, overlay.Snapshot(_clockMs()), trailSnap, fixSnap, opensSnap, "Live", statusSnap);
-        }
-
-        PushLiveMinimap(anchored, null, null, anchorPolicy.MapOpens, liveStatus);
-
-        using var watchCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        var watchTask = Task.Run(async () =>
-        {
-            long lastPushMs = 0;
-            try
-            {
-                await foreach (var frame in twin.WatchAsync(watchCts.Token).ConfigureAwait(false))
-                {
-                    long now = _clockMs();
-                    if (now - lastPushMs < 100 && frame.Phase == MotionPhase.Moving) continue;
-                    lastPushMs = now;
-                    _options.ObservePose?.Invoke(request, frame);
-                    PushLiveMinimap(frame, null, null, anchorPolicy.MapOpens, liveStatus);
-                }
-            }
-            catch (OperationCanceledException) { }
-        }, CancellationToken.None);
-
-        try
-        {
-            // A short dike traversal needs faster wall detection than open coastal sprints,
-            // without triggering false stops on normal acceleration frames.
-            var bankCollision = request.Case == NavCase.FishInland
-                ? new CollisionClassifier(new() { StartupGraceSeconds = .26, MinLowFlowSamples = 3 })
-                : null;
-            var ground = new GroundMotion(ctx.Input, twin, ctx.Frames, classifier: bankCollision, clockMs: _clockMs);
-            var stepExec = ctx.SpaceDetector is not null ? new StepSequenceExecutor(ctx.Input, ctx.Frames, ctx.SpaceDetector, twin, clockMs: _clockMs) : null;
-            var executor = new RouteExecutor(grid, _planner, overlay, twin, ground, camera, anchorPolicy,
-                stepExec, ctx.Localizer, new RecoveryPolicy(), ctx.Unstuck, writer, _clockMs,
-                (pose, plan, fix, opens, status) =>
-                {
-                    PublishState(request, NavCoordinatorState.Travelling, status, null, writer.EvidenceDir, opens);
-                    _options.ObservePose?.Invoke(request, pose);
-                    PushLiveMinimap(pose, plan, fix, opens, status);
-                },
-                relockPitchAsync: async token => (await pitchLock.LockAsync(token).ConfigureAwait(false)).Verified);
-
-            if (request.Case is NavCase.DiscoverTrees or NavCase.HarvestTrees)
-                return await TreeRunHelper.ExecuteLiveAsync(request, grid, ctx, twin, ground, executor, camera,
-                    overlay, request.PreparedSource as IObjectAnchorSource ?? _treeAnchors, _treeDiscovery, _treePlanner, ct).ConfigureAwait(false);
-            if (request.Case is NavCase.LakeCover or NavCase.FishInland or NavCase.FishCoast)
-                return await FishingRunHelper.ExecuteLiveAsync(request, grid, ctx, twin, ground, executor, camera,
-                    overlay, _lakePlanner, _coastPlanner, ct).ConfigureAwait(false);
-            if (request.Case is NavCase.CoastV1 or NavCase.CoastV2)
-                return await CoastRunHelper.ExecuteLiveAsync(request, grid, ctx.Input, twin, executor, camera, overlay,
-                    _coastPlanner, ct).ConfigureAwait(false);
-
-            var policy = new RoutePolicy(AllowDiagonal: true, TravelMode.Walk, ImmutableHashSet<CellId>.Empty, ImmutableDictionary<CellId, double>.Empty);
-            var routeReq = new RouteRequest(twin.Current, request.Goals, policy, request.ProfileId);
-            var execRes = await executor.ExecuteAsync(routeReq, null, ct).ConfigureAwait(false);
-            return (execRes.Succeeded ? "Completed" : "Failed", execRes.FailureCode, execRes.CompletedGoals, execRes.ArrivalErrorCells, execRes.MapOpens);
-        }
-        finally
-        {
-            watchCts.Cancel();
-            try { await watchTask.ConfigureAwait(false); } catch { }
-        }
-    }
-
-    private async Task<PositionFix?> TryAcquireInitialAnchorAsync(
-        INavGridProvider grid, NavLiveRuntimeContext ctx, AnchorPolicy anchorPolicy,
-        SessionObstacleOverlay overlay, NavEventWriter writer, CancellationToken ct)
-    {
-        if (ctx.Localizer is null) return null;
-        var permit = anchorPolicy.Evaluate(0, safeStop: true, northAndPitchReady: true);
-        if (permit is null) return null;
-        bool ok = false;
-        try
-        {
-            if (permit.UsesMap) anchorPolicy.MapOpened(permit);
-            var fix = await ctx.Localizer.LocateAsync(grid, permit.Reason, null, ct).ConfigureAwait(false);
-            fix = PositionFixSupport.SnapToSupportedCell(grid, fix);
-            var anchored = BuildAnchoredFrame(grid, fix, overlay.Snapshot(_clockMs()).Version);
-            ok = true;
-            writer.WriteFixApplied(grid.Metadata.Key, anchored, fix, permit.Reason, grid.Metadata.Spec.MetersPerCell, anchorPolicy.MapOpens, 0);
-            return fix;
-        }
-        finally { anchorPolicy.Complete(permit, ok); }
     }
 
     private NavRunResult FinalizeAndCache(
@@ -593,11 +359,26 @@ public sealed class NavRunCoordinator : INavRunCoordinator
     }
 
     private void UpdateMinimap(INavGridProvider grid, RoutePlan? plan, TwinFrame pose, ObstacleView overlay,
-        ImmutableArray<GridPoint> trail, ImmutableArray<ObservedFixMarker> fixes, int opens, string nextReason, string status)
+        ImmutableArray<GridPoint> trail, ImmutableArray<ObservedFixMarker> fixes, int opens, string nextReason, string status,
+        FishingTourMap? tour = null, RoutePlan? rehearsal = null)
     {
         var snap = MinimapRenderer.FromPlan(grid, plan, pose, overlay, trail, fixes, opens, nextReason, status);
+        if (tour is not null) snap = tour.Apply(snap, rehearsal);
         lock (_gate) _latestMinimap = snap;
         MinimapUpdated?.Invoke(snap);
+    }
+
+    private static string LearnedPath => System.IO.Path.Combine(AppPathResolver.InstallRoot,
+        "data", "navigation", "learned_obstacles.json");
+
+    private FishingTourPlanner? SpotPlanner(NavRunRequest request, MotionProfile profile)
+    {
+        if (request.Case is not (NavCase.FishCoast or NavCase.FishInland or NavCase.LakeCover) ||
+            _options.Fishing?.Invoke() is not { PatrolPlanner: PatrolPlanner.SpotTour } settings) return null;
+        Func<MapKey?>? currentMap = request.PreparedSource is Sources.Island.IslandMap && _options.Cache is { } cache
+            ? () => cache.State.Map?.Summary.Key : null;
+        return new(settings.Snapshot(), profile, _planner,
+            request.Mode == RunMode.Replay ? null : new SpotBlacklistStore(), _options.Nav?.Invoke(), currentMap);
     }
 
     internal static TwinFrame BuildInitialTwinFrame(INavGridProvider grid, long overlayVersion)

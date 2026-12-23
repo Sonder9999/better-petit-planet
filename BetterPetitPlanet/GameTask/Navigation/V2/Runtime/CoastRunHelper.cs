@@ -16,7 +16,8 @@ internal static class CoastRunHelper
     public static (string Outcome, string? Failure, int Goals, double? Error, int MapOpens) ExecuteRehearse(
         NavRunRequest request, INavGridProvider grid, TwinFrame initialPose, SessionObstacleOverlay overlay,
         ICoastPatrolPlanner coastPlanner, IRoutePlanner routePlanner, NavEventWriter writer, Func<long> clockMs,
-        Action<RoutePlan, TwinFrame, ImmutableArray<GridPoint>> onComplete, CancellationToken ct)
+        Action<RoutePlan, TwinFrame, ImmutableArray<GridPoint>> onComplete, CancellationToken ct,
+        FishingTourMap? preview = null)
     {
         CoastMode mode = request.Case == NavCase.CoastV2 ? CoastMode.Fine : CoastMode.Orthogonal;
         var startCell = CoastSweepRunner.StartCell(grid, initialPose.State);
@@ -24,6 +25,7 @@ internal static class CoastRunHelper
         var tour = coastPlanner.Plan(grid, obstacles, startCell, mode, clockwise: true, ct);
         if (tour.Stops.IsDefaultOrEmpty) return ("Failed", "EmptyCoastTour", 0, null, 0);
 
+        preview?.Compile(tour.Stops);
         var segments = ImmutableArray.CreateBuilder<RouteSegment>();
         var ends = ImmutableArray.CreateBuilder<int>();
         var trace = ImmutableArray.CreateBuilder<TracePoint>();
@@ -47,6 +49,7 @@ internal static class CoastRunHelper
             {
                 ct.ThrowIfCancellationRequested();
                 skipped++;
+                preview?.MarkUnreachable(stop.Goal.Cell);
                 Serilog.Log.Warning("Coast rehearsal {RunId} skipped {Cell} ({Code}), skipped so far {Skipped}",
                     request.RunId, stop.Goal.Cell, ex.Code, skipped);
             }

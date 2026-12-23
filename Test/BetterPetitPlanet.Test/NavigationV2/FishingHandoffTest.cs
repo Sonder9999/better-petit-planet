@@ -285,6 +285,35 @@ public class FishingHandoffTest
     }
 
     [Fact]
+    public void GridInCastWindowAllowsDiagonalSamePondCastWhenOtherPondIsBehindAngler()
+    {
+        var spec = new GridSpec(30, 30, 0.6, 0.6, 0);
+        var meta = new MapMetadata(new("test", "1"), spec, null, null, [], false, false);
+        var cells = new List<NavCell>();
+        for (int r = 0; r < 30; r++)
+        for (int c = 0; c < 30; c++)
+        {
+            // Target Pond 13: cols 10..14, rows 8..12; 1-cell rim at row 13; standing bank at row 14;
+            // Behind-back Pond 17: cols 10..14, rows 16..20 (2 cells behind angler).
+            if (c is >= 10 and <= 14 && r is >= 8 and <= 12)
+                cells.Add(new(new(c, r, 0), 0, Region.Water, Surface.Blocked, 0, 0, 13, 0, 0));
+            else if (c is >= 10 and <= 14 && r is >= 16 and <= 20)
+                cells.Add(new(new(c, r, 0), 0, Region.Water, Surface.Blocked, 0, 0, 17, 0, 0));
+            else if (c is >= 10 and <= 14 && r == 13)
+                cells.Add(new(new(c, r, 0), 0, Region.OpenArea, Surface.Blocked, 0, 0, null, null, null));
+            else
+                cells.Add(new(new(c, r, 0), 0, Region.OpenArea, Surface.Clear, 1, 0, null, null, null));
+        }
+        var grid = GridEdgeBuilder.Build(meta, cells, []);
+        var stop = new PatrolStop(new(new(12, 14, 0), 0.7, false, null), 0, 13, [new(12, 11, 0)], ViewYawDeg: 0);
+        var pose = default(TwinState) with { Col = 11.90, Row = 13.95, Layer = 0, CameraYawDeg = 0 };
+
+        // Diagonal corner shadow (0.63, 0.46) lands squarely inside Pond 13 and must not be rejected by Pond 17 behind the angler.
+        Assert.True(LiveFishingStopRunner.InCastWindow(stop, pose, 0.60, 0.47, grid));
+        Assert.True(LiveFishingStopRunner.InCastWindow(stop, pose, 0.63, 0.46, grid));
+    }
+
+    [Fact]
     public void ElevationParallaxCompensatesLayer2WithoutShiftingLayer0()
     {
         var spec = new GridSpec(20, 20, 0.6, 0.6, 0);

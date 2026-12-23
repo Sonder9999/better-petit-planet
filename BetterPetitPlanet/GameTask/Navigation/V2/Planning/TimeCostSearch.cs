@@ -15,6 +15,8 @@ internal sealed record Traversal(ImmutableArray<NavEdge> Edges, bool Continue, d
 internal sealed class TimeCostSearch(INavGridProvider grid, ObstacleView overlay,
     RoutePolicy policy, MotionModel model)
 {
+    internal TimeCostSearch ForPolicy(RoutePolicy next) => next == policy ? this : new(grid, overlay, next, model);
+
     private readonly record struct State(CellId Id, double Heading, double Camera, bool Stopped, bool Stair);
     private sealed record Label(State State, double Cost, double Drift, double DistanceM, int Turns, int Jumps,
         double Clearance, Label? Parent, Traversal? Move);
@@ -99,7 +101,9 @@ internal sealed class TimeCostSearch(INavGridProvider grid, ObstacleView overlay
             bool turn = Changed(s.Heading, edge.BearingDeg);
             bool continuous = !s.Stopped && !jump && !turn && s.Stair == stair;
             double pulse = turn ? _profile.PulseMs : 0;
-            double camera = jump ? NavMath.Wrap180(edge.BearingDeg - s.Camera) : 0;
+            // Keep the paired forward jump for traditional north-up routes.
+            bool forwardJump = !policy.KeepViewOnStep && Math.Abs(NavMath.Wrap180(s.Camera)) <= MotionProfile.TurnToleranceDeg;
+            double camera = jump && forwardJump ? NavMath.Wrap180(edge.BearingDeg - s.Camera) : 0;
             double seconds, drift = node.Drift + (turn ? _profile.Walking.PulseCells : 0);
             if (jump)
             {
@@ -125,7 +129,7 @@ internal sealed class TimeCostSearch(INavGridProvider grid, ObstacleView overlay
                 seconds, cost, drift);
             // Check the entire sweep before forecasting a fix, including both tiers of a jump.
             double distance = node.DistanceM + edge.LengthM + (second?.LengthM ?? 0);
-            bool anchor = distance >= _profile.AnchorMeters && Stop(last.To);
+            bool anchor = (distance >= _profile.AnchorMeters || policy.AnchorDistanceM.HasValue && (jump || stair)) && Stop(last.To);
             Push(new(new(last.To, edge.BearingDeg, s.Camera, jump || anchor, stair), node.Cost + cost,
                 // A planned map check cannot guarantee a perfect fix. In tight orchards
                 // that discount can make a loop to the next anchor cheaper than a few steps.
@@ -208,7 +212,11 @@ internal sealed class TimeCostSearch(INavGridProvider grid, ObstacleView overlay
             contactRisk = Math.Max(contactRisk, overlay.RiskSeconds.GetValueOrDefault(id));
         double risk = cell.RiskSeconds + contactRisk + policy.ExtraSeconds.GetValueOrDefault(edge.To);
         double deficit = Required(drift) - edge.ClearanceM;
-        if (deficit > 0 && edge.ClearanceM >= HardRequired()) risk += 4.0 * Math.Min(deficit, 0.5);
+        // The island clearance transform counts adjacent sea as a wall. On open sand only,
+        // use the surveyed shoreline cost. Hard clearance and observed contact costs still apply.
+        if (deficit > 0 && edge.ClearanceM >= HardRequired() &&
+            !(policy.OpenShore.Contains(edge.From) && policy.OpenShore.Contains(edge.To) && edge.Swept.All(policy.OpenShore.Contains)))
+            risk += 4.0 * Math.Min(deficit, 0.5);
         if (edge.From.Col != edge.To.Col && edge.From.Row != edge.To.Row)
             risk += _profile.DiagonalPenaltySeconds;
         return risk;

@@ -36,7 +36,7 @@ public sealed record ObservedFixMarker(
     double ErrorCells,
     FixReason Reason);
 
-public sealed record MinimapSnapshot(
+public sealed partial record MinimapSnapshot(
     MapKey Map,
     GridSpec Spec,
     Atlas? Atlas,
@@ -59,7 +59,7 @@ public sealed record MinimapSnapshot(
 /// distinct planned dashed line, predicted solid trail, discrete observed markers with
 /// deviation vectors & error rings, and dynamic obstacles.
 /// </summary>
-public sealed class MinimapRenderer
+public sealed partial class MinimapRenderer
 {
     private static readonly Scalar BgDark = new(24, 22, 20);
     private static readonly Scalar CellClear = new(56, 62, 54);
@@ -307,7 +307,9 @@ public sealed class MinimapRenderer
         }
 
         // Planned path: dashed line
-        if (!snapshot.PlannedPath.IsDefaultOrEmpty && snapshot.PlannedPath.Length >= 2)
+        if (!snapshot.TourPath.IsDefaultOrEmpty)
+            DrawTourPath(canvas, snapshot.TourPath, ToPixel);
+        else if (!snapshot.PlannedPath.IsDefaultOrEmpty && snapshot.PlannedPath.Length >= 2)
         {
             for (int i = 0; i + 1 < snapshot.PlannedPath.Length; i++)
             {
@@ -335,6 +337,8 @@ public sealed class MinimapRenderer
                 Cv2.Line(canvas, ToPixel(a.Col, a.Row), ToPixel(b.Col, b.Row), PredictedColor, 2, LineTypes.AntiAlias);
             }
         }
+
+        if (!snapshot.TourNodes.IsDefaultOrEmpty) DrawTourNodes(canvas, snapshot, ToPixel);
 
         // Observed fixes: discrete circles + deviation lines + error circles (never connected as continuous track)
         foreach (var fix in snapshot.ObservedFixes)
@@ -380,6 +384,11 @@ public sealed class MinimapRenderer
         {
             string footer1 = $"Map:{snapshot.Map.Id} L{snapshot.DisplayLayer} Seq:{snapshot.Seq} Opens:{snapshot.MapOpens} Drift:{snapshot.Pose.State.EstimatedDriftCells:F2}c";
             string footer2 = $"NextFix:{snapshot.NextAnchorReason} Keys:{snapshot.Pose.State.ActiveKeys} {snapshot.StatusText}";
+            if (snapshot.Telemetry is { } tour)
+            {
+                var (elapsed, rate) = tour.ReadClock();
+                footer2 = $"Loop {tour.Loop}  Est {tour.EstimatedSeconds:F0}s  Used {elapsed:F0}s  {rate:F1} fish/h";
+            }
             Cv2.PutText(canvas, footer1, new Point(10, h - 24), HersheyFonts.HersheySimplex, 0.40, TextColor, 1, LineTypes.AntiAlias);
             Cv2.PutText(canvas, footer2, new Point(10, h - 8), HersheyFonts.HersheySimplex, 0.38, PlannedColor, 1, LineTypes.AntiAlias);
         }

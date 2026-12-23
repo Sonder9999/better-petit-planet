@@ -251,7 +251,8 @@ public sealed class StepSequenceExecutor
         if (segment.Kind is not (SegmentKind.SingleStep or SegmentKind.DoubleStep))
             throw new ArgumentException($"Unsupported step segment kind: {segment.Kind}", nameof(segment));
 
-        KeyMask moveKey = segment.Keys & MotionModel.Directions;
+        KeyMask keys = _twin is null ? segment.Keys : ViewDirection.ForSegment(segment, _twin.Current.State.CameraYawDeg);
+        KeyMask moveKey = keys & MotionModel.Directions;
         if (segment.PreTurnMs > 0)
         {
             if (_twin is null || moveKey == KeyMask.None)
@@ -261,7 +262,16 @@ public sealed class StepSequenceExecutor
             await ground.ExecuteTurnPulseIfNeededAsync(moveKey, segment.PreTurnMs, ct).ConfigureAwait(false);
         }
         int expectedSteps = segment.Kind == SegmentKind.DoubleStep ? 2 : 1;
-        return await ExecuteAsync(moveKey, expectedSteps, segment.Edges, ct).ConfigureAwait(false);
+        try { return await ExecuteAsync(moveKey, expectedSteps, segment.Edges, ct).ConfigureAwait(false); }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            // The direction lease has unwound. Leave an uncertain landing stopped for the next map fix.
+            if (_twin is not null && (_twin.Current.State.ActiveKeys & moveKey) != 0)
+                ApplyTwin(MotionEventKind.Up, moveKey, NowMs());
+            if (_twin?.Current.Phase == MotionPhase.Jumping)
+                ApplyTwin(MotionEventKind.Contact, KeyMask.None, NowMs());
+            throw;
+        }
     }
 
     public async Task<StepSequenceResult> ExecuteAsync(

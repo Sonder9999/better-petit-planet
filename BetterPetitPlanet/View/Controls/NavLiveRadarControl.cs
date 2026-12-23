@@ -15,7 +15,7 @@ namespace BetterPetitPlanet.View.Controls;
 /// marching golden dashed paths with soft glow, glowing sky-blue trails,
 /// exponential camera follow smoothing, directional FOV cone, and live intent HUD.
 /// </summary>
-public sealed class NavLiveRadarControl : FrameworkElement
+public sealed partial class NavLiveRadarControl : FrameworkElement
 {
     private static readonly SolidColorBrush GridBrush = Freeze(new SolidColorBrush(Color.FromArgb(30, 250, 247, 236)));
     private static readonly SolidColorBrush BorderBrush = Freeze(new SolidColorBrush(Color.FromArgb(145, 244, 200, 93)));
@@ -404,7 +404,9 @@ public sealed class NavLiveRadarControl : FrameworkElement
         }
 
         // Planned A* path with cubic-eased reveal, golden glow under-stroke, marching gold dashes, and goal reticle
-        if (!snap.PlannedPath.IsDefaultOrEmpty && snap.PlannedPath.Length >= 2)
+        if (!snap.TourPath.IsDefaultOrEmpty)
+            DrawTourPath(dc, snap.TourPath, toPt, TourPathPen);
+        else if (!snap.PlannedPath.IsDefaultOrEmpty && snap.PlannedPath.Length >= 2)
         {
             double eased = 1.0 - Math.Pow(1.0 - _planRevealT, 3.0);
             int visible = Math.Max(2, (int)Math.Ceiling(snap.PlannedPath.Length * eased));
@@ -464,6 +466,8 @@ public sealed class NavLiveRadarControl : FrameworkElement
                 dc.DrawLine(trailPen, a, b);
             }
         }
+
+        if (!snap.TourNodes.IsDefaultOrEmpty) DrawTourNodes(dc, snap, toPt);
 
         // Observed M-map fixes + coral deviation vectors
         if (!snap.ObservedFixes.IsDefaultOrEmpty)
@@ -556,6 +560,11 @@ public sealed class NavLiveRadarControl : FrameworkElement
                 : string.Empty;
             string suffix = !string.IsNullOrWhiteSpace(snap.StatusText) ? $" · {snap.StatusText}" : string.Empty;
             detail = $"{pos}{goal}{suffix}";
+            if (snap.Telemetry is { } tour)
+            {
+                var (elapsed, rate) = tour.ReadClock();
+                detail = $"预计 {tour.EstimatedSeconds:F0}s · 已用 {elapsed:F0}s · {rate:F1} 条/小时";
+            }
         }
         else if (RunSnapshot is { } run && !string.IsNullOrWhiteSpace(run.ProgressText))
         {

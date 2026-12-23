@@ -13,7 +13,7 @@ namespace BetterPetitPlanet.Test;
 public sealed class AutoFishingReelingVideoTest
 {
     [Fact]
-    public void DriftRequiresThreeFreshDistantSamplesAfterConfirmedAutoCast()
+    public void DriftRequiresFourFreshDistantSamplesAndResetsForApproachingFish()
     {
         var engine = new FishingReelAssistEngine(new FishingControlOptions
             { AutoCastEnabled = true, ShadowConfirmFrames = 1, CastFlightGraceMs = 300, WaitBiteTimeoutMs = 16000 });
@@ -29,21 +29,46 @@ public sealed class AutoFishingReelingVideoTest
             CurrentTool = new CurrentToolResult(FishingToolType.FishingRod, HasFishingActionUi: true) };
         engine.Step(wait);
         Assert.Equal(FishingAssistStage.WaitingBite, engine.Stage);
-        void Sample(long now, long sampled, bool empty = false) => engine.Step(wait with
+        void Sample(long now, float? x = 1400, long? sampled = null) => engine.Step(wait with
         {
-            TimestampMs = now, Shadow = new ShadowResult(Center: empty ? null : new FishingPoint2f(1400, 500))
-                { SampledAtMs = sampled }
+            TimestampMs = now, Shadow = new ShadowResult(Center: x.HasValue ? new FishingPoint2f(x.Value, 500) : null)
+                { SampledAtMs = sampled ?? now }
         });
-        Sample(6000, 6000);
-        Sample(6010, 6000);
-        Sample(6020, 6000);
+        foreach (long ms in new[] { 6000, 6400, 6800, 7200 }) Sample(ms);
         Assert.Equal(FishingAssistStage.WaitingBite, engine.Stage);
-        Sample(6200, 6200, empty: true);
-        Sample(6400, 6400);
-        Sample(6600, 6600);
+        foreach (long ms in new[] { 9100, 9500, 9900, 10300 }) Sample(ms, 1190); // ~0.12 from landing
         Assert.Equal(FishingAssistStage.WaitingBite, engine.Stage);
-        Sample(6800, 6800);
+        Sample(10700);
+        Sample(11100);
+        Sample(11500);
+        Sample(11900, 1310); // still distant but approaching
+        Assert.Equal(FishingAssistStage.WaitingBite, engine.Stage);
+        Sample(12300);
+        Sample(12700, null);
+        Sample(13100);
+        Sample(13200, sampled: 13100);
+        Sample(13500);
+        Sample(13900);
+        Assert.Equal(FishingAssistStage.WaitingBite, engine.Stage);
+        Sample(14300);
         Assert.Equal(FishingAssistStage.Settling, engine.Stage);
+    }
+
+    [Fact]
+    public void ReelWheelAcceptsBrightBeachAndRejectsOverexposure()
+    {
+        using var detector = new FishingTensionDetector();
+        using var frame = new Mat(1080, 1920, MatType.CV_8UC3, Scalar.Black);
+        using var button = FishingBiteDetector.BiteButtonRoi.CropView(frame, out _);
+        Assert.Equal(129 * 128, button.Total());
+        Cv2.Rectangle(button, new Rect(0, 0, 95, 10), Scalar.White, -1);
+        Assert.False(detector.Detect(frame).IsReelIconPresent);
+        Cv2.Rectangle(button, new Rect(0, 0, 100, 72), Scalar.White, -1);
+        var result = detector.Detect(frame);
+        Assert.Equal(7200, result.WheelWhitePx1080p);
+        Assert.True(result.IsReelIconPresent);
+        button.SetTo(Scalar.White);
+        Assert.Equal(LineDetectionFailure.MissingWheel, detector.Detect(frame).Failure);
     }
 
     [Theory]

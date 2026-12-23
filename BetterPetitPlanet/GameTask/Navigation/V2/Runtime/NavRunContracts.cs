@@ -65,6 +65,8 @@ public sealed record NavRunCoordinatorOptions
     public string? DiagnosticsRoot { get; init; }
     public string CrossProcessMutexName { get; init; } = @"Local\BetterPetitPlanet.NavV2.RunLock";
     public bool UseCrossProcessMutex { get; init; } = true;
+    public Func<Core.Config.NavigationConfig?>? Nav { get; init; }
+    public Func<Core.Config.FishingConfig?>? Fishing { get; init; }
     public MotionProfile? MotionProfile { get; init; }
     internal Sources.Island.IIslandCacheSessionService? Cache { get; init; }
     internal Action<NavRunRequest, TwinFrame>? ObservePose { get; init; }

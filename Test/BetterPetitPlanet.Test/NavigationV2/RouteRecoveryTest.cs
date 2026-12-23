@@ -106,6 +106,25 @@ public class RouteRecoveryTest
         Assert.Equal(5, snapped.Point.Row);
     }
 
+    [Fact]
+    public void SnapToSupportedCellKeepsBlockedDockFixOnWalkableDockDeck()
+    {
+        var cells = Fixture.Rectangle(12, 12).Select(c =>
+        {
+            var (x, y, _) = c.Id;
+            if (y <= 3) return c with { Tags = Region.Beach, Surface = Surface.Clear, ElevationM = -0.35 };
+            if (x == 5 && y == 6) return c with { Tags = Region.Dock, Surface = Surface.Blocked, ElevationM = 0.18, ClearanceM = 0 };
+            if (x is >= 4 and <= 7 && y is >= 7 and <= 9) return c with { Tags = Region.Dock, Surface = Surface.Clear, ElevationM = 0.18 };
+            return c with { Tags = Region.Ocean | Region.Water, Surface = Surface.Blocked, ElevationM = -0.4, ClearanceM = 0 };
+        });
+        var grid = GridEdgeBuilder.Build(Fixture.Metadata(12, 12), cells, []);
+        var fix = new PositionFix(grid.Metadata.Key, new(5.0, 5.8), 0, null, null, 0.5, 0.87, 0, "dock-booth");
+        var snapped = PositionFixSupport.SnapToSupportedCell(grid, fix, preferredLayer: 0);
+        Assert.Equal(5, snapped.Point.Col);
+        Assert.Equal(7, snapped.Point.Row);
+        Assert.True(grid.TryGet(new(5, 7, 0), out var snappedCell) && snappedCell.Tags.HasFlag(Region.Dock));
+    }
+
     [Theory]
     [InlineData(true, LocalizationFailure.NameplateNotFound)]
     [InlineData(false, LocalizationFailure.HudNotRestored)]

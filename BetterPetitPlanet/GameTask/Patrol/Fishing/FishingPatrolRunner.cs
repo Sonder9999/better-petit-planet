@@ -3,20 +3,17 @@ using System.Collections.Immutable;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using BetterPetitPlanet.GameTask.Patrol.Fishing.Telemetry;
 using BetterPetitPlanet.GameTask.Navigation.V2.Contracts;
 using BetterPetitPlanet.GameTask.Navigation.V2.Planning;
 using BetterPetitPlanet.GameTask.Navigation.V2.Runtime;
-using BetterPetitPlanet.GameTask.Navigation.V2.Twin;
 using BetterPetitPlanet.GameTask.Patrol.Coast;
 
 namespace BetterPetitPlanet.GameTask.Patrol.Fishing;
 
-public sealed record FishingPatrolSummary(int CompletedLoops, int VisitedStops, int CaughtCount,
-    int NoFishCount, int RejectedCount, int SkippedStops, bool StoppedOutOfFood,
-    double ModelCoverageRatio, string? FailureCode);
-
 public sealed class FishingPatrolRunner(ILakeCoveragePlanner lakePlanner, ICoastPatrolPlanner coastPlanner,
-    INavigationSession session, IObstacleOverlay overlay, IFishingStopRunner? fishingRunner = null)
+    INavigationSession session, IObstacleOverlay overlay, IFishingStopRunner? fishingRunner = null,
+    FishingRunTelemetry? telemetry = null)
 {
     internal static RoutePolicy InlandPolicy { get; } =
         new(true, TravelMode.Walk, [], ImmutableDictionary<CellId, double>.Empty)
@@ -45,7 +42,7 @@ public sealed class FishingPatrolRunner(ILakeCoveragePlanner lakePlanner, ICoast
     {
         ct.ThrowIfCancellationRequested();
         ArgumentOutOfRangeException.ThrowIfLessThan(maxLoops, fish ? 0 : 1);
-        var stats = new Counts();
+        var stats = new FishingPatrolCounts(telemetry);
         long patrolStartTs = System.Diagnostics.Stopwatch.GetTimestamp();
         var obstacles = overlay.Snapshot(Environment.TickCount64);
         var snapped = PositionFixSupport.SnapStartFrameToSupported(session.Grid, obstacles, session.Current);
@@ -62,6 +59,8 @@ public sealed class FishingPatrolRunner(ILakeCoveragePlanner lakePlanner, ICoast
                     missing, plan.UnreachableBanks, plan.UnknownWaterCells);
         }
         if (plan.Stops.IsDefaultOrEmpty) return stats.Summary("EmptyLakeTour");
+
+        if (fish) telemetry?.Prepare("Inland", [.. plan.Stops.Select(FaceWater)]);
 
         void LogInlandStats(StopResult res)
         {
@@ -87,6 +86,7 @@ public sealed class FishingPatrolRunner(ILakeCoveragePlanner lakePlanner, ICoast
             for (; maxLoops == 0 || stats.Loops < maxLoops; stats.Loops++)
             {
                 ct.ThrowIfCancellationRequested();
+                using var lap = fish ? telemetry?.BeginLoop(stats.Loops + 1) : null;
                 if (fish) BeginLoop("FishInland", stats.Loops);
                 arrival = null;
                 reanchorIdx = -1;
@@ -99,7 +99,6 @@ public sealed class FishingPatrolRunner(ILakeCoveragePlanner lakePlanner, ICoast
                     {
                         await session.WithContinuousViewAsync(async (faceViewAsync, token) =>
                         {
-                            bool turnedInScope = false;
                             while (idx < stops.Length)
                             {
                                 token.ThrowIfCancellationRequested();
@@ -118,16 +117,9 @@ public sealed class FishingPatrolRunner(ILakeCoveragePlanner lakePlanner, ICoast
                                     Goal = raw.Goal with { KeyTarget = needAnchor }
                                 };
 
+                                if (fish) telemetry?.BeginNode(idx, firstStop, closest);
                                 if (arrival?.Goal.Cell != firstStop.Goal.Cell)
                                 {
-                                    // Layer transitions require stairs/steps which cannot execute under a rotated continuous view.
-                                    // Only exit if this scope actually rotated the camera (prevents spinning on sub-degree restore residuals).
-                                    if (turnedInScope && session.Current.State.Layer != firstStop.Goal.Cell.Layer &&
-                                        Math.Abs(NavMath.Wrap180(session.Current.State.CameraYawDeg)) > MotionProfile.TurnToleranceDeg)
-                                    {
-                                        arrival = null;
-                                        return;
-                                    }
                                     try
                                     {
                                         var curState = session.Current.State;
@@ -140,14 +132,13 @@ public sealed class FishingPatrolRunner(ILakeCoveragePlanner lakePlanner, ICoast
                                             throw new NavPlanException("UnsafeStand", firstStop.Goal.Cell, "lake");
                                     }
                                     catch (InvalidOperationException ex) when (
-                                        (ex.Message is "RouteExecutionFailed:RestoreView" or
-                                            "RouteExecutionFailed:UnsafeEndpoint" or
+                                        (ex.Message is "RouteExecutionFailed:UnsafeEndpoint" or
                                             "RouteExecutionFailed:NoPath" or
                                             "RouteExecutionFailed:SecondPromptNotAppeared" or
                                             "Unsupported position.") &&
                                         reanchorIdx != idx)
                                     {
-                                        // After a partial step-jump, stale pose, or edge drift, exit continuous view and force a map fix before retrying.
+                                        // After a partial step-jump, stale pose, or edge drift, force a map fix before retrying.
                                         reanchorIdx = idx;
                                         forceKeyTargetNext = true;
                                         arrival = null;
@@ -159,6 +150,7 @@ public sealed class FishingPatrolRunner(ILakeCoveragePlanner lakePlanner, ICoast
                                     {
                                         token.ThrowIfCancellationRequested();
                                         arrival = null;
+                                        if (fish) telemetry?.Skip(ex is NavPlanException);
                                         stats.Skipped++;
                                         Serilog.Log.Warning("FishInland skipped lake={Lake} goal={Goal} reason={Reason}",
                                             raw.WaterBodyId, raw.Goal.Cell, ex.Message);
@@ -174,8 +166,6 @@ public sealed class FishingPatrolRunner(ILakeCoveragePlanner lakePlanner, ICoast
                                 if (stop.ViewYawDeg is double yaw)
                                 {
                                     await faceViewAsync(yaw, token).ConfigureAwait(false);
-                                    if (Math.Abs(NavMath.Wrap180(yaw)) > MotionProfile.TurnToleranceDeg)
-                                        turnedInScope = true;
                                 }
                                 var stopRes = StopResult.Unknown;
                                 if (fish)
@@ -184,12 +174,12 @@ public sealed class FishingPatrolRunner(ILakeCoveragePlanner lakePlanner, ICoast
                                     stopRes = await FishAsync(stand, stop, token).ConfigureAwait(false);
                                     if (stopRes == StopResult.BankTooFar && bankRetry != idx)
                                     {
-                                        // Leave the camera transaction and localize before walking again.
+                                        // Localize in the current view before walking again.
                                         bankRetry = idx;
                                         arrival = null;
                                         return;
                                     }
-                                    stats.Record(stopRes, fishingRunner);
+                                    stats.Record(stopRes, fishingRunner, stand);
                                 }
                                 stats.Visited++;
                                 idx++;
@@ -212,6 +202,7 @@ public sealed class FishingPatrolRunner(ILakeCoveragePlanner lakePlanner, ICoast
         for (; maxLoops == 0 || stats.Loops < maxLoops; stats.Loops++)
         {
             ct.ThrowIfCancellationRequested();
+            using var lap = fish ? telemetry?.BeginLoop(stats.Loops + 1) : null;
             if (fish) BeginLoop("FishInland", stats.Loops);
             arrival = null;
             for (int idx = 0; idx < plan.Stops.Length;)
@@ -219,6 +210,7 @@ public sealed class FishingPatrolRunner(ILakeCoveragePlanner lakePlanner, ICoast
                 ct.ThrowIfCancellationRequested();
                 var raw = plan.Stops[idx];
                 var firstStop = fish ? FaceWater(raw) : raw;
+                if (fish) telemetry?.BeginNode(idx, firstStop);
 
                 if (arrival?.Goal.Cell != firstStop.Goal.Cell)
                 {
@@ -232,6 +224,7 @@ public sealed class FishingPatrolRunner(ILakeCoveragePlanner lakePlanner, ICoast
                     {
                         ct.ThrowIfCancellationRequested();
                         arrival = null;
+                        if (fish) telemetry?.Skip(ex is NavPlanException);
                         stats.Skipped++;
                         idx++;
                         if (++consecutive > 5) throw;
@@ -249,7 +242,7 @@ public sealed class FishingPatrolRunner(ILakeCoveragePlanner lakePlanner, ICoast
                     if (fish)
                     {
                         var stopRes = await FishAsync(singleStand, firstStop, token).ConfigureAwait(false);
-                        stats.Record(stopRes, fishingRunner);
+                        stats.Record(stopRes, fishingRunner, singleStand);
                         LogInlandStats(stopRes);
                     }
                     token.ThrowIfCancellationRequested();
@@ -278,7 +271,7 @@ public sealed class FishingPatrolRunner(ILakeCoveragePlanner lakePlanner, ICoast
     {
         ct.ThrowIfCancellationRequested();
         ArgumentOutOfRangeException.ThrowIfNegative(maxLoops);
-        var stats = new Counts();
+        var stats = new FishingPatrolCounts(telemetry);
         long patrolStartTs = System.Diagnostics.Stopwatch.GetTimestamp();
         using var sweep = CancellationTokenSource.CreateLinkedTokenSource(ct);
         var progress = new CoastProgress(coastPlanner);
@@ -314,7 +307,7 @@ public sealed class FishingPatrolRunner(ILakeCoveragePlanner lakePlanner, ICoast
             Serilog.Log.Information("Coast arrival index={Index} goal={Goal} pose=({Col:F2},{Row:F2},{Layer}) safe={Safe}",
                 stats.Visited, stop.Goal.Cell, state.Col, state.Row, state.Layer, arrival.IsSafeStand);
             var stopRes = await FishAsync(arrival, stop, token).ConfigureAwait(false);
-            stats.Record(stopRes, fishingRunner);
+            stats.Record(stopRes, fishingRunner, arrival);
             LogCoastStats(stopRes);
             if (stats.Terminal is not null) sweep.Cancel();
             token.ThrowIfCancellationRequested();
@@ -325,7 +318,7 @@ public sealed class FishingPatrolRunner(ILakeCoveragePlanner lakePlanner, ICoast
             stats.Skipped = skipped;
             progress.ResetCursor();
             BeginLoop("FishCoast", completed);
-        });
+        }, telemetry: telemetry);
         try
         {
             var tour = await runner.RunAsync(mode, clockwise, maxLoops, sweep.Token).ConfigureAwait(false);
@@ -437,7 +430,7 @@ public sealed class FishingPatrolRunner(ILakeCoveragePlanner lakePlanner, ICoast
 
         public void ResetCursor() => _next = 0;
 
-        public void Arrive(PatrolStop stop, Counts stats)
+        public void Arrive(PatrolStop stop, FishingPatrolCounts stats)
         {
             while (_next < _stops.Length)
             {
@@ -449,7 +442,7 @@ public sealed class FishingPatrolRunner(ILakeCoveragePlanner lakePlanner, ICoast
     }
 
     // Center the planned cast sector in the camera so edge shadows remain within drag range.
-    private static PatrolStop FaceWater(PatrolStop stop) => stop with
+    internal static PatrolStop FaceWater(PatrolStop stop) => stop with
     {
         ViewYawDeg = NavMath.Wrap180(45 * Math.Round(stop.WaterYawDeg / 45))
     };
@@ -463,33 +456,18 @@ public sealed class FishingPatrolRunner(ILakeCoveragePlanner lakePlanner, ICoast
         return stop with { ViewYawDeg = yaw };
     }
 
-    private Task<StopResult> FishAsync(Arrival arrival, PatrolStop stop, CancellationToken ct) =>
-        !arrival.IsSafeStand ? Task.FromResult(StopResult.Rejected) :
-        fishingRunner?.FishAsync(arrival, stop, ct) ?? Task.FromResult(StopResult.Unknown);
-
-    private sealed class Counts
+    private Task<StopResult> FishAsync(Arrival arrival, PatrolStop stop, CancellationToken ct)
     {
-        public int Loops, Visited, Skipped;
-        public double Coverage;
-        public StopResult? Terminal { get; private set; }
-        private int _caught, _empty, _rejected;
+        if (!arrival.IsSafeStand) return Task.FromResult(StopResult.Rejected);
+        if (fishingRunner is null) return Task.FromResult(StopResult.Unknown);
+        if (telemetry is null || fishingRunner is LiveFishingStopRunner { Telemetry: not null })
+            return fishingRunner.FishAsync(arrival, stop, ct);
+        return MeasureStopAsync();
 
-        public void Record(StopResult result, IFishingStopRunner? runner)
+        async Task<StopResult> MeasureStopAsync()
         {
-            int caught = runner?.LastCaughtCount ?? 0;
-            switch (result)
-            {
-                case StopResult.Caught: _caught += Math.Max(1, caught); break;
-                case StopResult.NoFish: _empty++; break;
-                case StopResult.BankTooFar:
-                case StopResult.Rejected: _rejected++; break;
-                case StopResult.Interrupted:
-                case StopResult.OutOfFood: _caught += caught; Terminal = result; break;
-            }
+            using var fishing = telemetry.Measure(FishingActivity.Fish);
+            return await fishingRunner.FishAsync(arrival, stop, ct).ConfigureAwait(false);
         }
-
-        public FishingPatrolSummary Summary(string? failure = null) =>
-            new(Loops, Visited, _caught, _empty, _rejected, Skipped, Terminal == StopResult.OutOfFood,
-                Coverage, Terminal?.ToString() ?? failure);
     }
 }

@@ -578,7 +578,7 @@ public sealed class AutoFishingService : IAutoFishingService, IFishingPatrolActi
             _quickScanPipeline ??= new FishingPerceptionPipeline(
                 templates: GetOrLoadTemplates(),
                 enableLineRegionLock: false,
-                yoloModels: _yoloModels);
+                yoloModels: _yoloModels, reel: _configService.Config.Fishing.Reel);
             if (!_quickScanPipeline.HasFishingYolo) return new QuickScanResult(true, false, 0, 0, 0, 0, 0, 0);
             _quickScanPipeline.ShadowDetector.PreferGolden = _targetShadowFilter != "五条小鱼群优先";
             _quickScanPipeline.PreferFiveSchool = _targetShadowFilter == "五条小鱼群优先";
@@ -604,6 +604,7 @@ public sealed class AutoFishingService : IAutoFishingService, IFishingPatrolActi
             bool hasCenteredMoveTarget = false;
             double bestNx = 0, bestNy = 0, bestDist = double.MaxValue;
             float bestConf = 0;
+            QuickScanResult rawBest = default;
             System.Text.StringBuilder? candSummary = null;
             foreach (var c in obs.SafeShadow.SafeCandidates)
             {
@@ -623,6 +624,9 @@ public sealed class AutoFishingService : IAutoFishingService, IFishingPatrolActi
                           dist <= FishingReelAssistEngine.BankPatrolMaxDist &&
                           c.Confidence >= minCastConf && (targetFilter?.Invoke(normX, normY) ?? true);
                 if (ok) castableCount++;
+                // Preserve raw geometry for a bounded shoreline approach without relaxing cast eligibility.
+                else if (c.Confidence > rawBest.BestConf)
+                    rawBest = new(false, false, 0, 0, normX, normY, dist, c.Confidence);
                 // For continuous move-and-scan, cover the full forward sea band (including upper deep water
                 // where we can nudge 1 step closer to shore) while excluding bottom-edge beach crabs/shells.
                 float minMoveConf = normY < 0.15 ? 0.42f : 0.34f;
@@ -646,6 +650,8 @@ public sealed class AutoFishingService : IAutoFishingService, IFishingPatrolActi
                 candSummary?.ToString() ?? "");
             PublishQuickScanPreview(frame, obs);
             NotifyStateChanged();
+            if (castableCount == 0)
+                return rawBest with { RawCount = obs.SafeShadow.SafeCandidates.Count, HasCenteredMoveTarget = hasCenteredMoveTarget };
             return new QuickScanResult(
                 castableCount > 0,
                 hasCenteredMoveTarget,
@@ -745,7 +751,7 @@ public sealed class AutoFishingService : IAutoFishingService, IFishingPatrolActi
             using var pipeline = new FishingPerceptionPipeline(
                 templates: GetOrLoadTemplates(),
                 enableLineRegionLock: _enableLineRegionLock,
-                yoloModels: _yoloModels);
+                yoloModels: _yoloModels, reel: _configService.Config.Fishing.Reel);
             using var inputMonitor = new PlayerInputActivityMonitor();
             var engine = new FishingReelAssistEngine(BuildCurrentOptions(finishAtStop, send is not null))
             {
@@ -1330,6 +1336,7 @@ public sealed class AutoFishingService : IAutoFishingService, IFishingPatrolActi
             OutOfRangeTimeoutMs = outOfRangeTimeoutMs,
             CancelDragTimeoutMs = cancelDragTimeoutMs,
             WaitBiteTimeoutMs = navigationStop ? 16000 : 18000,
+            Reel = _configService.Config.Fishing.Reel,
             EnableLineRegionLock = _enableLineRegionLock,
             // Sea-facing top-down patrol places castable ocean shadows in BankPatrolMinNormY..BankPatrolMaxNormY;
             // shared constants keep QuickScan and FishingReelAssistEngine strictly aligned.

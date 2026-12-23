@@ -50,7 +50,28 @@ internal static class PositionFixSupport
         double radius = Math.Max(maxRadiusCells, (double.IsFinite(fix.ErrorCells) ? fix.ErrorCells : 0) + 1.5);
         int? layerHint = preferredLayer ?? fix.Layer;
         double cliffLayerPenalty = preferredLayer.HasValue ? 3.5 : 2.5;
-        var match = Nearest(grid, fix.Point, layerHint, radius, ConnectedStoppable, layerPenalty: cliffLayerPenalty)
+
+        // If the raw map fix landed on a blocked dock obstacle/railing, keep it on the nearest
+        // walkable dock deck instead of snapping across water onto off-dock beach.
+        (NavCell Cell, double Distance)? dockMatch = null;
+        if (RoundedCell(grid, fix.Point, fix.Layer ?? preferredLayer ?? 0) is { } rawCell &&
+            rawCell.Tags.HasFlag(Region.Dock))
+        {
+            double dockRadius = Math.Min(radius, 5.0);
+            if (rawCell.ElevationM is double rawH && double.IsFinite(rawH))
+            {
+                dockMatch = Nearest(grid, fix.Point, layerHint, dockRadius,
+                    cell => ConnectedStoppable(cell) && cell.Tags.HasFlag(Region.Dock) &&
+                        cell.ElevationM is double ch && Math.Abs(ch - rawH) <= 0.25,
+                    layerPenalty: cliffLayerPenalty);
+            }
+            dockMatch ??= Nearest(grid, fix.Point, layerHint, dockRadius,
+                cell => ConnectedStoppable(cell) && cell.Tags.HasFlag(Region.Dock),
+                layerPenalty: cliffLayerPenalty);
+        }
+
+        var match = dockMatch
+            ?? Nearest(grid, fix.Point, layerHint, radius, ConnectedStoppable, layerPenalty: cliffLayerPenalty)
             ?? Nearest(grid, fix.Point, layerHint, Math.Max(radius, 18.0), ConnectedStoppable, layerPenalty: cliffLayerPenalty)
             ?? Nearest(grid, fix.Point, layerHint, radius, cell => Supported(cell), layerPenalty: cliffLayerPenalty)
             ?? Nearest(grid, fix.Point, layerHint, Math.Max(radius, 18.0), cell => Supported(cell), layerPenalty: cliffLayerPenalty);

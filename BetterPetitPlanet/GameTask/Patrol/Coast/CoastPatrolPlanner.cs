@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
 using System.Threading;
+using BetterPetitPlanet.Core.Config;
 using BetterPetitPlanet.GameTask.Navigation.V2.Contracts;
 using BetterPetitPlanet.GameTask.Navigation.V2.Planning;
 
@@ -10,10 +11,13 @@ namespace BetterPetitPlanet.GameTask.Patrol.Coast;
 
 public sealed class CoastPatrolPlanner : ICoastPatrolPlanner
 {
-    public CoastTour Plan(INavGridProvider grid, ObstacleView obstacles, CellId start,
-        CoastMode mode, bool clockwise, CancellationToken ct)
+    internal static (CoastContour Coast, DockDeparture Departure, RoutePolicy Policy, List<CoastContour.Point> Points)
+        Survey(INavGridProvider grid, ObstacleView obstacles, CellId start, CoastMode mode, bool clockwise, CancellationToken ct,
+            CoastRoutingConfig? routing = null)
     {
         ct.ThrowIfCancellationRequested();
+        bool spotTour = routing is not null;
+        routing ??= new();
         var departure = DockDeparture.Find(grid, obstacles, start, ct);
         var coast = new CoastContour(grid, ct);
         bool fine = mode == CoastMode.Fine;
@@ -36,8 +40,7 @@ public sealed class CoastPatrolPlanner : ICoastPatrolPlanner
         var waterlineDist = new Dictionary<CellId, int>();
         if (fine && points.Count > 0)
         {
-            // Keep dist=0 (exact waterline) free of extra cost, gently discourage dist=1..2 so A*
-            // hugs the ocean edge closely (maximizing castable fish shadows) instead of cutting chords inland.
+            // Distance is measured across dry beach cells, without crossing water or jumping layers.
             var bfs = new Queue<(CellId Id, int Dist)>();
             foreach (var p in points)
             {
@@ -48,7 +51,7 @@ public sealed class CoastPatrolPlanner : ICoastPatrolPlanner
             {
                 ct.ThrowIfCancellationRequested();
                 var (cur, dist) = bfs.Dequeue();
-                if (dist >= 2) continue;
+                if (dist >= 3) continue;
                 for (int dx = -1; dx <= 1; dx++)
                 for (int dy = -1; dy <= 1; dy++)
                 {
@@ -60,20 +63,25 @@ public sealed class CoastPatrolPlanner : ICoastPatrolPlanner
             }
         }
         var inland = ImmutableDictionary.CreateBuilder<CellId, double>();
+        var openShore = ImmutableHashSet.CreateBuilder<CellId>();
         foreach (var cell in grid.Cells)
         {
             ct.ThrowIfCancellationRequested();
-            if (!CoastContour.Dry(cell)) continue;
+            if (!CoastContour.Dry(cell) && !(spotTour && GridEdgeBuilder.Walkable(cell))) continue;
             if (fine)
             {
-                // Strongly hug the exact waterline (dist=0) and penalize inland chords so the player walks
-                // right along curved beaches instead of cutting inland out of rod casting range.
-                if (!waterlineDist.TryGetValue(cell.Id, out int d))
-                    inland[cell.Id] = 2.80;
-                else if (d == 2)
-                    inland[cell.Id] = 1.20;
-                else if (d == 1)
-                    inland[cell.Id] = 0.35;
+                int distance = waterlineDist.GetValueOrDefault(cell.Id, int.MaxValue);
+                bool constrained = distance <= 2 && ConstrainedBank(grid, obstacles, cell, routing);
+                if (spotTour && distance <= 2 && !constrained) openShore.Add(cell.Id);
+                double extra = distance switch
+                {
+                    0 when constrained || cell.RiskSeconds > 0 => routing.ReefPenaltySec,
+                    0 or 1 => 0,
+                    2 => routing.SecondRowPenaltySec,
+                    3 => routing.ThirdRowPenaltySec,
+                    _ => routing.InlandPenaltySec
+                };
+                if (extra > 0) inland[cell.Id] = extra;
             }
             else if ((cell.Tags & CoastContour.Band) == 0)
             {
@@ -88,7 +96,32 @@ public sealed class CoastPatrolPlanner : ICoastPatrolPlanner
                     inland[n] = 5.0;
             }
         }
-        var policy = new RoutePolicy(fine, TravelMode.Walk, departure.Forbidden, inland.ToImmutable());
+        var policy = new RoutePolicy(fine, TravelMode.Walk, departure.Forbidden, inland.ToImmutable())
+        {
+            TurnPenaltySeconds = fine ? routing.TurnPenaltySec : 0, OpenShore = openShore.ToImmutable()
+        };
+        return (coast, departure, policy, points);
+    }
+
+    private static bool ConstrainedBank(INavGridProvider grid, ObstacleView obstacles, NavCell cell, CoastRoutingConfig routing)
+    {
+        if (cell.ClearanceM < routing.TightClearanceM ||
+            obstacles.RiskSeconds.GetValueOrDefault(cell.Id) > 0) return true;
+        for (int dx = -1; dx <= 1; dx++)
+        for (int dy = -1; dy <= 1; dy++)
+        {
+            var id = new CellId(cell.Id.Col + dx, cell.Id.Row + dy, cell.Id.Layer);
+            if (obstacles.Blocked.Contains(id) || grid.TryGet(id, out var neighbor) &&
+                (neighbor.Tags & (Region.Water | Region.Ocean)) == 0 && !GridEdgeBuilder.Walkable(neighbor)) return true;
+        }
+        return false;
+    }
+
+    public CoastTour Plan(INavGridProvider grid, ObstacleView obstacles, CellId start,
+        CoastMode mode, bool clockwise, CancellationToken ct)
+    {
+        var (coast, departure, policy, points) = Survey(grid, obstacles, start, mode, clockwise, ct);
+        bool fine = mode == CoastMode.Fine;
         var graph = new WalkGraph(grid, obstacles, policy, ct);
         var reachable = graph.ReachableFromStart(departure.Exit);
         var uncovered = points.Where(p => !reachable.Contains(p.Cell)).Select(p => p.Cell).ToImmutableArray();

@@ -6,7 +6,8 @@ using BetterPetitPlanet.GameTask.Navigation.V2.Contracts;
 
 namespace BetterPetitPlanet.GameTask.Patrol.Fishing;
 
-internal sealed class CastSectorModel(INavGridProvider grid, ObstacleView obstacles, CastSector sector)
+internal sealed class CastSectorModel(INavGridProvider grid, ObstacleView obstacles, CastSector sector,
+    bool crossPond = false)
 {
     private readonly double _scale = grid.Metadata.Spec.MetersPerCell;
     private readonly double _near = sector.RMinM + sector.AimErrorM;
@@ -40,7 +41,7 @@ internal sealed class CastSectorModel(INavGridProvider grid, ObstacleView obstac
             obstacles.Blocked.Contains(water)) return false;
 
         // Live stops aim at a detected center, not every corner of the grid cell.
-        // Beyond the single bank lip every traversed cell must belong to this pond.
+        // Legacy limits the ray to one pond beyond the bank lip. SpotTour also permits adjacent ponds.
         foreach (var (x, y) in Samples.AsSpan(0, Live ? 1 : Samples.Length))
         {
             int dx = 2 * (water.Col - stand.Col) + x, dy = 2 * (water.Row - stand.Row) + y;
@@ -82,7 +83,7 @@ internal sealed class CastSectorModel(INavGridProvider grid, ObstacleView obstac
                 if ((c.Tags & (Region.Water | Region.Ocean)) != 0)
                 {
                     if (Live && (c.Id.Layer != water.Id.Layer || (c.Tags & Region.Ocean) != 0 ||
-                        c.WaterBodyId != water.WaterBodyId)) return true;
+                        !crossPond && c.WaterBodyId != water.WaterBodyId)) return true;
                     wet = true;
                     continue;
                 }

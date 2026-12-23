@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
+using System.Linq;
 using System.Threading;
 using BetterPetitPlanet.GameTask.Navigation.V2.Contracts;
 using BetterPetitPlanet.GameTask.Navigation.V2.Planning;
@@ -23,51 +24,111 @@ internal sealed record DockDeparture(CellId Exit, ImmutableArray<CellId> Path, I
         var forbidden = docks.ToImmutable();
         if (!forbidden.Contains(start)) return new(start, [], forbidden);
 
-        // Dock surfaces may be masked out of the walking graph. Only this BFS can cross them.
-        var parent = new Dictionary<CellId, CellId>();
-        var depth = new Dictionary<CellId, int> { [start] = 0 };
-        var score = new Dictionary<CellId, int> { [start] = 0 };
-        var queue = new Queue<CellId>();
-        queue.Enqueue(start);
-        CellId? exit = null;
-        while (queue.TryDequeue(out var current))
+        bool WalkableDock(CellId id) =>
+            forbidden.Contains(id) && !obstacles.Blocked.Contains(id) &&
+            grid.TryGet(id, out var cell) && GridEdgeBuilder.Walkable(cell);
+
+        var origin = start;
+        if (!WalkableDock(origin))
         {
-            ct.ThrowIfCancellationRequested();
-            int steps = depth[current] + 1;
-            if (exit.HasValue && steps > depth[exit.Value]) break;
-            foreach (var (dx, dy) in Directions)
+            double bestDist = double.PositiveInfinity;
+            foreach (var id in forbidden)
             {
-                var next = new CellId(current.Col + dx, current.Row + dy, current.Layer);
-                if (obstacles.Blocked.Contains(next) || !grid.TryGet(next, out var cell)) continue;
-                bool dock = forbidden.Contains(next);
-                if (!dock && (!CoastContour.Dry(cell) || (cell.Tags & Region.Beach) == 0)) continue;
-                if (depth.TryGetValue(next, out int seen) && seen < steps) continue;
-
-                // Among equally short exits prefer paths flanked by dock on both sides.
-                int value = score[current] + Math.Min(Span(dy, -dx), Span(-dy, dx));
-                if (seen == steps && score[next] >= value) continue;
-                parent[next] = current;
-                depth[next] = steps;
-                score[next] = value;
-                if (dock)
+                if (id.Layer != start.Layer || !WalkableDock(id)) continue;
+                double d = NavMath.Distance(id.Col - start.Col, id.Row - start.Row);
+                if (d < bestDist && d <= 5.0)
                 {
-                    if (seen == 0) queue.Enqueue(next);
+                    bestDist = d;
+                    origin = id;
                 }
-                else if (!exit.HasValue || value > score[exit.Value]) exit = next;
-            }
-
-            int Span(int dx, int dy)
-            {
-                int n = 0;
-                while (forbidden.Contains(new(current.Col + (n + 1) * dx, current.Row + (n + 1) * dy,
-                           current.Layer))) n++;
-                return n;
             }
         }
+
+        bool useEdges = grid.EdgesFrom(origin).Any(e =>
+            e.Kind == EdgeKind.Ground && (e.From.Col == e.To.Col || e.From.Row == e.To.Row));
+
+        var parent = new Dictionary<CellId, CellId>();
+        var costs = new Dictionary<CellId, double> { [origin] = 0 };
+        var queue = new PriorityQueue<(CellId Id, double Cost), double>();
+        queue.Enqueue((origin, 0), 0);
+        CellId? exit = null;
+        double bestExitCost = double.PositiveInfinity;
+
+        while (queue.TryDequeue(out var item, out _))
+        {
+            ct.ThrowIfCancellationRequested();
+            var current = item.Id;
+            if (item.Cost > costs[current] + 1e-6) continue;
+            if (item.Cost >= bestExitCost - 1e-6) break;
+
+            if (useEdges)
+            {
+                foreach (var edge in grid.EdgesFrom(current))
+                {
+                    if (edge.Kind != EdgeKind.Ground) continue;
+                    int dx = edge.To.Col - current.Col, dy = edge.To.Row - current.Row;
+                    if (dx != 0 && dy != 0) continue;
+                    var next = edge.To;
+                    if (obstacles.Blocked.Contains(next) || edge.Swept.Any(obstacles.Blocked.Contains) ||
+                        !grid.TryGet(next, out var cell) || !GridEdgeBuilder.Walkable(cell)) continue;
+                    Relax(current, next, cell, dx, dy, item.Cost);
+                }
+            }
+            else
+            {
+                foreach (var (dx, dy) in Directions)
+                {
+                    var next = new CellId(current.Col + dx, current.Row + dy, current.Layer);
+                    if (obstacles.Blocked.Contains(next) || !grid.TryGet(next, out var cell)) continue;
+                    Relax(current, next, cell, dx, dy, item.Cost);
+                }
+            }
+        }
+
         if (exit is not { } beach) throw new NavPlanException("DockExitMissing", start, "No dry beach exit");
         var path = new List<CellId> { beach };
-        while (path[^1] != start) path.Add(parent[path[^1]]);
+        while (path[^1] != origin) path.Add(parent[path[^1]]);
         path.Reverse();
         return new(beach, [.. path], forbidden);
+
+        void Relax(CellId current, CellId next, NavCell cell, int dx, int dy, double currentCost)
+        {
+            bool dock = forbidden.Contains(next);
+            if (!dock && (!CoastContour.Dry(cell) || (cell.Tags & Region.Beach) == 0)) return;
+            double stepCost = 1.0;
+            if (dock)
+            {
+                // Strongly prefer open deck and bridge centerline over obstacle/railing-adjacent cells.
+                int flank = Math.Min(Span(next, dy, -dx), Span(next, -dy, dx));
+                if (flank == 0) stepCost += 0.80;
+                else stepCost -= Math.Min(flank, 3) * 0.02;
+                if (useEdges && cell.ClearanceM < 0.50) stepCost += 0.45;
+            }
+            double nextCost = currentCost + stepCost;
+            if (costs.TryGetValue(next, out double seen) && nextCost >= seen - 1e-6) return;
+            costs[next] = nextCost;
+            parent[next] = current;
+            if (dock)
+            {
+                queue.Enqueue((next, nextCost), nextCost);
+            }
+            else if (nextCost < bestExitCost)
+            {
+                bestExitCost = nextCost;
+                exit = next;
+            }
+        }
+
+        int Span(CellId cell, int dx, int dy)
+        {
+            int n = 0;
+            while (n < 6)
+            {
+                var probe = new CellId(cell.Col + (n + 1) * dx, cell.Row + (n + 1) * dy, cell.Layer);
+                if (useEdges ? !WalkableDock(probe) : !forbidden.Contains(probe)) break;
+                n++;
+            }
+            return n;
+        }
     }
 }
