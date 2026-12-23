@@ -13,7 +13,7 @@ public sealed record VisionLabTelemetry(CaptureFrame Preview, PerceptionSnapshot
 public sealed class VisionLabModule(ICaptureHub capture, YOLOModelManager models) : IAutomationModule
 {
     public const string Id = "vision-lab";
-    private static readonly ImmutableArray<string> ModelKeys = ["fishing", "tree", "flower"];
+    private static readonly ImmutableArray<string> FallbackModelKeys = [VisionModelKeys.Fishing, VisionModelKeys.Tree, VisionModelKeys.Flower];
     private const PerceptionMask WorldSignals = PerceptionMask.Tool | PerceptionMask.Stamina | PerceptionMask.Sprint |
         PerceptionMask.Jump | PerceptionMask.HighlightPin | PerceptionMask.CollectiblePopup;
     private Task<VisionLabTelemetry?>? _analysis;
@@ -67,8 +67,11 @@ public sealed class VisionLabModule(ICaptureHub capture, YOLOModelManager models
     {
         try
         {
+            var modelKeys = models.GetDiscoverableModelKeys();
+            if (modelKeys.IsDefaultOrEmpty)
+                modelKeys = FallbackModelKeys;
             var detections = SceneGuard.IsPlayable(snapshot)
-                ? await VisionModelPreview.ReadAsync(models, ModelKeys, image, stop).ConfigureAwait(false)
+                ? await VisionModelPreview.ReadAsync(models, modelKeys, image, stop).ConfigureAwait(false)
                 : new VisionModelPreview([], []);
             var boxes = detections.Boxes.ToBuilder();
             AddPerceptionBoxes(snapshot, boxes);

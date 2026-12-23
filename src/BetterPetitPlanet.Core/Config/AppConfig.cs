@@ -25,8 +25,81 @@ public sealed record AppConfig
     public GameClientRegion ActiveClientRegion { get; init; } = GameClientRegion.CN;
     public GameClientProfiles ClientProfiles { get; init; } = new();
     public GameKeyBindings GameKeys { get; init; } = new();
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyDictionary<string, string>? VisionModels { get; init; }
 
     public GameClientProfile GetActiveClientProfile() => ClientProfiles.GetProfile(ActiveClientRegion);
+
+    /// <summary>
+    /// Resolves the configured ONNX model filename for any logical model key (e.g. "fishing", "tree", "flower").
+    /// Falls back to <see cref="AutoFishingConfig.ModelFileName"/> for legacy fishing configs.
+    /// </summary>
+    public string? GetSelectedModel(string modelKey)
+    {
+        if (string.IsNullOrWhiteSpace(modelKey))
+            return null;
+
+        if (VisionModels is not null)
+        {
+            foreach (var (key, value) in VisionModels)
+            {
+                if (string.Equals(key, modelKey, StringComparison.OrdinalIgnoreCase) &&
+                    !string.IsNullOrWhiteSpace(value))
+                {
+                    return value.Trim();
+                }
+            }
+        }
+
+        if (string.Equals(modelKey, "fishing", StringComparison.OrdinalIgnoreCase) &&
+            !string.IsNullOrWhiteSpace(AutoFishing.ModelFileName))
+        {
+            return AutoFishing.ModelFileName.Trim();
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// Returns an updated config with the selected ONNX model filename for <paramref name="modelKey"/>.
+    /// Keeps <see cref="AutoFishingConfig.ModelFileName"/> synchronized when updating the "fishing" key.
+    /// </summary>
+    public AppConfig WithSelectedModel(string modelKey, string? fileName)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(modelKey);
+        string key = modelKey.Trim();
+        string normalized = string.IsNullOrWhiteSpace(fileName) ? string.Empty : Path.GetFileName(fileName.Trim());
+
+        var builder = System.Collections.Immutable.ImmutableDictionary.CreateBuilder<string, string>(StringComparer.OrdinalIgnoreCase);
+        if (VisionModels is not null)
+        {
+            foreach (var (k, v) in VisionModels)
+            {
+                if (!string.IsNullOrWhiteSpace(k) && !string.IsNullOrWhiteSpace(v))
+                    builder[k.Trim()] = Path.GetFileName(v.Trim());
+            }
+        }
+
+        if (string.IsNullOrEmpty(normalized))
+            builder.Remove(key);
+        else
+            builder[key] = normalized;
+
+        var next = this with
+        {
+            VisionModels = builder.Count > 0 ? builder.ToImmutable() : null
+        };
+
+        if (string.Equals(key, "fishing", StringComparison.OrdinalIgnoreCase))
+        {
+            next = next with
+            {
+                AutoFishing = next.AutoFishing with { ModelFileName = normalized }
+            };
+        }
+
+        return next;
+    }
 }
 
 public enum CaptureMode

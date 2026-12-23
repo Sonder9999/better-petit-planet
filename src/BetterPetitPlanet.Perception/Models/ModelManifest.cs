@@ -6,8 +6,17 @@ using BetterPetitPlanet.Core;
 namespace BetterPetitPlanet.Perception;
 
 public sealed record ModelSpecification(
-    string Key, string Path, int InputSize, float Confidence, float NMSIou, ImmutableArray<string> Classes,
-    bool AllowCPUFallback);
+    string Key,
+    string Path,
+    int InputSize,
+    float Confidence,
+    float NMSIou,
+    ImmutableArray<string> Classes,
+    bool AllowCPUFallback,
+    bool AutoDiscover = false,
+    ImmutableArray<string> FilePrefixes = default,
+    ImmutableArray<string> RequiredAnyClasses = default,
+    ImmutableDictionary<string, ImmutableArray<string>>? ClassAliases = null);
 
 /// <summary>Resolves only configured logical keys within the application model directory.</summary>
 public sealed class ModelManifest
@@ -24,20 +33,24 @@ public sealed class ModelManifest
         _models = manifest?.Models ?? [];
     }
 
-    public string YoloModelsDirectory => _paths.AssetPath(Path.Combine("Models", "YOLO"));
+    public string YOLOModelsDirectory => _paths.AssetPath(Path.Combine("Models", "YOLO"));
 
     public IReadOnlyList<string> GetModelSearchDirectories() =>
     [
-        _paths.AssetPath(Path.Combine("Models", "YOLO")),
+        YOLOModelsDirectory,
         _paths.AssetPath("Models")
     ];
+
+    public ImmutableArray<string> GetDiscoverableModelKeys() =>
+        _models.Where(pair => pair.Value is { AutoDiscover: true })
+            .Select(pair => pair.Key)
+            .ToImmutableArray();
 
     public ModelSpecification? GetTemplate(string key)
     {
         if (!_models.TryGetValue(key, out var entry) || entry is null)
             return null;
-        return new(key, string.Empty, entry.InputSize, entry.Confidence, entry.NMSIou,
-            (entry.Classes ?? []).ToImmutableArray(), entry.AllowCPUFallback);
+        return ToSpecification(key, string.Empty, entry);
     }
 
     public ModelSpecification? Resolve(string key, string locale = "common")
@@ -57,8 +70,7 @@ public sealed class ModelManifest
                 if (path.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) &&
                     string.Equals(Path.GetExtension(path), ".onnx", StringComparison.OrdinalIgnoreCase) && File.Exists(path))
                 {
-                    return new(key, path, entry.InputSize, entry.Confidence, entry.NMSIou,
-                        (entry.Classes ?? []).ToImmutableArray(), entry.AllowCPUFallback);
+                    return ToSpecification(key, path, entry);
                 }
             }
             catch (ArgumentException)
@@ -67,6 +79,37 @@ public sealed class ModelManifest
             }
         }
         return null;
+    }
+
+    private static ModelSpecification ToSpecification(string key, string path, ModelEntry entry)
+    {
+        var classes = (entry.Classes ?? []).ToImmutableArray();
+        var prefixes = entry.FilePrefixes is { Length: > 0 }
+            ? entry.FilePrefixes.Where(p => !string.IsNullOrWhiteSpace(p)).Select(p => p.Trim()).ToImmutableArray()
+            : ImmutableArray.Create(key + "_");
+        var required = (entry.RequiredAnyClasses ?? [])
+            .Where(c => !string.IsNullOrWhiteSpace(c))
+            .Select(c => c.Trim())
+            .ToImmutableArray();
+
+        ImmutableDictionary<string, ImmutableArray<string>>? aliases = null;
+        if (entry.ClassAliases is { Count: > 0 })
+        {
+            var builder = ImmutableDictionary.CreateBuilder<string, ImmutableArray<string>>(StringComparer.OrdinalIgnoreCase);
+            foreach (var (canonical, values) in entry.ClassAliases)
+            {
+                if (string.IsNullOrWhiteSpace(canonical) || values is null)
+                    continue;
+                var list = values.Where(v => !string.IsNullOrWhiteSpace(v)).Select(v => v.Trim()).ToImmutableArray();
+                if (!list.IsEmpty)
+                    builder[canonical.Trim()] = list;
+            }
+            if (builder.Count > 0)
+                aliases = builder.ToImmutable();
+        }
+
+        return new(key, path, entry.InputSize, entry.Confidence, entry.NMSIou, classes, entry.AllowCPUFallback,
+            entry.AutoDiscover, prefixes, required, aliases);
     }
 
     private static IEnumerable<string?> LocalePaths(ModelEntry entry, string locale)
@@ -90,5 +133,9 @@ public sealed class ModelManifest
         public float NMSIou { get; init; } = 0.45f;
         public string[]? Classes { get; init; }
         public bool AllowCPUFallback { get; init; }
+        public bool AutoDiscover { get; init; }
+        public string[]? FilePrefixes { get; init; }
+        public string[]? RequiredAnyClasses { get; init; }
+        public Dictionary<string, string[]>? ClassAliases { get; init; }
     }
 }

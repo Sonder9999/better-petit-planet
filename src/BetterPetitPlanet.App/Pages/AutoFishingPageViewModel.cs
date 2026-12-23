@@ -27,28 +27,25 @@ public sealed partial class AutoFishingPageViewModel(UILocalization text, AppLif
 
     public string? SelectedModel
     {
-        get => models.GetActiveModelFileName(YOLOModelManager.FishingModelKey);
+        get => models.GetActiveModelFileName(VisionModelKeys.Fishing);
         set
         {
             if (IsRunning)
                 return;
             string next = string.IsNullOrWhiteSpace(value) ? string.Empty : Path.GetFileName(value.Trim());
-            var available = models.GetAvailableModels(YOLOModelManager.FishingModelKey);
+            var available = models.GetAvailableModels(VisionModelKeys.Fishing);
             if (!string.IsNullOrEmpty(next) &&
                 !available.Any(m => string.Equals(m.FileName, next, StringComparison.OrdinalIgnoreCase)))
             {
                 return;
             }
-            if (string.Equals(config.Config.AutoFishing.ModelFileName, next, StringComparison.OrdinalIgnoreCase) &&
-                string.Equals(models.GetActiveModelFileName(YOLOModelManager.FishingModelKey), next, StringComparison.OrdinalIgnoreCase))
+            if (string.Equals(config.Config.GetSelectedModel(VisionModelKeys.Fishing), next, StringComparison.OrdinalIgnoreCase) &&
+                string.Equals(models.GetActiveModelFileName(VisionModelKeys.Fishing), next, StringComparison.OrdinalIgnoreCase))
             {
                 return;
             }
-            TryChange(() => config.Update(current => current with
-            {
-                AutoFishing = current.AutoFishing with { ModelFileName = next }
-            }));
-            models.SetActiveModel(YOLOModelManager.FishingModelKey, next);
+            TryChange(() => config.Update(current => current.WithSelectedModel(VisionModelKeys.Fishing, next)));
+            models.SetActiveModel(VisionModelKeys.Fishing, next);
             OnPropertyChanged();
         }
     }
@@ -64,7 +61,7 @@ public sealed partial class AutoFishingPageViewModel(UILocalization text, AppLif
     {
         try
         {
-            string dir = models.YoloModelsDirectory;
+            string dir = models.YOLOModelsDirectory;
             Directory.CreateDirectory(dir);
             Process.Start(new ProcessStartInfo { FileName = dir, UseShellExecute = true });
         }
@@ -76,18 +73,18 @@ public sealed partial class AutoFishingPageViewModel(UILocalization text, AppLif
 
     private void ReloadModels(bool forceRefresh)
     {
-        var discovered = models.GetAvailableModels(YOLOModelManager.FishingModelKey, forceRefresh);
+        var discovered = models.GetAvailableModels(VisionModelKeys.Fishing, forceRefresh);
         AvailableModels.Clear();
         foreach (var item in discovered)
             AvailableModels.Add(item.FileName);
 
         if (forceRefresh && IsStopped)
         {
-            string? active = models.GetActiveModelFileName(YOLOModelManager.FishingModelKey);
+            string? active = models.GetActiveModelFileName(VisionModelKeys.Fishing);
             if (!string.IsNullOrEmpty(active) &&
-                !string.Equals(config.Config.AutoFishing.ModelFileName, active, StringComparison.OrdinalIgnoreCase))
+                !string.Equals(config.Config.GetSelectedModel(VisionModelKeys.Fishing), active, StringComparison.OrdinalIgnoreCase))
             {
-                models.SetActiveModel(YOLOModelManager.FishingModelKey, active);
+                models.SetActiveModel(VisionModelKeys.Fishing, active);
             }
         }
         _modelsLoaded = true;
@@ -394,19 +391,19 @@ public sealed partial class AutoFishingPageViewModel(UILocalization text, AppLif
         {
             FishingOverlayKind.Shadow => box.Shadow switch
             {
-                ShadowType.GoldenShadow => "golden_shadow",
-                ShadowType.FiveFishSchool => "five_school",
-                _ => "single_shadow"
+                ShadowType.GoldenShadow => FishingModelClasses.GoldenShadow,
+                ShadowType.FiveFishSchool => FishingModelClasses.FiveSchool,
+                _ => FishingModelClasses.SingleShadow
             },
-            FishingOverlayKind.Bobber => "bobber",
-            FishingOverlayKind.AimRingSolid => "aim_ring_solid",
-            FishingOverlayKind.AimRingDashed => "aim_ring_dashed",
+            FishingOverlayKind.Bobber => FishingModelClasses.Bobber,
+            FishingOverlayKind.AimRingSolid => FishingModelClasses.AimRingSolid,
+            FishingOverlayKind.AimRingDashed => FishingModelClasses.AimRingDashed,
             FishingOverlayKind.AimRingInvalid => "aim_ring_invalid",
             FishingOverlayKind.AimRing => box.AimState switch
             {
-                AimRingState.SolidLocked => "aim_ring_solid",
+                AimRingState.SolidLocked => FishingModelClasses.AimRingSolid,
                 AimRingState.InvalidTerrain => "aim_ring_invalid",
-                _ => "aim_ring_dashed"
+                _ => FishingModelClasses.AimRingDashed
             },
             FishingOverlayKind.WaterHook => "water_hook",
             FishingOverlayKind.Line => "fishing_line",

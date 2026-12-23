@@ -13,9 +13,11 @@ release-dist/
 .idea/
 .vscode/
 
-# Strictly exclude documentation and agent artifacts from git commits
+# Strictly exclude documentation, external tests, and agent artifacts from git commits
 *.md
 docs/
+tests/
+test/
 AGENTS.md
 CLAUDE.md
 

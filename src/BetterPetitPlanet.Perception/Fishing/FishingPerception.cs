@@ -9,7 +9,7 @@ namespace BetterPetitPlanet.Perception.Fishing;
 /// <summary>Run-owned detectors for private fishing ROIs. Shared tool and pin results come from the perception bus.</summary>
 public sealed class FishingPerception(VisionOverrides overrides, YOLOModelManager models, TimeProvider clock) : IDisposable
 {
-    private const string ModelKey = "fishing";
+    private const string ModelKey = VisionModelKeys.Fishing;
     private const float AimRingMinConfidence = 0.40f;
     private static readonly TimeSpan StandardModelInterval = TimeSpan.FromMilliseconds(60);
     private static readonly TimeSpan FastModelInterval = TimeSpan.FromMilliseconds(25);
@@ -28,11 +28,30 @@ public sealed class FishingPerception(VisionOverrides overrides, YOLOModelManage
     private (Task<YOLOObservation?> Task, CancellationTokenSource Stop)? _inference;
     private YOLOObservation? _prediction;
     private bool _yoloConfirmedValid;
+    private long _observedModelVersion = -1;
     private long? _lastEnqueued;
     private (CaptureFrameInfo Frame, Rectangle Bounds)? _lastRing;
 
     public static AnchoredRect TensionSearchROI => FishingRegions.LineBase;
     public bool HasFishingYOLO => models.HasModel(ModelKey);
+
+    private bool ActiveModelSupportsAimRing()
+    {
+        var active = models.GetActiveModel(ModelKey);
+        return active is null ||
+            active.SupportsClass(FishingModelClasses.AimRingSolid) ||
+            active.SupportsClass(FishingModelClasses.AimRingDashed);
+    }
+
+    private void SyncModelVersion()
+    {
+        long currentVersion = models.GetModelVersion(ModelKey);
+        if (_observedModelVersion == currentVersion)
+            return;
+        _observedModelVersion = currentVersion;
+        _yoloConfirmedValid = false;
+        InvalidateShadowPose();
+    }
 
     public Signal<FishingButtonObservation> ReadButton(CaptureFrameRef frame, bool checkGlow) =>
         ReadButton(frame, overrides.Current, checkGlow);
@@ -51,7 +70,9 @@ public sealed class FishingPerception(VisionOverrides overrides, YOLOModelManage
 
     public Signal<AimRingResult> ReadAimRing(CaptureFrameRef frame, bool allowCachedYolo = true, bool initial = false)
     {
-        if (allowCachedYolo && _prediction is { Status: SignalStatus.Valid } model &&
+        SyncModelVersion();
+        if (allowCachedYolo && ActiveModelSupportsAimRing() &&
+            _prediction is { Status: SignalStatus.Valid } model &&
             model.Frame.Generation == frame.Info.Generation &&
             model.Frame.FrameSeq <= frame.Info.FrameSeq &&
             clock.GetElapsedTime(model.Frame.CapturedTimestamp, clock.GetTimestamp()) is var age &&
@@ -124,6 +145,7 @@ public sealed class FishingPerception(VisionOverrides overrides, YOLOModelManage
     public FishingShadowObservation ReadShadows(CaptureFrameRef frame, long now, CancellationToken stop,
         bool fastCadence = false, bool allowCvFallback = true, bool previewOnly = false)
     {
+        SyncModelVersion();
         if (_inference is { Task.IsCompleted: true } finished)
         {
             _inference = null;
@@ -201,9 +223,9 @@ public sealed class FishingPerception(VisionOverrides overrides, YOLOModelManage
         {
             var type = box.ClassKey switch
             {
-                "single_shadow" => ShadowType.SingleShadow,
-                "five_school" => ShadowType.FiveFishSchool,
-                "golden_shadow" => ShadowType.GoldenShadow,
+                FishingModelClasses.SingleShadow => ShadowType.SingleShadow,
+                FishingModelClasses.FiveSchool => ShadowType.FiveFishSchool,
+                FishingModelClasses.GoldenShadow => ShadowType.GoldenShadow,
                 _ => ShadowType.None
             };
             var rect = Rectangle.Round(box.ClientBounds);
@@ -232,9 +254,9 @@ public sealed class FishingPerception(VisionOverrides overrides, YOLOModelManage
         {
             if (box.Confidence < AimRingMinConfidence)
                 continue;
-            if (box.ClassKey == "aim_ring_solid" && (bestSolid is null || box.Confidence > bestSolid.Value.Confidence))
+            if (box.ClassKey == FishingModelClasses.AimRingSolid && (bestSolid is null || box.Confidence > bestSolid.Value.Confidence))
                 bestSolid = box;
-            else if (box.ClassKey == "aim_ring_dashed" && (bestDashed is null || box.Confidence > bestDashed.Value.Confidence))
+            else if (box.ClassKey == FishingModelClasses.AimRingDashed && (bestDashed is null || box.Confidence > bestDashed.Value.Confidence))
                 bestDashed = box;
         }
 

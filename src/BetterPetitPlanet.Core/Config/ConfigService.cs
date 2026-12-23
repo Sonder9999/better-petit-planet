@@ -25,6 +25,10 @@ public sealed class ConfigService : IConfigService
             new JsonStringEnumConverter<CaptureMode>(allowIntegerValues: false),
             new JsonStringEnumConverter<UITheme>(allowIntegerValues: false),
             new JsonStringEnumConverter<GameClientRegion>(allowIntegerValues: false),
+            new JsonStringEnumConverter<FishingPatrolMode>(allowIntegerValues: false),
+            new JsonStringEnumConverter<FishingPatrolPlannerMode>(allowIntegerValues: false),
+            new JsonStringEnumConverter<FishingShadowPreference>(allowIntegerValues: false),
+            new JsonStringEnumConverter<NameplateColor>(allowIntegerValues: false),
             new JsonStringEnumConverter<InstrumentInputMode>(allowIntegerValues: true),
             new JsonStringEnumConverter<InstrumentPlaybackMode>(allowIntegerValues: true)
         }
@@ -252,22 +256,33 @@ public sealed class ConfigService : IConfigService
             var propType = Nullable.GetUnderlyingType(prop.PropertyType) ?? prop.PropertyType;
             if (propType.IsEnum)
             {
-                bool valid = node is JsonValue jv && jv.TryGetValue(out string? raw) &&
-                    !string.IsNullOrWhiteSpace(raw) && Enum.TryParse(propType, raw, ignoreCase: true, out _);
-                if (!valid)
+                if (node is JsonValue jv && jv.TryGetValue(out string? raw) &&
+                    !string.IsNullOrWhiteSpace(raw) && Enum.TryParse(propType, raw, ignoreCase: true, out _))
                 {
-                    if (propType == typeof(CaptureMode) && node is JsonValue jv2 && jv2.TryGetValue(out string? rawMode))
-                    {
-                        obj[prop.Name] = rawMode.Equals("BitBlt", StringComparison.OrdinalIgnoreCase)
-                            ? nameof(CaptureMode.PrintWindow)
-                            : nameof(CaptureMode.WGC);
-                    }
-                    else
-                    {
-                        obj.Remove(prop.Name);
-                    }
-                    changed = true;
+                    continue;
                 }
+
+                // Migrate valid integer enum values written by older builds to canonical string names
+                // instead of silently discarding the user's saved selection.
+                if (node is JsonValue intNode && intNode.TryGetValue(out int intVal) && Enum.IsDefined(propType, intVal) &&
+                    Enum.GetName(propType, intVal) is { } canonicalName)
+                {
+                    obj[prop.Name] = canonicalName;
+                    changed = true;
+                    continue;
+                }
+
+                if (propType == typeof(CaptureMode) && node is JsonValue jv2 && jv2.TryGetValue(out string? rawMode))
+                {
+                    obj[prop.Name] = rawMode.Equals("BitBlt", StringComparison.OrdinalIgnoreCase)
+                        ? nameof(CaptureMode.PrintWindow)
+                        : nameof(CaptureMode.WGC);
+                }
+                else
+                {
+                    obj.Remove(prop.Name);
+                }
+                changed = true;
             }
             else if (node is JsonObject child && propType.IsClass && propType != typeof(string))
             {
@@ -357,8 +372,23 @@ public sealed class ConfigService : IConfigService
             AutoEatDelayMs = Math.Clamp(stamina.AutoEatDelayMs, 0, 30_000),
             EatCooldownMs = Math.Max(stamina.EatCooldownMs, 1_000)
         } : new(),
+        Navigation = config.Navigation ?? new(),
         ClientProfiles = (config.ClientProfiles ?? new()).WithDefaults(),
-        GameKeys = config.GameKeys ?? new()
+        GameKeys = config.GameKeys ?? new(),
+        VisionModels = SanitizeVisionModels(config.VisionModels)
     };
+
+    private static IReadOnlyDictionary<string, string>? SanitizeVisionModels(IReadOnlyDictionary<string, string>? models)
+    {
+        if (models is null || models.Count == 0)
+            return null;
+        var builder = System.Collections.Immutable.ImmutableDictionary.CreateBuilder<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (key, value) in models)
+        {
+            if (!string.IsNullOrWhiteSpace(key) && !string.IsNullOrWhiteSpace(value))
+                builder[key.Trim()] = Path.GetFileName(value.Trim());
+        }
+        return builder.Count > 0 ? builder.ToImmutable() : null;
+    }
 }
 

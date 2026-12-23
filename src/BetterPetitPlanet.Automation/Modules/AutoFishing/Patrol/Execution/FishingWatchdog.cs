@@ -15,7 +15,7 @@ internal sealed class FishingWatchdog(FishingTourConfig settings, MapKey map, Sp
     Func<bool, CancellationToken, Task<bool>>? unstuckWithPreference = null,
     Func<bool>? isPaused = null)
 {
-    internal const string IslandChanged = "IslandChanged:岛屿已改动，请重新读取缓存或扫描";
+    internal const string IslandChanged = "IslandChanged";
     private readonly TimeSpan _timeout = TimeSpan.FromSeconds(settings.NoProgressSec);
     private readonly Dictionary<string, int> _failures = [];
     private readonly HashSet<string> _blacklisted = [];
@@ -168,7 +168,7 @@ internal sealed class FishingWatchdog(FishingTourConfig settings, MapKey map, Sp
                         await Task.Delay(200, ct).ConfigureAwait(false);
                     continue;
                 }
-                System.Diagnostics.Trace.TraceWarning("SpotTour no progress for {Seconds}s, recovery stage {Stage}", _timeout.TotalSeconds, _stage);
+                System.Diagnostics.Trace.TraceWarning("SpotTour no progress for {0:F1}s, recovery stage {1}", _timeout.TotalSeconds, _stage);
             }
             finally { _deadline = null; }
             ct.ThrowIfCancellationRequested();

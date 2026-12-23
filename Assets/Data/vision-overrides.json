@@ -61,7 +61,7 @@
     "fishing.line.whiteBlue": 155,
     "fishing.line.whiteGreen": 165,
     "fishing.line.yellowDelta": 42,
-    "fishing.reel.iconMaxPixels": 7000,
+    "fishing.reel.iconMaxPixels": 9500,
     "fishing.reel.iconMinPixels": 2000,
     "fishing.reel.missingLineReleaseMs": 80,
     "fishing.reel.whiteConfirmFrames": 2

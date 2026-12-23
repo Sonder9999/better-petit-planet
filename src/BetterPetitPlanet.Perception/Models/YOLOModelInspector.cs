@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Globalization;
 using System.Text.RegularExpressions;
 using Microsoft.ML.OnnxRuntime;
@@ -13,14 +14,20 @@ public sealed record YOLOModelInspectionResult(
     int InputHeight,
     int RawClassCount,
     int[] ClassToCanonicalMap,
-    IReadOnlyList<string> RawClassNames)
+    IReadOnlyList<string> RawClassNames,
+    ImmutableHashSet<string>? MappedClasses = null)
 {
     public int MappedClassCount => ClassToCanonicalMap.Count(id => id >= 0);
+
+    public bool SupportsClass(string canonicalClassKey) =>
+        !string.IsNullOrWhiteSpace(canonicalClassKey) &&
+        MappedClasses is not null &&
+        MappedClasses.Contains(canonicalClassKey);
 }
 
 /// <summary>
-/// Inspects ONNX YOLO detection models for shape/task/class-metadata compatibility
-/// and maps model class indices to canonical BPP class IDs.
+/// Data-driven inspector for ONNX YOLO detection models. Validates tensor shapes, task metadata,
+/// and dynamically maps raw model class indices to canonical class keys declared in <see cref="ModelSpecification"/>.
 /// </summary>
 public static partial class YOLOModelInspector
 {
@@ -111,9 +118,10 @@ public static partial class YOLOModelInspector
                 rawClassNames[i] = rawNameMap.TryGetValue(i, out string? n) ? n : string.Empty;
 
             int[] classMap = BuildCanonicalClassMap(spec, rawClassNames, rawNameMap.Count > 0);
-            if (!IsMappingCompatible(spec.Key, classMap))
+            if (!IsMappingCompatible(spec, classMap))
                 return Incompatible(filePath, fileName, "Class definitions do not match target detector");
 
+            var mappedSet = CollectMappedClasses(spec, classMap);
             return new YOLOModelInspectionResult(
                 filePath,
                 fileName,
@@ -123,7 +131,8 @@ public static partial class YOLOModelInspector
                 InputHeight: inputH,
                 RawClassCount: rawClassCount,
                 ClassToCanonicalMap: classMap,
-                RawClassNames: rawClassNames);
+                RawClassNames: rawClassNames,
+                MappedClasses: mappedSet);
         }
         catch (Exception ex)
         {
@@ -188,7 +197,7 @@ public static partial class YOLOModelInspector
             return map;
         }
 
-        bool isFishing = string.Equals(spec.Key, "fishing", StringComparison.OrdinalIgnoreCase);
+        var aliasRules = BuildOrderedAliasRules(spec);
         for (int i = 0; i < count; i++)
         {
             string rawName = rawClassNames[i];
@@ -202,11 +211,87 @@ public static partial class YOLOModelInspector
                 continue;
             }
 
-            if (isFishing)
-                map[i] = MapFishingClassName(rawName, spec);
+            map[i] = MatchByAlias(rawName, aliasRules);
         }
 
         return map;
+    }
+
+    internal static bool IsMappingCompatible(ModelSpecification spec, int[] classMap)
+    {
+        if (!spec.RequiredAnyClasses.IsDefaultOrEmpty)
+        {
+            var requiredIndices = new HashSet<int>();
+            foreach (string requiredKey in spec.RequiredAnyClasses)
+            {
+                int idx = FindExactSpecMatch(spec, requiredKey);
+                if (idx >= 0)
+                    requiredIndices.Add(idx);
+            }
+            if (requiredIndices.Count > 0)
+                return classMap.Any(id => requiredIndices.Contains(id));
+        }
+
+        return classMap.Any(id => id >= 0);
+    }
+
+    private static ImmutableHashSet<string> CollectMappedClasses(ModelSpecification spec, int[] classMap)
+    {
+        var builder = ImmutableHashSet.CreateBuilder<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (int id in classMap)
+        {
+            if (id >= 0 && id < spec.Classes.Length)
+                builder.Add(spec.Classes[id]);
+        }
+        return builder.ToImmutable();
+    }
+
+    private static List<(string NormalizedAlias, int CanonicalIndex)> BuildOrderedAliasRules(ModelSpecification spec)
+    {
+        var rules = new List<(string NormalizedAlias, int CanonicalIndex)>();
+        if (spec.ClassAliases is null || spec.ClassAliases.Count == 0)
+            return rules;
+
+        foreach (var (canonicalKey, aliases) in spec.ClassAliases)
+        {
+            int idx = FindExactSpecMatch(spec, canonicalKey);
+            if (idx < 0 || aliases.IsDefaultOrEmpty)
+                continue;
+            foreach (string alias in aliases)
+            {
+                string normalized = NormalizeToken(alias);
+                if (!string.IsNullOrEmpty(normalized))
+                    rules.Add((normalized, idx));
+            }
+        }
+
+        // Match longer, more specific aliases before shorter substrings (e.g. "rarefish" before "fish").
+        rules.Sort((a, b) => b.NormalizedAlias.Length.CompareTo(a.NormalizedAlias.Length));
+        return rules;
+    }
+
+    private static int MatchByAlias(string rawName, List<(string NormalizedAlias, int CanonicalIndex)> aliasRules)
+    {
+        if (aliasRules.Count == 0)
+            return -1;
+
+        string norm = NormalizeToken(rawName);
+        if (string.IsNullOrEmpty(norm))
+            return -1;
+
+        foreach (var (alias, index) in aliasRules)
+        {
+            if (string.Equals(norm, alias, StringComparison.Ordinal))
+                return index;
+        }
+
+        foreach (var (alias, index) in aliasRules)
+        {
+            if (alias.Length >= 2 && norm.Contains(alias, StringComparison.Ordinal))
+                return index;
+        }
+
+        return -1;
     }
 
     private static int FindExactSpecMatch(ModelSpecification spec, string rawName)
@@ -218,64 +303,6 @@ public static partial class YOLOModelInspector
                 return i;
         }
         return -1;
-    }
-
-    internal static int MapFishingClassName(string rawName, ModelSpecification spec)
-    {
-        string norm = NormalizeToken(rawName);
-        if (string.IsNullOrEmpty(norm))
-            return -1;
-
-        string? canonicalKey = null;
-
-        if (norm.Contains("solid", StringComparison.Ordinal) || norm.Contains("实线", StringComparison.Ordinal))
-            canonicalKey = "aim_ring_solid";
-        else if (norm.Contains("dashed", StringComparison.Ordinal) || norm.Contains("虚线", StringComparison.Ordinal))
-            canonicalKey = "aim_ring_dashed";
-        else if (norm.Contains("bobber", StringComparison.Ordinal) ||
-            norm.Contains("yupiao", StringComparison.Ordinal) ||
-            norm.Contains("float", StringComparison.Ordinal) ||
-            norm.Contains("buoy", StringComparison.Ordinal) ||
-            norm.Contains("浮漂", StringComparison.Ordinal) ||
-            norm.Contains("鱼漂", StringComparison.Ordinal))
-            canonicalKey = "bobber";
-        else if (norm.Contains("gold", StringComparison.Ordinal) ||
-            norm.Contains("rarefish", StringComparison.Ordinal) ||
-            norm.Contains("金色", StringComparison.Ordinal) ||
-            norm.Contains("金鱼", StringComparison.Ordinal))
-            canonicalKey = "golden_shadow";
-        else if (norm.Contains("school", StringComparison.Ordinal) ||
-            norm.Contains("five", StringComparison.Ordinal) ||
-            norm.Contains("group", StringComparison.Ordinal) ||
-            norm.Contains("鱼群", StringComparison.Ordinal))
-            canonicalKey = "five_school";
-        else if (norm.Contains("single", StringComparison.Ordinal) ||
-            norm.Contains("shadow", StringComparison.Ordinal) ||
-            norm.Contains("fish", StringComparison.Ordinal) ||
-            norm.Contains("鱼影", StringComparison.Ordinal) ||
-            norm == "鱼")
-            canonicalKey = "single_shadow";
-
-        if (canonicalKey is null)
-            return -1;
-
-        for (int i = 0; i < spec.Classes.Length; i++)
-        {
-            if (string.Equals(spec.Classes[i], canonicalKey, StringComparison.OrdinalIgnoreCase))
-                return i;
-        }
-        return -1;
-    }
-
-    private static bool IsMappingCompatible(string key, int[] classMap)
-    {
-        if (string.Equals(key, "fishing", StringComparison.OrdinalIgnoreCase))
-        {
-            // Must detect at least one fish shadow class (0=single_shadow, 1=five_school, 2=golden_shadow).
-            return classMap.Any(id => id is 0 or 1 or 2);
-        }
-
-        return classMap.Any(id => id >= 0);
     }
 
     private static string NormalizeToken(string text)
@@ -292,5 +319,5 @@ public static partial class YOLOModelInspector
     }
 
     private static YOLOModelInspectionResult Incompatible(string filePath, string fileName, string reason) =>
-        new(filePath, fileName, false, reason, 0, 0, 0, Array.Empty<int>(), Array.Empty<string>());
+        new(filePath, fileName, false, reason, 0, 0, 0, Array.Empty<int>(), Array.Empty<string>(), ImmutableHashSet<string>.Empty);
 }

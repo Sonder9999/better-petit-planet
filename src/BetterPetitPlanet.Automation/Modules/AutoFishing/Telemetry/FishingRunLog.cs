@@ -4,9 +4,10 @@ using BetterPetitPlanet.Core;
 
 namespace BetterPetitPlanet.Automation.Modules.AutoFishing.Telemetry;
 
-internal sealed class FishingRunLog(string? dataDirectory)
+internal sealed class FishingRunLog(string? dataDirectory, TimeProvider? clock = null)
 {
     private static readonly object FileGate = new();
+    private readonly TimeProvider _clock = clock ?? TimeProvider.System;
     private readonly List<string> _lines = [];
 
     public void Node(string mode, int loop, FishingNode node)
@@ -59,7 +60,7 @@ internal sealed class FishingRunLog(string? dataDirectory)
             values["ratePerHour"] = Math.Round(totals.Rate(elapsed), 1);
             values["elapsedSeconds"] = Math.Round(elapsed, 3);
             values["event"] = tag;
-            values["utc"] = DateTime.UtcNow;
+            values["utc"] = _clock.GetUtcNow().UtcDateTime;
             string line = JsonSerializer.Serialize(values);
             Trace.TraceInformation("[{0}] {1}", tag, line);
             _lines.Add(line);

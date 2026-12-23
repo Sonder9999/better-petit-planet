@@ -16,16 +16,50 @@
                     <Border Style="{StaticResource PetitCardStyle}" Margin="0,0,0,12">
                         <StackPanel>
                             <DockPanel Margin="0,0,0,8">
-                                <Border DockPanel.Dock="Right"
-                                        Background="{DynamicResource PetitTintPlantBrush}"
-                                        Style="{StaticResource PetitBadgeStyle}">
-                                    <TextBlock FontSize="10.5"
-                                               FontWeight="SemiBold"
-                                               Foreground="{DynamicResource PetitAccentGreenBrush}"
-                                               Text="{DynamicResource UI.Vision.DirectML}" />
-                                </Border>
-                                <TextBlock Style="{StaticResource PetitSectionTitleStyle}" Text="{DynamicResource UI.Vision.YOLOModels}" />
+                                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                                    <Border Margin="0,0,6,0"
+                                            Background="{DynamicResource PetitTintPlantBrush}"
+                                            Style="{StaticResource PetitBadgeStyle}">
+                                        <TextBlock FontSize="10.5"
+                                                   FontWeight="SemiBold"
+                                                   Foreground="{DynamicResource PetitAccentGreenBrush}"
+                                                   Text="{DynamicResource UI.Vision.DirectML}" />
+                                    </Border>
+                                    <ui:Button Padding="6,4"
+                                               ToolTip="{DynamicResource UI.Fishing.ModelRefreshTooltip}"
+                                               Command="{Binding RefreshModelsCommand}"
+                                               Icon="{ui:SymbolIcon ArrowSync20}" />
+                                    <ui:Button Padding="6,4"
+                                               Margin="4,0,0,0"
+                                               ToolTip="{DynamicResource UI.Fishing.ModelOpenFolderTooltip}"
+                                               Command="{Binding OpenModelsFolderCommand}"
+                                               Icon="{ui:SymbolIcon FolderOpen20}" />
+                                </StackPanel>
+                                <TextBlock VerticalAlignment="Center" Style="{StaticResource PetitSectionTitleStyle}" Text="{DynamicResource UI.Vision.YOLOModels}" />
                             </DockPanel>
+
+                            <ItemsControl ItemsSource="{Binding ModelSlots}" Margin="0,0,0,8">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Grid Margin="0,0,0,6">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="58" />
+                                                <ColumnDefinition Width="*" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Grid.Column="0"
+                                                       VerticalAlignment="Center"
+                                                       FontWeight="SemiBold"
+                                                       Text="{Binding Label}"
+                                                       TextTrimming="CharacterEllipsis" />
+                                            <ComboBox Grid.Column="1"
+                                                      HorizontalAlignment="Stretch"
+                                                      ItemsSource="{Binding AvailableModels}"
+                                                      SelectedItem="{Binding SelectedModel, Mode=TwoWay}"
+                                                      IsEnabled="{Binding DataContext.IsStopped, RelativeSource={RelativeSource AncestorType=Page}}" />
+                                        </Grid>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
 
                             <TextBlock Text="{Binding ModelText}" TextWrapping="Wrap"
                                        Style="{StaticResource PetitSubtitleStyle}" />

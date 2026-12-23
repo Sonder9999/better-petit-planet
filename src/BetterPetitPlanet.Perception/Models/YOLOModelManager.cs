@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Collections.Immutable;
 using System.Drawing;
 using System.Globalization;
 using System.Text.RegularExpressions;
@@ -9,22 +10,27 @@ namespace BetterPetitPlanet.Perception;
 
 public sealed partial class YOLOModelManager(ModelManifest manifest, IConfigService config, VisionOverrides overrides) : IDisposable
 {
-    public const string FishingModelKey = "fishing";
+    public const string FishingModelKey = VisionModelKeys.Fishing;
     private static readonly Regex VersionSuffixRegex = MyVersionSuffixRegex();
 
     [GeneratedRegex(@"_v(\d+(?:\.\d+)*)", RegexOptions.IgnoreCase | RegexOptions.Compiled)]
     private static partial Regex MyVersionSuffixRegex();
 
     private readonly object _gate = new();
-    private readonly Dictionary<string, (string Path, DirectMLYOLODetector Detector)> _detectors = new(StringComparer.Ordinal);
-    private readonly ConcurrentDictionary<string, IReadOnlyList<YOLOModelInspectionResult>> _compatibleCache = new(StringComparer.Ordinal);
-    private readonly ConcurrentDictionary<string, string> _selectedOverrides = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, (string Path, DirectMLYOLODetector Detector)> _detectors = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<string, IReadOnlyList<YOLOModelInspectionResult>> _compatibleCache = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<string, string> _selectedOverrides = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<string, long> _modelVersions = new(StringComparer.OrdinalIgnoreCase);
     private readonly LatestVisionWorker _worker = new();
-    private readonly ConcurrentDictionary<string, PreviewWorker> _previewWorkers = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, PreviewWorker> _previewWorkers = new(StringComparer.OrdinalIgnoreCase);
     private (string Locale, int DeviceId)? _profile;
     private bool _disposed;
 
-    public string YoloModelsDirectory => manifest.YoloModelsDirectory;
+    public string YOLOModelsDirectory => manifest.YOLOModelsDirectory;
+
+    public ImmutableArray<string> GetDiscoverableModelKeys() => manifest.GetDiscoverableModelKeys();
+
+    public long GetModelVersion(string key) => _modelVersions.GetValueOrDefault(key);
 
     public IReadOnlyList<YOLOModelInspectionResult> GetAvailableModels(string key, bool forceRefresh = false)
     {
@@ -74,32 +80,22 @@ public sealed partial class YOLOModelManager(ModelManifest manifest, IConfigServ
             }
         }
 
-        compatible.Sort((a, b) => CompareCandidates(template.Key, a, b));
+        compatible.Sort((a, b) => CompareCandidates(template, a, b));
         return compatible;
+    }
+
+    public YOLOModelInspectionResult? GetActiveModel(string key, bool forceRefresh = false)
+    {
+        string locale = config.Config.GetActiveClientProfile().ClientLocale ?? "common";
+        return ResolveActiveSpec(key, locale, forceRefresh)?.Inspection;
     }
 
     public string? GetActiveModelFileName(string key, bool forceRefresh = false)
     {
-        if (string.Equals(key, FishingModelKey, StringComparison.Ordinal))
-        {
-            var available = GetAvailableModels(key, forceRefresh);
-            if (available.Count == 0)
-                return null;
-
-            string? configured = GetConfiguredModelFileName(key);
-            if (!string.IsNullOrWhiteSpace(configured))
-            {
-                var matched = available.FirstOrDefault(m =>
-                    string.Equals(m.FileName, configured, StringComparison.OrdinalIgnoreCase));
-                if (matched is not null)
-                    return matched.FileName;
-            }
-
-            return available[0].FileName;
-        }
-
         string locale = config.Config.GetActiveClientProfile().ClientLocale ?? "common";
-        return manifest.Resolve(key, locale) is { } spec ? Path.GetFileName(spec.Path) : null;
+        return ResolveActiveSpec(key, locale, forceRefresh) is { } resolved
+            ? Path.GetFileName(resolved.Spec.Path)
+            : null;
     }
 
     public int GetActiveInputMaxDimension(string key, int fallback = 960)
@@ -127,6 +123,7 @@ public sealed partial class YOLOModelManager(ModelManifest manifest, IConfigServ
             else
                 _selectedOverrides[key] = normalized;
 
+            _modelVersions.AddOrUpdate(key, 1, static (_, prev) => prev + 1);
             if (_detectors.Remove(key, out var existing))
                 existing.Detector.Dispose();
         }
@@ -203,23 +200,21 @@ public sealed partial class YOLOModelManager(ModelManifest manifest, IConfigServ
         }
     }
 
-    private (ModelSpecification Spec, YOLOModelInspectionResult? Inspection)? ResolveActiveSpec(string key, string locale)
+    private (ModelSpecification Spec, YOLOModelInspectionResult? Inspection)? ResolveActiveSpec(
+        string key, string locale, bool forceRefresh = false)
     {
-        if (string.Equals(key, FishingModelKey, StringComparison.Ordinal))
+        var template = manifest.GetTemplate(key);
+        if (template is { AutoDiscover: true })
         {
-            var template = manifest.GetTemplate(key);
-            if (template is not null)
+            var available = GetAvailableModels(key, forceRefresh);
+            if (available.Count > 0)
             {
-                var available = GetAvailableModels(key);
-                if (available.Count > 0)
-                {
-                    string? configured = GetConfiguredModelFileName(key);
-                    var chosen = !string.IsNullOrWhiteSpace(configured)
-                        ? available.FirstOrDefault(m => string.Equals(m.FileName, configured, StringComparison.OrdinalIgnoreCase))
-                            ?? available[0]
-                        : available[0];
-                    return (template with { Path = chosen.FilePath, InputSize = Math.Max(chosen.InputWidth, chosen.InputHeight) }, chosen);
-                }
+                string? configured = GetConfiguredModelFileName(key);
+                var chosen = !string.IsNullOrWhiteSpace(configured)
+                    ? available.FirstOrDefault(m => string.Equals(m.FileName, configured, StringComparison.OrdinalIgnoreCase))
+                        ?? available[0]
+                    : available[0];
+                return (template with { Path = chosen.FilePath, InputSize = Math.Max(chosen.InputWidth, chosen.InputHeight) }, chosen);
             }
         }
 
@@ -231,22 +226,18 @@ public sealed partial class YOLOModelManager(ModelManifest manifest, IConfigServ
         if (_selectedOverrides.TryGetValue(key, out string? over) && !string.IsNullOrWhiteSpace(over))
             return over;
 
-        if (string.Equals(key, FishingModelKey, StringComparison.Ordinal))
-            return config.Config.AutoFishing.ModelFileName;
-
-        return null;
+        return config.Config.GetSelectedModel(key);
     }
 
-    private static int CompareCandidates(string key, YOLOModelInspectionResult a, YOLOModelInspectionResult b)
+    private static int CompareCandidates(ModelSpecification template, YOLOModelInspectionResult a, YOLOModelInspectionResult b)
     {
-        // Prefer full canonical class coverage (e.g., 6-class BPP models over 2-class fish-only models).
+        // Prefer full canonical class coverage (e.g. 6-class BPP models over 2-class partial models).
         int covCmp = b.MappedClassCount.CompareTo(a.MappedClassCount);
         if (covCmp != 0) return covCmp;
 
-        // Prefer filenames starting with the logical key prefix (e.g. "fishing_").
-        string prefix = key + "_";
-        bool aPref = a.FileName.StartsWith(prefix, StringComparison.OrdinalIgnoreCase);
-        bool bPref = b.FileName.StartsWith(prefix, StringComparison.OrdinalIgnoreCase);
+        // Prefer filenames matching a manifest-declared prefix for this logical model key.
+        bool aPref = HasDeclaredPrefix(template, a.FileName);
+        bool bPref = HasDeclaredPrefix(template, b.FileName);
         if (aPref != bPref) return bPref.CompareTo(aPref);
 
         // Prefer higher version suffix (e.g. _v5 > _v4 > _v2 > _v1).
@@ -263,6 +254,14 @@ public sealed partial class YOLOModelManager(ModelManifest manifest, IConfigServ
         }
 
         return StringComparer.OrdinalIgnoreCase.Compare(a.FileName, b.FileName);
+    }
+
+    private static bool HasDeclaredPrefix(ModelSpecification template, string fileName)
+    {
+        if (template.FilePrefixes.IsDefaultOrEmpty)
+            return fileName.StartsWith(template.Key + "_", StringComparison.OrdinalIgnoreCase);
+        return template.FilePrefixes.Any(prefix =>
+            fileName.StartsWith(prefix, StringComparison.OrdinalIgnoreCase));
     }
 
     private static Version? ExtractVersion(string fileName)

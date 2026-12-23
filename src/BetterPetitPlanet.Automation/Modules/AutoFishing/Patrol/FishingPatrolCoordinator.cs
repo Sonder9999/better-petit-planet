@@ -9,6 +9,7 @@ using BetterPetitPlanet.Automation.Navigation.Localization;
 using BetterPetitPlanet.Automation.Navigation.Planning;
 using BetterPetitPlanet.Automation.Navigation.Runtime;
 using BetterPetitPlanet.Automation.Navigation.Twin;
+using BetterPetitPlanet.Core;
 using BetterPetitPlanet.Core.Config;
 using OpenCvSharp;
 
@@ -30,8 +31,11 @@ public sealed record PatrolStopExecutionResult(FishingStopOutcome Outcome, int C
 /// </summary>
 public sealed partial class FishingPatrolCoordinator(
     INavigationService navigation,
-    FishingHotspotRecorder? hotspots = null)
+    FishingHotspotRecorder? hotspots = null,
+    AppPathResolver? paths = null,
+    TimeProvider? clock = null)
 {
+    private readonly TimeProvider _clock = clock ?? TimeProvider.System;
     public async Task<FishingPatrolSummary> RunAsync(
         IFishingPatrolStrategy strategy,
         bool continuousLoop,
@@ -160,7 +164,7 @@ public sealed partial class FishingPatrolCoordinator(
 
                     Report(FishingPatrolPhase.FishingStop, loop, i + 1);
                     var filter = strategy.CreateTargetFilter(session.Grid, stop, session.Twin.Current.State);
-                    long stopStarted = Stopwatch.GetTimestamp();
+                    long stopStarted = _clock.GetTimestamp();
                     var stopRes = await fishStopAsync(session, stop, arrival, filter, ct).ConfigureAwait(false);
 
                     if (stopRes.CaughtCount > 0)
@@ -172,7 +176,7 @@ public sealed partial class FishingPatrolCoordinator(
                             endState.Col, endState.Row, endState.Layer,
                             stop.WaterYawDeg, endState.CameraYawDeg,
                             stopRes.CaughtCount,
-                            Stopwatch.GetElapsedTime(stopStarted).TotalMilliseconds,
+                            _clock.GetElapsedTime(stopStarted).TotalMilliseconds,
                             strategy.Mode.ToString());
                     }
 

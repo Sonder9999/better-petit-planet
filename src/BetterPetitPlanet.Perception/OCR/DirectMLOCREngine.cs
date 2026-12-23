@@ -87,7 +87,7 @@ public sealed class DirectMLOCREngine(ModelManifest manifest, AppPathResolver pa
         _model = null;
         _characters = _languages.ForLocale(locale, snapshot).Characters;
         if (_characters.IsDefaultOrEmpty || _characters.Any(character => string.IsNullOrEmpty(character)) ||
-            manifest.Resolve("ocr_rec", locale) is not { } spec)
+            manifest.Resolve(VisionModelKeys.OCRRec, locale) is not { } spec)
             return;
 
         var model = ONNXImageModel.Open(spec, deviceId);

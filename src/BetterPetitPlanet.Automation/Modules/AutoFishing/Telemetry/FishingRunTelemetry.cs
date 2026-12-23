@@ -30,10 +30,11 @@ public sealed class FishingRunTelemetry
     private bool _running;
     internal Action? Updated { get; set; }
 
-    public FishingRunTelemetry(Func<double>? seconds = null, string? dataDirectory = null)
+    public FishingRunTelemetry(Func<double>? seconds = null, string? dataDirectory = null, TimeProvider? clock = null)
     {
-        _seconds = seconds ?? (() => (double)Stopwatch.GetTimestamp() / Stopwatch.Frequency);
-        _log = new(dataDirectory);
+        var time = clock ?? TimeProvider.System;
+        _seconds = seconds ?? (() => (double)time.GetTimestamp() / time.TimestampFrequency);
+        _log = new(dataDirectory, time);
     }
 
     public FishingTourProgress Progress

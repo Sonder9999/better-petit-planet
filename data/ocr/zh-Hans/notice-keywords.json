@@ -1,0 +1,4 @@
+{
+  "reconnect": ["重新连接", "断开连接", "重连", "reconnect", "disconnected"],
+  "dailyRefresh": ["每日刷新", "每日重置", "新的一天", "dailyreset", "dailyrefresh"]
+}

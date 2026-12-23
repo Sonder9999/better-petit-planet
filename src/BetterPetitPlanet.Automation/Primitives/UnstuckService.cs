@@ -54,8 +54,10 @@ public sealed class UnstuckService(ICaptureHub capture, IPerceptionBus perceptio
             await WaitPhoneAsync(false);
             for (int pass = 0; pass < 2; pass++)
             {
+                lines.Clear();
                 ClientPoint icon = default;
                 ClientPoint? stableIcon = null;
+                NormalizedRect? lastPhoneBar = null;
                 double bestScore = -1;
                 ClientPoint bestPoint = default;
                 int scrollSteps = 0;
@@ -75,8 +77,9 @@ public sealed class UnstuckService(ICaptureHub capture, IPerceptionBus perceptio
                     double frameScore = -1;
                     await WaitAsync(frame =>
                     {
-                        if (!reader.PhoneVisible(frame)) return false;
-                        found = reader.TryFindIcon(frame, out icon, out frameScore);
+                        if (!reader.TryFindPhoneBar(frame, out var barRect, out _)) return false;
+                        lastPhoneBar = barRect;
+                        found = reader.TryFindIcon(frame, out icon, out frameScore, barRect);
                         return true;
                     }, remaining);
                     if (frameScore > bestScore)
@@ -105,7 +108,8 @@ public sealed class UnstuckService(ICaptureHub capture, IPerceptionBus perceptio
                         stableIcon = null;
                         if (!positioned)
                         {
-                            Send(() => input.MoveCursorNormalized(lease, .260, .570));
+                            var scrollPoint = reader.GetPhoneScrollPoint(lastPhoneBar);
+                            Send(() => input.MoveCursorNormalized(lease, scrollPoint.X, scrollPoint.Y));
                             positioned = true;
                             await Delay(40);
                             continue;
@@ -116,7 +120,8 @@ public sealed class UnstuckService(ICaptureHub capture, IPerceptionBus perceptio
                         {
                             // Briefly park the cursor outside the phone panel so no hovered icon obscures matching.
                             await Delay(120);
-                            Send(() => input.MoveCursorNormalized(lease, .450, .570));
+                            var parkPoint = reader.GetPhoneParkPoint(lastPhoneBar);
+                            Send(() => input.MoveCursorNormalized(lease, parkPoint.X, parkPoint.Y));
                             positioned = false;
                             await Delay(140);
                             continue;

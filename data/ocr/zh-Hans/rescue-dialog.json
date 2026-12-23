@@ -1,0 +1,11 @@
+{
+  "arriving": ["正在赶来救援"],
+  "success": ["成功抵达安全地点"],
+  "confirmNearby": ["呼叫救援"],
+  "confirmEntrance": ["返回入口"],
+  "cancel": ["取消"],
+  "bodyNearby": ["被困住了"],
+  "bodyNearbySecondary": ["呼叫络米星联的救援吗", "络米星联的救援吗", "救援吗"],
+  "bodyEntranceAll": ["无法直接呼叫救援", "返回此处入口"],
+  "bodyCoolingAll": ["救援响应中", "请稍后"]
+}

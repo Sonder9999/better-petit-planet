@@ -1,12 +1,23 @@
 {
   "models": {
     "fishing": {
-      "file": "YOLO/fishing_v2.onnx",
+      "file": "YOLO/fishing_v4.onnx",
       "inputSize": 960,
       "confidence": 0.25,
       "nmsIou": 0.45,
       "allowCpuFallback": true,
-      "classes": ["single_shadow", "five_school", "golden_shadow", "bobber", "aim_ring_solid", "aim_ring_dashed"]
+      "autoDiscover": true,
+      "filePrefixes": ["fishing_"],
+      "classes": ["single_shadow", "five_school", "golden_shadow", "bobber", "aim_ring_solid", "aim_ring_dashed"],
+      "requiredAnyClasses": ["single_shadow", "five_school", "golden_shadow"],
+      "classAliases": {
+        "aim_ring_solid": ["solid", "实线"],
+        "aim_ring_dashed": ["dashed", "虚线"],
+        "bobber": ["bobber", "yupiao", "float", "buoy", "浮漂", "鱼漂"],
+        "golden_shadow": ["gold", "rarefish", "金色", "金鱼"],
+        "five_school": ["school", "five", "group", "鱼群"],
+        "single_shadow": ["single", "shadow", "fish", "鱼影", "鱼"]
+      }
     },
     "tree": {
       "file": "YOLO/tree_v2.onnx",
@@ -14,7 +25,16 @@
       "confidence": 0.45,
       "nmsIou": 0.45,
       "allowCpuFallback": true,
-      "classes": ["tree_mature", "tree_medium", "bamboo", "cactus"]
+      "autoDiscover": true,
+      "filePrefixes": ["tree_"],
+      "classes": ["tree_mature", "tree_medium", "bamboo", "cactus"],
+      "requiredAnyClasses": ["tree_mature", "tree_medium", "bamboo", "cactus"],
+      "classAliases": {
+        "tree_mature": ["mature", "adult_tree", "成树", "大树"],
+        "tree_medium": ["medium", "sapling", "中树", "小树"],
+        "bamboo": ["bamboo", "竹子", "竹"],
+        "cactus": ["cactus", "仙人掌"]
+      }
     },
     "flower": {
       "file": "YOLO/flower_v2.onnx",
@@ -22,7 +42,16 @@
       "confidence": 0.35,
       "nmsIou": 0.45,
       "allowCpuFallback": true,
-      "classes": ["flower_seedling", "flower_bud", "flower_bloom", "crop"]
+      "autoDiscover": true,
+      "filePrefixes": ["flower_"],
+      "classes": ["flower_seedling", "flower_bud", "flower_bloom", "crop"],
+      "requiredAnyClasses": ["flower_seedling", "flower_bud", "flower_bloom", "crop"],
+      "classAliases": {
+        "flower_seedling": ["seedling", "花苗", "幼苗"],
+        "flower_bud": ["bud", "花苞", "花蕾"],
+        "flower_bloom": ["bloom", "blossom", "盛开", "开花"],
+        "crop": ["crop", "农作物", "作物"]
+      }
     },
     "ocr_rec": {
       "allowCpuFallback": true,

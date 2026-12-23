@@ -46,7 +46,9 @@ public sealed partial class FishingPatrolCoordinator
         var obstacles = session.Overlay.Snapshot(Environment.TickCount64);
         var snapped = PositionFixSupport.SnapStartFrameToSupported(session.Grid, obstacles, session.Twin.Current);
         var routePlanner = new RoutePreRehearsalPlanner(session.Profile);
-        var blacklistStore = new SpotBlacklistStore();
+        var blacklistStore = paths is not null
+            ? new SpotBlacklistStore(paths, _clock)
+            : new SpotBlacklistStore(path: null, _clock);
         var tourPlanner = new FishingTourPlanner(tourConfig, session.Profile, routePlanner, blacklistStore,
             navigationConfig, () => session.Grid.Metadata.Key);
         var tour = tourPlanner.Plan(session.Grid, obstacles, snapped, isCoast, session.Profile.Id, ct);
@@ -63,9 +65,28 @@ public sealed partial class FishingPatrolCoordinator
             return new FishingPatrolSummary(strategy.Mode, 0, 0, 0, 0, 0, 0, false, coverage, reason);
         }
 
-        var telemetry = new FishingRunTelemetry();
-        var watchdog = new FishingWatchdog(tourConfig, tour.FullPlan.Map, blacklistStore, () => session.Grid.Metadata.Key);
-        var cooldown = new EmptyCooldownTracker(tourConfig.EmptyCooldownSec);
+        var telemetry = new FishingRunTelemetry(dataDirectory: paths?.DataDirectory, clock: _clock);
+        var watchdog = new FishingWatchdog(
+            tourConfig,
+            tour.FullPlan.Map,
+            blacklistStore,
+            () => session.Grid.Metadata.Key,
+            locate: async token =>
+            {
+                var fix = await session.LocalizeAsync(FixReason.Recovery, null, token).ConfigureAwait(false);
+                return fix.Score > 0;
+            },
+            timeProvider: _clock,
+            unstuckWithPreference: async (preferEntrance, token) =>
+            {
+                var intent = preferEntrance
+                    ? BetterPetitPlanet.Automation.Primitives.RescueIntent.ChainToEntrance
+                    : BetterPetitPlanet.Automation.Primitives.RescueIntent.NorthOnly;
+                var rescue = await session.RecoverAsync(intent, token).ConfigureAwait(false);
+                return rescue.Reason == GuardStopReason.None && rescue.Confirmed;
+            });
+        var cooldown = new EmptyCooldownTracker(tourConfig.EmptyCooldownSec,
+            () => (long)(_clock.GetTimestamp() * 1000.0 / _clock.TimestampFrequency));
         telemetry.Prepare(isCoast ? "Coast" : "Inland", tour.Stops);
 
         void PublishTourRadar()
@@ -184,7 +205,7 @@ public sealed partial class FishingPatrolCoordinator
 
                     Report(FishingPatrolPhase.FishingStop, loop, i + 1);
                     var filter = strategy.CreateTargetFilter(session.Grid, stop, session.Twin.Current.State);
-                    long stopStarted = Stopwatch.GetTimestamp();
+                    long stopStarted = _clock.GetTimestamp();
                     PatrolStopExecutionResult stopResult;
                     using (telemetry.Measure(FishingActivity.Fish))
                     {
@@ -217,7 +238,7 @@ public sealed partial class FishingPatrolCoordinator
                             endState.Col, endState.Row, endState.Layer,
                             stop.WaterYawDeg, endState.CameraYawDeg,
                             stopResult.CaughtCount,
-                            Stopwatch.GetElapsedTime(stopStarted).TotalMilliseconds,
+                            _clock.GetElapsedTime(stopStarted).TotalMilliseconds,
                             strategy.Mode.ToString());
                     }
 

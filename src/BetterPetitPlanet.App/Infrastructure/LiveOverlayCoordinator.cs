@@ -151,19 +151,15 @@ public sealed class LiveOverlayCoordinator : IDisposable
     private void ReconcileActiveModules()
     {
         var live = _host.GetStatuses();
-        var liveActive = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var s in live)
+        if (live.IsDefaultOrEmpty)
+            return;
+
+        foreach (var status in live)
         {
-            if (s.IsActive)
-            {
-                _activeModules[s.ModuleId] = s;
-                liveActive.Add(s.ModuleId);
-            }
-        }
-        foreach (var id in _activeModules.Keys.ToArray())
-        {
-            if (!liveActive.Contains(id))
-                _activeModules.Remove(id);
+            if (status.IsActive)
+                _activeModules[status.ModuleId] = status;
+            else
+                _activeModules.Remove(status.ModuleId);
         }
     }
 

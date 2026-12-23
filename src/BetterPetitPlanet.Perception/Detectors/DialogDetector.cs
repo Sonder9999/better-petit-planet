@@ -44,17 +44,18 @@ internal sealed class DialogDetector(OCRLanguageData languages, IOCREngine ocr)
     {
         using var gray = Convert(panel, ColorConversionCodes.BGRA2GRAY);
         bool dark = Cv2.Mean(gray).Val0 < 128;
+        var language = languages.ForLocale(profile.Locale);
         var kind = DialogKind.Unknown;
         foreach (var bounds in FindTextLines(panel, profile.Thresholds, dark).Take(4))
         {
             string? line = ocr.Recognize(panel, profile.Locale, profile.DeviceId, bounds);
             if (line is null) break;
             string text = OCRLanguageData.NormalizeText(line).ToLowerInvariant();
-            if (text.Contains("重新连接") || text.Contains("断开连接") || text.Contains("重连") ||
-                text.Contains("reconnect") || text.Contains("disconnected"))
+            if (!language.ReconnectKeywords.IsDefaultOrEmpty &&
+                language.ReconnectKeywords.Any(kw => text.Contains(kw, StringComparison.Ordinal)))
                 kind = DialogKind.Reconnect;
-            else if (text.Contains("每日刷新") || text.Contains("每日重置") || text.Contains("新的一天") ||
-                text.Contains("dailyreset") || text.Contains("dailyrefresh"))
+            else if (!language.DailyRefreshKeywords.IsDefaultOrEmpty &&
+                language.DailyRefreshKeywords.Any(kw => text.Contains(kw, StringComparison.Ordinal)))
                 kind = DialogKind.DailyRefresh;
             if (kind != DialogKind.Unknown) break;
         }

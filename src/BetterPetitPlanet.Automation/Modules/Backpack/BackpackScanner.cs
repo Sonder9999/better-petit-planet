@@ -13,7 +13,7 @@ public sealed partial class BackpackScanner(IBackpackSession session, IBackpackC
     BackpackTextRecognizer ocr, AppPathResolver paths, bool diagnostics = false)
 {
     private readonly record struct CapturedPage(BackpackTab Tab, int Page, int FirstRow, double[] Rows, Mat Frame);
-    private readonly IBackpackClickOcrResolver _details = new BackpackClickOcrResolver(session, catalog, ocr);
+    private readonly IBackpackClickOCRResolver _details = new BackpackClickOCRResolver(session, catalog, ocr);
     private sealed record PendingSlot(SlotKey Key, Point2d Point, Mat Slot, Quantity Quantity,
         StarRating Rating, IconPreprocessor Icon, string Tag, string? BadgeReview);
 

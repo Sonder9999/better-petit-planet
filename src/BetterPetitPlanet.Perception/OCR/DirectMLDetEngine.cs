@@ -77,7 +77,7 @@ public sealed class DirectMLDetEngine(ModelManifest manifest, VisionOverrides ov
             return;
         _profile = (locale, deviceId);
         _model?.Dispose();
-        _model = manifest.Resolve("ocr_det", locale) is { } spec ? ONNXImageModel.Open(spec, deviceId) : null;
+        _model = manifest.Resolve(VisionModelKeys.OCRDet, locale) is { } spec ? ONNXImageModel.Open(spec, deviceId) : null;
         if (_model is { } model && (model.InputWidth > 2048 || model.InputHeight > 2048))
         {
             model.Dispose();

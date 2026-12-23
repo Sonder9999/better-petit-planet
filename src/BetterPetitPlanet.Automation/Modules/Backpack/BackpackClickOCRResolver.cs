@@ -4,16 +4,16 @@ using static BetterPetitPlanet.Automation.Modules.Backpack.BackpackLayout;
 namespace BetterPetitPlanet.Automation.Modules.Backpack;
 
 internal readonly record struct DetailGuard(bool HasOpenDetail, IconPreprocessor? LastClickedIcon);
-internal readonly record struct ClickOcrResult(NameMatch Name, bool Confirmed, bool TimedOut);
+internal readonly record struct ClickOCRResult(NameMatch Name, bool Confirmed, bool TimedOut);
 
-internal interface IBackpackClickOcrResolver
+internal interface IBackpackClickOCRResolver
 {
-    Task<ClickOcrResult> ResolveAsync(Mat frame, Mat slot, Point2d point, SlotKey key, IconPreprocessor icon,
+    Task<ClickOCRResult> ResolveAsync(Mat frame, Mat slot, Point2d point, SlotKey key, IconPreprocessor icon,
         DetailGuard guard, BackpackDiagnostics log, CancellationToken token);
 }
 
-internal sealed class BackpackClickOcrResolver(IBackpackSession session, IBackpackCatalogProvider catalog,
-    BackpackTextRecognizer ocr) : IBackpackClickOcrResolver
+internal sealed class BackpackClickOCRResolver(IBackpackSession session, IBackpackCatalogProvider catalog,
+    BackpackTextRecognizer ocr) : IBackpackClickOCRResolver
 {
     private static string Clean(string? raw) =>
         raw?.Trim(' ', '·', '•', '.', '。', ':', '：') ?? string.Empty;
@@ -31,7 +31,7 @@ internal sealed class BackpackClickOcrResolver(IBackpackSession session, IBackpa
         return new Mat(area, new Rect(left, 0, right - left, area.Height));
     }
 
-    public async Task<ClickOcrResult> ResolveAsync(Mat frame, Mat slot,
+    public async Task<ClickOCRResult> ResolveAsync(Mat frame, Mat slot,
         Point2d point, SlotKey key, IconPreprocessor icon, DetailGuard guard, BackpackDiagnostics log, CancellationToken token)
     {
         using var before = session.Capture(token);

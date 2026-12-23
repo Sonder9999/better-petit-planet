@@ -374,23 +374,23 @@ public sealed partial class AutoFishingModule(IConfigService config, ISceneGuard
                 {
                     switch (det.ClassKey)
                     {
-                        case "single_shadow":
+                        case FishingModelClasses.SingleShadow:
                             boxes.Add(new(FishingOverlayKind.Shadow, det.Bounds, shadows.Source.FrameSeq, ShadowType.SingleShadow, det.Confidence));
                             break;
-                        case "five_school":
+                        case FishingModelClasses.FiveSchool:
                             boxes.Add(new(FishingOverlayKind.Shadow, det.Bounds, shadows.Source.FrameSeq, ShadowType.FiveFishSchool, det.Confidence));
                             break;
-                        case "golden_shadow":
+                        case FishingModelClasses.GoldenShadow:
                             boxes.Add(new(FishingOverlayKind.Shadow, det.Bounds, shadows.Source.FrameSeq, ShadowType.GoldenShadow, det.Confidence));
                             break;
-                        case "bobber":
+                        case FishingModelClasses.Bobber:
                             boxes.Add(new(FishingOverlayKind.Bobber, det.Bounds, shadows.Source.FrameSeq, Confidence: det.Confidence));
                             break;
-                        case "aim_ring_solid":
+                        case FishingModelClasses.AimRingSolid:
                             hasYoloAim = true;
                             boxes.Add(new(FishingOverlayKind.AimRingSolid, det.Bounds, shadows.Source.FrameSeq, Confidence: det.Confidence, AimState: AimRingState.SolidLocked));
                             break;
-                        case "aim_ring_dashed":
+                        case FishingModelClasses.AimRingDashed:
                             hasYoloAim = true;
                             boxes.Add(new(FishingOverlayKind.AimRingDashed, det.Bounds, shadows.Source.FrameSeq, Confidence: det.Confidence, AimState: AimRingState.DashedNotLocked));
                             break;
