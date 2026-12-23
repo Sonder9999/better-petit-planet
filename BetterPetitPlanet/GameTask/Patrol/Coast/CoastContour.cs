@@ -51,7 +51,7 @@ internal sealed class CoastContour
     }
 
     internal static bool Dry(NavCell cell) => GridEdgeBuilder.Walkable(cell) &&
-        (cell.Tags & (Wet | Region.Dock | Region.Cliff)) == 0 && !cell.StepSeam &&
+        (cell.Tags & (Wet | Region.Dock | Region.Cliff | Region.Waterfall | Region.Crop)) == 0 && !cell.StepSeam &&
         !cell.NoLanding && !cell.Narrow && !cell.StairOnly && cell.SupportsTerrace is null;
 
     internal List<Point> Trace(INavGridProvider grid, ObstacleView obstacles, bool clockwise,
@@ -60,10 +60,13 @@ internal sealed class CoastContour
         var points = new List<Point>();
         var seen = new HashSet<CellId>();
         bool IsForbidden(CellId id) => obstacles.Blocked.Contains(id) || (forbidden?.Contains(id) ?? false);
+        bool Eligible(NavCell cell) => Dry(cell) && !IsForbidden(cell.Id) &&
+            ((cell.Tags & Band) != 0 || cell.Id.Layer == 0 && Directions.Any(d =>
+                sea.ContainsKey((cell.Id.Col + d.X, cell.Id.Row + d.Y))));
         foreach (var cell in grid.Cells)
         {
             ct.ThrowIfCancellationRequested();
-            if (!Dry(cell) || (cell.Tags & Band) == 0 || IsForbidden(cell.Id)) continue;
+            if (!Eligible(cell)) continue;
             var (x, y, layer) = cell.Id;
             foreach (var (dx, dy) in Neighbors)
             {
@@ -91,8 +94,7 @@ internal sealed class CoastContour
             {
                 if (dx == 0 && dy == 0) return false;
                 var next = new CellId(x + Math.Sign(dx), y + Math.Sign(dy), layer);
-                return grid.TryGet(next, out var n) && Dry(n) && (n.Tags & Band) != 0 &&
-                    !IsForbidden(next);
+                return grid.TryGet(next, out var n) && Eligible(n);
             }
         }
         if (points.Count <= 2) return points;

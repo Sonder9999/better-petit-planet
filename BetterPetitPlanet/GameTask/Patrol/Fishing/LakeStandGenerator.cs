@@ -24,7 +24,7 @@ internal sealed class LakeStandGenerator(INavGridProvider grid, ObstacleView obs
 
     internal int UnknownWaterCells { get; private set; }
 
-    internal List<Lake> Lakes()
+    internal List<Lake> Lakes(int? unfilteredRadius = null)
     {
         UnknownWaterCells = 0;
         var water = new Dictionary<CellId, NavCell>();
@@ -63,6 +63,13 @@ internal sealed class LakeStandGenerator(INavGridProvider grid, ObstacleView obs
                     }
             }
             body.RemoveAll(c => (c.Tags & Region.Cliff) != 0);
+            if (unfilteredRadius is int radius)
+            {
+                if (body.Count == 0) continue;
+                int id = seed.WaterBodyId is int value && used.Add(value) ? value : ++fallback;
+                lakes.Add(new(id, [.. body.Select(c => c.Id)], [.. NearbyBanks(body, radius).Select(c => c.Id)]));
+                continue;
+            }
             UnknownWaterCells += body.RemoveAll(c => c.Surface == Surface.Unknown &&
                 c.WaterSurfaceM is null && c.BankLayer is null);
             if (body.Count == 0) continue;
@@ -171,7 +178,7 @@ internal sealed class LakeStandGenerator(INavGridProvider grid, ObstacleView obs
 
     // Penalize stands where a higher cliff sits directly behind the player (between the overhead camera and avatar),
     // which obscures the character and aiming ring during casting.
-    private bool HasRearCliffOcclusion(CellId stand, int yaw)
+    internal bool HasRearCliffOcclusion(CellId stand, int yaw)
     {
         if (!grid.TryGet(stand, out var bank) || bank.ElevationM is not double baseElev) return false;
         var (dx, dy) = NavMath.Unit(yaw);
@@ -204,30 +211,34 @@ internal sealed class LakeStandGenerator(INavGridProvider grid, ObstacleView obs
             ct.ThrowIfCancellationRequested();
             if (seconds > cost[p]) continue;
             if (destinations?.Contains(p) == true && --remaining == 0) break;
-            foreach (var edge in grid.EdgesFrom(p))
+            foreach (var (to, duration) in Moves(grid, _search, Profile, p))
             {
-                if (!_search.Allowed(edge, 0) || !grid.TryGet(edge.To, out var n)) continue;
-                if (n.Narrow)
-                {
-                    if (edge.Kind != EdgeKind.Step) continue;
-                    foreach (var next in grid.EdgesFrom(n.Id))
-                        if (next.Kind == EdgeKind.Step && next.BearingDeg == edge.BearingDeg &&
-                            Math.Sign(next.DeltaM) == Math.Sign(edge.DeltaM) && _search.Allowed(next, 0) &&
-                            grid.TryGet(next.To, out var end) && !end.Narrow && !end.StairOnly)
-                            Relax(end, Profile.JumpDuration(2, edge.DeltaM > 0));
-                }
-                else Relax(n, edge.Kind == EdgeKind.Step
-                    ? Profile.JumpDuration(1, edge.DeltaM > 0) : edge.LengthM / Profile.Walk);
-
-                void Relax(NavCell to, double duration)
-                {
-                    double value = seconds + duration + to.RiskSeconds + obstacles.RiskSeconds.GetValueOrDefault(to.Id);
-                    if (cost.TryGetValue(to.Id, out var old) && old <= value) return;
-                    cost[to.Id] = value;
-                    queue.Enqueue(to.Id, value);
-                }
+                double value = seconds + duration + to.RiskSeconds + obstacles.RiskSeconds.GetValueOrDefault(to.Id);
+                if (cost.TryGetValue(to.Id, out var old) && old <= value) continue;
+                cost[to.Id] = value;
+                queue.Enqueue(to.Id, value);
             }
         }
         return cost;
+    }
+
+    internal static IEnumerable<(NavCell To, double Seconds)> Moves(INavGridProvider grid, TimeCostSearch search,
+        MotionProfile profile, CellId p)
+    {
+        foreach (var edge in grid.EdgesFrom(p))
+        {
+            if (!search.Allowed(edge, 0) || !grid.TryGet(edge.To, out var n)) continue;
+            if (n.Narrow)
+            {
+                if (edge.Kind != EdgeKind.Step) continue;
+                foreach (var next in grid.EdgesFrom(n.Id))
+                    if (next.Kind == EdgeKind.Step && next.BearingDeg == edge.BearingDeg &&
+                        Math.Sign(next.DeltaM) == Math.Sign(edge.DeltaM) && search.Allowed(next, 0) &&
+                        grid.TryGet(next.To, out var end) && !end.Narrow && !end.StairOnly)
+                        yield return (end, profile.JumpDuration(2, edge.DeltaM > 0));
+            }
+            else yield return (n, edge.Kind == EdgeKind.Step
+                ? profile.JumpDuration(1, edge.DeltaM > 0) : edge.LengthM / profile.Walk);
+        }
     }
 }

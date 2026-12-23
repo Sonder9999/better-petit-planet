@@ -2,6 +2,7 @@ using System;
 using System.Collections.Immutable;
 using System.Threading;
 using System.Threading.Tasks;
+using BetterPetitPlanet.GameTask.Patrol.Fishing.Telemetry;
 using BetterPetitPlanet.GameTask.Navigation.V2.Contracts;
 using BetterPetitPlanet.GameTask.Navigation.V2.Planning;
 using BetterPetitPlanet.GameTask.Navigation.V2.Runtime;
@@ -14,7 +15,7 @@ public sealed record CoastSweepSummary(int CompletedLoops, int VisitedStops,
 public sealed class CoastSweepRunner(ICoastPatrolPlanner planner, INavigationSession session,
     IObstacleOverlay overlay, Func<Arrival, PatrolStop, CancellationToken, Task>? onStop = null,
     Func<Arrival, PatrolStop, bool>? needsView = null, bool keepNorthView = false,
-    Action<int, int>? onLoopStarted = null)
+    Action<int, int>? onLoopStarted = null, FishingRunTelemetry? telemetry = null)
 {
     internal static CellId StartCell(INavGridProvider grid, TwinState pose) =>
         NavMath.Round(new(pose.Col, pose.Row), pose.Layer, grid.Metadata.Spec);
@@ -24,8 +25,6 @@ public sealed class CoastSweepRunner(ICoastPatrolPlanner planner, INavigationSes
     internal static string? ViewTravelBlockReason(TwinFrame pose, NavGoal next)
     {
         var state = pose.State;
-        if (next.KeyTarget) return "KeyTarget";
-        if (next.Cell.Layer != state.Layer) return "LayerChange";
         if (state.EstimatedDriftCells >= MaxViewTravelDriftCells) return "Drift";
         if (!pose.NorthTrusted) return "NorthUntrusted";
         if (!pose.PitchLocked) return "PitchUnlocked";
@@ -50,6 +49,7 @@ public sealed class CoastSweepRunner(ICoastPatrolPlanner planner, INavigationSes
             mode, clockwise, ct);
         if (tour.Stops.IsDefaultOrEmpty) return new(0, 0, 0, 0, 0);
 
+        telemetry?.Prepare("Coast", tour.Stops);
         if (DepartureFor(tour) is { } departure)
             await session.NavigateAsync(departure.Goal, departure.Policy, ct).ConfigureAwait(false);
 
@@ -58,6 +58,7 @@ public sealed class CoastSweepRunner(ICoastPatrolPlanner planner, INavigationSes
         for (int loop = 0; maxLoops == 0 || loop < maxLoops; loop++)
         {
             ct.ThrowIfCancellationRequested();
+            using var lap = telemetry?.BeginLoop(loop + 1);
             onLoopStarted?.Invoke(loop, skipped);
             int retryUntil = 0;
             for (int i = 0; i < tour.Stops.Length;)
@@ -94,6 +95,7 @@ public sealed class CoastSweepRunner(ICoastPatrolPlanner planner, INavigationSes
                 }
 
                 var stop = tour.Stops[i++];
+                telemetry?.BeginNode(i - 1, stop);
                 await TryEscapeDockAsync(tour.Policy, ct).ConfigureAwait(false);
                 Arrival arrival;
                 try
@@ -108,6 +110,7 @@ public sealed class CoastSweepRunner(ICoastPatrolPlanner planner, INavigationSes
                         i--;
                         continue;
                     }
+                    telemetry?.Skip(ex is NavPlanException);
                     skipped++;
                     Serilog.Log.Warning("Coast skipped station={Index} cell={Cell} reason={Reason}", i, stop.Goal.Cell, ex.Message);
                     if (++consecutiveSkips > 5) throw;
@@ -141,6 +144,7 @@ public sealed class CoastSweepRunner(ICoastPatrolPlanner planner, INavigationSes
                                         NavMath.Distance(next.Goal.Cell.Col - pose.State.Col, next.Goal.Cell.Row - pose.State.Row));
                                     break;
                                 }
+                                telemetry?.BeginNode(i, next);
                                 if (nextDir != activeDir)
                                 {
                                     await faceViewAsync(nextDir, token).ConfigureAwait(false);
@@ -153,7 +157,7 @@ public sealed class CoastSweepRunner(ICoastPatrolPlanner planner, INavigationSes
                                 }
                                 catch (InvalidOperationException ex) when (CanSkip(ex))
                                 {
-                                    Serilog.Log.Information("Coast restore before station={Index} reason={Reason}", i + 1, ex.Message);
+                                    Serilog.Log.Information("Coast retry before station={Index} reason={Reason}", i + 1, ex.Message);
                                     break;
                                 }
                                 i++;
@@ -204,6 +208,7 @@ public sealed class CoastSweepRunner(ICoastPatrolPlanner planner, INavigationSes
             var curCell = StartCell(session.Grid, session.Current.State);
             if (!session.Grid.TryGet(curCell, out var cell) || (cell.Tags & Region.Dock) == 0)
                 return false;
+            using var recovery = telemetry?.Measure(FishingActivity.Recovery);
             var dockExit = DockDeparture.Find(session.Grid, overlay.Snapshot(Environment.TickCount64), curCell, token);
             if (dockExit.Path.IsDefaultOrEmpty || dockExit.Path.Length < 2)
                 return false;
