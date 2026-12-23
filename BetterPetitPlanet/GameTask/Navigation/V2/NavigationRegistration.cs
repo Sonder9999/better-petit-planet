@@ -449,6 +449,8 @@ public static class NavigationRegistration
                 Cache = sp.GetRequiredService<IIslandCacheSessionService>(),
                 ObservePose = sp.GetRequiredService<IslandCacheSessionService>().Observe,
                 MotionProfile = sp.GetRequiredService<MotionProfile>(),
+                Nav = () => sp.GetService<IConfigService>()?.Config.Nav,
+                Fishing = () => sp.GetService<IConfigService>()?.Config.Fishing,
                 DiagnosticsRoot = Path.Combine(AppPathResolver.InstallRoot, "data", "navigation", "diagnostics")
             }, coastPlanner: sp.GetRequiredService<ICoastPatrolPlanner>(),
             lakePlanner: sp.GetRequiredService<ILakeCoveragePlanner>(),
