@@ -102,7 +102,7 @@ public sealed class ManifestClient(AppPathResolver paths, HttpClient client)
         if (!string.Equals(manifest.Channel, channel, StringComparison.OrdinalIgnoreCase))
             throw new InvalidDataException("Update.ChannelMismatch");
         foreach (var (_, asset) in manifest.Packages.Enumerate())
-            PackageDownloader.ResolveSource(asset, location);
+            PackageDownloader.ValidateAssetSources(asset, location);
         return new(manifest, location);
     }
 

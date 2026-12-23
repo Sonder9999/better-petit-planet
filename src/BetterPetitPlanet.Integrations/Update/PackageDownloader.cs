@@ -52,6 +52,58 @@ public sealed class PackageDownloader(AppPathResolver paths, HttpClient client)
         }
     }
 
+    public Task<string> DownloadFileAsync(
+        PackageFileAsset file, string stageRelativePath, ManifestLocation location,
+        bool useMirrors = true, string? customMirror = null, IEnumerable<string>? releaseMirrors = null,
+        IProgress<DownloadProgress>? progress = null, CancellationToken cancellationToken = default)
+    {
+        var single = new PackageAsset
+        {
+            FileName = file.FileName,
+            URL = file.URL,
+            SHA256 = file.SHA256,
+            SizeBytes = file.SizeBytes
+        };
+        return DownloadPackageAsync(single, stageRelativePath, location, useMirrors, customMirror, releaseMirrors,
+            progress, cancellationToken);
+    }
+
+    internal static void ValidateAssetSources(PackageAsset asset, ManifestLocation location)
+    {
+        if (asset.HasMultiFilePayload)
+        {
+            foreach (var file in asset.Files!)
+            {
+                if (file is null || string.IsNullOrWhiteSpace(file.EffectiveRelativePath))
+                    throw new InvalidDataException("Update.InvalidPackage");
+                UpdateFilePaths.NormalizeRelative(file.EffectiveRelativePath);
+                ResolveSource(new PackageAsset
+                {
+                    FileName = file.FileName,
+                    URL = file.URL,
+                    SHA256 = file.SHA256,
+                    SizeBytes = file.SizeBytes
+                }, location);
+            }
+            return;
+        }
+        ResolveSource(asset, location);
+    }
+
+    internal static async Task<bool> HasMatchingDigestAsync(string filePath, string expectedDigest, CancellationToken ct)
+    {
+        if (!IsSHA256(expectedDigest) || !File.Exists(filePath))
+            return false;
+        UpdateFilePaths.EnsureNoReparsePoints(filePath);
+        await using var stream = new FileStream(filePath, FileMode.Open, FileAccess.Read, FileShare.Read, 81920, useAsync: true);
+        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        var buffer = new byte[81920];
+        int count;
+        while ((count = await stream.ReadAsync(buffer, ct).ConfigureAwait(false)) != 0)
+            hash.AppendData(buffer, 0, count);
+        return CryptographicOperations.FixedTimeEquals(hash.GetHashAndReset(), Convert.FromHexString(expectedDigest));
+    }
+
     internal static (string? LocalFile, Uri? RemoteURL) ResolveSource(PackageAsset asset, ManifestLocation location)
     {
         if (!IsSHA256(asset.SHA256) || asset.SizeBytes < 0 || asset.SizeBytes > MaxZIPBytes ||

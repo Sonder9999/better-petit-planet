@@ -105,6 +105,40 @@ public sealed record PackageAsset
     public long SizeBytes { get; init; }
     public string Version { get; init; } = "";
     public string TargetSubPath { get; init; } = "";
+    public IReadOnlyList<PackageFileAsset>? Files { get; init; }
+
+    [JsonIgnore]
+    public bool HasMultiFilePayload => Files is { Count: > 0 };
+
+    public string ComputeEffectiveDigest()
+    {
+        if (Files is { Count: > 0 })
+        {
+            string joined = string.Join(
+                ";",
+                Files
+                    .OrderBy(file => file.EffectiveRelativePath, StringComparer.OrdinalIgnoreCase)
+                    .Select(file => $"{file.EffectiveRelativePath}:{file.SHA256.Trim().ToLowerInvariant()}"));
+            byte[] hash = System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(joined));
+            return Convert.ToHexString(hash).ToLowerInvariant();
+        }
+        return SHA256.Trim();
+    }
+}
+
+public sealed record PackageFileAsset
+{
+    public string FileName { get; init; } = "";
+    [JsonPropertyName("url")]
+    public string URL { get; init; } = "";
+    [JsonPropertyName("sha256")]
+    public string SHA256 { get; init; } = "";
+    public long SizeBytes { get; init; }
+    public string RelativePath { get; init; } = "";
+
+    [JsonIgnore]
+    internal string EffectiveRelativePath =>
+        (string.IsNullOrWhiteSpace(RelativePath) ? FileName : RelativePath).Replace('\\', '/');
 }
 
 public sealed record InstalledState

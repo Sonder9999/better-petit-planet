@@ -46,17 +46,64 @@ public sealed class InstallApplier(AppPathResolver paths, PackageDownloader down
 
         try
         {
-            var archives = new List<string>(plan.Count);
+            var downloaded = new List<DownloadedPackage>(plan.Count);
             for (int i = 0; i < plan.Count; i++)
             {
                 var (kind, asset) = plan[i];
                 int index = i;
-                var downloadProgress = new ForwardProgress<DownloadProgress>(p =>
-                    progress?.Report(new(InstallStage.Downloading, 65 * (index + p.Percentage / 100) / plan.Count, kind)));
-                string archive = await downloader.DownloadPackageAsync(asset, $"transaction/downloads/{kind}.zip",
-                    release.Location, options.UseMirrors, options.CustomMirror, manifest.Mirrors, downloadProgress,
-                    cancellationToken).ConfigureAwait(false);
-                archives.Add(archive);
+                if (asset.HasMultiFilePayload)
+                {
+                    var stagedFiles = new List<(string RelativeTarget, string? DownloadedFile)>(asset.Files!.Count);
+                    string prefix = FormatTargetPrefix(asset.TargetSubPath);
+                    for (int f = 0; f < asset.Files.Count; f++)
+                    {
+                        cancellationToken.ThrowIfCancellationRequested();
+                        var file = asset.Files[f];
+                        string relative = prefix + UpdateFilePaths.NormalizeRelative(file.EffectiveRelativePath);
+                        string existingPath = paths.AppPath(relative);
+                        if (await PackageDownloader.HasMatchingDigestAsync(existingPath, file.SHA256, cancellationToken)
+                            .ConfigureAwait(false))
+                        {
+                            double donePct = 65 * (index + (f + 1.0) / asset.Files.Count) / plan.Count;
+                            progress?.Report(new(InstallStage.Downloading, donePct, kind));
+                            stagedFiles.Add((relative, null));
+                            continue;
+                        }
+
+                        int fileIndex = f;
+                        int fileCount = asset.Files.Count;
+                        var fileProgress = new ForwardProgress<DownloadProgress>(p =>
+                        {
+                            double fraction = (fileIndex + p.Percentage / 100.0) / fileCount;
+                            progress?.Report(new(InstallStage.Downloading, 65 * (index + fraction) / plan.Count, kind));
+                        });
+                        string stagedName = Path.GetFileName(relative);
+                        string downloadedPath = await downloader.DownloadFileAsync(
+                            file, $"transaction/downloads/{kind}/{f}_{stagedName}",
+                            release.Location, options.UseMirrors, options.CustomMirror, manifest.Mirrors, fileProgress,
+                            cancellationToken).ConfigureAwait(false);
+                        stagedFiles.Add((relative, downloadedPath));
+                    }
+                    downloaded.Add(new(ArchivePath: null, RawFiles: stagedFiles));
+                }
+                else
+                {
+                    var downloadProgress = new ForwardProgress<DownloadProgress>(p =>
+                        progress?.Report(new(InstallStage.Downloading, 65 * (index + p.Percentage / 100) / plan.Count, kind)));
+                    string fileName = string.IsNullOrWhiteSpace(asset.FileName) ? $"{kind}.zip" : Path.GetFileName(asset.FileName);
+                    string localPath = await downloader.DownloadPackageAsync(asset, $"transaction/downloads/{kind}_{fileName}",
+                        release.Location, options.UseMirrors, options.CustomMirror, manifest.Mirrors, downloadProgress,
+                        cancellationToken).ConfigureAwait(false);
+                    if (fileName.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
+                    {
+                        downloaded.Add(new(ArchivePath: localPath, RawFiles: null));
+                    }
+                    else
+                    {
+                        string relative = FormatTargetPrefix(asset.TargetSubPath) + UpdateFilePaths.NormalizeRelative(fileName);
+                        downloaded.Add(new(ArchivePath: null, RawFiles: [(relative, localPath)]));
+                    }
+                }
             }
 
             var uniquePaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -67,7 +114,8 @@ public sealed class InstallApplier(AppPathResolver paths, PackageDownloader down
                 var (kind, asset) = plan[i];
                 var installedFiles = new List<string>();
                 progress?.Report(new(InstallStage.Validating, 65 + 20.0 * i / plan.Count, kind));
-                await ZIPPackage.StageAsync(archives[i], asset, transaction.Payload, relative =>
+
+                string? SelectTarget(string relative)
                 {
                     if (!UpdatePaths.IsAllowed(relative, kind, manifest.SchemaVersion))
                     {
@@ -88,8 +136,40 @@ public sealed class InstallApplier(AppPathResolver paths, PackageDownloader down
                     (UpdatePaths.IsDataPackPath(target) ? dataTargets : targets).Add(target);
                     installedFiles.Add(relative);
                     return target;
-                }, cancellationToken).ConfigureAwait(false);
-                state = state.WithPackage(kind, asset.SHA256, manifest.Version).WithFiles(kind, installedFiles);
+                }
+
+                var payload = downloaded[i];
+                if (payload.ArchivePath is { } archivePath)
+                {
+                    await ZIPPackage.StageAsync(archivePath, asset, transaction.Payload, SelectTarget, cancellationToken)
+                        .ConfigureAwait(false);
+                }
+                else if (payload.RawFiles is { } rawFiles)
+                {
+                    foreach (var (relative, sourcePath) in rawFiles)
+                    {
+                        cancellationToken.ThrowIfCancellationRequested();
+                        if (sourcePath is null)
+                        {
+                            // Verified unchanged file already present on disk; still enforce allowlist & record ownership.
+                            if (!UpdatePaths.IsAllowed(relative, kind, manifest.SchemaVersion))
+                                throw new InvalidDataException("Update.InvalidPackage");
+                            if (!uniquePaths.Add(relative))
+                                throw new InvalidDataException("Update.OverlappingPackages");
+                            installedFiles.Add(relative);
+                            continue;
+                        }
+
+                        if (SelectTarget(relative) is not { } target)
+                            throw new InvalidDataException("Update.InvalidPackage");
+                        string stageDest = transaction.Payload.AppPath(target);
+                        UpdateFilePaths.EnsureNoReparsePoints(stageDest);
+                        Directory.CreateDirectory(Path.GetDirectoryName(stageDest)!);
+                        File.Move(sourcePath, stageDest, overwrite: true);
+                    }
+                }
+
+                state = state.WithPackage(kind, asset.ComputeEffectiveDigest(), manifest.Version).WithFiles(kind, installedFiles);
             }
 
             Guid? generation = dataTargets.Count == 0 ? null :
@@ -119,6 +199,15 @@ public sealed class InstallApplier(AppPathResolver paths, PackageDownloader down
         }
     }
 
+    private static string FormatTargetPrefix(string? targetSubPath) =>
+        string.IsNullOrWhiteSpace(targetSubPath)
+            ? ""
+            : UpdateFilePaths.NormalizeRelative(targetSubPath.TrimEnd('/', '\\')) + "/";
+
+    private sealed record DownloadedPackage(
+        string? ArchivePath,
+        IReadOnlyList<(string RelativeTarget, string? DownloadedFile)>? RawFiles);
+
     internal static IReadOnlyList<(PackageKind Kind, PackageAsset Asset)> Plan(
         ReleaseManifest manifest, InstalledState state, InstallOptions options, AppPathResolver paths)
     {
@@ -146,8 +235,8 @@ public sealed class InstallApplier(AppPathResolver paths, PackageDownloader down
         }).ToArray();
 
         bool Changed((PackageKind Kind, PackageAsset Asset) item) =>
-            !SameDigest(state.GetSHA256(item.Kind), item.Asset.SHA256) ||
-            InstalledPackageFiles.Missing(paths, state, item.Kind);
+            !SameDigest(state.GetSHA256(item.Kind), item.Asset.ComputeEffectiveDigest()) ||
+            InstalledPackageFiles.Missing(paths, state, item.Kind, item.Asset);
     }
 
     private static bool SameDigest(string? installed, string? remote) =>
