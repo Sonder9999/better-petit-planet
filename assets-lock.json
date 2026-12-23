@@ -1,0 +1,77 @@
+{
+  "assetsRepo": "Sonder9999/better-petit-planet-assets",
+  "packages": {
+    "runtimeBase": {
+      "fileName": "runtime-base-net8-rt-3.zip",
+      "url": "https://github.com/Sonder9999/better-petit-planet-assets/releases/download/runtime/runtime-base-net8-rt-3.zip",
+      "sha256": "425d0da73f17dcad43f5ecf48472f4714f79aab4b9e281339e8e1ac24b4690e7",
+      "sizeBytes": 153286057,
+      "version": "net8-rt-3",
+      "targetSubPath": ""
+    },
+    "ocrModels": {
+      "version": "ppocr-v3",
+      "targetSubPath": "app/Assets/Models/Ocr",
+      "files": [
+        {
+          "fileName": "ch_PP-OCRv3_det_infer.onnx",
+          "url": "https://github.com/Sonder9999/better-petit-planet-assets/releases/download/models/ch_PP-OCRv3_det_infer.onnx",
+          "sha256": "3439588c030faea393a54515f51e983d8e155b19a2e8aba7891934c1cf0de526",
+          "sizeBytes": 2432880,
+          "relativePath": "ch_PP-OCRv3_det_infer.onnx"
+        },
+        {
+          "fileName": "ch_PP-OCRv3_rec_infer.onnx",
+          "url": "https://github.com/Sonder9999/better-petit-planet-assets/releases/download/models/ch_PP-OCRv3_rec_infer.onnx",
+          "sha256": "897a3ededb38fee0dae2c1ccee38241f37df202c9509e3abca02e9217c5ee615",
+          "sizeBytes": 10690752,
+          "relativePath": "ch_PP-OCRv3_rec_infer.onnx"
+        }
+      ]
+    },
+    "yoloModels": {
+      "version": "yolo-fishing-v5-tree-v2",
+      "targetSubPath": "app/Assets/Models/Yolo",
+      "files": [
+        {
+          "fileName": "fishing_v5.onnx",
+          "url": "https://github.com/Sonder9999/better-petit-planet-assets/releases/download/models/fishing_v5.onnx",
+          "sha256": "6237dfd15c7f0ca2eefede9558416a7a95cf51e4f840083d764a03c89092ce03",
+          "sizeBytes": 10878274,
+          "relativePath": "fishing_v5.onnx"
+        },
+        {
+          "fileName": "tree_v2.onnx",
+          "url": "https://github.com/Sonder9999/better-petit-planet-assets/releases/download/models/tree_v2.onnx",
+          "sha256": "945124b497171ac3fc73a42c3c46ecad7631df9f200c6a4429c1ad485456c9fc",
+          "sizeBytes": 10666381,
+          "relativePath": "tree_v2.onnx"
+        }
+      ]
+    },
+    "songs": {
+      "fileName": "songs-default-v1.zip",
+      "url": "https://github.com/Sonder9999/better-petit-planet-assets/releases/download/songs/songs-default-v1.zip",
+      "sha256": "9d5a8e95f1437871abc4f3f8f88d16857ef91c721c9ad77f5f21bae5a03b396a",
+      "sizeBytes": 18706,
+      "version": "songs-default-v1",
+      "targetSubPath": "data/songs"
+    },
+    "musicSkins": {
+      "fileName": "music-skins-nahida-v1.zip",
+      "url": "https://github.com/Sonder9999/better-petit-planet-assets/releases/download/packs/music-skins-nahida-v1.zip",
+      "sha256": "91625caaba6acdbfbcdcb3db1a4561d3e6de65382021b9c70ab5edf010eb4100",
+      "sizeBytes": 9023640,
+      "version": "nahida-v1",
+      "targetSubPath": "data/music-skins"
+    },
+    "backpackAssets": {
+      "fileName": "backpack-assets-v1.zip",
+      "url": "https://github.com/Sonder9999/better-petit-planet-assets/releases/download/packs/backpack-assets-v1.zip",
+      "sha256": "7f54b85fc2deed8344e7d4767c88641fd67c2228d2630dc1ab7d286d1ac0df23",
+      "sizeBytes": 59924339,
+      "version": "backpack-v1",
+      "targetSubPath": "data/backpack_assets"
+    }
+  }
+}

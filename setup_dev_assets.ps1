@@ -11,8 +11,9 @@
 
 [CmdletBinding()]
 param(
-    [string]$Tag = "v0.4.0",
-    [string]$Repo = "Sonder9999/better-petit-planet",
+    [string]$AssetsRepo = "Sonder9999/better-petit-planet-assets",
+    [string]$LegacySamplesRepo = "Sonder9999/better-petit-planet",
+    [string]$LegacySamplesTag = "v0.4.0",
     [string]$SampleDir = "../../pick_images",
     [string]$Mirror = "",
     [switch]$UseMirror,
@@ -34,13 +35,14 @@ if ($UseMirror -and [string]::IsNullOrWhiteSpace($Mirror)) {
     $EffectiveMirror = $Mirror.TrimEnd('/') + '/'
 }
 
-$BaseReleaseUrl = "${EffectiveMirror}https://github.com/$Repo/releases/download/$Tag"
+$ModelsReleaseUrl = "${EffectiveMirror}https://github.com/$AssetsRepo/releases/download/models"
+$SongsReleaseUrl  = "${EffectiveMirror}https://github.com/$AssetsRepo/releases/download/songs"
+$LegacySamplesUrl = "${EffectiveMirror}https://github.com/$LegacySamplesRepo/releases/download/$LegacySamplesTag"
 
 Write-Host "==================================================" -ForegroundColor Cyan
 Write-Host "  BetterPetitPlanet 开发者资源部署工具" -ForegroundColor Cyan
 Write-Host "==================================================" -ForegroundColor Cyan
-Write-Host "仓库目标: $Repo"
-Write-Host "目标版本: $Tag"
+Write-Host "资产仓库: $AssetsRepo (models / songs)"
 if (-not [string]::IsNullOrWhiteSpace($EffectiveMirror)) {
     Write-Host "加速镜像: $EffectiveMirror" -ForegroundColor Yellow
 }
@@ -140,17 +142,17 @@ if ($needModels) {
     Write-Host "[1/3] 正在准备独立 OCR 模型..." -ForegroundColor Yellow
     New-Item -ItemType Directory -Path $ModelsTargetDir -Force | Out-Null
 
-    # 1. 文本识别模型 (ch_PP-OCRv3_rec_infer.onnx ~10.7 MB)
+    # 1. 文本识别模型 (ch_PP-OCRv3_rec_infer.onnx ~10.2 MB)
     if ($Force -or (-not (Test-Path $RecModelTarget))) {
-        $recUrl = "$BaseReleaseUrl/ch_PP-OCRv3_rec_infer.onnx"
+        $recUrl = "$ModelsReleaseUrl/ch_PP-OCRv3_rec_infer.onnx"
         $recTemp = Join-Path $TempDownloadDir "ch_PP-OCRv3_rec_infer.onnx"
         Invoke-FastDownload -Url $recUrl -DestPath $recTemp -Label "OCR 识别模型 (ch_PP-OCRv3_rec_infer.onnx)"
         Move-Item -Path $recTemp -Destination $RecModelTarget -Force
     }
 
-    # 2. 文本检测模型 (ch_PP-OCRv3_det_infer.onnx ~2.4 MB)
+    # 2. 文本检测模型 (ch_PP-OCRv3_det_infer.onnx ~2.3 MB)
     if ($Force -or (-not (Test-Path $DetModelTarget))) {
-        $detUrl = "$BaseReleaseUrl/ch_PP-OCRv3_det_infer.onnx"
+        $detUrl = "$ModelsReleaseUrl/ch_PP-OCRv3_det_infer.onnx"
         $detTemp = Join-Path $TempDownloadDir "ch_PP-OCRv3_det_infer.onnx"
         Invoke-FastDownload -Url $detUrl -DestPath $detTemp -Label "OCR 检测模型 (ch_PP-OCRv3_det_infer.onnx)"
         Move-Item -Path $detTemp -Destination $DetModelTarget -Force
@@ -162,10 +164,10 @@ if ($needModels) {
 }
 
 # ==============================================================================
-# 第一点五部分：部署独立 YOLO11 视觉模型 (yolo-models.zip)
+# 第一点五部分：部署独立 YOLO11 视觉模型 (直接拉取裸 .onnx)
 # ==============================================================================
 $YoloTargetDir = Join-Path $ProjectRoot "BetterPetitPlanet\Assets\Models\Yolo"
-$RequiredYoloModels = @("fishing_v5.onnx", "tree_v2.onnx", "flower_v2.onnx")
+$RequiredYoloModels = @("fishing_v5.onnx", "tree_v2.onnx")
 
 $needYolo = (-not $SkipYolo) -and ($Force -or ($RequiredYoloModels | Where-Object { -not (Test-Path (Join-Path $YoloTargetDir $_)) }))
 
@@ -174,20 +176,15 @@ if ($needYolo) {
     Write-Host "[2/4] 正在准备 YOLO11 视觉模型..." -ForegroundColor Yellow
     New-Item -ItemType Directory -Path $YoloTargetDir -Force | Out-Null
 
-    $LocalYoloZip = Join-Path $ProjectRoot "yolo-models.zip"
-    $YoloZipToUse = ""
-
-    if (Test-Path $LocalYoloZip) {
-        Write-Host "检测到本地 YOLO 模型包: $LocalYoloZip，直接解压..." -ForegroundColor Green
-        $YoloZipToUse = $LocalYoloZip
-    } else {
-        $DownloadYoloZip = Join-Path $TempDownloadDir "yolo-models.zip"
-        $YoloZipUrl = "$BaseReleaseUrl/yolo-models.zip"
-        Invoke-FastDownload -Url $YoloZipUrl -DestPath $DownloadYoloZip -Label "YOLO11 视觉模型包 (yolo-models.zip)"
-        $YoloZipToUse = $DownloadYoloZip
+    foreach ($yoloModel in $RequiredYoloModels) {
+        $destModel = Join-Path $YoloTargetDir $yoloModel
+        if ($Force -or (-not (Test-Path $destModel))) {
+            $yoloUrl = "$ModelsReleaseUrl/$yoloModel"
+            $yoloTemp = Join-Path $TempDownloadDir $yoloModel
+            Invoke-FastDownload -Url $yoloUrl -DestPath $yoloTemp -Label "YOLO11 模型 ($yoloModel)"
+            Move-Item -Path $yoloTemp -Destination $destModel -Force
+        }
     }
-
-    Extract-ZipAll -ZipPath $YoloZipToUse -DestinationDir $YoloTargetDir
     Write-Host "YOLO11 模型部署就绪。" -ForegroundColor Green
 } else {
     Write-Host ""
@@ -195,7 +192,7 @@ if ($needYolo) {
 }
 
 # ==============================================================================
-# 第二部分：部署精选乐曲包 (songs.zip)
+# 第二部分：部署精选乐曲包 (songs-default-v1.zip)
 # ==============================================================================
 $SongsTargetDir = Join-Path $ProjectRoot "data\songs\recorder"
 $DefaultSongs = @("dao_xiang.json", "one_last_kiss.json", "see_you_again.json")
@@ -204,7 +201,7 @@ $needSongs = (-not $SkipSongs) -and ($Force -or ($DefaultSongs | Where-Object { 
 
 if ($needSongs) {
     Write-Host ""
-    Write-Host "[2/3] 正在准备乐曲资源..." -ForegroundColor Yellow
+    Write-Host "[3/4] 正在准备乐曲资源..." -ForegroundColor Yellow
 
     $LocalSongsZip = Join-Path $ProjectRoot "songs.zip"
     $SongsZipToUse = ""
@@ -213,9 +210,9 @@ if ($needSongs) {
         Write-Host "检测到本地乐曲包: $LocalSongsZip，直接解压..." -ForegroundColor Green
         $SongsZipToUse = $LocalSongsZip
     } else {
-        $DownloadSongsZip = Join-Path $TempDownloadDir "songs.zip"
-        $SongsZipUrl = "$BaseReleaseUrl/songs.zip"
-        Invoke-FastDownload -Url $SongsZipUrl -DestPath $DownloadSongsZip -Label "精选乐曲包 (songs.zip)"
+        $DownloadSongsZip = Join-Path $TempDownloadDir "songs-default-v1.zip"
+        $SongsZipUrl = "$SongsReleaseUrl/songs-default-v1.zip"
+        Invoke-FastDownload -Url $SongsZipUrl -DestPath $DownloadSongsZip -Label "精选乐曲包 (songs-default-v1.zip)"
         $SongsZipToUse = $DownloadSongsZip
     }
 
@@ -224,7 +221,7 @@ if ($needSongs) {
     Write-Host "内置乐曲部署就绪。" -ForegroundColor Green
 } else {
     Write-Host ""
-    Write-Host "[2/3] 乐曲资源已就绪，跳过更新（可使用 -Force 强制更新）。" -ForegroundColor DarkGray
+    Write-Host "[3/4] 乐曲资源已就绪，跳过更新（可使用 -Force 强制更新）。" -ForegroundColor DarkGray
 }
 
 # ==============================================================================
@@ -232,7 +229,7 @@ if ($needSongs) {
 # ==============================================================================
 if (-not $SkipSamples) {
     Write-Host ""
-    Write-Host "[3/3] 正在准备物品名称测试集..." -ForegroundColor Yellow
+    Write-Host "[4/4] 正在准备物品名称测试集..." -ForegroundColor Yellow
 
     # 解析样本输出目录
     $ResolvedSampleDir = [System.IO.Path]::GetFullPath((Join-Path $ProjectRoot $SampleDir))
@@ -246,7 +243,7 @@ if (-not $SkipSamples) {
         $SamplesZipToUse = $LocalSamplesZip
     } else {
         $DownloadSamplesZip = Join-Path $TempDownloadDir "item-name-samples.zip"
-        $SamplesZipUrl = "$BaseReleaseUrl/item-name-samples.zip"
+        $SamplesZipUrl = "$LegacySamplesUrl/item-name-samples.zip"
         Invoke-FastDownload -Url $SamplesZipUrl -DestPath $DownloadSamplesZip -Label "物品名称真实测试集 (item-name-samples.zip)"
         $SamplesZipToUse = $DownloadSamplesZip
     }

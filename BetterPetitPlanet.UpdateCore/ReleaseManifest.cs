@@ -39,6 +39,9 @@ public sealed class ReleasePackages
     [JsonPropertyName("ocrModels")]
     public PackageAsset? OcrModels { get; set; }
 
+    [JsonPropertyName("yoloModels")]
+    public PackageAsset? YoloModels { get; set; }
+
     [JsonPropertyName("songs")]
     public PackageAsset? Songs { get; set; }
 
@@ -68,6 +71,27 @@ public sealed class PackageAsset
 
     [JsonPropertyName("targetSubPath")]
     public string TargetSubPath { get; set; } = string.Empty;
+
+    [JsonPropertyName("files")]
+    public List<PackageFileAsset>? Files { get; set; }
+}
+
+public sealed class PackageFileAsset
+{
+    [JsonPropertyName("fileName")]
+    public string FileName { get; set; } = string.Empty;
+
+    [JsonPropertyName("url")]
+    public string Url { get; set; } = string.Empty;
+
+    [JsonPropertyName("sha256")]
+    public string Sha256 { get; set; } = string.Empty;
+
+    [JsonPropertyName("sizeBytes")]
+    public long SizeBytes { get; set; }
+
+    [JsonPropertyName("relativePath")]
+    public string RelativePath { get; set; } = string.Empty;
 }
 
 public sealed class InstalledState
@@ -80,6 +104,9 @@ public sealed class InstalledState
 
     [JsonPropertyName("ocrModelsSha256")]
     public string OcrModelsSha256 { get; set; } = string.Empty;
+
+    [JsonPropertyName("yoloModelsSha256")]
+    public string YoloModelsSha256 { get; set; } = string.Empty;
 
     [JsonPropertyName("songsSha256")]
     public string SongsSha256 { get; set; } = string.Empty;

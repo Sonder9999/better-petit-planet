@@ -390,6 +390,7 @@ if ($PackageRelease) {
         }
         if ($rel.StartsWith("app/Assets/", [System.StringComparison]::OrdinalIgnoreCase) -and
             -not $rel.StartsWith("app/Assets/Models/Ocr/", [System.StringComparison]::OrdinalIgnoreCase) -and
+            -not $rel.StartsWith("app/Assets/Models/Yolo/", [System.StringComparison]::OrdinalIgnoreCase) -and
             -not $rel.StartsWith("app/Assets/MusicOverlay/Reference/", [System.StringComparison]::OrdinalIgnoreCase)) {
             return $true
         }
@@ -447,14 +448,9 @@ if ($PackageRelease) {
         "data/wiki_display_settings.json",
         "data/wiki_unlocks.json",
         "app/Assets/Models/Ocr/",
+        "app/Assets/Models/Yolo/",
         "app/Assets/MusicOverlay/Reference/"
     )
-
-    $RuntimeBaseZipPath = Join-Path $DistDir "runtime-base.zip"
-    New-FilteredZipFromDirectory -SourceDir $ReleaseDir -ZipPath $RuntimeBaseZipPath -ExcludePrefixes $GlobalExcludes -Predicate {
-        param($r)
-        (-not (Test-IsCoreAppPatchFile $r)) -and ($r -ine "Uninstall.exe")
-    }
 
     $AppPatchZipPath = Join-Path $DistDir "app-patch.zip"
     New-FilteredZipFromDirectory -SourceDir $ReleaseDir -ZipPath $AppPatchZipPath -ExcludePrefixes $GlobalExcludes -Predicate {
@@ -462,43 +458,21 @@ if ($PackageRelease) {
         Test-IsCoreAppPatchFile $r
     }
 
+    # Load static/shared asset descriptors (runtimeBase, raw OCR/YOLO .onnx models, songs, skins, backpack) from assets-lock.json
+    $AssetsLockPath = Join-Path $ProjectRoot "assets-lock.json"
+    if (-not (Test-Path $AssetsLockPath)) {
+        throw "Missing assets-lock.json at $AssetsLockPath. Static assets must be declared in assets-lock.json."
+    }
+    $assetsLock = Get-Content -Path $AssetsLockPath -Raw -Encoding UTF8 | ConvertFrom-Json
+
     $packages = [ordered]@{
-        runtimeBase = Build-AssetEntry -FilePath $RuntimeBaseZipPath -TargetSubPath "" -AssetVersion "net8-rt-3"
-        app         = Build-AssetEntry -FilePath $AppPatchZipPath -TargetSubPath "" -AssetVersion $AppVersion
-    }
-
-    # Package ocr-models.zip -> app/Assets/Models/Ocr
-    if ((Test-Path $ModelDestDir) -and (Get-ChildItem -Path $ModelDestDir -Filter "*.onnx" -ErrorAction SilentlyContinue).Count -gt 0) {
-        $OcrZipPath = Join-Path $DistDir "ocr-models.zip"
-        New-ZipFromDirectory -SourceDir $ModelDestDir -ZipPath $OcrZipPath
-        $packages.ocrModels = Build-AssetEntry -FilePath $OcrZipPath -TargetSubPath "app/Assets/Models/Ocr" -AssetVersion "ppocr-v3"
-    }
-
-    # Package standalone yolo-models.zip
-    if ((Test-Path $YoloDestDir) -and (Get-ChildItem -Path $YoloDestDir -Filter "*.onnx" -ErrorAction SilentlyContinue).Count -gt 0) {
-        $YoloZipPath = Join-Path $DistDir "yolo-models.zip"
-        New-ZipFromDirectory -SourceDir $YoloDestDir -ZipPath $YoloZipPath
-    }
-
-    # Package songs.zip
-    if (Test-Path $SongsDest) {
-        $SongsZipPath = Join-Path $DistDir "songs.zip"
-        New-ZipFromDirectory -SourceDir $SongsDest -ZipPath $SongsZipPath
-        $packages.songs = Build-AssetEntry -FilePath $SongsZipPath -TargetSubPath "data/songs" -AssetVersion $AppVersion
-    }
-
-    # Package music-skins.zip
-    if (Test-Path $SkinsDest) {
-        $SkinsZipPath = Join-Path $DistDir "music-skins.zip"
-        New-ZipFromDirectory -SourceDir $SkinsDest -ZipPath $SkinsZipPath
-        $packages.musicSkins = Build-AssetEntry -FilePath $SkinsZipPath -TargetSubPath "data/music-skins" -AssetVersion $AppVersion
-    }
-
-    # Package backpack-assets.zip -> data/backpack_assets
-    if ((Test-Path $BackpackAssetsDest) -and (Test-Path (Join-Path $BackpackAssetsDest "recognition_dataset\dataset_index.json"))) {
-        $BackpackZipPath = Join-Path $DistDir "backpack-assets.zip"
-        New-ZipFromDirectory -SourceDir $BackpackAssetsDest -ZipPath $BackpackZipPath
-        $packages.backpackAssets = Build-AssetEntry -FilePath $BackpackZipPath -TargetSubPath "data/backpack_assets" -AssetVersion "backpack-v1"
+        runtimeBase    = $assetsLock.packages.runtimeBase
+        app            = Build-AssetEntry -FilePath $AppPatchZipPath -TargetSubPath "" -AssetVersion $AppVersion
+        ocrModels      = $assetsLock.packages.ocrModels
+        yoloModels     = $assetsLock.packages.yoloModels
+        songs          = $assetsLock.packages.songs
+        musicSkins     = $assetsLock.packages.musicSkins
+        backpackAssets = $assetsLock.packages.backpackAssets
     }
 
     # Package all-in-one portable zip
@@ -527,18 +501,6 @@ if ($PackageRelease) {
     New-FilteredZipFromDirectory -SourceDir $ReleaseDir -ZipPath $PortableZipPath -ExcludePrefixes $PortableExcludes -Predicate {
         param($r)
         -not ($r.EndsWith(".pdb", [System.StringComparison]::OrdinalIgnoreCase) -or $r.EndsWith(".old", [System.StringComparison]::OrdinalIgnoreCase))
-    }
-
-    # Copy standalone OCR models and setup_dev_assets.ps1 for developer convenience
-    foreach ($modelName in @("ch_PP-OCRv3_rec_infer.onnx", "ch_PP-OCRv3_det_infer.onnx")) {
-        $modelFile = Join-Path $ModelDestDir $modelName
-        if (Test-Path $modelFile) {
-            Copy-Item -Path $modelFile -Destination (Join-Path $DistDir $modelName) -Force
-        }
-    }
-    $DevSetupScript = Join-Path $ProjectRoot "setup_dev_assets.ps1"
-    if (Test-Path $DevSetupScript) {
-        Copy-Item -Path $DevSetupScript -Destination (Join-Path $DistDir "setup_dev_assets.ps1") -Force
     }
 
     $manifest = [ordered]@{

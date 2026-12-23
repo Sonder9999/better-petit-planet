@@ -227,6 +227,96 @@ public sealed class UpdateCoreTest : IDisposable
     }
 
     [Fact]
+    public async Task RawMultiFileModels_DeployDirectlyWithoutZipAndSkipWhenUnchanged()
+    {
+        var distDir = Path.Combine(_tempRoot, "dist_raw_models");
+        var targetDir = Path.Combine(_tempRoot, "install_raw_models");
+        Directory.CreateDirectory(distDir);
+        Directory.CreateDirectory(targetDir);
+
+        var detFile = Path.Combine(distDir, "ch_PP-OCRv3_det_infer.onnx");
+        var recFile = Path.Combine(distDir, "ch_PP-OCRv3_rec_infer.onnx");
+        var fishFile = Path.Combine(distDir, "fishing_v5.onnx");
+        var treeFile = Path.Combine(distDir, "tree_v2.onnx");
+        await File.WriteAllTextAsync(detFile, "raw-det-onnx-bytes");
+        await File.WriteAllTextAsync(recFile, "raw-rec-onnx-bytes");
+        await File.WriteAllTextAsync(fishFile, "raw-fishing-v5-onnx-bytes");
+        await File.WriteAllTextAsync(treeFile, "raw-tree-v2-onnx-bytes");
+
+        var manifest = new ReleaseManifest
+        {
+            Version = "0.8.0",
+            Tag = "v0.8.0",
+            Packages = new ReleasePackages
+            {
+                OcrModels = new PackageAsset
+                {
+                    Version = "ppocr-v3",
+                    TargetSubPath = "app/Assets/Models/Ocr",
+                    Files =
+                    [
+                        new PackageFileAsset
+                        {
+                            FileName = "ch_PP-OCRv3_det_infer.onnx",
+                            Url = "ch_PP-OCRv3_det_infer.onnx",
+                            Sha256 = await PackageDownloader.ComputeSha256Async(detFile),
+                            SizeBytes = new FileInfo(detFile).Length,
+                            RelativePath = "ch_PP-OCRv3_det_infer.onnx"
+                        },
+                        new PackageFileAsset
+                        {
+                            FileName = "ch_PP-OCRv3_rec_infer.onnx",
+                            Url = "ch_PP-OCRv3_rec_infer.onnx",
+                            Sha256 = await PackageDownloader.ComputeSha256Async(recFile),
+                            SizeBytes = new FileInfo(recFile).Length,
+                            RelativePath = "ch_PP-OCRv3_rec_infer.onnx"
+                        }
+                    ]
+                },
+                YoloModels = new PackageAsset
+                {
+                    Version = "yolo-fishing-v5-tree-v2",
+                    TargetSubPath = "app/Assets/Models/Yolo",
+                    Files =
+                    [
+                        new PackageFileAsset
+                        {
+                            FileName = "fishing_v5.onnx",
+                            Url = "fishing_v5.onnx",
+                            Sha256 = await PackageDownloader.ComputeSha256Async(fishFile),
+                            SizeBytes = new FileInfo(fishFile).Length,
+                            RelativePath = "fishing_v5.onnx"
+                        },
+                        new PackageFileAsset
+                        {
+                            FileName = "tree_v2.onnx",
+                            Url = "tree_v2.onnx",
+                            Sha256 = await PackageDownloader.ComputeSha256Async(treeFile),
+                            SizeBytes = new FileInfo(treeFile).Length,
+                            RelativePath = "tree_v2.onnx"
+                        }
+                    ]
+                }
+            }
+        };
+
+        var applier = new InstallApplier();
+        await applier.ApplyManifestAsync(
+            manifest,
+            new InstallOptions(targetDir, InstallOcrModels: true, InstallYoloModels: true, InstallSongs: false, InstallMusicSkins: false, InstallBackpackAssets: false),
+            manifestBaseDirectory: distDir);
+
+        Assert.Equal("raw-det-onnx-bytes", await File.ReadAllTextAsync(Path.Combine(targetDir, "app", "Assets", "Models", "Ocr", "ch_PP-OCRv3_det_infer.onnx")));
+        Assert.Equal("raw-rec-onnx-bytes", await File.ReadAllTextAsync(Path.Combine(targetDir, "app", "Assets", "Models", "Ocr", "ch_PP-OCRv3_rec_infer.onnx")));
+        Assert.Equal("raw-fishing-v5-onnx-bytes", await File.ReadAllTextAsync(Path.Combine(targetDir, "app", "Assets", "Models", "Yolo", "fishing_v5.onnx")));
+        Assert.Equal("raw-tree-v2-onnx-bytes", await File.ReadAllTextAsync(Path.Combine(targetDir, "app", "Assets", "Models", "Yolo", "tree_v2.onnx")));
+
+        var state = InstallApplier.LoadInstalledState(targetDir);
+        Assert.False(InstallApplier.ShouldDownloadComponent(PackageKind.OcrModels, manifest.Packages.OcrModels, state, targetDir));
+        Assert.False(InstallApplier.ShouldDownloadComponent(PackageKind.YoloModels, manifest.Packages.YoloModels, state, targetDir));
+    }
+
+    [Fact]
     public async Task VerifySha256Async_ThrowsOnTamperedFile()
     {
         var file = Path.Combine(_tempRoot, "tampered.bin");
