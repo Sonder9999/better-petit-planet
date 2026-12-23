@@ -19,10 +19,14 @@ public sealed partial class AutoFishingModule(IConfigService config, ISceneGuard
     public string LocalizationKey => "Module.AutoFishing";
     public AutomationCapabilities RequiredCapabilities =>
         AutomationCapabilities.Capture | AutomationCapabilities.Perception | AutomationCapabilities.Input;
-    public PerceptionMask RequiredPerception => PerceptionMask.Scene | PerceptionMask.Tool | PerceptionMask.ToolWheel;
-    public PerceptionMask DispatchPerception => PerceptionMask.Tool;
+    public PerceptionMask RequiredPerception => PerceptionMask.Scene | DispatchPerception | PerceptionMask.ToolWheel;
+    public PerceptionMask DispatchPerception => Volatile.Read(ref _run)?.State.Stage is
+        FishingStage.Aiming or FishingStage.Cancelling or FishingStage.Casting or FishingStage.WaitingBite or
+        FishingStage.Hooking or FishingStage.Reeling ? PerceptionMask.ToolPrompt : PerceptionMask.Tool;
     public PerceptionMask OptionalDispatchPerception => PerceptionMask.HighlightPin;
     public bool SupportsStaminaGuard => true;
+    public bool SupportsPostCatchDismissal => true;
+    public bool RequiresVisibleDialogToStart => true;
     public bool ReceivesInterruptions => true;
     public int DefaultCadenceMs => FishingStateMachine.StandardCadenceMs;
     public InputPriority InputPriority => InputPriority.NormalAction;
@@ -41,6 +45,8 @@ public sealed partial class AutoFishingModule(IConfigService config, ISceneGuard
 
     public PerceptionMask GetOptionalPerception(AutomationTickContext context)
     {
+        if (_run is { } run && CanInspectPostCatch(run, context))
+            return PerceptionMask.Dialog;
         if (context.Interruption != GuardStopReason.None ||
             !SceneGuard.IsPlayable(context.Perception) || context.Perception is not { } scene ||
             CheckToolAndWheel(scene) != GuardStopReason.None || scene.CurrentTool.Value.TabVisible)
@@ -52,6 +58,14 @@ public sealed partial class AutoFishingModule(IConfigService config, ISceneGuard
         return scene.CurrentTool.Value.HasFishingActionUI || state?.HasRodContext == true ||
             state?.Stage is FishingStage.Casting or FishingStage.WaitingBite ? PerceptionMask.HighlightPin : PerceptionMask.None;
     }
+
+    private bool CanInspectPostCatch(FishingRun run, AutomationTickContext context) =>
+        run.Id == context.Run && context.Window.IsForeground &&
+        context.Interruption is GuardStopReason.None or GuardStopReason.SceneBlocked or GuardStopReason.StaleFrame &&
+        context.Operation.State != GuardOperationState.Active &&
+        DialogSkipGuard.IsDialog(context.Perception) &&
+        (run.PostCatch is { } pending && pending.IsCurrent(context.Perception!.Frame, clock) ||
+         run.State.Generation == context.Perception!.Frame.Generation && run.State.HasPostCatchContext(context.InputReceipt));
 
     public GuardStopReason CheckCommand(AutomationCommand command, PerceptionSnapshot latest)
     {
@@ -70,7 +84,8 @@ public sealed partial class AutoFishingModule(IConfigService config, ISceneGuard
                 FishingObservation.IsRodIdle(tool),
             AutomationCommandKind.HoldLeft when command.LeftHoldMs.HasValue =>
                 !tool.TabVisible && tool.HasFishingActionUI && (critical ? settings.AutoHookOnBiteEnabled :
-                    settings.AutoCastEnabled && _run?.State.Round is { Origin: FishingCastOrigin.Auto, RetractAllowed: true }),
+                    settings.AutoCastEnabled &&
+                    (_run?.State.Round is { Origin: FishingCastOrigin.Auto, RetractAllowed: true } || _run?.State.HasPendingRetract == true)),
             AutomationCommandKind.MoveCursorRelative or AutomationCommandKind.CommitLeftRelease => settings.AutoCastEnabled && !tool.TabVisible,
             AutomationCommandKind.RenewLease when !critical => settings.AutoCastEnabled,
             _ => !critical || !tool.TabVisible
@@ -99,7 +114,7 @@ public sealed partial class AutoFishingModule(IConfigService config, ISceneGuard
                 run.Evidence = new(source, newer.Info, default, false, new Signal<AimRingResult>(SignalStatus.Valid, default));
                 return;
             }
-            run.Evidence = new(source, newer.Info, default, false, vision.ReadAimRing(newer, allowCachedYolo: true));
+            run.Evidence = new(source, newer.Info, default, false, vision.ReadAimRing(newer, allowCachedYolo: false, initial: run.State.IsInitialAim));
         }
     }
 
@@ -115,55 +130,32 @@ public sealed partial class AutoFishingModule(IConfigService config, ISceneGuard
         if (command.Kind == AutomationCommandKind.RenewLease && command.Priority != InputPriority.CriticalAction &&
             _run is { } activeRun)
         {
-            // During the initial left-hold animation (<450ms) the Tab badge fades out before the aim ring renders,
-            // and a newer WGC frame may arrive between PrepareCommand and DispatchCommand. Never release the held cast early.
             if (activeRun.State.IsInAimEntryGrace || latest.CurrentTool.Value.HasFishingActionUI || latest.CurrentTool.Value.TabVisible)
                 return GuardStopReason.None;
-            if (activeRun.Evidence is { } renewEv && renewEv.Source == source && renewEv.Aim is { IsValid: true, Value.State: not AimRingState.None })
-                return GuardStopReason.None;
-            return GuardStopReason.InvalidEvidence;
+            if (activeRun.Evidence is not { } renewEv || renewEv.Source != source || renewEv.Frame.FrameSeq < latest.FrameSeq)
+                return GuardStopReason.StaleFrame;
+            return renewEv.Aim is { IsValid: true, Value.State: not AimRingState.None }
+                ? GuardStopReason.None : GuardStopReason.InvalidEvidence;
         }
         if (_run is not { } run)
             return GuardStopReason.InvalidEvidence;
+        if (source.Generation != latest.Frame.Generation)
+            return GuardStopReason.WindowChanged;
+        bool Near(CaptureFrameInfo frame) => latest.Frame.FrameSeq > frame.FrameSeq &&
+            latest.Frame.FrameSeq - frame.FrameSeq <= 2 && latest.Frame.CapturedTimestamp >= frame.CapturedTimestamp &&
+            clock.GetElapsedTime(frame.CapturedTimestamp, latest.Frame.CapturedTimestamp) <= TimeSpan.FromMilliseconds(50);
         if (command.StartsNewWork)
-        {
-            // CheckCommand(command, latest) already verified WorldPlayable + closed wheel + IsRodIdle(latest).
-            // Allow a 1-2 frame 60fps WGC advance between TickAsync and DispatchCommand so starting a cast
-            // does not stall retrying for seconds.
-            if (latest.Frame.Generation == source.Generation &&
-                latest.Frame.FrameSeq > source.FrameSeq &&
-                latest.Frame.FrameSeq - source.FrameSeq <= 2 &&
-                clock.GetElapsedTime(source.CapturedTimestamp, latest.Frame.CapturedTimestamp) <= TimeSpan.FromMilliseconds(50))
-            {
-                return GuardStopReason.None;
-            }
-            return GuardStopReason.InvalidEvidence;
-        }
+            return Near(source) ? GuardStopReason.None : GuardStopReason.StaleFrame;
+
+        bool aiming = command.Priority != InputPriority.CriticalAction &&
+            command.Kind is AutomationCommandKind.MoveCursorRelative or AutomationCommandKind.CommitLeftRelease;
         if (run.Evidence is not { } evidence || evidence.Source != source)
-        {
-            // If no newer frame existed yet when PrepareCommand ran at end of TickAsync, a fresh 60fps WGC
-            // frame can still arrive before DispatchCommand. Allow aiming steer/release within 50ms when
-            // CheckCommand(command, latest) already confirmed WorldPlayable + closed wheel + !TabVisible.
-            if (!command.LeftHoldMs.HasValue && command.Priority != InputPriority.CriticalAction &&
-                command.Kind is AutomationCommandKind.MoveCursorRelative or AutomationCommandKind.CommitLeftRelease &&
-                latest.Frame.Generation == source.Generation &&
-                latest.Frame.FrameSeq > source.FrameSeq &&
-                latest.Frame.FrameSeq - source.FrameSeq <= 2 &&
-                clock.GetElapsedTime(source.CapturedTimestamp, latest.Frame.CapturedTimestamp) <= TimeSpan.FromMilliseconds(50))
-            {
-                return GuardStopReason.None;
-            }
-            return GuardStopReason.InvalidEvidence;
-        }
-        bool fresherOrExact = evidence.Frame.Generation == latest.Frame.Generation &&
-            evidence.Frame.FrameSeq >= latest.Frame.FrameSeq;
-        bool nearAimFrame = !fresherOrExact && !command.LeftHoldMs.HasValue && command.Priority != InputPriority.CriticalAction &&
-            evidence.Frame.Generation == latest.Frame.Generation &&
-            latest.Frame.FrameSeq > evidence.Frame.FrameSeq &&
-            latest.Frame.FrameSeq - evidence.Frame.FrameSeq <= 2 &&
-            clock.GetElapsedTime(evidence.Frame.CapturedTimestamp, latest.Frame.CapturedTimestamp) <= TimeSpan.FromMilliseconds(50);
-        if (!fresherOrExact && !nearAimFrame)
-            return GuardStopReason.InvalidEvidence;
+            return aiming || command.Priority == InputPriority.CriticalAction
+                ? GuardStopReason.StaleFrame : GuardStopReason.InvalidEvidence;
+        if (evidence.Frame.Generation != latest.Frame.Generation)
+            return GuardStopReason.WindowChanged;
+        if (evidence.Frame.FrameSeq < latest.Frame.FrameSeq)
+            return (aiming || command.Kind == AutomationCommandKind.RenewLease && command.Priority == InputPriority.CriticalAction) && Near(evidence.Frame) ? GuardStopReason.StaleFrame : GuardStopReason.InvalidEvidence;
 
         var tool = latest.CurrentTool.Value;
         bool critical = command.Priority == InputPriority.CriticalAction;
@@ -182,7 +174,10 @@ public sealed partial class AutoFishingModule(IConfigService config, ISceneGuard
             }
             else
             {
-                confirmed = button.Value.HasReelIcon && (!NeedsLine(command, run.State.Stage) || evidence.VerifiedLine);
+                confirmed = command.Kind == AutomationCommandKind.RenewLease && run.State.ReelButtonReleased ||
+                    button.Value.HasReelIcon && (!NeedsLine(command, run.State.Stage) || evidence.VerifiedLine);
+                if (!confirmed && command.Kind == AutomationCommandKind.RenewLease)
+                    return GuardStopReason.StaleFrame;
             }
         }
         else
@@ -221,41 +216,18 @@ public sealed partial class AutoFishingModule(IConfigService config, ISceneGuard
         if (run.Patrol is not null)
             return TickPatrol(run, context);
 
-        var state = run.State;
-        var frame = context.Frame;
-        var snapshot = context.Perception;
-        var before = state.Stage;
-        var reason = context.Interruption;
-        if (reason == GuardStopReason.None)
-            reason = CheckFishingFrame(context, state, frame, snapshot);
-        if (reason != GuardStopReason.None)
-            return Finish(run, before, state.Interrupt(reason), frame?.Info);
-
-        if (state.ReceiveInput(context.InputReceipt) is { } cleanup)
-            return Finish(run, before, cleanup, frame!.Info);
-        if (frame!.Info.FrameSeq <= state.LastSequence)
-            return state.Observe(new(frame.Info, snapshot!.CurrentTool.Value), config.Config, context.Stamina);
-
-        var settings = config.Config;
-        state.ObserveToolOperation(context.Operation);
-        if (context.Operation.State == GuardOperationState.Active)
-            return Finish(run, before, new(IncompatibleWithGuards: true), frame.Info);
-        var observation = FishingObservation.CanEquip(snapshot!.CurrentTool.Value)
-            ? new FishingObservation(frame.Info, snapshot.CurrentTool.Value)
-            : ReadFishing(run, frame, snapshot, settings, context.Stamina, context.StopToken);
-        reason = CheckFishingFrame(context, state, frame, snapshot);
-        if (reason != GuardStopReason.None)
-            return Finish(run, before, state.Interrupt(reason), frame.Info);
-        var decision = state.Observe(observation, settings, context.Stamina, context.PulseReleasedAt);
-        return Finish(run, before, decision, frame.Info, observation);
+        return TickFixedStateMachine(run, context);
     }
 
-    public void OnRunEnded(AutomationRunId run)
+    public void OnRunEnded(AutomationRunId run) => OnRunEndedAsync(run).AsTask().GetAwaiter().GetResult();
+
+    public async ValueTask OnRunEndedAsync(AutomationRunId run)
     {
         if (_run is not { } active || active.Id != run)
             return;
         Volatile.Write(ref _run, null);
-        active.Patrol?.CancelAndDispose();
+        if (active.Patrol is { } patrolState)
+            await patrolState.CancelAndDisposeAsync().ConfigureAwait(false);
         if (active.Vision.IsValueCreated)
             active.Vision.Value.Dispose();
     }
@@ -300,25 +272,29 @@ public sealed partial class AutoFishingModule(IConfigService config, ISceneGuard
         var vision = run.Vision.Value;
         if (state.Stage is FishingStage.Aiming or FishingStage.Cancelling)
         {
-            // During the first ~600ms while Tab is still visible (rod-raise animation), StepAiming only
-            // renews the hold lease; skip heavy full-res OpenCV ring scans so RenewLease never stalls past 100ms.
-            if (state.Stage == FishingStage.Aiming && tool.TabVisible && state.IsInAimEntryGrace)
+            // The Tab badge can outlast the rod-raise animation. Scan at the rejection boundary.
+            if ((state.IsRaisingRod && !tool.HasFishingActionUI) || (tool.TabVisible && state.IsInAimEntryGrace))
                 return observation with { Aim = new Signal<AimRingResult>(SignalStatus.Valid, default) };
 
+            // The rod starts near the center. Finish the first ring read before
+            // another model readback can compete with it on the capture device.
+            bool initial = state.IsInitialAim;
+            var aim = vision.ReadAimRing(frame, allowCachedYolo: false, initial: initial);
+            if (initial)
+                return observation with { Aim = aim };
             bool allowCvFallback = state.Stage == FishingStage.Aiming &&
                 settings.AutoFishing is { AutoCastEnabled: true, EnableShadowDetection: true };
             var shadows = allowCvFallback || vision.HasFishingYOLO
-                ? vision.ReadShadows(frame, clock.GetTimestamp(), stop, fastCadence: state.Stage == FishingStage.Aiming,
-                    allowCvFallback: allowCvFallback)
+                ? vision.ReadShadows(frame, clock.GetTimestamp(), stop, allowCvFallback: allowCvFallback,
+                    previewOnly: true)
                 : null;
-            var aim = vision.ReadAimRing(frame, allowCachedYolo: true);
             return observation with { Aim = aim, Shadows = shadows };
         }
         if (tool.TabVisible)
         {
             bool autoCastReady = state.Stage == FishingStage.Idle && observation.RodIdle &&
                 settings.AutoFishing is { AutoCastEnabled: true, EnableShadowDetection: true } &&
-                (!settings.Stamina.AutoEatEnabled || stamina is { BlocksNewWork: false, Outcome: StaminaOutcome.Ready or StaminaOutcome.Replenished });
+                !FishingStateMachine.StaminaBlocks(settings, stamina);
             if (autoCastReady || (state.Stage == FishingStage.Idle && vision.HasFishingYOLO && settings.AutoFishing.EnableShadowDetection))
                 return observation with
                 {
@@ -330,7 +306,9 @@ public sealed partial class AutoFishingModule(IConfigService config, ISceneGuard
 
         var button = vision.ReadButton(frame, checkGlow: !state.IsCritical);
         observation = observation with { Button = button };
-        if (observation.ReelVisible && state.Stage != FishingStage.Hooking)
+        // Prime the line tracker before reserving critical input. A cold full
+        // search can outlive the first lease on a slow capture device.
+        if (observation.ReelVisible)
         {
             bool reeling = state.Stage == FishingStage.Reeling;
             long sampleMs = (long)clock.GetElapsedTime(run.StartedAt, frame.Info.CapturedTimestamp).TotalMilliseconds;
@@ -338,11 +316,10 @@ public sealed partial class AutoFishingModule(IConfigService config, ISceneGuard
         }
         if (!state.IsCritical && snapshot.HighlightPin.IsValid)
             observation = observation with { WaterPin = FishingPerception.FindWaterPin(frame.Info, snapshot.HighlightPin), PinAvailable = true };
-        // Keep YOLO running during cast/wait-bite so live preview always shows bobber, aim ring, and fish shadows.
         if (!state.IsCritical && vision.HasFishingYOLO && settings.AutoFishing.EnableShadowDetection)
             observation = observation with
             {
-                Shadows = vision.ReadShadows(frame, clock.GetTimestamp(), stop, fastCadence: false, allowCvFallback: false)
+                Shadows = vision.ReadShadows(frame, clock.GetTimestamp(), stop, allowCvFallback: false, previewOnly: true)
             };
         return observation;
     }
@@ -356,9 +333,9 @@ public sealed partial class AutoFishingModule(IConfigService config, ISceneGuard
             if (state.Reason != GuardStopReason.None || observation is { ReelVisible: false } ||
                 (before == FishingStage.Reeling && state.Stage != FishingStage.Reeling))
                 run.Vision.Value.ResetReeling();
-            // Moving the aim ring while holding LMB does not rotate the 3D camera; keep YOLO predictions alive
-            // through Aiming so fish-shadow and aim-ring tracking stay continuous at 30 FPS.
-            if (state.Reason != GuardStopReason.None ||
+            // A late frame does not change the camera pose. Keep in-flight inference
+            // subject to the usual source generation and age checks.
+            if (state.Reason is not (GuardStopReason.None or GuardStopReason.StaleFrame) ||
                 (before != state.Stage && state.Stage is not (FishingStage.Idle or FishingStage.Aiming)) ||
                 result.Command is { Kind: AutomationCommandKind.CommitLeftRelease })
                 run.Vision.Value.InvalidateShadowPose();
@@ -450,6 +427,7 @@ public sealed partial class AutoFishingModule(IConfigService config, ISceneGuard
         Func<FishingPerception> createVision, FishingPatrolMode patrolMode = FishingPatrolMode.Fixed)
     {
         public CommandEvidence? Evidence { get; set; }
+        public PostCatchWindow? PostCatch { get; set; }
         public AutomationRunId Id { get; } = id;
         public FishingPatrolMode PatrolMode { get; } = patrolMode;
         public long StartedAt { get; } = clock.GetTimestamp();

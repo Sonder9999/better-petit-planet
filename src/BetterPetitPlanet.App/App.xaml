@@ -29,6 +29,7 @@
             <converters:MillisecondsToTimeConverter x:Key="MillisecondsToTimeConverter" />
             <converters:ProgressToMarginConverter x:Key="ProgressToMarginConverter" />
             <converters:CompactPathConverter x:Key="CompactPathConverter" />
+            <converters:CompactCaptureBatchConverter x:Key="CompactCaptureBatchConverter" />
         </ResourceDictionary>
     </Application.Resources>
 </Application>

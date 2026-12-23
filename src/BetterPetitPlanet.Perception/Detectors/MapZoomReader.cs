@@ -21,8 +21,8 @@ public sealed class MapZoomReader(VisionThresholds? thresholds = null)
 {
     public static readonly AnchoredRect SliderROI = new(0.020, 0.335, 0.035, 0.250, AnchorMode.Stretch);
     public static readonly AnchoredRect BottomBarROI = new(0.060, 0.706, 0.286, 0.063, AnchorMode.Stretch);
-    public static readonly ClientPoint LoadGridTogglePoint = new(0.281, 0.728);
-    public static readonly ClientPoint MapCenterScrollPoint = new(0.50, 0.43);
+    public static readonly ClientPoint LoadGridTogglePoint = new(0.892, 0.056);
+    public static readonly ClientPoint MapCenterScrollPoint = new(0.500, 0.500);
 
     public const double MinZoomMaxFraction = 0.05;
     public const double MaxZoomMinFraction = 0.95;
@@ -104,15 +104,7 @@ public sealed class MapZoomReader(VisionThresholds? thresholds = null)
     public static bool IsTwoFrameMaxConfirmed(double? first, double? second) =>
         first is >= MaxZoomMinFraction && second is >= MaxZoomMinFraction;
 
-    public bool IsMapOpen(Mat frameBGR)
-    {
-        if (frameBGR is null || frameBGR.Empty())
-            return false;
-        if (SceneStateDetector.InspectMap(frameBGR, _thresholds).IsMap)
-            return true;
-        var reading = Read(frameBGR);
-        return reading.Fraction.HasValue && reading.BottomBarDetected;
-    }
+    public bool IsMapOpen(Mat frameBGR) => SceneStateDetector.InspectMap(frameBGR, _thresholds).IsMap;
 
     private bool DetectBottomBar(Mat frameBGR, bool hasSlider)
     {

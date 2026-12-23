@@ -18,6 +18,16 @@ public sealed class DirectMLOCREngine(ModelManifest manifest, AppPathResolver pa
     private ImmutableArray<string> _characters;
     private bool _disposed;
 
+    public bool Prepare(string locale, int deviceId)
+    {
+        lock (_gate)
+        {
+            if (_disposed) return false;
+            Load(locale, deviceId);
+            return _model is not null;
+        }
+    }
+
     public string? Recognize(CaptureFrame image, string locale, int deviceId, PixelRect? pixelBounds = null)
     {
         var full = new PixelRect(0, 0, image.Width, image.Height);

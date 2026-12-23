@@ -37,6 +37,7 @@ public sealed class NavigationInputAdapter : INavInput
     private readonly object _gate = new();
     private readonly Dictionary<GameAction, int> _heldActions = [];
     private int _heldLeftMouse;
+    private int _scopeCount;
     private InputLease? _lease;
     private long _viewportRevision;
     private bool _disposed;
@@ -101,95 +102,81 @@ public sealed class NavigationInputAdapter : INavInput
         await Task.Delay(TimeSpan.FromMilliseconds(350), _clock, ct).ConfigureAwait(false);
     }
 
-    public ValueTask<IAsyncDisposable> PressAsync(KeyMask keys, CancellationToken ct)
+    public ValueTask<IAsyncDisposable> PressAsync(KeyMask keys, CancellationToken ct) =>
+        ValueTask.FromResult<IAsyncDisposable>(BeginInput(keys, ct));
+
+    private PressScope BeginInput(KeyMask keys, CancellationToken ct)
     {
-        ct.ThrowIfCancellationRequested();
-        var lease = EnsureLease();
-        var pressedActions = new List<GameAction>();
-        bool pressedLeft = false;
-
-        try
+        lock (_gate)
         {
-            foreach (var (bit, action) in ActionMap)
+            ct.ThrowIfCancellationRequested();
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            if (_lease is null)
             {
-                if (!keys.HasFlag(bit)) continue;
-                lock (_gate)
-                {
-                    if (_heldActions.TryGetValue(action, out int count))
-                    {
-                        _heldActions[action] = count + 1;
-                    }
-                    else
-                    {
-                        if (!_arbiter.ActionDown(lease, action))
-                            throw new InvalidOperationException($"InputDenied:{action}");
-                        _heldActions[action] = 1;
-                    }
-                }
-                pressedActions.Add(action);
+                _lease = _arbiter.TryAcquire(_ownerId, _priority, LeaseTTL, _windows.GetSnapshot())
+                    ?? throw new InvalidOperationException("InputLeaseDenied");
+                Interlocked.Increment(ref _viewportRevision);
+            }
+            else if (!_arbiter.TryRenew(_lease, LeaseTTL))
+            {
+                ReleaseAll();
+                throw new InvalidOperationException("InputLeaseLost");
             }
 
-            if (keys.HasFlag(KeyMask.LeftMouse))
+            var lease = _lease;
+            _scopeCount++;
+            try
             {
-                lock (_gate)
+                foreach (var (bit, action) in ActionMap)
                 {
-                    if (_heldLeftMouse > 0)
-                    {
-                        _heldLeftMouse++;
-                    }
-                    else
-                    {
-                        if (!_arbiter.LeftDown(lease))
-                            throw new InvalidOperationException("InputDenied:LeftMouse");
-                        _heldLeftMouse = 1;
-                    }
+                    if (!keys.HasFlag(bit)) continue;
+                    int count = _heldActions.GetValueOrDefault(action);
+                    if (count == 0 && !_arbiter.ActionDown(lease, action))
+                        throw new InvalidOperationException($"InputDenied:{action}");
+                    _heldActions[action] = count + 1;
                 }
-                pressedLeft = true;
-            }
-
-            if (keys.HasFlag(KeyMask.RightMouse))
-            {
-                if (!_arbiter.RightClick(lease))
+                if (keys.HasFlag(KeyMask.LeftMouse))
+                {
+                    if (_heldLeftMouse == 0 && !_arbiter.LeftDown(lease))
+                        throw new InvalidOperationException("InputDenied:LeftMouse");
+                    _heldLeftMouse++;
+                }
+                if (keys.HasFlag(KeyMask.RightMouse) && !_arbiter.RightClick(lease))
                     throw new InvalidOperationException("InputDenied:RightMouse");
+                return new PressScope(this, lease, keys, ct);
+            }
+            catch
+            {
+                ReleaseAll();
+                throw;
             }
         }
-        catch
-        {
-            ReleaseSubset(pressedActions, pressedLeft);
-            throw;
-        }
-
-        return ValueTask.FromResult<IAsyncDisposable>(new PressScope(this, pressedActions, pressedLeft));
     }
 
     public async Task HoldAsync(KeyMask keys, TimeSpan duration, CancellationToken ct)
     {
-        await using (await PressAsync(keys, ct).ConfigureAwait(false))
+        using var scope = BeginInput(keys, ct);
+        var remaining = duration;
+        var renewSlice = TimeSpan.FromMilliseconds(1500);
+        while (remaining > TimeSpan.Zero)
         {
-            if (duration > TimeSpan.Zero)
-            {
-                var remaining = duration;
-                var renewSlice = TimeSpan.FromMilliseconds(1500);
-                while (remaining > TimeSpan.Zero)
-                {
-                    var slice = remaining > renewSlice ? renewSlice : remaining;
-                    await Task.Delay(slice, _clock, ct).ConfigureAwait(false);
-                    remaining -= slice;
-                    if (remaining > TimeSpan.Zero)
-                        RenewIfActive();
-                }
-            }
+            var slice = remaining > renewSlice ? renewSlice : remaining;
+            await Task.Delay(slice, _clock, ct).ConfigureAwait(false);
+            remaining -= slice;
+            // A guard or focus loss can revoke even a short tap during its last delay.
+            Renew(scope.Lease, ct);
         }
     }
 
     public async Task ClickAsync(Uv target, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
-        var lease = EnsureLease();
+        using var scope = BeginInput(KeyMask.None, ct);
+        var lease = scope.Lease;
         if (!_arbiter.MoveCursorNormalized(lease, target.X, target.Y))
             throw new InvalidOperationException("InputDenied:MoveCursor");
         await Task.Delay(TimeSpan.FromMilliseconds(35), _clock, ct).ConfigureAwait(false);
-        lease = EnsureLease();
+        Renew(lease, ct);
         if (!_arbiter.LeftClick(lease))
             throw new InvalidOperationException("InputDenied:LeftClick");
     }
@@ -198,7 +185,8 @@ public sealed class NavigationInputAdapter : INavInput
     {
         ct.ThrowIfCancellationRequested();
         if (detents == 0) return;
-        var lease = EnsureLease();
+        using var scope = BeginInput(KeyMask.None, ct);
+        var lease = scope.Lease;
         if (!_arbiter.MoveCursorNormalized(lease, target.X, target.Y))
             throw new InvalidOperationException("InputDenied:MoveCursor");
         await Task.Delay(TimeSpan.FromMilliseconds(20), _clock, ct).ConfigureAwait(false);
@@ -208,7 +196,7 @@ public sealed class NavigationInputAdapter : INavInput
         for (int i = 0; i < count; i++)
         {
             ct.ThrowIfCancellationRequested();
-            lease = EnsureLease();
+            Renew(lease, ct);
             if (!_arbiter.ScrollWheel(lease, step))
                 throw new InvalidOperationException("InputDenied:ScrollWheel");
             if (i + 1 < count && spacing > TimeSpan.Zero)
@@ -221,97 +209,96 @@ public sealed class NavigationInputAdapter : INavInput
         ct.ThrowIfCancellationRequested();
         if (dxCounts == 0 && dyCounts == 0)
             return Task.FromResult(0);
-        var lease = EnsureLease();
+        using var scope = BeginInput(KeyMask.None, ct);
+        var lease = scope.Lease;
         bool ok = _arbiter.MoveCursorRelative(lease, dxCounts, dyCounts);
         return Task.FromResult(ok ? (dxCounts != 0 ? dxCounts : dyCounts) : 0);
     }
 
     public Task ReleaseAsync()
     {
-        InputLease? lease;
-        lock (_gate)
-        {
-            lease = _lease;
-            _lease = null;
-            _heldActions.Clear();
-            _heldLeftMouse = 0;
-        }
-        lease?.Dispose();
+        lock (_gate) ReleaseAll();
         return Task.CompletedTask;
     }
 
-    public async ValueTask DisposeAsync()
+    public ValueTask DisposeAsync()
     {
-        if (_disposed) return;
-        _disposed = true;
-        await ReleaseAsync().ConfigureAwait(false);
-    }
-
-    private InputLease EnsureLease()
-    {
-        ObjectDisposedException.ThrowIf(_disposed, this);
         lock (_gate)
         {
-            if (_lease is not null && _arbiter.TryRenew(_lease, LeaseTTL))
-                return _lease;
-
-            _lease?.Dispose();
-            _lease = null;
-            var snap = _windows.GetSnapshot();
-            _lease = _arbiter.TryAcquire(_ownerId, _priority, LeaseTTL, snap)
-                ?? throw new InvalidOperationException("InputLeaseDenied");
-            Interlocked.Increment(ref _viewportRevision);
-            return _lease;
+            _disposed = true;
+            ReleaseAll();
         }
+        return ValueTask.CompletedTask;
     }
 
-    private void RenewIfActive()
+    private void ReleaseAll()
+    {
+        var lease = _lease;
+        _lease = null;
+        _scopeCount = _heldLeftMouse = 0;
+        _heldActions.Clear();
+        lease?.Dispose();
+    }
+
+    private void Renew(InputLease lease, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        if (!_arbiter.TryRenew(lease, LeaseTTL))
+            throw new InvalidOperationException("InputLeaseLost");
+    }
+
+    private void EndInput(InputLease lease, KeyMask keys)
     {
         lock (_gate)
         {
-            if (_lease is not null)
-                _arbiter.TryRenew(_lease, LeaseTTL);
-        }
-    }
-
-    private void ReleaseSubset(List<GameAction> actions, bool releaseLeft)
-    {
-        lock (_gate)
-        {
-            var lease = _lease;
-            for (int i = actions.Count - 1; i >= 0; i--)
+            // A delayed disposal after cancellation must not touch a subsequent lease.
+            if (!ReferenceEquals(_lease, lease)) return;
+            if (--_scopeCount == 0)
             {
-                var action = actions[i];
-                if (!_heldActions.TryGetValue(action, out int count)) continue;
-                if (count <= 1)
+                ReleaseAll();
+                return;
+            }
+            for (int i = ActionMap.Length - 1; i >= 0; i--)
+            {
+                var (bit, action) = ActionMap[i];
+                if (!keys.HasFlag(bit)) continue;
+                if (--_heldActions[action] == 0)
                 {
                     _heldActions.Remove(action);
-                    if (lease is not null)
-                        _arbiter.ActionUp(lease, action);
-                }
-                else
-                {
-                    _heldActions[action] = count - 1;
+                    _arbiter.ActionUp(lease, action);
                 }
             }
-
-            if (releaseLeft && _heldLeftMouse > 0)
-            {
-                _heldLeftMouse--;
-                if (_heldLeftMouse == 0 && lease is not null)
-                    _arbiter.LeftUp(lease);
-            }
+            if (keys.HasFlag(KeyMask.LeftMouse) && --_heldLeftMouse == 0)
+                _arbiter.LeftUp(lease);
         }
     }
 
-    private sealed class PressScope(NavigationInputAdapter owner, List<GameAction> actions, bool leftMouse) : IAsyncDisposable
+    private sealed class PressScope : IAsyncDisposable, IDisposable
     {
+        private readonly NavigationInputAdapter _owner;
+        private readonly KeyMask _keys;
+        private readonly CancellationTokenRegistration _registration;
         private int _released;
+        public InputLease Lease { get; }
+
+        public PressScope(NavigationInputAdapter owner, InputLease lease, KeyMask keys, CancellationToken ct)
+        {
+            _owner = owner;
+            Lease = lease;
+            _keys = keys;
+            _registration = ct.Register(static state => ((PressScope)state!).Dispose(), this);
+        }
+
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref _released, 1) != 0) return;
+            _registration.Unregister();
+            _owner.EndInput(Lease, _keys);
+        }
 
         public ValueTask DisposeAsync()
         {
-            if (Interlocked.Exchange(ref _released, 1) == 0)
-                owner.ReleaseSubset(actions, leftMouse);
+            Dispose();
             return ValueTask.CompletedTask;
         }
     }

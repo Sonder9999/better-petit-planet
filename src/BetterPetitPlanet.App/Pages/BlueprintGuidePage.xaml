@@ -42,27 +42,23 @@
                           ToolTip="{Binding SelectedCache.SnapshotRoot, Converter={StaticResource CompactPathConverter}}">
                     <ComboBox.ItemTemplate>
                         <DataTemplate>
-                            <Grid ToolTip="{Binding SnapshotRoot, Converter={StaticResource CompactPathConverter}}">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="96" />
-                                    <ColumnDefinition Width="10" />
-                                    <ColumnDefinition Width="86" />
-                                    <ColumnDefinition Width="10" />
-                                    <ColumnDefinition Width="*" />
-                                </Grid.ColumnDefinitions>
-                                <TextBlock Grid.Column="0"
-                                           FontWeight="SemiBold"
-                                           Text="{Binding UID, Mode=OneWay}"
-                                           TextTrimming="CharacterEllipsis" />
-                                <TextBlock Grid.Column="2"
-                                           Foreground="{DynamicResource PetitAccentTealBrush}"
+                            <StackPanel Orientation="Horizontal" ToolTip="{Binding SnapshotRoot, Converter={StaticResource CompactPathConverter}}">
+                                <TextBlock FontWeight="SemiBold" Margin="0,0,10,0">
+                                    <TextBlock.Style>
+                                        <Style TargetType="TextBlock">
+                                            <Setter Property="Text" Value="********" />
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding IsDropDownOpen, RelativeSource={RelativeSource AncestorType=ComboBox}}" Value="True">
+                                                    <Setter Property="Text" Value="{Binding UID, Mode=OneWay}" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </TextBlock.Style>
+                                </TextBlock>
+                                <TextBlock Foreground="{DynamicResource PetitAccentTealBrush}"
                                            Text="{Binding MapKey.Prefix, Mode=OneWay}"
                                            TextTrimming="CharacterEllipsis" />
-                                <TextBlock Grid.Column="4"
-                                           Foreground="{DynamicResource PetitTextSecondaryBrush}"
-                                           Text="{Binding SnapshotRoot, Mode=OneWay, Converter={StaticResource CompactPathConverter}}"
-                                           TextTrimming="CharacterEllipsis" />
-                            </Grid>
+                            </StackPanel>
                         </DataTemplate>
                     </ComboBox.ItemTemplate>
                 </ComboBox>
@@ -80,10 +76,11 @@
 
             <Grid Grid.Row="2">
                 <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="0.31*" MinWidth="222" MaxWidth="330" />
-                    <ColumnDefinition Width="0.69*" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
                 </Grid.ColumnDefinitions>
-                <Border Style="{StaticResource PetitCardStyle}" Padding="12">
+                <Border Width="268" Margin="0,0,10,0" Style="{StaticResource PetitCardStyle}" Padding="12"
+                        Visibility="{Binding IsLive, Converter={StaticResource BooleanToVisibilityRevertConverter}}">
                     <DockPanel>
                         <StackPanel DockPanel.Dock="Top">
                             <TextBlock Style="{StaticResource PetitSectionTitleStyle}" Text="{Binding Heading}"
@@ -108,6 +105,33 @@
                             <ListBox ItemsSource="{Binding Regions}" Background="Transparent" BorderThickness="0"
                                      HorizontalContentAlignment="Stretch" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                                      VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling">
+                                <ListBox.ItemContainerStyle>
+                                    <Style TargetType="ListBoxItem">
+                                        <Setter Property="Padding" Value="0" />
+                                        <Setter Property="Margin" Value="0,0,0,6" />
+                                        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                                        <Setter Property="Template">
+                                            <Setter.Value>
+                                                <ControlTemplate TargetType="ListBoxItem">
+                                                    <Border x:Name="ItemBorder" Padding="10,8" CornerRadius="10"
+                                                            Background="{DynamicResource PetitSubtleBrush}"
+                                                            BorderBrush="{DynamicResource PetitBorderBrush}" BorderThickness="1">
+                                                        <ContentPresenter />
+                                                    </Border>
+                                                    <ControlTemplate.Triggers>
+                                                        <Trigger Property="IsMouseOver" Value="True">
+                                                            <Setter TargetName="ItemBorder" Property="BorderBrush" Value="{DynamicResource PetitAccentYellowBrush}" />
+                                                        </Trigger>
+                                                        <Trigger Property="IsSelected" Value="True">
+                                                            <Setter TargetName="ItemBorder" Property="Background" Value="{DynamicResource PetitTintMarketBrush}" />
+                                                            <Setter TargetName="ItemBorder" Property="BorderBrush" Value="{DynamicResource PetitAccentYellowBrush}" />
+                                                        </Trigger>
+                                                    </ControlTemplate.Triggers>
+                                                </ControlTemplate>
+                                            </Setter.Value>
+                                        </Setter>
+                                    </Style>
+                                </ListBox.ItemContainerStyle>
                                 <ListBox.ItemTemplate>
                                     <DataTemplate>
                                         <Button Command="{Binding DataContext.FocusCommand, RelativeSource={RelativeSource AncestorType=Page}}"
@@ -126,7 +150,7 @@
                         </Grid>
                     </DockPanel>
                 </Border>
-                <Border Grid.Column="1" Style="{StaticResource PetitCardStyle}" Padding="10" Margin="10,0,0,0">
+                <Border Grid.Column="1" Style="{StaticResource PetitCardStyle}" Padding="10">
                     <DockPanel>
                         <WrapPanel DockPanel.Dock="Top" Margin="0,0,0,6">
                             <RadioButton Style="{StaticResource PetitSegmentTabStyle}" GroupName="GuideViews" Padding="10,0"

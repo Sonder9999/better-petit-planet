@@ -85,7 +85,14 @@ public sealed class MapScannerModule(ICaptureHub capture, MapScannerPipeline pip
                 active.SceneBlockedSince = null;
 
             var interruption = context.Interruption;
-            if (interruption == GuardStopReason.StaleFrame)
+            if (interruption == GuardStopReason.LeaseLost &&
+                context.InputReceipt is { Reason: GuardStopReason.LeaseLost, ReleasedAfterLeaseLoss: true } &&
+                active.Input.AwaitingPointerRelease && context.Window.AcceptsInput)
+            {
+                // The host revoked an expired drag before the explicit up. Let Poll consume
+                // the negative receipt. The next gesture still needs fresh map evidence and a new lease.
+            }
+            else if (interruption == GuardStopReason.StaleFrame)
             {
                 // Static map views during settle delays legitimately go >100ms between WGC frames.
             }

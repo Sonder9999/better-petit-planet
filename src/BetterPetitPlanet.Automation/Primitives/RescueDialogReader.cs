@@ -20,9 +20,13 @@ public sealed record RescueDialogObservation(
 
 public sealed class RescueDialogReader(AppPathResolver paths, IOCREngine ocr, IConfigService config)
 {
+    // All regions use client fractions. Templates were captured at 2560 x 1440.
+    private const double TemplateWidth = 2560;
+    private const double TemplateHeight = 1440;
     private static readonly NormalizedRect Phone = new(.076, .780, .329, .149);
-    private static readonly NormalizedRect Icon = new(.095, .550, .245, .238);
-    private static readonly NormalizedRect Body = new(.300, .800, .400, .075);
+    // Cover the full scrollable phone app grid above the footer so layout/scroll shifts never clip the icon.
+    private static readonly NormalizedRect Icon = new(.070, .180, .350, .630);
+    private static readonly NormalizedRect Body = new(.330, .815, .340, .046);
     private static readonly NormalizedRect Confirm = new(.691, .508, .061, .031);
     private static readonly NormalizedRect Cancel = new(.692, .586, .030, .031);
 
@@ -30,16 +34,25 @@ public sealed class RescueDialogReader(AppPathResolver paths, IOCREngine ocr, IC
     internal static readonly ClientPoint ConfirmPoint = new(.722, .523);
     internal static readonly ClientPoint CancelPoint = new(.707, .603);
 
+    internal bool Prepare()
+    {
+        var settings = config.Config;
+        return ocr.Prepare(settings.GetActiveClientProfile().ClientLocale ?? "common", settings.General.DirectMLDeviceId);
+    }
+
     private readonly Lazy<byte[]> _phone = new(() => File.ReadAllBytes(paths.AssetPath("Templates/common/Rescue/phone_footer.png")));
     private readonly Lazy<byte[]> _icon = new(() => File.ReadAllBytes(paths.AssetPath("Templates/common/Rescue/unstuck_icon.png")));
 
-    internal bool PhoneVisible(CaptureFrameRef frame) => Match(frame, Phone, _phone.Value, .84, out _);
+    internal bool PhoneVisible(CaptureFrameRef frame) => Match(frame, Phone, _phone.Value, .84, out _, out _);
     internal bool TryFindIcon(CaptureFrameRef frame, out ClientPoint center) =>
-        Match(frame, Icon, _icon.Value, .88, out center);
+        TryFindIcon(frame, out center, out _);
+    internal bool TryFindIcon(CaptureFrameRef frame, out ClientPoint center, out double score) =>
+        Match(frame, Icon, _icon.Value, .78, out center, out score);
 
-    private static bool Match(CaptureFrameRef frame, NormalizedRect region, byte[] bytes, double threshold, out ClientPoint center)
+    private static bool Match(CaptureFrameRef frame, NormalizedRect region, byte[] bytes, double threshold, out ClientPoint center, out double bestScore)
     {
         center = default;
+        bestScore = -1;
         var size = frame.Info.ClientScreenRect.Size;
         var area = region.ToPixels(size);
         var image = frame.CaptureROI(area);
@@ -50,25 +63,43 @@ public sealed class RescueDialogReader(AppPathResolver paths, IOCREngine ocr, IC
         using var template = Cv2.ImDecode(bytes, ImreadModes.Grayscale);
         if (template.Empty()) return false;
         using var scaled = new Mat();
-        Cv2.Resize(template, scaled, new Size(Math.Max(2, (int)Math.Round(template.Width * size.Width / 2560d)),
-            Math.Max(2, (int)Math.Round(template.Height * size.Height / 1440d))), interpolation: InterpolationFlags.Area);
+        Cv2.Resize(template, scaled, new Size(Math.Max(2, (int)Math.Round(template.Width * size.Width / TemplateWidth)),
+            Math.Max(2, (int)Math.Round(template.Height * size.Height / TemplateHeight))), interpolation: InterpolationFlags.Area);
         if (scaled.Width > gray.Width || scaled.Height > gray.Height) return false;
         using var scores = new Mat();
         Cv2.MatchTemplate(gray, scaled, scores, TemplateMatchModes.CCoeffNormed);
         Cv2.MinMaxLoc(scores, out _, out double score, out _, out Point peak);
+        bestScore = double.IsFinite(score) ? score : -1;
         center = new((area.X + peak.X + scaled.Width * .5) / size.Width,
             (area.Y + peak.Y + scaled.Height * .5) / size.Height);
         return double.IsFinite(score) && score >= threshold;
     }
 
-    internal RescueDialogObservation Read(CaptureFrameRef frame, bool options)
+    // OCR can outlive a frame on the CPU fallback. Reuse a line only when the
+    // current frame has exactly the same pixels, within this rescue operation.
+    internal sealed class LineCache
+    {
+        private readonly Dictionary<NormalizedRect, (CaptureFrame Image, string Text)> _lines = [];
+
+        public string? Read(NormalizedRect area, CaptureFrame image, Func<string?> recognize)
+        {
+            if (_lines.TryGetValue(area, out var last) && last.Image.SourceROI == image.SourceROI &&
+                last.Image.BGRAPixels.SequenceEqual(image.BGRAPixels))
+                return last.Text;
+            var text = recognize();
+            if (!string.IsNullOrWhiteSpace(text)) _lines[area] = (image, text);
+            return text;
+        }
+    }
+
+    internal RescueDialogObservation Read(CaptureFrameRef frame, bool options, LineCache cache)
     {
         var settings = config.Config;
         string? ReadLine(NormalizedRect area)
         {
             var image = frame.CaptureROI(area);
-            return image?.Info != frame.Info ? null : ocr.Recognize(image,
-                settings.GetActiveClientProfile().ClientLocale ?? "common", settings.General.DirectMLDeviceId);
+            return image?.Info != frame.Info ? null : cache.Read(area, image, () => ocr.Recognize(image,
+                settings.GetActiveClientProfile().ClientLocale ?? "common", settings.General.DirectMLDeviceId));
         }
 
         var text = NormalizeText(ReadLine(Body));
@@ -91,7 +122,8 @@ public sealed class RescueDialogReader(AppPathResolver paths, IOCREngine ocr, IC
         // Require full sentences so mid-typewriter truncated strings stay Unknown.
         bool bodyNearby = body.Contains("被困住了", StringComparison.Ordinal) &&
                           (body.Contains("呼叫络米星联的救援吗", StringComparison.Ordinal) ||
-                           body.Contains("络米星联的救援吗", StringComparison.Ordinal));
+                           body.Contains("络米星联的救援吗", StringComparison.Ordinal) ||
+                           (body.Contains("呼叫", StringComparison.Ordinal) && body.Contains("救援吗", StringComparison.Ordinal)));
         bool bodyEntrance = body.Contains("无法直接呼叫救援", StringComparison.Ordinal) &&
                             body.Contains("返回此处入口", StringComparison.Ordinal);
         bool bodyCooling = body.Contains("救援响应中", StringComparison.Ordinal) &&

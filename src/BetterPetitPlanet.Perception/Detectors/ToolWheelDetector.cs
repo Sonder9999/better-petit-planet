@@ -27,6 +27,7 @@ internal static class ToolWheelDetector
         double glyphMin = thresholds.Number("wheel.glyphMinRatio", 0.015, 0, 1);
         double glyphMax = thresholds.Number("wheel.glyphMaxRatio", 0.45, 0, 1);
         int minGlyphSlots = (int)Math.Round(thresholds.Number("wheel.minimumGlyphSlots", 2, 0, SlotCount));
+        double minimumSlots = thresholds.Number("wheel.minimumSlots", 7, 1, SlotCount);
         using var cream = new Mat();
         using var yellow = new Mat();
         using var glyph = new Mat();
@@ -59,10 +60,12 @@ internal static class ToolWheelDetector
             }
             if (yellowRatio >= gate && yellowRatio > bestYellow)
                 (selected, bestYellow) = (slot, yellowRatio);
+            // Even if every remaining slot matches, the wheel cannot pass the gate.
+            if (creamSlots + SlotCount - slot - 1 < minimumSlots)
+                return Signal<ToolWheelObservation>.Available(new(ToolWheelState.Closed, null, center, []));
         }
 
-        if (creamSlots < thresholds.Number("wheel.minimumSlots", 7, 1, SlotCount) ||
-            (glyphSlots < minGlyphSlots && !selected.HasValue))
+        if (glyphSlots < minGlyphSlots && !selected.HasValue)
         {
             return Signal<ToolWheelObservation>.Available(new(ToolWheelState.Closed, null, center, []));
         }

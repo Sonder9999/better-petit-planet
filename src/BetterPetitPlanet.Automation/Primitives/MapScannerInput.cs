@@ -12,9 +12,27 @@ public sealed class MapScannerInput(TimeProvider clock, IInputActivityMonitor? a
 {
     private const int CursorDriftTolerancePx = 10;
     private Request? _pending;
+    private sealed class LostGestureLease() : InvalidOperationException("MapInputLeaseLost");
+
+    // A paused worker may outlive its lease. Restart from pointer placement on fresh
+    // map evidence, never continue an interrupted drag or replay an accepted click.
+    private async Task<T> RetryGestureAsync<T>(Func<Task<T>> gesture, CancellationToken stop)
+    {
+        for (int attempt = 0; ; attempt++)
+        {
+            stop.ThrowIfCancellationRequested();
+            try { return await gesture().ConfigureAwait(false); }
+            catch (LostGestureLease) when (attempt < 3)
+            {
+                await Task.Delay(TimeSpan.FromMilliseconds(100), clock, stop).ConfigureAwait(false);
+            }
+        }
+    }
 
     public volatile bool Opening = true;
     public bool TogglePending => Volatile.Read(ref _pending)?.Command.Action == GameAction.ToggleMap;
+    internal bool AwaitingPointerRelease => Volatile.Read(ref _pending) is
+        { Submitted: true, Command.Kind: AutomationCommandKind.ReleaseLeft };
 
     public async Task WaitForMouseSettledAsync(int maxWaitMs, CancellationToken stop)
     {
@@ -48,7 +66,10 @@ public sealed class MapScannerInput(TimeProvider clock, IInputActivityMonitor? a
     public Task OpenAsync(CancellationToken stop) =>
         ExecuteAsync(new(AutomationCommandKind.TapAction, GameAction.ToggleMap), stop);
 
-    public async Task DragAsync(double dx, double dy, CancellationToken stop)
+    public Task DragAsync(double dx, double dy, CancellationToken stop) =>
+        RetryGestureAsync(() => DragOnceAsync(dx, dy, stop), stop);
+
+    private async Task<bool> DragOnceAsync(double dx, double dy, CancellationToken stop)
     {
         await ExecuteAsync(new(AutomationCommandKind.AcquireLease), stop).ConfigureAwait(false);
         try
@@ -63,13 +84,15 @@ public sealed class MapScannerInput(TimeProvider clock, IInputActivityMonitor? a
             }
             finally
             {
-                await ExecuteAsync(new(AutomationCommandKind.ReleaseLeft, StartsNewWork: false), CancellationToken.None).ConfigureAwait(false);
+                await TryExecuteAsync(new(AutomationCommandKind.ReleaseLeft, StartsNewWork: false)).ConfigureAwait(false);
             }
         }
         finally
         {
             await ReleaseLeaseSafeAsync().ConfigureAwait(false);
         }
+
+        return true;
 
         Task MoveAsync(double fraction) => ExecuteAsync(new(AutomationCommandKind.MoveCursor,
             Point: new(.5 + dx * (fraction - .5), .42 + dy * (fraction - .5))) { RequiresExistingLease = true }, stop);
@@ -86,7 +109,10 @@ public sealed class MapScannerInput(TimeProvider clock, IInputActivityMonitor? a
     /// to wake Unity's EventSystem pointer, split hover with lease renewal, cursor proximity check,
     /// paired left down/up, and guaranteed confinement release.
     /// </summary>
-    public async Task ClickAsync(AnchoredRect anchor, System.Drawing.Size client, int hoverMs, CancellationToken stop)
+    public Task ClickAsync(AnchoredRect anchor, System.Drawing.Size client, int hoverMs, CancellationToken stop) =>
+        RetryGestureAsync(() => ClickOnceAsync(anchor, client, hoverMs, stop), stop);
+
+    private async Task<bool> ClickOnceAsync(AnchoredRect anchor, System.Drawing.Size client, int hoverMs, CancellationToken stop)
     {
         var pixels = CoordinateMapper.ToClientPixels(anchor, client);
         if (pixels.IsEmpty || client.Width < 2 || client.Height < 2)
@@ -127,6 +153,7 @@ public sealed class MapScannerInput(TimeProvider clock, IInputActivityMonitor? a
 
             await Task.Delay(TimeSpan.FromMilliseconds(55), clock, CancellationToken.None).ConfigureAwait(false);
             await TryExecuteAsync(new(AutomationCommandKind.MoveCursor, Point: point) { RequiresExistingLease = true }).ConfigureAwait(false);
+            return true;
         }
         finally
         {
@@ -136,7 +163,10 @@ public sealed class MapScannerInput(TimeProvider clock, IInputActivityMonitor? a
         }
     }
 
-    public async Task<bool> ScrollWheelAsync(ClientPoint point, int detents, CancellationToken stop)
+    public Task<bool> ScrollWheelAsync(ClientPoint point, int detents, CancellationToken stop) =>
+        RetryGestureAsync(() => ScrollWheelOnceAsync(point, detents, stop), stop);
+
+    private async Task<bool> ScrollWheelOnceAsync(ClientPoint point, int detents, CancellationToken stop)
     {
         if (detents == 0)
             return false;
@@ -155,12 +185,16 @@ public sealed class MapScannerInput(TimeProvider clock, IInputActivityMonitor? a
         }
     }
 
-    public async Task ParkCursorAsync(ClientPoint point, CancellationToken stop)
+    public Task ParkCursorAsync(ClientPoint point, CancellationToken stop) =>
+        RetryGestureAsync(() => ParkCursorOnceAsync(point, stop), stop);
+
+    private async Task<bool> ParkCursorOnceAsync(ClientPoint point, CancellationToken stop)
     {
         await ExecuteAsync(new(AutomationCommandKind.AcquireLease), stop).ConfigureAwait(false);
         try
         {
             await ExecuteAsync(new(AutomationCommandKind.MoveCursor, Point: point) { RequiresExistingLease = true }, stop).ConfigureAwait(false);
+            return true;
         }
         finally
         {
@@ -239,7 +273,8 @@ public sealed class MapScannerInput(TimeProvider clock, IInputActivityMonitor? a
                         return null;
                     }
                 }
-                request.Completion.TrySetException(new InvalidOperationException("MapInput" + receipt.Reason));
+                request.Completion.TrySetException(receipt.Reason == GuardStopReason.LeaseLost && request.Command.RequiresExistingLease
+                    ? new LostGestureLease() : new InvalidOperationException("MapInput" + receipt.Reason));
                 return null;
             }
             if (request.Command.ActionHoldMs is null)

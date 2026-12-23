@@ -11,7 +11,7 @@ namespace BetterPetitPlanet.Automation.Modules.AutoFishing.Patrol;
 /// Coastal fishing patrol strategy: fine 8-cell / 1.2-cell-chord contour hugging with pier apron
 /// avoidance, cardinal sea-view smoothing, visual coast waterline measurement, and water-lip alignment.
 /// </summary>
-public sealed class CoastFishingStrategy(CoastMode mode = CoastMode.Fine, bool clockwise = true) : IFishingPatrolStrategy
+public sealed class CoastFishingStrategy(CoastMode mode = CoastMode.Fine, bool? clockwise = true) : IFishingPatrolStrategy
 {
     public FishingPatrolMode Mode => FishingPatrolMode.CoastPatrol;
     public bool IsInland => false;
@@ -36,7 +36,7 @@ public sealed class CoastFishingStrategy(CoastMode mode = CoastMode.Fine, bool c
             }
         }
         var traceForbidden = dockApron.ToImmutable();
-        var points = coast.Trace(grid, obstacles, clockwise, ct, hugWaterline: fine, forbidden: traceForbidden);
+        var points = coast.Trace(grid, obstacles, clockwise ?? true, ct, hugWaterline: fine, forbidden: traceForbidden);
 
         var waterlineDist = new Dictionary<CellId, int>();
         if (fine && points.Count > 0)
@@ -104,6 +104,12 @@ public sealed class CoastFishingStrategy(CoastMode mode = CoastMode.Fine, bool c
         Stop(first);
 
         double spacing = (fine ? 8 : 5) * grid.Metadata.Spec.MetersPerCell;
+        // The trace is cyclic even when the accessible beach ends at a cliff. In
+        // automatic mode, start down the connected shore before crossing that gap.
+        int direction = 1;
+        if (clockwise is null && points.Count > 2 && coast.Length(first.Cell, At(1).Cell) > spacing &&
+            coast.Length(first.Cell, At(-1).Cell) <= spacing)
+            direction = -1;
         double along = 0;
         var previous = first;
         int prevIdx = 0;
@@ -139,7 +145,7 @@ public sealed class CoastFishingStrategy(CoastMode mode = CoastMode.Fine, bool c
         double coverage = totalPoints > 0 ? points.Count / (double)totalPoints : 0;
         return new FishingPatrolPlan(Mode, smoothed, policy, departure.Path, coverage, arc);
 
-        CoastContour.Point At(int i) => points[(begin + i + points.Count) % points.Count];
+        CoastContour.Point At(int i) => points[(begin + direction * i + points.Count) % points.Count];
 
         double MaxChordDeviation(int startI, int endI)
         {

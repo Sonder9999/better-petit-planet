@@ -2,6 +2,7 @@ using BetterPetitPlanet.Perception;
 using BetterPetitPlanet.Automation.Primitives;
 using BetterPetitPlanet.Capture;
 using BetterPetitPlanet.Core;
+using BetterPetitPlanet.Core.Config;
 using BetterPetitPlanet.Core.Process;
 using BetterPetitPlanet.Input;
 using OpenCvSharp;
@@ -19,7 +20,7 @@ public interface IBackpackSession
 
 public sealed class BackpackScanService(ICaptureHub capture, IGameWindowMonitor windows, IInputArbiter input,
     IAutomationHost host, AppPathResolver paths, BackpackTextRecognizer ocr, TimeProvider clock,
-    IPerceptionBus perception, ISceneGuard scene, ISceneTransitionService transition)
+    IPerceptionBus perception, ISceneGuard scene, ISceneTransitionService transition, IConfigService config)
 {
     private const string Consumer = "backpack-scanner";
     private int _running;
@@ -50,12 +51,15 @@ public sealed class BackpackScanService(ICaptureHub capture, IGameWindowMonitor 
                 await Task.Delay(80, token);
                 target = windows.GetSnapshot();
             }
+            await Task.Delay(150, token);
+            target = windows.GetSnapshot();
             capture.AcquireSession(Consumer);
             try
             {
                 var session = new BackpackSession(capture, windows, target, input, host, clock,
                     perception, scene, transition);
-                var scanner = new BackpackScanner(session, new BackpackCatalog(paths), ocr, paths);
+                var scanner = new BackpackScanner(session, new BackpackCatalog(paths), ocr, paths,
+                    DiagnosticPolicy.ArtifactsEnabled(config.Config.General));
                 return previous is null
                     ? await scanner.ScanAsync(options, progress, token)
                     : await scanner.ResolveUncertainAsync(previous, options, progress, token);
@@ -83,9 +87,19 @@ internal sealed class BackpackSession(ICaptureHub capture, IGameWindowMonitor wi
     {
         token.ThrowIfCancellationRequested();
         var current = windows.GetSnapshot();
-        if (!current.AcceptsInput || !target.HasSameClientGeometry(current) ||
-            (_generation.HasValue && capture.CurrentGeneration != _generation))
+        if (!current.AcceptsInput || !target.HasSameClientGeometry(current))
             throw new InvalidOperationException("BackpackFocus");
+        if (_generation is { } expected && capture.CurrentGeneration != expected)
+        {
+            // WGC fences a publication after its short freshness window. If the
+            // same game window is still focused and no input release is pending,
+            // the next frame is a safe continuation of this backpack session.
+            // Keep rejecting changes while a key or button might still be held.
+            if (capture.State.Status != CaptureStatus.Capturing || input.PendingReleaseCount != 0)
+                throw new InvalidOperationException("BackpackFocus");
+            _generation = capture.CurrentGeneration;
+            _lastSequence = 0;
+        }
         if (_generation.HasValue)
         {
             var reason = scene.CheckEnvironment(Context(null, token));
@@ -178,8 +192,15 @@ internal sealed class BackpackSession(ICaptureHub capture, IGameWindowMonitor wi
                             return;
                         }
                         if (!started)
+                        {
+                            if (status.StopReason is GuardStopReason.StaleFrame or GuardStopReason.HUDHidden or GuardStopReason.InputDenied)
+                            {
+                                await Task.Delay(60, token);
+                                continue;
+                            }
                             throw new InvalidOperationException("BackpackScene",
                                 new InvalidOperationException(status.StopReason.ToString()));
+                        }
                     }
                 }
                 await Task.Delay(12, token);

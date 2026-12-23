@@ -391,6 +391,7 @@ public sealed partial class AutomationHost : IAutomationHost
             Module.RequiredPerception != PerceptionMask.None || Module.SupportsStaminaGuard || Module.SupportsPostCatchDismissal;
         public Task<ModuleDecision>? Pending;
         public long? StartedAt;
+        public long? LastFrameTickAt;
         public int CadenceMs = registration.Module.DefaultCadenceMs;
         public long LastScheduledFrame;
         public long DeferredFrame;

@@ -34,6 +34,8 @@ public interface IAutomationModule
     // Commands backed by a module's own frame analysis need a decision on the current safety frame.
     bool RequiresCurrentCommandFrame => false;
     bool TicksWithoutCapture => false;
+    // While a separate guarded operation owns perception, the module only polls its progress.
+    bool IsObservingProgressOnly => false;
     // A module can admit its own scene while the host still enforces frame and input safety.
     GuardStopReason? CheckInputScene(PerceptionSnapshot snapshot) => null;
     bool ReceivesInterruptions => false;
@@ -67,6 +69,7 @@ public sealed record AutomationTickContext(AutomationRunId Run, CaptureFrameRef?
 public readonly record struct AutomationInputReceipt(long? FrameSeq, long Timestamp, GuardStopReason Reason)
 {
     public bool Accepted => Reason == GuardStopReason.None;
+    public bool ReleasedAfterLeaseLoss { get; init; }
 }
 
 public readonly record struct AutomationTickResult(AutomationCommand? Command = null, bool SafeToEat = false,

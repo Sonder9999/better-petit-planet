@@ -79,6 +79,7 @@ internal sealed class ONNXImageModel : IDisposable
     {
         using var options = new SessionOptions
         {
+            IntraOpNumThreads = deviceId.HasValue ? 1 : 0,
             EnableMemoryPattern = false,
             ExecutionMode = ExecutionMode.ORT_SEQUENTIAL,
             GraphOptimizationLevel = GraphOptimizationLevel.ORT_ENABLE_ALL,

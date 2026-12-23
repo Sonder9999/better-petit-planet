@@ -86,6 +86,8 @@ public sealed class PerceptionBus : IPerceptionBus
             }
             if (mask.HasFlag(PerceptionMask.Tool))
                 tool = entry.Tool ??= Start(entry, frame, PerceptionMask.Tool, _detectors.DetectTool);
+            else if (mask.HasFlag(PerceptionMask.ToolPrompt))
+                tool = entry.Tool ?? (entry.ToolPrompt ??= Start(entry, frame, PerceptionMask.ToolPrompt, _detectors.DetectToolPrompt));
             if (mask.HasFlag(PerceptionMask.Stamina))
                 stamina = entry.Stamina ??= Start(entry, frame, PerceptionMask.Stamina, _detectors.DetectStamina);
             if (mask.HasFlag(PerceptionMask.Sprint))
@@ -108,7 +110,7 @@ public sealed class PerceptionBus : IPerceptionBus
 
         var snapshot = new PerceptionSnapshot(info, PerceptionFrameStatus.Valid,
             await ReadIfRequested(scene, PerceptionMask.Scene).ConfigureAwait(false),
-            await ReadIfRequested(tool, PerceptionMask.Tool).ConfigureAwait(false),
+            await ReadIfRequested(tool, mask.HasFlag(PerceptionMask.Tool) ? PerceptionMask.Tool : PerceptionMask.ToolPrompt).ConfigureAwait(false),
             await ReadIfRequested(wheel, PerceptionMask.ToolWheel).ConfigureAwait(false),
             await ReadIfRequested(stamina, PerceptionMask.Stamina).ConfigureAwait(false),
             await ReadIfRequested(sprint, PerceptionMask.Sprint).ConfigureAwait(false),
@@ -197,6 +199,7 @@ public sealed class PerceptionBus : IPerceptionBus
         public int PendingFastReads;
         public Task<Signal<SceneObservation>>? Scene;
         public Task<Signal<CurrentToolObservation>>? Tool;
+        public Task<Signal<CurrentToolObservation>>? ToolPrompt;
         public Task<Signal<ToolWheelObservation>>? Wheel;
         public Task<Signal<StaminaWarningObservation>>? Stamina;
         public Task<Signal<SprintObservation>>? Sprint;

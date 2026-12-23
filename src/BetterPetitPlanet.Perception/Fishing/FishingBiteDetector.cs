@@ -21,9 +21,8 @@ internal sealed class FishingBiteDetector : IDisposable
         using var hsv = VisionPixels.HSV(sample);
         using var mask = new Mat();
         VisionPixels.Mask(hsv, mask, thresholds, "fishing.reel.iconWhite", new(0, 0, 170), new(180, 60, 255));
-        int white = (int)Math.Round(Cv2.CountNonZero(mask) / areaScale);
-        bool reel = white >= thresholds.Number("fishing.reel.iconMinPixels", 2_000, 1, 30_000) &&
-            white <= thresholds.Number("fishing.reel.iconMaxPixels", 7_000, 1, 30_000);
+        int pixels = Cv2.CountNonZero(mask);
+        bool reel = IsReelIcon(pixels, mask.Total(), areaScale, thresholds);
         bool glow = false;
         if (checkGlow)
         {
@@ -32,6 +31,13 @@ internal sealed class FishingBiteDetector : IDisposable
                 IsCircularGlow(mask, thresholds);
         }
         return Signal<FishingButtonObservation>.Available(new(reel, glow));
+    }
+
+    internal static bool IsReelIcon(int pixels, long area, double areaScale, VisionThresholds thresholds)
+    {
+        int white = (int)Math.Round(pixels / areaScale);
+        return pixels < area && white >= thresholds.Number("fishing.reel.iconMinPixels", 2_000, 1, 30_000) &&
+            white <= thresholds.Number("fishing.reel.iconMaxPixels", 9_500, 1, 30_000);
     }
 
     public static PixelRect? FindWaterPin(Signal<HighlightPinObservation> signal, PixelSize client)

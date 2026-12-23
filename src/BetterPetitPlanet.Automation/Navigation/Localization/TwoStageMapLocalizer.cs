@@ -59,6 +59,9 @@ public sealed partial class TwoStageMapLocalizer : IPositionFixProvider, IDispos
 
     public int MapOpenCount { get; private set; }
     public IReadOnlyList<MapLocalizeStage> LastStageTrace => _lastStages;
+    public MapPanOdometry? LastPanOdometry { get; private set; }
+    public MapSearchBounds? LastSearchBounds { get; private set; }
+    private MapPanOdometry? _activeOdometry;
 
     public TwoStageMapLocalizer(
         INavInput input,
@@ -166,6 +169,9 @@ public sealed partial class TwoStageMapLocalizer : IPositionFixProvider, IDispos
                     throw Failure(LocalizationFailure.MapOpenFailed, "M map did not open.");
             }
             openedByUs = true;
+            _activeOdometry = new MapPanOdometry(grid.Metadata.Spec);
+            LastPanOdometry = _activeOdometry;
+            LastSearchBounds = null;
             _lastStages.Add(MapLocalizeStage.Open);
 
             int fallbacksUsed = 0;
@@ -208,8 +214,10 @@ public sealed partial class TwoStageMapLocalizer : IPositionFixProvider, IDispos
 
                 var anchorUv = new Uv(detection.Anchor.X, detection.Anchor.Y);
                 var labelBox = new UvRect(detection.LabelBox.Left, detection.LabelBox.Top, detection.LabelBox.Right, detection.LabelBox.Bottom);
+                MapSearchBounds? searchBounds = _activeOdometry?.BuildSearchBounds(anchorUv, isMaxZoom: true, _options.TargetCenter);
+                LastSearchBounds = searchBounds;
 
-                async Task<RegistrationResult> CalibrateViaLoadGridAsync()
+                async Task<PositionFix> CalibrateViaLoadGridAsync()
                 {
                     var toggleUv = new Uv(MapZoomReader.LoadGridTogglePoint.X, MapZoomReader.LoadGridTogglePoint.Y);
                     await _input.ClickAsync(toggleUv, ct).ConfigureAwait(false);
@@ -222,16 +230,46 @@ public sealed partial class TwoStageMapLocalizer : IPositionFixProvider, IDispos
                     AtlasRegistration.TryCalibrateProjectionFromGridDiff(maxFrame.Image, gridFrame.Image, grid.Metadata.Key, atlasMeta, out var calibrated);
                     var scale = calibrated ?? projection
                         ?? throw Failure(LocalizationFailure.ProjectionMissing, "No calibrated max-zoom projection for viewport.");
-                    var coarse = _registration.Register(maxFrame.Image, atlasBGR, atlasMeta, scale, anchorUv, labelBox, null, atlasPrior, maxPriorRadiusCells: maxPriorRadiusCells);
+                    RegistrationResult registration;
+                    bool recoveredDrift = false;
+                    try
+                    {
+                        var coarse = _registration.Register(maxFrame.Image, atlasBGR, atlasMeta, scale, anchorUv, labelBox, null, atlasPrior, maxPriorRadiusCells: maxPriorRadiusCells, searchBounds: searchBounds);
+
+                        bool fitted = AtlasRegistration.TryFitGridDiff(maxFrame.Image, gridFrame.Image, uv =>
+                            _registration.Register(maxFrame.Image, atlasBGR, atlasMeta, scale, uv, labelBox, null, coarse.Point, maxPriorRadiusCells: maxPriorRadiusCells, searchBounds: searchBounds).Point,
+                            out var gridFit);
+                        registration = fitted && gridFit is not null
+                            ? _registration.Register(maxFrame.Image, atlasBGR, atlasMeta, scale, anchorUv, labelBox, gridFit, atlasPrior, maxPriorRadiusCells: maxPriorRadiusCells, searchBounds: searchBounds)
+                            : coarse;
+                    }
+                    catch (LocalizationException weak) when (weak.Failure == LocalizationFailure.WeakTexture)
+                    {
+                        bool IsPlausiblePlayerCell(int col, int row)
+                        {
+                            foreach (var cell in grid.At(col, row))
+                                if (!cell.Tags.HasFlag(Region.Ocean) || cell.Surface != Surface.Blocked)
+                                    return true;
+                            return false;
+                        }
+
+                        bool Resolve(GridPoint? priorCell, double? maxPriorRadiusCells, out RegistrationResult? result) =>
+                            _registration.TryResolveFromGridDiff(maxFrame.Image, gridFrame.Image, atlasBGR, atlasMeta,
+                                scale, anchorUv, labelBox, priorCell, maxPriorRadiusCells, searchBounds, out result,
+                                grid.Metadata.Spec, IsPlausiblePlayerCell);
+
+                        if (!Resolve(atlasPrior, maxPriorRadiusCells, out var resolved))
+                        {
+                            if (!atlasPrior.HasValue || !maxPriorRadiusCells.HasValue ||
+                                !Resolve(priorCell: null, maxPriorRadiusCells: null, out resolved))
+                                throw;
+                            recoveredDrift = true;
+                        }
+                        registration = resolved!;
+                    }
                     if (calibrated is not null)
                         _calibratedProjections[projCacheKey] = calibrated;
-
-                    bool fitted = AtlasRegistration.TryFitGridDiff(maxFrame.Image, gridFrame.Image, uv =>
-                        _registration.Register(maxFrame.Image, atlasBGR, atlasMeta, scale, uv, labelBox, null, coarse.Point, maxPriorRadiusCells: maxPriorRadiusCells).Point,
-                        out var gridFit);
-                    return fitted && gridFit is not null
-                        ? _registration.Register(maxFrame.Image, atlasBGR, atlasMeta, scale, anchorUv, labelBox, gridFit, atlasPrior, maxPriorRadiusCells: maxPriorRadiusCells)
-                        : coarse;
+                    return Finish(registration, allowLargeJump: recoveredDrift);
                 }
 
                 PositionFix Finish(RegistrationResult reg, bool allowLargeJump = false)
@@ -271,7 +309,7 @@ public sealed partial class TwoStageMapLocalizer : IPositionFixProvider, IDispos
                         var globalReg = _registration.Register(
                             maxFrame.Image, atlasBGR, atlasMeta, activeProj,
                             anchorUv, labelBox, null,
-                            priorCell: null, minScore: 0.72, minPeakMargin: 0.08, maxPriorRadiusCells: null);
+                            priorCell: null, minScore: 0.72, minPeakMargin: 0.08, maxPriorRadiusCells: null, searchBounds: searchBounds);
                         Trace.TraceWarning("LocalizationStrictGlobalRecovery Point=({0:F1},{1:F1}) Score={2:F3} Margin={3:F3}",
                             globalReg.Point.Col, globalReg.Point.Row, globalReg.Score, globalReg.SecondPeakMargin);
                         recovered = Finish(globalReg, allowLargeJump: true);
@@ -289,14 +327,14 @@ public sealed partial class TwoStageMapLocalizer : IPositionFixProvider, IDispos
                     {
                         try
                         {
-                            return Finish(_registration.Register(maxFrame.Image, atlasBGR, atlasMeta, projection, anchorUv, labelBox, null, atlasPrior, maxPriorRadiusCells: maxPriorRadiusCells));
+                            return Finish(_registration.Register(maxFrame.Image, atlasBGR, atlasMeta, projection, anchorUv, labelBox, null, atlasPrior, maxPriorRadiusCells: maxPriorRadiusCells, searchBounds: searchBounds));
                         }
                         catch (LocalizationException ex) when (ex.Failure == LocalizationFailure.ProjectionMissing)
                         {
                             // Recover a stale projection using the load grid below.
                         }
                     }
-                    return Finish(await CalibrateViaLoadGridAsync().ConfigureAwait(false));
+                    return await CalibrateViaLoadGridAsync().ConfigureAwait(false);
                 }
                 catch (LocalizationException ex) when (ex.Failure == LocalizationFailure.WeakTexture)
                 {
@@ -314,9 +352,11 @@ public sealed partial class TwoStageMapLocalizer : IPositionFixProvider, IDispos
                             throw NameplateFailure(retry, true, detection, "player nameplate lost after registration pan.");
                         anchorUv = new Uv(detection.Anchor.X, detection.Anchor.Y);
                         labelBox = new UvRect(detection.LabelBox.Left, detection.LabelBox.Top, detection.LabelBox.Right, detection.LabelBox.Bottom);
+                        searchBounds = _activeOdometry?.BuildSearchBounds(anchorUv, isMaxZoom: true, _options.TargetCenter);
+                        LastSearchBounds = searchBounds;
                         try
                         {
-                            return Finish(await CalibrateViaLoadGridAsync().ConfigureAwait(false));
+                            return await CalibrateViaLoadGridAsync().ConfigureAwait(false);
                         }
                         catch (LocalizationException retryError) when (retryError.Failure == LocalizationFailure.WeakTexture)
                         {
@@ -327,7 +367,7 @@ public sealed partial class TwoStageMapLocalizer : IPositionFixProvider, IDispos
                     }
                     try
                     {
-                        return Finish(await CalibrateViaLoadGridAsync().ConfigureAwait(false));
+                        return await CalibrateViaLoadGridAsync().ConfigureAwait(false);
                     }
                     catch (LocalizationException retryError) when (retryError.Failure == LocalizationFailure.WeakTexture)
                     {

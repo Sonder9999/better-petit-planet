@@ -1,21 +1,20 @@
 using System.Text.Json;
-using BetterPetitPlanet.Automation.Modules.MapScanner;
+using BetterPetitPlanet.Automation.IslandCache;
 using BetterPetitPlanet.Core;
 using BetterPetitPlanet.Perception;
 using OpenCvSharp;
 
-namespace BetterPetitPlanet.Automation.IslandCache;
-
-public sealed record IslandAtlasBinding(Guid RevisionId, string DirectoryPath, MapWorldAlignment Alignment);
+namespace BetterPetitPlanet.Automation.Modules.MapScanner;
 
 // Keep the raw scan and its measured grid intact. Publish the aligned pair together by directory rename.
-internal sealed class IslandAtlasAligner(AppPathResolver paths, VisionOverrides vision)
+internal sealed class IslandAtlasAligner(AppPathResolver paths, VisionOverrides vision) : IIslandAtlasAligner
 {
+    private const int PixelsPerCell = 32;
     private const string Registration = "live_registration.json";
     private const string Stitched = "live_stitched.png";
     private const string Square = "live_stitched_square.png";
 
-    internal IslandAtlasBinding? Align(string? directory, MapRevision revision,
+    public IslandAtlasBinding? Align(string? directory, MapRevision revision,
         Action<IslandAtlasBinding, Action> commit, CancellationToken stop)
     {
         stop.ThrowIfCancellationRequested();
@@ -52,7 +51,7 @@ internal sealed class IslandAtlasAligner(AppPathResolver paths, VisionOverrides 
             return null;
 
         stop.ThrowIfCancellationRequested();
-        var (square, valid, lines) = MapChunkGridDetector.RectifyToSquareChunks(image, alignment.Grid, 32, mask, thresholds);
+        var (square, valid, lines) = MapChunkGridDetector.RectifyToSquareChunks(image, alignment.Grid, PixelsPerCell, mask, thresholds);
         using var atlas = square;
         using var validity = valid;
         using var gridLines = lines;
@@ -61,7 +60,7 @@ internal sealed class IslandAtlasAligner(AppPathResolver paths, VisionOverrides 
         var id = Guid.NewGuid().ToString("N");
         string output = Path.Combine(directory, "atlas-" + id);
         string staging = Path.Combine(directory, ".pending-" + id);
-        var binding = new IslandAtlasBinding(revision.RevisionId, output, alignment);
+        var binding = new IslandAtlasBinding(revision.RevisionId, output, Path.Combine(output, Square), PixelsPerCell);
         Directory.CreateDirectory(staging);
         try
         {
@@ -87,10 +86,29 @@ internal sealed class IslandAtlasAligner(AppPathResolver paths, VisionOverrides 
     private string? LatestScan()
     {
         string root = paths.DataPath("map-scanner/exports");
-        return !Directory.Exists(root) ? null : Directory.EnumerateDirectories(root)
-            .Where(d => !Path.GetFileName(d).StartsWith('.') && File.Exists(Path.Combine(d, Registration))
-                && File.Exists(Path.Combine(d, Stitched)))
-            .OrderDescending(StringComparer.Ordinal).FirstOrDefault();
+        if (!Directory.Exists(root)) return null;
+        var candidates = new List<string>();
+        foreach (var dir in Directory.EnumerateDirectories(root))
+        {
+            var name = Path.GetFileName(dir);
+            if (name.StartsWith('.')) continue;
+            if (File.Exists(Path.Combine(dir, Registration)) && File.Exists(Path.Combine(dir, Stitched)))
+            {
+                candidates.Add(dir);
+                continue;
+            }
+            if (name.StartsWith("uid_", StringComparison.OrdinalIgnoreCase))
+            {
+                foreach (var child in Directory.EnumerateDirectories(dir))
+                {
+                    var cname = Path.GetFileName(child);
+                    if (!cname.StartsWith('.') && !cname.EndsWith("_failed", StringComparison.Ordinal) &&
+                        File.Exists(Path.Combine(child, Registration)) && File.Exists(Path.Combine(child, Stitched)))
+                        candidates.Add(child);
+                }
+            }
+        }
+        return candidates.OrderByDescending(d => Path.GetFileName(d), StringComparer.Ordinal).FirstOrDefault();
     }
 
     private static bool ValidAxis(double[] lines) =>

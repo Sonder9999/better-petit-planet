@@ -14,8 +14,8 @@ public sealed class ToolWheelService(
     private const string OwnerId = "guard.toolWheel";
     private const int MissingTargetConfirmFrames = 2;
     private const int VerifyStableFrames = 2;
-    private static readonly TimeSpan LeaseTTL = TimeSpan.FromMilliseconds(180);
-    private static readonly TimeSpan Deadline = TimeSpan.FromMilliseconds(560);
+    private static readonly TimeSpan LeaseTTL = TimeSpan.FromMilliseconds(500);
+    private static readonly TimeSpan Deadline = TimeSpan.FromMilliseconds(950);
     private static readonly TimeSpan Settle = TimeSpan.FromMilliseconds(55);
     private static readonly TimeSpan NeutralSettle = TimeSpan.FromMilliseconds(35);
 
@@ -59,7 +59,7 @@ public sealed class ToolWheelService(
                 return new(request.RequestId, GuardOperationState.Rejected, GuardStopReason.InvalidEvidence);
             if (snapshot.ToolWheel.Value.State == ToolWheelState.Closed)
             {
-                if (snapshot.CurrentTool.Value.Tool == request.Target)
+                if (IsEquipped(snapshot.CurrentTool.Value.Tool, request.Target))
                     return _status = new(request.RequestId, GuardOperationState.Succeeded);
 
                 _retried = false;
@@ -136,6 +136,13 @@ public sealed class ToolWheelService(
         if (context.CaptureGeneration != _generation || !context.Window.HasSameClientGeometry(_window))
             return Finish(GuardOperationState.Cancelled, GuardStopReason.WindowChanged);
         var reason = scene.CheckFrame(context, SceneGuard.NormalMaxAge);
+        // During the Tab animation both the HUD and wheel can briefly be absent.
+        // Wait without dispatch or renewal. Focus and generation checks still apply.
+        if (_phase is Phase.AwaitOpen or Phase.AwaitSelection or Phase.Verify &&
+            (reason == GuardStopReason.StaleFrame ||
+             reason == GuardStopReason.None && context.Perception is { Scene.IsValid: true, Scene.Value.State: SceneState.Unknown }) &&
+            clock.GetElapsedTime(_phaseStart, context.NowTimestamp) < LeaseTTL)
+            return _status;
         if (reason != GuardStopReason.None)
             return Finish(GuardOperationState.Cancelled, reason);
 
@@ -162,7 +169,7 @@ public sealed class ToolWheelService(
                 snapshot.ToolWheel is not { IsValid: true, Value.State: ToolWheelState.Closed } ||
                 !snapshot.CurrentTool.IsValid)
                 return _status;
-            if (snapshot.CurrentTool.Value.Tool == _request.Target)
+            if (IsEquipped(snapshot.CurrentTool.Value.Tool, _request.Target))
                 return Finish(GuardOperationState.Succeeded);
             if (_retried)
                 return Finish(GuardOperationState.Failed, GuardStopReason.CursorMismatch);
@@ -185,7 +192,7 @@ public sealed class ToolWheelService(
             _lastFrame = snapshot.FrameSeq;
             if (world &&
                 snapshot.ToolWheel is { IsValid: true, Value.State: ToolWheelState.Closed } &&
-                snapshot.CurrentTool is { IsValid: true } current && current.Value.Tool == _request.Target)
+                snapshot.CurrentTool is { IsValid: true } current && IsEquipped(current.Value.Tool, _request.Target))
             {
                 if (++_verifyStableFrames >= VerifyStableFrames)
                     return Finish(GuardOperationState.Succeeded);
@@ -241,6 +248,8 @@ public sealed class ToolWheelService(
             }
             _missingTargetFrames = 0;
             reason = scene.CheckFrame(context, SceneGuard.NormalMaxAge);
+            if (reason == GuardStopReason.StaleFrame)
+                return _status;
             if (reason != GuardStopReason.None)
                 return Finish(GuardOperationState.Cancelled, reason);
             if (!MoveCursor(target.Center))
@@ -256,8 +265,12 @@ public sealed class ToolWheelService(
         if (wheel.SelectedSlotIndex == _targetSlot && snapshot.FrameSeq > _aimFrame &&
             snapshot.Frame.CapturedTimestamp >= _phaseStart && clock.GetElapsedTime(_phaseStart, now) >= Settle)
         {
-            if (scene.CheckFrame(context, SceneGuard.NormalMaxAge) != GuardStopReason.None ||
-                !input.ActionUp(_lease!, GameAction.ToolWheel))
+            reason = scene.CheckFrame(context, SceneGuard.NormalMaxAge);
+            if (reason == GuardStopReason.StaleFrame)
+                return _status;
+            if (reason != GuardStopReason.None)
+                return Finish(GuardOperationState.Cancelled, reason);
+            if (!input.ActionUp(_lease!, GameAction.ToolWheel))
                 return Finish(GuardOperationState.Failed, GuardStopReason.LeaseLost);
             Release();
             _phase = Phase.Verify;
@@ -302,7 +315,7 @@ public sealed class ToolWheelService(
             !snapshot.CurrentTool.IsValid)
             return _status;
 
-        if (snapshot.CurrentTool.Value.Tool == _request.Target)
+        if (IsEquipped(snapshot.CurrentTool.Value.Tool, _request.Target))
             return Finish(GuardOperationState.Succeeded);
         if (!allowDispatch)
             return _status;
@@ -366,6 +379,10 @@ public sealed class ToolWheelService(
         snapshot.Scene.IsValid && snapshot.Scene.Value.State is
             SceneState.WorldMap or SceneState.Inventory or SceneState.MenuOrConfig or
             SceneState.DialogueOrNewSpecies or SceneState.ToolWheelOpen or SceneState.WorldPlayable;
+
+    // The HUD calls bare hands Empty. The wheel distinguishes Hands from unused slots.
+    private static bool IsEquipped(GameTool current, GameTool target) =>
+        current == target || (target == GameTool.Hands && current == GameTool.Empty);
 
     private static bool IsOpen(PerceptionSnapshot snapshot) => snapshot.Scene.Value.State == SceneState.ToolWheelOpen &&
         snapshot.ToolWheel.IsValid && snapshot.ToolWheel.Value.State == ToolWheelState.Open;

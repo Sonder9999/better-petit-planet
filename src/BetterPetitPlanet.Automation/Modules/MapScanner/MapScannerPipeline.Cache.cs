@@ -61,16 +61,16 @@ public sealed partial class MapScannerPipeline
     // A scan may spend minutes capturing tiles. Never align those tiles to a later island revision.
     private sealed class RevisionBinding : IDisposable
     {
-        private readonly IIslandCacheSession _session;
+        private readonly IMapRevisionSource _session;
         private readonly CancellationTokenSource _lifetime;
         private bool _disposed;
         public MapRevision Revision { get; }
         public CancellationToken Token => _lifetime.Token;
 
-        public RevisionBinding(IIslandCacheSession session, CancellationToken stop)
+        public RevisionBinding(IMapRevisionSource session, CancellationToken stop)
         {
             _session = session;
-            Revision = session.Load(null, stop);
+            Revision = session.GetOrLoad(stop);
             _lifetime = CancellationTokenSource.CreateLinkedTokenSource(stop);
             session.Changed += CheckRevision;
             CheckRevision(session.State);

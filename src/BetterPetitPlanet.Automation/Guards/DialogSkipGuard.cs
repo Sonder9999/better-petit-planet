@@ -70,7 +70,7 @@ public sealed class DialogSkipGuard(ISceneGuard scene, IInputArbiter input, Time
         var snapshot = context.Perception!;
         bool world = SceneGuard.IsPlayable(snapshot);
         bool dialog = IsDialog(snapshot);
-        if (!world && !dialog || dialog && snapshot.Dialog.IsValid && snapshot.Dialog.Value.Kind != DialogKind.PostCatchAnnouncement)
+        if (!world && !dialog || dialog && snapshot.Dialog.IsValid && EligiblePage(snapshot, _pressed) is null)
             return Finish(GuardOperationState.Cancelled, GuardStopReason.SceneBlocked);
 
         long now = context.NowTimestamp;
@@ -113,7 +113,7 @@ public sealed class DialogSkipGuard(ISceneGuard scene, IInputArbiter input, Time
         }
         _unresolvedFrame = null;
         _lastFrame = snapshot.FrameSeq;
-        if (EligiblePage(snapshot) is not { } page)
+        if (EligiblePage(snapshot, _pressed) is not { } page)
         {
             _candidate = 0;
             return _status;
@@ -159,9 +159,15 @@ public sealed class DialogSkipGuard(ISceneGuard scene, IInputArbiter input, Time
     internal static bool IsDialog(PerceptionSnapshot? snapshot) => snapshot is
         { Status: PerceptionFrameStatus.Valid, Scene: { IsValid: true, Value: { State: SceneState.DialogueOrNewSpecies, HasTopHUD: false } } };
 
-    internal static DialogObservation? EligiblePage(PerceptionSnapshot? snapshot) => IsDialog(snapshot) && snapshot!.Dialog is
-        { IsValid: true, Value: { Kind: DialogKind.PostCatchAnnouncement, PageId: > 0, AdvancePoint.IsValid: true } page }
-            ? page : null;
+    internal static DialogObservation? EligiblePage(PerceptionSnapshot? snapshot, ImmutableHashSet<ulong>? advanced = null)
+    {
+        if (!IsDialog(snapshot) || snapshot!.Dialog is not
+            { IsValid: true, Value: { PageId: > 0, AdvancePoint.IsValid: true } page })
+            return null;
+        // Only one untitled follow-up is eligible after an owned announcement click.
+        return page.Kind == DialogKind.PostCatchAnnouncement ||
+            page.Kind == DialogKind.ContinuationCandidate && advanced?.Count == 1 ? page : null;
+    }
 
     private GuardOperationStatus Finish(GuardOperationState state, GuardStopReason reason = GuardStopReason.None)
     {

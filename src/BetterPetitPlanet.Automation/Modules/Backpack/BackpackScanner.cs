@@ -10,7 +10,7 @@ using OpenCvSharp;
 namespace BetterPetitPlanet.Automation.Modules.Backpack;
 
 public sealed partial class BackpackScanner(IBackpackSession session, IBackpackCatalogProvider catalog,
-    BackpackTextRecognizer ocr, AppPathResolver paths)
+    BackpackTextRecognizer ocr, AppPathResolver paths, bool diagnostics = false)
 {
     private readonly record struct CapturedPage(BackpackTab Tab, int Page, int FirstRow, double[] Rows, Mat Frame);
     private readonly IBackpackClickOcrResolver _details = new BackpackClickOcrResolver(session, catalog, ocr);
@@ -18,7 +18,7 @@ public sealed partial class BackpackScanner(IBackpackSession session, IBackpackC
         StarRating Rating, IconPreprocessor Icon, string Tag, string? BadgeReview);
 
     private static int _active;
-    private readonly string _data = paths.DataDirectory;
+    private readonly string? _data = diagnostics ? paths.DataDirectory : null;
 
     public Task<BackpackResult> ScanAsync(BackpackScanOptions? options = null, CancellationToken token = default)
         => ScanAsync(options, null, token);
@@ -351,7 +351,7 @@ public sealed partial class BackpackScanner(IBackpackSession session, IBackpackC
             var match = icons.Match(key.TabId, rating, icon);
             string tag = $"{key.TabId}-{key.LogicalRow}-{key.Col}";
             string? badgeReview = quantity.UsedOcr || quantity.Count == null ? log.Review($"badge-{tag}", badge) : null;
-            if (quantity.UsedOcr) log.BadgeFallback(key, quantity, badgeReview!);
+            if (quantity.UsedOcr) log.BadgeFallback(key, quantity, badgeReview);
             bool accepted = match.Accepted;
             ItemIdentity? item = accepted ? match.Top1!.Item : null;
             NameMatch name = accepted
@@ -458,7 +458,7 @@ public sealed partial class BackpackScanner(IBackpackSession session, IBackpackC
                 var match = icons.Match(key.TabId, rating, icon);
                 string tag = $"{key.TabId}-{key.LogicalRow}-{key.Col}";
                 string? badgeReview = quantity.UsedOcr || quantity.Count == null ? log.Review($"badge-{tag}", badge) : null;
-                if (quantity.UsedOcr) log.BadgeFallback(key, quantity, badgeReview!);
+                if (quantity.UsedOcr) log.BadgeFallback(key, quantity, badgeReview);
                 if (match.Accepted)
                 {
                     var item = match.Top1!.Item;

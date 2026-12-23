@@ -8,7 +8,9 @@ namespace BetterPetitPlanet.Perception;
 public enum PerceptionMask
 {
     None = 0, Scene = 1, Tool = 2, ToolWheel = 4, Stamina = 8,
-    Sprint = 16, Jump = 32, HighlightPin = 64, CollectiblePopup = 128, Dialog = 256
+    Sprint = 16, Jump = 32, HighlightPin = 64, CollectiblePopup = 128, Dialog = 256,
+    // Same CurrentTool slot, but no tool identity inferred from a hidden badge.
+    ToolPrompt = 512
 }
 
 public enum SignalStatus { NotRequested, Valid, Unavailable }
@@ -21,11 +23,11 @@ public readonly record struct Signal<T>(SignalStatus Status, T Value) where T : 
     internal static Signal<T> Unavailable => new(SignalStatus.Unavailable, default);
 }
 
-public enum SceneState { Unknown, WorldPlayable, ToolWheelOpen, DialogueOrNewSpecies, MenuOrConfig, WorldMap, Inventory }
+public enum SceneState { Unknown, WorldPlayable, ToolWheelOpen, DialogueOrNewSpecies, MenuOrConfig, WorldMap, Inventory, BlockingNotice }
 public enum GameTool { Unknown, FishingRod, BugNet, BeachClamp, Axe, Pickaxe, Shovel, WateringCan, Hands, Empty }
 public enum ToolWheelState { Unknown, Closed, Open }
 public enum HighlightPinKind { Unknown, FishHook, Bug, BeachCreature }
-public enum DialogKind { Unknown, PostCatchAnnouncement }
+public enum DialogKind { Unknown, PostCatchAnnouncement, ContinuationCandidate, DailyRefresh, Reconnect }
 
 /// <summary>A physical client point normalized to the full captured client rectangle.</summary>
 public readonly record struct ClientPoint(double X, double Y)
@@ -35,6 +37,7 @@ public readonly record struct ClientPoint(double X, double Y)
 
 public readonly record struct SceneObservation(SceneState State, bool HasTopHUD, double DialogueBoxRatio)
 {
+    public Rectangle NoticeBounds { get; init; }
     public bool HasMapGrid { get; init; }
     public bool HasInventoryEntry { get; init; } = HasTopHUD;
     public int TopRightHudCount { get; init; } = HasTopHUD ? 4 : 0;

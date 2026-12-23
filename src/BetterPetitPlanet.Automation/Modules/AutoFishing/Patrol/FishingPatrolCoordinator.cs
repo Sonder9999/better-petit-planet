@@ -3,6 +3,8 @@ using BetterPetitPlanet.Automation.Navigation.Contracts;
 using BetterPetitPlanet.Automation.Navigation.Localization;
 using BetterPetitPlanet.Automation.Navigation.Planning;
 using BetterPetitPlanet.Automation.Navigation.Runtime;
+using BetterPetitPlanet.Automation.Navigation.Twin;
+using OpenCvSharp;
 
 namespace BetterPetitPlanet.Automation.Modules.AutoFishing.Patrol;
 
@@ -87,11 +89,13 @@ public sealed class FishingPatrolCoordinator(
                 // Delegate stamina check exclusively to global IStaminaGuardService before starting a stop.
                 Report(FishingPatrolPhase.WaitingStamina, loop, i + 1);
                 var staminaOutcome = await checkStaminaAsync(ct).ConfigureAwait(false);
-                if (staminaOutcome == StaminaOutcome.OutOfFood)
+                ct.ThrowIfCancellationRequested();
+                if (staminaOutcome is not (StaminaOutcome.Ready or StaminaOutcome.Replenished or StaminaOutcome.Disabled))
                 {
-                    Report(FishingPatrolPhase.PausedOutOfFood, loop, i + 1, "OutOfFood");
+                    string code = staminaOutcome.ToString();
+                    Report(FishingPatrolPhase.PausedOutOfFood, loop, i + 1, code);
                     return new FishingPatrolSummary(strategy.Mode, completedLoops, visited, caught, noFish,
-                        rejected, skipped, PausedOutOfFood: true, coverage, "OutOfFood");
+                        rejected, skipped, PausedOutOfFood: true, coverage, code);
                 }
 
                 Report(FishingPatrolPhase.Moving, loop, i + 1);
@@ -124,6 +128,21 @@ public sealed class FishingPatrolCoordinator(
                     }
 
                     await session.AlignHeadingAsync(stop.WaterYawDeg, ct).ConfigureAwait(false);
+
+                    if (!strategy.IsInland)
+                    {
+                        Report(FishingPatrolPhase.AligningWaterline, loop, i + 1);
+                        await CoastFishingStrategy.TryAlignCoastWaterlineAsync(
+                            session,
+                            stop,
+                            token => new ValueTask<Mat?>(session.CaptureWorldFrameAsync(token)),
+                            (ms, token) => session.BumpForwardWithoutTwinAsync(ms, token),
+                            ct).ConfigureAwait(false);
+                    }
+                    else
+                    {
+                        await TryNudgeInlandBankAsync(session, stop, ct).ConfigureAwait(false);
+                    }
 
                     Report(FishingPatrolPhase.FishingStop, loop, i + 1);
                     var filter = strategy.CreateTargetFilter(session.Grid, stop, session.Twin.Current.State);
@@ -180,5 +199,23 @@ public sealed class FishingPatrolCoordinator(
         Report(FishingPatrolPhase.Completed, completedLoops, totalStops);
         return new FishingPatrolSummary(strategy.Mode, completedLoops, visited, caught, noFish,
             rejected, skipped, PausedOutOfFood: false, coverage, null);
+    }
+
+    private static async Task TryNudgeInlandBankAsync(INavigationSession session, PatrolStop stop, CancellationToken ct)
+    {
+        var pose = session.Twin.Current;
+        if (!pose.PositionValid || !pose.BodyKnown) return;
+        if (Math.Abs(NavMath.Wrap180(stop.WaterYawDeg - pose.State.CameraYawDeg)) > MotionProfile.TurnToleranceDeg) return;
+        using var frame = await session.CaptureWorldFrameAsync(ct).ConfigureAwait(false);
+        if (frame is null || frame.Empty() || !InlandLakeFishingStrategy.DistantBank(frame)) return;
+        try
+        {
+            await session.NudgeAsync(KeyMask.W, 110, ct).ConfigureAwait(false);
+            Trace.TraceInformation("InlandBankNudge Stop={0} HoldMs=110", stop.Goal.Cell);
+        }
+        catch (InvalidOperationException)
+        {
+            // Keep current stand if pose is not strictly aligned for forward nudge.
+        }
     }
 }

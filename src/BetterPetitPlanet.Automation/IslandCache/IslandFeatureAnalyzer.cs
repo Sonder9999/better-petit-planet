@@ -23,7 +23,8 @@ public sealed record IslandFeatureMap(
     IReadOnlyList<IslandTreeAnchor> Trees,
     IReadOnlyList<IslandFishingSpot> CoastalFishingSpots,
     IReadOnlyList<IslandFishingSpot> InlandFishingSpots,
-    IslandCoastGeometry? Coast = null);
+    // Derived raster masks belong to the live grid. Keep the point lists in the diagnostics JSON.
+    [property: System.Text.Json.Serialization.JsonIgnore] IslandCoastGeometry? Coast = null);
 
 /// <summary>
 /// Extracts full-island coast/ocean/dock geometry, tree trunk anchors (from dual-surface 5cm

@@ -136,9 +136,12 @@ internal sealed partial class GPUInstrumentDrawing : IDisposable
                 if (note.EndMs <= position)
                     continue;
                 float headY = Math.Min(geometry.StrikeY, geometry.GetNoteY(note.TimeMs, position, travel));
-                float tailY = geometry.GetNoteY(note.EndMs, position, travel);
                 DrawNote(skin, noteRadius, PerformanceNoteKind.Hold, new(x, headY));
-                DrawNote(skin, noteRadius, PerformanceNoteKind.Hold, new(x, tailY));
+                if (note.EndMs <= position + travel)
+                {
+                    float tailY = geometry.GetNoteY(note.EndMs, position, travel);
+                    DrawNote(skin, noteRadius, PerformanceNoteKind.Hold, new(x, tailY));
+                }
             }
             else if (note.TimeMs > position)
             {

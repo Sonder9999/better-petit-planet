@@ -6,6 +6,32 @@ namespace BetterPetitPlanet.Automation.Modules.MapScanner;
 
 internal static class MapCoastalScan
 {
+    // At the north edge the last pan can yield just one ocean tile. The map
+    // vignette changes brightness across the tile, even on featureless water.
+    internal static bool IsOceanCap(Mat tile, Mat valid)
+    {
+        int count = Cv2.CountNonZero(valid);
+        if (count < tile.Total() * .85) return false;
+        using var hsv = new Mat();
+        Cv2.CvtColor(tile, hsv, ColorConversionCodes.BGR2HSV);
+        using var blue = new Mat();
+        Cv2.InRange(hsv, new Scalar(91, 64, 24), new Scalar(115, 255, 255), blue);
+        Cv2.BitwiseAnd(blue, valid, blue);
+        if (Cv2.CountNonZero(blue) < .97 * count) return false;
+
+        // Allow green grid dashes. Other colours must be confined to the
+        // clipped player label and arrow in the lower right corner.
+        using var other = new Mat();
+        Cv2.InRange(hsv, new Scalar(63, 50, 16), new Scalar(117, 255, 255), other);
+        Cv2.BitwiseNot(other, other);
+        Cv2.BitwiseAnd(other, valid, other);
+        int outliers = Cv2.CountNonZero(other);
+        if (outliers == 0) return true;
+        if (outliers > .003 * count) return false;
+        var box = Cv2.BoundingRect(other);
+        return box.X >= tile.Width * .90 && box.Y >= tile.Height * .84;
+    }
+
     internal static bool IsUniformCoast(Mat image, Mat? valid, VisionThresholds thresholds, bool waterOnly = false)
     {
         Scalar color, deviation;

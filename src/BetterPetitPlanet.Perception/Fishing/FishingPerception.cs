@@ -10,8 +10,10 @@ namespace BetterPetitPlanet.Perception.Fishing;
 public sealed class FishingPerception(VisionOverrides overrides, YOLOModelManager models, TimeProvider clock) : IDisposable
 {
     private const string ModelKey = "fishing";
-    private static readonly TimeSpan StandardModelInterval = TimeSpan.FromMilliseconds(90);
-    private static readonly TimeSpan FastModelInterval = TimeSpan.FromMilliseconds(35);
+    private const float AimRingMinConfidence = 0.40f;
+    private static readonly TimeSpan StandardModelInterval = TimeSpan.FromMilliseconds(60);
+    private static readonly TimeSpan FastModelInterval = TimeSpan.FromMilliseconds(25);
+    private static readonly TimeSpan PreviewInterval = TimeSpan.FromMilliseconds(500);
     private static readonly TimeSpan ModelMaxAge = TimeSpan.FromMilliseconds(350);
     private static readonly TimeSpan AimYOLOMaxAge = TimeSpan.FromMilliseconds(150);
 
@@ -27,6 +29,7 @@ public sealed class FishingPerception(VisionOverrides overrides, YOLOModelManage
     private YOLOObservation? _prediction;
     private bool _yoloConfirmedValid;
     private long? _lastEnqueued;
+    private (CaptureFrameInfo Frame, Rectangle Bounds)? _lastRing;
 
     public static AnchoredRect TensionSearchROI => FishingRegions.LineBase;
     public bool HasFishingYOLO => models.HasModel(ModelKey);
@@ -46,7 +49,7 @@ public sealed class FishingPerception(VisionOverrides overrides, YOLOModelManage
     public static Rectangle? FindWaterPin(CaptureFrameInfo frame, Signal<HighlightPinObservation> signal) =>
         FishingBiteDetector.FindWaterPin(signal, frame.ClientScreenRect.Size);
 
-    public Signal<AimRingResult> ReadAimRing(CaptureFrameRef frame, bool allowCachedYolo = true)
+    public Signal<AimRingResult> ReadAimRing(CaptureFrameRef frame, bool allowCachedYolo = true, bool initial = false)
     {
         if (allowCachedYolo && _prediction is { Status: SignalStatus.Valid } model &&
             model.Frame.Generation == frame.Info.Generation &&
@@ -58,7 +61,14 @@ public sealed class FishingPerception(VisionOverrides overrides, YOLOModelManage
             return Signal<AimRingResult>.Available(yoloRing);
         }
 
-        return FishingAimRingDetector.Detect(frame, overrides.Current);
+        var previous = _lastRing is { } last && last.Frame.Generation == frame.Info.Generation &&
+            frame.Info.FrameSeq > last.Frame.FrameSeq &&
+            clock.GetElapsedTime(last.Frame.CapturedTimestamp, frame.Info.CapturedTimestamp) <= AimYOLOMaxAge
+            ? last.Bounds : Rectangle.Empty;
+        var result = FishingAimRingDetector.Detect(frame, overrides.Current, initial, previous);
+        _lastRing = result is { IsValid: true, Value.State: AimRingState.SolidLocked or AimRingState.DashedNotLocked }
+            ? (frame.Info, result.Value.Bounds) : null;
+        return result;
     }
 
     public Signal<TensionResult> ReadTension(CaptureFrameRef frame, long nowMs, bool trackMotion, bool lockRegion)
@@ -112,7 +122,7 @@ public sealed class FishingPerception(VisionOverrides overrides, YOLOModelManage
     }
 
     public FishingShadowObservation ReadShadows(CaptureFrameRef frame, long now, CancellationToken stop,
-        bool fastCadence = false, bool allowCvFallback = true)
+        bool fastCadence = false, bool allowCvFallback = true, bool previewOnly = false)
     {
         if (_inference is { Task.IsCompleted: true } finished)
         {
@@ -127,7 +137,7 @@ public sealed class FishingPerception(VisionOverrides overrides, YOLOModelManage
                 }
             }
         }
-        var interval = fastCadence ? FastModelInterval : StandardModelInterval;
+        var interval = previewOnly ? PreviewInterval : fastCadence ? FastModelInterval : StandardModelInterval;
         bool hasModel = models.HasModel(ModelKey);
         if (_inference is null && hasModel && (_lastEnqueued is not { } last || clock.GetElapsedTime(last, now) >= interval))
         {
@@ -150,7 +160,7 @@ public sealed class FishingPerception(VisionOverrides overrides, YOLOModelManage
         // never fall through to classical OpenCV dark-blob detection (which false-triggers on snow shadows/banks
         // during the ~1s DirectML warmup before the first YOLO result arrives).
         if ((hasModel && (_yoloConfirmedValid || _inference is not null)) || !allowCvFallback)
-            return new(frame.Info, [], 0, [], FromYOLO: hasModel);
+            return new(frame.Info, [], 0, [], FromYOLO: false);
 
         return _shadows.Detect(frame, overrides.Current);
     }
@@ -219,6 +229,8 @@ public sealed class FishingPerception(VisionOverrides overrides, YOLOModelManage
         YOLODetection? bestDashed = null;
         foreach (var box in observation.Detections)
         {
+            if (box.Confidence < AimRingMinConfidence)
+                continue;
             if (box.ClassKey == "aim_ring_solid" && (bestSolid is null || box.Confidence > bestSolid.Value.Confidence))
                 bestSolid = box;
             else if (box.ClassKey == "aim_ring_dashed" && (bestDashed is null || box.Confidence > bestDashed.Value.Confidence))
@@ -241,6 +253,7 @@ public sealed class FishingPerception(VisionOverrides overrides, YOLOModelManage
 
     public void InvalidateShadowPose()
     {
+        _lastRing = null;
         _prediction = null;
         _inference?.Stop.Cancel();
     }

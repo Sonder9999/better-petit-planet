@@ -33,6 +33,7 @@ public static class AppServices
 
         services.AddSingleton<UILocalization>();
         services.AddSingleton<AppLifetime>();
+        services.AddSingleton<RuntimeLog>();
         services.AddSingleton<DailyTodoStore>();
         services.AddSingleton<ShellAutomation>();
         services.AddSingleton<ShellUpdates>();

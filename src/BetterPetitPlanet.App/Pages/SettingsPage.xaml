@@ -99,6 +99,32 @@
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
+                        <TextBlock VerticalAlignment="Center" Margin="0,0,12,0" FontWeight="SemiBold"
+                                   Text="{DynamicResource UI.Settings.LogLevel}" />
+                        <ComboBox Grid.Column="1" Width="168" ItemsSource="{Binding LogLevels}"
+                                  SelectedItem="{Binding LogLevel, Mode=TwoWay}" />
+                    </Grid>
+
+                    <Rectangle Style="{StaticResource PetitDottedDividerStyle}" />
+
+                    <Grid Margin="0,6">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock VerticalAlignment="Center" Margin="0,0,12,0" TextWrapping="Wrap" FontWeight="SemiBold"
+                                   Text="{DynamicResource UI.Settings.EnableDiagnostics}" />
+                        <ui:ToggleSwitch Grid.Column="1" VerticalAlignment="Center"
+                                         IsChecked="{Binding EnableDiagnosticArtifacts, Mode=TwoWay}" />
+                    </Grid>
+
+                    <Rectangle Style="{StaticResource PetitDottedDividerStyle}" />
+
+                    <Grid Margin="0,6">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
                         <TextBlock VerticalAlignment="Center" FontWeight="SemiBold"
                                    Text="{DynamicResource UI.Settings.DiagnosticLogs}"
                                    ToolTip="{DynamicResource UI.Settings.DiagnosticsTooltip}" />

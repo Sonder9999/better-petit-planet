@@ -180,12 +180,31 @@
                                                 </Grid>
                                             </Grid>
                                         </Button>
-                                        <ui:Button Margin="0,44,8,0" VerticalAlignment="Top" HorizontalAlignment="Right"
-                                                   Height="28" Padding="10,0" Style="{StaticResource PetitSecondaryPillButtonStyle}"
-                                                   Content="{Binding SettlementLabel}"
-                                                   Visibility="{Binding IsNeighborCard, Converter={StaticResource BooleanToVisibilityConverter}}"
-                                                   Command="{Binding DataContext.ToggleNeighborSettledCommand, RelativeSource={RelativeSource AncestorType=Page}}"
-                                                   CommandParameter="{Binding}" />
+                                        <Button Margin="0,10,10,0" VerticalAlignment="Top" HorizontalAlignment="Right"
+                                                Width="28" Height="28" Padding="0" Cursor="Hand" ToolTip="{Binding SettlementLabel}"
+                                                Visibility="{Binding IsNeighborCard, Converter={StaticResource BooleanToVisibilityConverter}}"
+                                                Command="{Binding DataContext.ToggleNeighborSettledCommand, RelativeSource={RelativeSource AncestorType=Page}}"
+                                                CommandParameter="{Binding}">
+                                            <Button.Template>
+                                                <ControlTemplate TargetType="Button">
+                                                    <Border x:Name="Circle" Width="28" Height="28" CornerRadius="14"
+                                                            Background="#A8231F1C" BorderBrush="#99EAE3D6" BorderThickness="1.5">
+                                                        <ui:SymbolIcon x:Name="CheckIcon" Symbol="Checkmark16" FontSize="14"
+                                                                       Foreground="{DynamicResource PetitAccentYellowTextBrush}" Visibility="Collapsed" />
+                                                    </Border>
+                                                    <ControlTemplate.Triggers>
+                                                        <DataTrigger Binding="{Binding IsSettled}" Value="True">
+                                                            <Setter TargetName="Circle" Property="Background" Value="{DynamicResource PetitAccentYellowBrush}" />
+                                                            <Setter TargetName="Circle" Property="BorderBrush" Value="{DynamicResource PetitAccentYellowBrush}" />
+                                                            <Setter TargetName="CheckIcon" Property="Visibility" Value="Visible" />
+                                                        </DataTrigger>
+                                                        <Trigger Property="IsMouseOver" Value="True">
+                                                            <Setter TargetName="Circle" Property="BorderBrush" Value="{DynamicResource PetitAccentYellowBrush}" />
+                                                        </Trigger>
+                                                    </ControlTemplate.Triggers>
+                                                </ControlTemplate>
+                                            </Button.Template>
+                                        </Button>
                                     </Grid>
                                 </DataTemplate>
                             </ItemsControl.ItemTemplate>

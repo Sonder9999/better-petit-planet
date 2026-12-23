@@ -9,6 +9,7 @@
     <ProjectReference Include="../BetterPetitPlanet.Perception/BetterPetitPlanet.Perception.csproj" />
     <PackageReference Include="Microsoft.Extensions.DependencyInjection.Abstractions" Version="8.0.0" />
     <PackageReference Include="System.Drawing.Common" Version="8.0.11" />
+    <InternalsVisibleTo Include="BetterPetitPlanet.Tests" />
     <InternalsVisibleTo Include="BetterPetitPlanet.PerceptionHost.Tests" />
     <InternalsVisibleTo Include="BetterPetitPlanet.AutoFishing.Tests" />
     <InternalsVisibleTo Include="BetterPetitPlanet.DailyAutomation.Tests" />

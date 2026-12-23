@@ -168,15 +168,13 @@ public static class IslandGridAdapter
 
     private static Atlas? BuildAtlasMetadata(IslandAtlasBinding? binding)
     {
-        if (binding is null || string.IsNullOrWhiteSpace(binding.DirectoryPath))
+        if (binding is null || binding.PixelsPerCell <= 0 || !File.Exists(binding.ImagePath))
             return null;
-        string squarePath = Path.Combine(binding.DirectoryPath, "live_stitched_square.png");
-        if (!File.Exists(squarePath))
-            return null;
-        string digest = System.Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(squarePath)));
-        return new Atlas("live_stitched_square.png", digest, PixelsPerCell: 32.0, new GridPoint(0, 0), RotationDeg: 0)
+        using var stream = File.OpenRead(binding.ImagePath);
+        string digest = System.Convert.ToHexString(SHA256.HashData(stream));
+        return new Atlas(Path.GetFileName(binding.ImagePath), digest, binding.PixelsPerCell, new GridPoint(0, 0), RotationDeg: 0)
         {
-            ImagePath = squarePath
+            ImagePath = binding.ImagePath
         };
     }
 

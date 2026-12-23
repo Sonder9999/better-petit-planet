@@ -60,10 +60,10 @@ internal sealed class WGCReadback(ID3D11Device device, ID3D11DeviceContext conte
         return staging;
     }
 
-    public byte[] ReadPixels(ID3D11Texture2D staging, Size size)
+    public byte[] ReadPixels(ID3D11Texture2D staging, Size size, byte[]? destination = null)
     {
         int stride = checked(size.Width * CaptureFrame.BytesPerPixel);
-        byte[] pixels = new byte[checked(stride * size.Height)];
+        byte[] pixels = destination ?? new byte[checked(stride * size.Height)];
         var mapped = context.Map(staging, 0, MapMode.Read);
         try
         {

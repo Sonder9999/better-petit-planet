@@ -20,6 +20,30 @@ public sealed partial class SettingsPageViewModel(UILocalization text, AppLifeti
         Enum.GetValues<CaptureMode>(), "UI.Capture.");
     public IReadOnlyList<LocalizedChoice<string>> Channels { get; } = text.Choices(new[] { "stable", "beta" }, "UI.Update.Channel.");
 
+    public IReadOnlyList<AppLogLevel> LogLevels { get; } = Enum.GetValues<AppLogLevel>();
+
+    public AppLogLevel LogLevel
+    {
+        get => DiagnosticPolicy.Parse(config.Config.General.LogLevel);
+        set
+        {
+            if (value == LogLevel) return;
+            TryChange(() => config.Update(c => c with { General = c.General with { LogLevel = value.ToString() } }));
+            OnPropertyChanged();
+        }
+    }
+
+    public bool EnableDiagnosticArtifacts
+    {
+        get => config.Config.General.EnableDiagnosticArtifacts;
+        set
+        {
+            if (value == EnableDiagnosticArtifacts) return;
+            TryChange(() => config.Update(c => c with { General = c.General with { EnableDiagnosticArtifacts = value } }));
+            OnPropertyChanged();
+        }
+    }
+
     public bool EnableHomeDynamicBackground
     {
         get => config.Config.General.EnableHomeDynamicBackground;

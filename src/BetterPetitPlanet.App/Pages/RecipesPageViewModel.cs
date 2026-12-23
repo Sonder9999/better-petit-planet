@@ -8,7 +8,7 @@ namespace BetterPetitPlanet.App.Pages;
 
 public partial class RecipesPageViewModel : ObservableObject
 {
-    private const double CardMinWidth = 276.0;
+    private const double CardMinWidth = 316.0;
     private const double CardHorizontalGap = 10.0;
     private const int CardMaxColumns = 5;
     private const int CollapsedPantryLimit = 24;

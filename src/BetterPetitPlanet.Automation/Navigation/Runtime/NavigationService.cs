@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using System.Diagnostics;
 using BetterPetitPlanet.Automation.Navigation.Contracts;
 using BetterPetitPlanet.Automation.Navigation.Localization;
 using BetterPetitPlanet.Automation.Navigation.Planning;
@@ -28,10 +29,38 @@ public sealed class NavigationService(
     IUnstuckService unstuck,
     TimeProvider clock) : INavigationService
 {
+    private readonly List<(string Consumer, NavigationLiveSnapshot Snapshot)> _activeSnapshots = [];
+    private volatile NavigationLiveSnapshot? _latest;
+    public event Action<NavigationLiveSnapshot>? SnapshotUpdated;
+    public NavigationLiveSnapshot? LatestSnapshot => _latest;
+
+    private void PublishSnapshot(string consumer, NavigationLiveSnapshot snapshot)
+    {
+        // A temporary localization session can finish while a patrol still owns a route.
+        lock (_activeSnapshots)
+        {
+            int index = _activeSnapshots.FindIndex(item => item.Consumer == consumer);
+            if (index >= 0) _activeSnapshots.RemoveAt(index);
+            else if (snapshot.State != NavigationLiveState.Initializing) return;
+            if (snapshot.IsActive) _activeSnapshots.Add((consumer, snapshot));
+            if (_activeSnapshots.Count > 0) snapshot = _activeSnapshots[^1].Snapshot;
+            if (ReferenceEquals(_latest, snapshot)) return;
+            _latest = snapshot;
+        }
+        foreach (Action<NavigationLiveSnapshot> handler in SnapshotUpdated?.GetInvocationList() ?? [])
+        {
+            try { handler(snapshot); }
+            catch (Exception error) { Trace.TraceWarning("NavigationObserverFailed Error={0}", error.GetType().Name); }
+        }
+    }
+
     public async Task<INavigationSession> CreateSessionAsync(NavigationSessionOptions? options = null, CancellationToken ct = default)
     {
         var opts = options ?? new NavigationSessionOptions();
         var grid = await mapSource.LoadAsync(opts.AtlasDirectory, ct).ConfigureAwait(false);
+        if (opts.LocalizeOnStart && (!grid.Metadata.SupportsMapUI || grid.Metadata.Atlas is null))
+            throw new LocalizationException(LocalizationFailure.MapUIUnsupported,
+                "Initial localization requires an aligned map scan.");
         var cfg = config.Config;
         var camera = cfg.Navigation.Camera.Sanitize();
         double anchorMeters = opts.AnchorIntervalMeters ?? cfg.Navigation.AnchorIntervalMeters;
@@ -63,7 +92,7 @@ public sealed class NavigationService(
             (mapKey, vp) => grid.Metadata.Atlas is { } atlas
                 ? AtlasRegistration.BuildAspectNormalizedDefaultProjection(mapKey, vp, atlas)
                 : null,
-            hudCheck: frame => SceneStateDetector.HasWorldHUD(frame, thresholds) && !zoomReader.IsMapOpen(frame),
+            hudCheck: frame => SceneStateDetector.HasWorldHUD(frame, thresholds),
             options: new TwoStageMapLocalizerOptions
             {
                 ExpectedPlayerName = cfg.Navigation.ExpectedPlayerName,
@@ -79,20 +108,62 @@ public sealed class NavigationService(
         var twin = new NavigationDigitalTwin(grid, profile, initialFrame);
         string captureConsumer = $"navigation.{Guid.NewGuid():N}";
         capture.AcquireSession(captureConsumer);
-        var session = new NavigationSession(grid, profile, twin, overlay, navInput, navFrames, localizer, unstuck, capture, captureConsumer, clock);
+        var session = new NavigationSession(grid, profile, twin, overlay, navInput, navFrames, localizer, unstuck,
+            capture, captureConsumer, clock, snapshot => PublishSnapshot(captureConsumer, snapshot));
 
         try
         {
+            session.EmitSnapshot(NavigationLiveState.Initializing, "UI.Overlay.Nav.State.Initializing");
+            // Ensure WGC has published at least one frame so capture.CurrentGeneration is initialized
+            // before UnstuckService snapshots it (otherwise Generation 0 -> 1 triggers false WindowChanged).
+            using (await navFrames.CaptureAsync(ct).ConfigureAwait(false)) { }
+            if (navInput.IsPausedForFocus)
+                await navInput.WaitForFocusAsync(ct).ConfigureAwait(false);
+            if (opts.ResetNorthOnStart && grid.Metadata.SupportsRescue)
+            {
+                session.EmitSnapshot(NavigationLiveState.Recovering, "UI.Overlay.Nav.State.ResettingNorth");
+                var northRes = await session.RecoverAsync(RescueIntent.NorthOnly, ct).ConfigureAwait(false);
+                // A stationary phone or dialog can look like a converged pitch lock.
+                if (!northRes.HUDRestored)
+                    throw new LocalizationException(LocalizationFailure.HUDNotRestored,
+                        $"North reset did not return to the world ({northRes.Reason}, {northRes.Text}).");
+                if (northRes.Confirmed && northRes.Text != RescueText.Cooling)
+                    Trace.TraceInformation("StartupNorthResetSucceeded Text={0}", northRes.Text);
+                else
+                    Trace.TraceWarning("StartupNorthResetSkipped Text={0} Confirmed={1} HUD={2} Reason={3}",
+                        northRes.Text, northRes.Confirmed, northRes.HUDRestored, northRes.Reason);
+            }
             if (opts.LockPitchOnStart)
                 await session.LockPitchAsync(ct).ConfigureAwait(false);
-            if (opts.LocalizeOnStart && grid.Metadata.SupportsMapUI)
-                await session.LocalizeAsync(FixReason.Start, null, ct).ConfigureAwait(false);
+            if (opts.LocalizeOnStart)
+                await LocalizeInitialWithRetryAsync(session, navInput, ct).ConfigureAwait(false);
             return session;
         }
         catch
         {
-            await session.DisposeAsync().ConfigureAwait(false);
+            try { session.EmitSnapshot(NavigationLiveState.Failed, "UI.Overlay.Nav.State.Failed"); }
+            finally { await session.DisposeAsync().ConfigureAwait(false); }
             throw;
+        }
+    }
+
+    private async Task LocalizeInitialWithRetryAsync(NavigationSession session, NavigationInputAdapter navInput, CancellationToken ct)
+    {
+        for (int attempt = 0; attempt < 3; attempt++)
+        {
+            try
+            {
+                await session.LocalizeAsync(FixReason.Start, null, ct).ConfigureAwait(false);
+                return;
+            }
+            catch (LocalizationException ex) when (attempt < 2 &&
+                ex.Failure is LocalizationFailure.NameplateNotFound or LocalizationFailure.WeakTexture)
+            {
+                Trace.TraceWarning("InitialLocalizeRetry Attempt={0} Failure={1}", attempt + 1, ex.Failure);
+                navInput.Mode = InputMode.World;
+                await navInput.HoldAsync(attempt == 0 ? KeyMask.S : KeyMask.D, TimeSpan.FromMilliseconds(1500), ct).ConfigureAwait(false);
+                await Task.Delay(TimeSpan.FromMilliseconds(350), clock, ct).ConfigureAwait(false);
+            }
         }
     }
 
@@ -100,6 +171,7 @@ public sealed class NavigationService(
     {
         await using var session = await CreateSessionAsync(new NavigationSessionOptions
         {
+            ResetNorthOnStart = false,
             LockPitchOnStart = false,
             LocalizeOnStart = false
         }, ct).ConfigureAwait(false);
@@ -121,6 +193,7 @@ public sealed class NavigationService(
     {
         await using var session = await CreateSessionAsync(new NavigationSessionOptions
         {
+            ResetNorthOnStart = false,
             LockPitchOnStart = false,
             LocalizeOnStart = true
         }, ct).ConfigureAwait(false);
@@ -135,6 +208,7 @@ public sealed class NavigationService(
         private readonly MotionProfile _profile;
         private readonly NavigationDigitalTwin _twin;
         private readonly NavigationInputAdapter _input;
+        private readonly NavigationCaptureAdapter _frames;
         private readonly TwoStageMapLocalizer _localizer;
         private readonly SpacePromptDetector _promptDetector;
         private readonly PitchLock _pitchLock;
@@ -144,6 +218,13 @@ public sealed class NavigationService(
         private readonly IUnstuckService _unstuck;
         private readonly ICaptureHub _capture;
         private readonly string _captureConsumer;
+        private readonly TimeProvider _clock;
+        private readonly Action<NavigationLiveSnapshot> _publish;
+        private readonly List<GridPoint> _trail = [];
+        private readonly List<ObservedFixMarker> _fixes = [];
+        private ImmutableArray<GridPoint> _plannedPath = [];
+        private ImmutableArray<CellId> _stepCells = [];
+        private long _lastFixSeq = -1;
         private int _disposed;
 
         public INavGridProvider Grid { get; }
@@ -163,17 +244,21 @@ public sealed class NavigationService(
             IUnstuckService unstuck,
             ICaptureHub capture,
             string captureConsumer,
-            TimeProvider clock)
+            TimeProvider clock,
+            Action<NavigationLiveSnapshot> publish)
         {
             Grid = grid;
             _profile = profile;
             _twin = twin;
             Overlay = overlay;
             _input = input;
+            _frames = frames;
             _localizer = localizer;
             _unstuck = unstuck;
             _capture = capture;
             _captureConsumer = captureConsumer;
+            _clock = clock;
+            _publish = publish;
             _promptDetector = new SpacePromptDetector();
             Func<TimeSpan, CancellationToken, Task> delay = (d, token) => d <= TimeSpan.Zero ? Task.CompletedTask : Task.Delay(d, clock, token);
 
@@ -196,12 +281,21 @@ public sealed class NavigationService(
                 localizer,
                 new RecoveryPolicy(),
                 unstuck,
+                onProgress: OnRouteProgress,
                 relockPitchAsync: async token => (await LockPitchAsync(token).ConfigureAwait(false)).Verified);
+        }
+
+        private async Task<T> RunInputPhaseAsync<T>(Func<Task<T>> phase)
+        {
+            ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
+            try { return await phase().ConfigureAwait(false); }
+            finally { await _input.ReleaseAsync().ConfigureAwait(false); }
         }
 
         public async Task<PitchLockResult> LockPitchAsync(CancellationToken ct)
         {
-            var result = await _pitchLock.LockAsync(ct).ConfigureAwait(false);
+            EmitSnapshot(NavigationLiveState.LockingPitch, "UI.Overlay.Nav.State.LockingPitch");
+            var result = await RunInputPhaseAsync(() => _pitchLock.LockAsync(ct)).ConfigureAwait(false);
             if (result.Verified)
                 _twin.SetPitchLocked(true);
             return result;
@@ -209,7 +303,12 @@ public sealed class NavigationService(
 
         public async Task<PositionFix> LocalizeAsync(FixReason reason, GridPoint? prior, CancellationToken ct)
         {
-            var fix = await _localizer.LocateAsync(Grid, reason, prior, ct).ConfigureAwait(false);
+            EmitSnapshot(NavigationLiveState.Localizing, "UI.Overlay.Nav.State.Localizing");
+            var before = _twin.Current;
+            GridPoint? predicted = before.PositionValid && double.IsFinite(before.State.Col) && double.IsFinite(before.State.Row)
+                ? new GridPoint(before.State.Col, before.State.Row)
+                : prior;
+            var fix = await RunInputPhaseAsync(() => _localizer.LocateAsync(Grid, reason, prior, ct)).ConfigureAwait(false);
             var cur = _twin.Current;
             if (fix.CapturedMs > cur.MonoMs)
             {
@@ -222,6 +321,8 @@ public sealed class NavigationService(
             if (!cur.BodyKnown && !snapped.BodyYawDeg.HasValue)
                 snapped = snapped with { BodyYawDeg = 0 };
             _twin.Correct(snapped);
+            RecordFix(predicted, snapped, reason);
+            EmitSnapshot(NavigationLiveState.Localizing, "UI.Overlay.Nav.State.Localizing");
             return snapped;
         }
 
@@ -232,17 +333,16 @@ public sealed class NavigationService(
         public async Task<RouteExecutionResult> NavigateRouteAsync(ImmutableArray<NavGoal> goals, RoutePolicy? policy = null,
             Func<Arrival, CancellationToken, Task>? onArrival = null, CancellationToken ct = default)
         {
+            EmitSnapshot(NavigationLiveState.Planning, "UI.Overlay.Nav.State.Planning");
             var snap = Overlay.Snapshot(Environment.TickCount64);
             var start = _twin.Current with { OverlayVersion = snap.Version };
             var request = new RouteRequest(start, goals, policy ?? RoutePolicy.Default, _profile.Id);
-            try
-            {
-                return await _executor.ExecuteAsync(request, onArrival, ct).ConfigureAwait(false);
-            }
-            finally
-            {
-                await _input.ReleaseAsync().ConfigureAwait(false);
-            }
+            var result = await RunInputPhaseAsync(() => _executor.ExecuteAsync(request, onArrival, ct)).ConfigureAwait(false);
+            if (result.Succeeded)
+                EmitSnapshot(NavigationLiveState.AtGoal, "UI.Overlay.Nav.State.AtGoal");
+            else
+                EmitSnapshot(NavigationLiveState.Travelling, "UI.Overlay.Nav.State.Travelling", result.FailureCode);
+            return result;
         }
 
         public async Task<bool> AlignHeadingAsync(double targetYawDeg, CancellationToken ct)
@@ -260,24 +360,21 @@ public sealed class NavigationService(
                 6 => KeyMask.A,
                 _ => KeyMask.W | KeyMask.A
             };
-            try
-            {
-                return await _groundMotion.ExecuteTurnPulseIfNeededAsync(keys, _profile.PulseMs, ct).ConfigureAwait(false);
-            }
-            finally
-            {
-                await _input.ReleaseAsync().ConfigureAwait(false);
-            }
+            return await RunInputPhaseAsync(() => _groundMotion.ExecuteTurnPulseIfNeededAsync(keys, _profile.PulseMs, ct))
+                .ConfigureAwait(false);
         }
 
         public Task<CameraReceipt> TurnCameraAsync(double deltaDeg, CancellationToken ct) =>
-            _camera.TurnAsync(deltaDeg, ct);
+            RunInputPhaseAsync(() => _camera.TurnAsync(deltaDeg, ct));
 
         public Task<CameraReceipt> RestoreCameraAsync(CameraReceipt receipt, CancellationToken ct) =>
-            _camera.RestoreAsync(receipt, ct);
+            RunInputPhaseAsync(() => _camera.RestoreAsync(receipt, ct));
 
-        public Task RestoreAllCameraAsync(CancellationToken ct) =>
-            _camera.RestoreAllAsync(ct);
+        public async Task RestoreAllCameraAsync(CancellationToken ct)
+        {
+            try { await _camera.RestoreAllAsync(ct).ConfigureAwait(false); }
+            finally { await _input.ReleaseAsync().ConfigureAwait(false); }
+        }
 
         public async Task NudgeAsync(KeyMask keys, int milliseconds, CancellationToken ct)
         {
@@ -291,10 +388,122 @@ public sealed class NavigationService(
             }
         }
 
-        public Task<RescueResult> RecoverAsync(RescueIntent intent, CancellationToken ct) =>
-            _unstuck.UnstuckAsync(intent, ct);
+        public async Task BumpForwardWithoutTwinAsync(int milliseconds, CancellationToken ct)
+        {
+            int holdMs = Math.Clamp(milliseconds, 40, 400);
+            try
+            {
+                await using (await _input.PressAsync(KeyMask.W, ct).ConfigureAwait(false))
+                    await Task.Delay(TimeSpan.FromMilliseconds(holdMs), _clock, ct).ConfigureAwait(false);
+                await Task.Delay(TimeSpan.FromMilliseconds(60), _clock, ct).ConfigureAwait(false);
+            }
+            finally
+            {
+                await _input.ReleaseAsync().ConfigureAwait(false);
+            }
+        }
+
+        public async Task<Mat?> CaptureWorldFrameAsync(CancellationToken ct)
+        {
+            using var captured = await _frames.CaptureAsync(ct).ConfigureAwait(false);
+            return captured is not null && !captured.Image.Empty() ? captured.Image.Clone() : null;
+        }
+
+        public async Task<RescueResult> RecoverAsync(RescueIntent intent, CancellationToken ct)
+        {
+            await _input.ReleaseAsync().ConfigureAwait(false);
+            EmitSnapshot(NavigationLiveState.Recovering,
+                intent == RescueIntent.NorthOnly ? "UI.Overlay.Nav.State.ResettingNorth" : "UI.Overlay.Nav.State.Recovering");
+            return await _unstuck.UnstuckAsync(intent, ct).ConfigureAwait(false);
+        }
 
         public void RequestPositionCheck() => _executor.RequestPositionCheck();
+
+        internal void EmitSnapshot(NavigationLiveState state, string statusKey, string? detail = null)
+        {
+            var pose = _twin.Current;
+            RecordTrailPoint(pose);
+            var overlay = Overlay.Snapshot(Environment.TickCount64);
+            _publish(new NavigationLiveSnapshot(
+                state,
+                Grid.Metadata.Key,
+                Grid.Metadata.Spec,
+                Grid.Metadata.Atlas,
+                pose.Seq,
+                pose,
+                pose.State.Layer,
+                _plannedPath,
+                [.. _trail],
+                [.. _fixes],
+                overlay.Blocked,
+                overlay.RiskSeconds,
+                _stepCells,
+                MapOpens,
+                statusKey,
+                detail) { RadarGrid = state is NavigationLiveState.Completed or NavigationLiveState.Failed ? null : Grid });
+        }
+
+        private void OnRouteProgress(TwinFrame frame, RoutePlan? plan, PositionFix? lastFix, int mapOpens, string status)
+        {
+            if (plan is not null)
+            {
+                var pts = ImmutableArray.CreateBuilder<GridPoint>();
+                if (!plan.Trajectory.IsDefaultOrEmpty)
+                {
+                    foreach (var tp in plan.Trajectory)
+                        if (double.IsFinite(tp.Pose.Col) && double.IsFinite(tp.Pose.Row))
+                            pts.Add(new GridPoint(tp.Pose.Col, tp.Pose.Row));
+                }
+                _plannedPath = pts.ToImmutable();
+
+                var steps = ImmutableArray.CreateBuilder<CellId>();
+                foreach (var seg in plan.Segments)
+                {
+                    if (seg.Kind is not (SegmentKind.SingleStep or SegmentKind.DoubleStep)) continue;
+                    foreach (var edge in seg.Edges)
+                        steps.Add(edge.To);
+                }
+                _stepCells = steps.ToImmutable();
+            }
+
+            if (lastFix is { } fix && fix.CapturedMs != _lastFixSeq)
+            {
+                var prev = _trail.Count > 0 ? _trail[^1] : (GridPoint?)null;
+                RecordFix(prev, fix, FixReason.LongDistance);
+            }
+
+            var liveState = status == "AtGoal" ? NavigationLiveState.AtGoal
+                : status == "Planned" ? NavigationLiveState.Planning
+                : NavigationLiveState.Travelling;
+            string key = liveState switch
+            {
+                NavigationLiveState.AtGoal => "UI.Overlay.Nav.State.AtGoal",
+                NavigationLiveState.Planning => "UI.Overlay.Nav.State.Planning",
+                _ => "UI.Overlay.Nav.State.Travelling"
+            };
+            EmitSnapshot(liveState, key, status is "Planned" or "AtGoal" ? null : status);
+        }
+
+        private void RecordTrailPoint(TwinFrame pose)
+        {
+            if (!pose.PositionValid || !double.IsFinite(pose.State.Col) || !double.IsFinite(pose.State.Row))
+                return;
+            var pt = new GridPoint(pose.State.Col, pose.State.Row);
+            if (_trail.Count > 0 && NavMath.Distance(_trail[^1].Col - pt.Col, _trail[^1].Row - pt.Row) < 0.15)
+                return;
+            _trail.Add(pt);
+            if (_trail.Count > 600)
+                _trail.RemoveRange(0, _trail.Count - 600);
+        }
+
+        private void RecordFix(GridPoint? predicted, PositionFix fix, FixReason reason)
+        {
+            _lastFixSeq = fix.CapturedMs;
+            double err = predicted is { } p ? NavMath.Distance(p.Col - fix.Point.Col, p.Row - fix.Point.Row) : 0;
+            _fixes.Add(new ObservedFixMarker(_twin.Current.Seq, predicted, fix.Point, fix.Layer ?? _twin.Current.State.Layer, err, reason));
+            if (_fixes.Count > 40)
+                _fixes.RemoveAt(0);
+        }
 
         public async ValueTask DisposeAsync()
         {
@@ -303,13 +512,14 @@ public sealed class NavigationService(
             try
             {
                 await _input.DisposeAsync().ConfigureAwait(false);
+                EmitSnapshot(NavigationLiveState.Completed, "UI.Overlay.Nav.State.Completed");
             }
             finally
             {
                 _localizer.Dispose();
                 _promptDetector.Dispose();
                 try { await _capture.ReleaseSessionAsync(_captureConsumer).ConfigureAwait(false); }
-                catch { }
+                catch (Exception ex) { Trace.TraceWarning("NavigationCaptureReleaseFailed Error={0}", ex.Message); }
             }
         }
     }

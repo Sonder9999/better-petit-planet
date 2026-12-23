@@ -1,99 +1,101 @@
+using System.Diagnostics;
 using System.Windows;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using BetterPetitPlanet.App.Windows;
 using BetterPetitPlanet.Automation;
-using BetterPetitPlanet.Automation.Modules.AutoFishing;
 using BetterPetitPlanet.Automation.Modules.Backpack;
-using BetterPetitPlanet.Automation.Modules.MapScanner;
+using BetterPetitPlanet.Automation.Navigation.Contracts;
+using BetterPetitPlanet.Automation.Navigation.Runtime;
 using BetterPetitPlanet.Core.Config;
 using BetterPetitPlanet.Core.Process;
-using BetterPetitPlanet.Perception.Fishing;
 
 namespace BetterPetitPlanet.App.Infrastructure;
 
 /// <summary>
 /// Coordinates click-through, capture-excluded in-game floating HUD overlays across
-/// AutoFishing (fixed + coast/inland patrol), MapScanner, and BackpackScanner.
-/// Zero timers run when no automation module or backpack scan is active.
+/// AutoFishing (fixed + coast/inland patrol), live Navigation path-planning radar,
+/// MapScanner, and BackpackScanner. Zero timers run when idle.
 /// </summary>
 public sealed class LiveOverlayCoordinator : IDisposable
 {
-    private static readonly Color Emerald = Color.FromRgb(52, 211, 153);
-    private static readonly Color Gold = Color.FromRgb(244, 200, 93);
-    private static readonly Color Sky = Color.FromRgb(56, 189, 248);
-    private static readonly Color Amber = Color.FromRgb(251, 146, 60);
-    private static readonly Color Coral = Color.FromRgb(248, 113, 113);
-
+    private readonly LiveOverlayHudAdapters _adapters;
+    private ModuleStatus? _projectedStatus;
+    private System.Drawing.Size _projectedSize;
+    private LiveOverlayHudState? _hud;
+    private BackpackScanProgress? _backpackProgress;
     private readonly IAutomationHost _host;
     private readonly IGameWindowMonitor _windows;
     private readonly IConfigService _config;
     private readonly UILocalization _text;
+    private readonly INavigationService? _navigation;
     private readonly Dictionary<string, ModuleStatus> _activeModules = new(StringComparer.Ordinal);
     private LiveAutomationOverlayWindow? _automationWindow;
     private BackpackLiveOverlayWindow? _backpackWindow;
+    private NavMiniOverlayWindow? _navRadarWindow;
     private DispatcherTimer? _alignTimer;
+    private NavigationLiveSnapshot? _latestNav;
+    private BitmapSource? _navBaseMap;
+    private INavGridProvider? _renderedGrid;
+    private bool _rendering;
     private bool _backpackActive;
-    private bool _disposed;
+    private volatile bool _disposed;
 
-    public LiveOverlayCoordinator(IAutomationHost host, IGameWindowMonitor windows, IConfigService config, UILocalization text)
+    public LiveOverlayCoordinator(
+        IAutomationHost host,
+        IGameWindowMonitor windows,
+        IConfigService config,
+        UILocalization text,
+        INavigationService? navigation = null)
     {
         _host = host;
         _windows = windows;
         _config = config;
         _text = text;
+        _adapters = new(text);
+        _text.Changed += OnLocaleChanged;
+        _navigation = navigation;
         _host.StatusChanged += OnModuleStatusChanged;
+        if (_navigation is not null)
+        {
+            _navigation.SnapshotUpdated += OnNavigationSnapshotUpdated;
+            _latestNav = _navigation.LatestSnapshot;
+        }
+        if (_latestNav is { IsActive: true }) RefreshEnabled();
     }
 
-    public void RefreshEnabled()
-    {
-        RunOnUi(() =>
-        {
-            if (!_config.Config.General.EnableLiveOverlay)
-            {
-                _automationWindow?.HideSmooth();
-                _backpackWindow?.HideSmooth();
-                StopAlignTimer();
-            }
-            else
-            {
-                SyncWindows();
-            }
-        });
-    }
+    public void RefreshEnabled() => RunOnUi(SyncWindows);
 
-    public void BeginBackpackScan()
+    private void OnLocaleChanged(object? sender, EventArgs e) => RunOnUi(() =>
     {
-        RunOnUi(() =>
-        {
-            if (_disposed || !_config.Config.General.EnableLiveOverlay) return;
-            _backpackActive = true;
-            _backpackWindow ??= new BackpackLiveOverlayWindow(_text);
-            _backpackWindow.ResetSession();
-            EnsureAlignTimer();
-            SyncWindows();
-        });
-    }
+        _projectedStatus = null;
+        SyncWindows();
+    });
 
-    public void UpdateBackpackProgress(BackpackScanProgress progress)
+    public void BeginBackpackScan() => RunOnUi(() =>
     {
-        RunOnUi(() =>
-        {
-            if (_disposed || !_backpackActive || _backpackWindow is null) return;
-            _backpackWindow.UpdateProgress(progress);
-            SyncWindows();
-        });
-    }
+        if (_disposed) return;
+        _backpackActive = true;
+        _backpackProgress = null;
+        _backpackWindow?.ResetSession();
+        SyncWindows();
+    });
 
-    public void EndBackpackScan()
+    public void UpdateBackpackProgress(BackpackScanProgress progress) => RunOnUi(() =>
     {
-        RunOnUi(() =>
-        {
-            _backpackActive = false;
-            _backpackWindow?.HideSmooth();
-            UpdateTimerNeed();
-        });
-    }
+        if (_disposed || !_backpackActive) return;
+        _backpackProgress = progress;
+        _backpackWindow?.UpdateProgress(progress);
+        SyncWindows();
+    });
+
+    public void EndBackpackScan() => RunOnUi(() =>
+    {
+        _backpackActive = false;
+        _backpackProgress = null;
+        SyncWindows();
+    });
 
     private void OnModuleStatusChanged(object? sender, ModuleStatus status)
     {
@@ -108,140 +110,195 @@ public sealed class LiveOverlayCoordinator : IDisposable
         });
     }
 
+    private void OnNavigationSnapshotUpdated(NavigationLiveSnapshot snapshot)
+    {
+        RunOnUi(() =>
+        {
+            if (_disposed) return;
+            // Posted notifications from concurrent sessions can reach the dispatcher out of order.
+            _latestNav = _navigation?.LatestSnapshot ?? snapshot;
+            SyncWindows();
+        });
+    }
+
+    private async void RefreshNavBaseMap()
+    {
+        var grid = _latestNav?.RadarGrid;
+        if (ReferenceEquals(grid, _renderedGrid)) return;
+        _navBaseMap = null;
+        if (_rendering || grid is null) return;
+        _renderedGrid = grid;
+        _rendering = true;
+        try
+        {
+            var bmp = await Task.Run(() =>
+            {
+                var rendered = NavigationRadarRenderer.RenderBaseMap(grid, 640);
+                var image = BitmapSource.Create(rendered.Width, rendered.Height, 96, 96,
+                    PixelFormats.Bgra32, null, rendered.BgraPixels, rendered.Stride);
+                image.Freeze();
+                return image;
+            });
+            if (!_disposed && ReferenceEquals(_renderedGrid, grid)) _navBaseMap = bmp;
+        }
+        catch (Exception error)
+        {
+            Trace.TraceWarning("Radar base map failed: {0}", error.GetType().Name);
+        }
+        finally { _rendering = false; }
+    }
+
+    private void ReconcileActiveModules()
+    {
+        var live = _host.GetStatuses();
+        var liveActive = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var s in live)
+        {
+            if (s.IsActive)
+            {
+                _activeModules[s.ModuleId] = s;
+                liveActive.Add(s.ModuleId);
+            }
+        }
+        foreach (var id in _activeModules.Keys.ToArray())
+        {
+            if (!liveActive.Contains(id))
+                _activeModules.Remove(id);
+        }
+    }
+
     private void SyncWindows()
     {
-        if (_disposed || !_config.Config.General.EnableLiveOverlay)
+        if (_disposed) return;
+        ReconcileActiveModules();
+        bool navigating = _latestNav is { IsActive: true };
+        if (!navigating || !ReferenceEquals(_latestNav?.RadarGrid, _renderedGrid)) ClearBaseMap();
+        if (!_config.Config.General.EnableLiveOverlay ||
+            (!_backpackActive && _activeModules.Count == 0 && !navigating))
+        {
+            CloseWindows();
             return;
+        }
 
+        // Keep polling while active even if the game started in the background.
+        EnsureAlignTimer();
         var win = _windows.GetSnapshot();
-        bool showGame = win.HasWindow && !win.IsMinimized && win.ClientScreenRect.Width >= 320 && win.ClientScreenRect.Height >= 200;
+        var client = win.ClientScreenRect;
+        if (!win.HasWindow || !win.IsForeground || win.IsMinimized || client.Width < 320 || client.Height < 200)
+        {
+            _automationWindow?.HideSmooth();
+            _navRadarWindow?.HideSmooth();
+            _backpackWindow?.HideSmooth();
+            return;
+        }
 
         if (_backpackActive)
         {
             _automationWindow?.HideSmooth();
-            if (showGame && _backpackWindow is not null)
+            _navRadarWindow?.HideSmooth();
+            if (_backpackWindow is null)
             {
-                _backpackWindow.AlignToPhysicalClient(win.ClientScreenRect);
-                if (!_backpackWindow.IsVisible) _backpackWindow.ShowSmooth();
+                _backpackWindow = new BackpackLiveOverlayWindow(_text);
+                if (_backpackProgress is not null) _backpackWindow.UpdateProgress(_backpackProgress);
             }
-            else
-            {
-                _backpackWindow?.HideSmooth();
-            }
-            EnsureAlignTimer();
+            _backpackWindow.AlignToPhysicalClient(client);
+            _backpackWindow.ShowSmooth();
             return;
         }
+        _backpackWindow?.HideSmooth();
 
-        var primary = SelectPrimaryModule();
-        if (primary is null || !showGame)
+        var primary = _adapters.SelectPrimary(_activeModules);
+        if (primary is not null)
         {
+            _automationWindow ??= new LiveAutomationOverlayWindow();
+            _automationWindow.AlignToPhysicalClient(client);
+            if (!ReferenceEquals(primary, _projectedStatus) || client.Size != _projectedSize)
+            {
+                _hud = _adapters.Project(primary, client.Size);
+                _projectedStatus = primary;
+                _projectedSize = client.Size;
+                _automationWindow.UpdateState(_hud);
+            }
+            _automationWindow.ShowSmooth();
+        }
+        else
+        {
+            _projectedStatus = null;
+            _hud = null;
             _automationWindow?.HideSmooth();
-            UpdateTimerNeed();
-            return;
         }
 
-        _automationWindow ??= new LiveAutomationOverlayWindow();
-        _automationWindow.AlignToPhysicalClient(win.ClientScreenRect);
-        _automationWindow.UpdateState(BuildHudState(primary, win.ClientScreenRect));
-        if (!_automationWindow.IsVisible) _automationWindow.ShowSmooth();
-        EnsureAlignTimer();
-    }
-
-    private ModuleStatus? SelectPrimaryModule()
-    {
-        if (_activeModules.TryGetValue(AutoFishingModule.Id, out var fishing)) return fishing;
-        if (_activeModules.TryGetValue("map-scanner", out var map)) return map;
-        return _activeModules.Values.FirstOrDefault();
-    }
-
-    private LiveOverlayHudState BuildHudState(ModuleStatus status, System.Drawing.Rectangle client)
-    {
-        string stopHint = _text.Get("UI.Overlay.StopHint");
-        if (status.ModuleId == AutoFishingModule.Id && status.Telemetry is FishingTelemetry ft)
+        if (navigating)
         {
-            string title = ft.PatrolMode == FishingPatrolMode.Fixed
-                ? _text.Get("UI.Page.AutoFishing")
-                : _text.Get($"UI.Fishing.Patrol.Mode.{ft.PatrolMode}");
-            string primary = ft.PatrolMode != FishingPatrolMode.Fixed && ft.PatrolPhase != FishingPatrolPhase.FishingStop
-                ? _text.Get($"UI.Fishing.Patrol.Phase.{ft.PatrolPhase}")
-                : _text.Get($"UI.Fishing.Stage.{ft.Stage}");
-            string? secondary = ft.PatrolMode != FishingPatrolMode.Fixed && ft.PatrolTotalStops > 0
-                ? _text.Get("UI.Overlay.Fishing.PatrolMeta",
-                    ("loop", Math.Max(1, ft.PatrolLoop)),
-                    ("stop", ft.PatrolStopIndex),
-                    ("total", ft.PatrolTotalStops),
-                    ("caught", ft.PatrolCaughtCount))
-                : null;
-            var accent = ft.Code == FishingStatusCode.PausedOutOfFood ? Amber
-                : ft.Stage is FishingStage.Hooking or FishingStage.Reeling ? Emerald
-                : ft.PatrolPhase is FishingPatrolPhase.Moving or FishingPatrolPhase.AligningWaterline ? Sky
-                : Gold;
-            return new(title, primary, secondary, stopHint, accent, ConvertFishingBoxes(ft, client));
-        }
-
-        if (status.ModuleId == "map-scanner" && status.Telemetry is MapScannerTelemetry mt)
-        {
-            string title = _text.Get("UI.Page.MapScanner");
-            string primary = _text.Get($"UI.Map.Stage.{mt.Stage}");
-            string? secondary = mt.CapturedTiles > 0
-                ? _text.Get("UI.Map.TileProgress", ("count", mt.CapturedTiles), ("row", mt.CurrentRow + 1), ("column", mt.CurrentCol + 1))
-                : null;
-            return new(title, primary, secondary, stopHint, Gold, []);
-        }
-
-        string fallbackTitle = _text.Get(status.LocalizationKey);
-        string fallbackStatus = _text.Get($"UI.ModuleStatus.{status.Code}");
-        return new(fallbackTitle, fallbackStatus, null, stopHint, Sky, []);
-    }
-
-    private IReadOnlyList<LiveOverlayBox> ConvertFishingBoxes(FishingTelemetry ft, System.Drawing.Rectangle client)
-    {
-        if (ft.Boxes.IsDefaultOrEmpty || client.Width <= 0 || client.Height <= 0)
-            return [];
-        var list = new List<LiveOverlayBox>(ft.Boxes.Length);
-        foreach (var b in ft.Boxes)
-        {
-            if (b.ClientBounds.Width <= 0 || b.ClientBounds.Height <= 0) continue;
-            var (accent, dashed, label) = b.Kind switch
+            RefreshNavBaseMap();
+            if (_navRadarWindow is null)
             {
-                FishingOverlayKind.Shadow => (b.Shadow == ShadowType.GoldenShadow ? Gold : Sky, false,
-                    b.Confidence > 0 ? $"{_text.Get("UI.Overlay.Fishing.Shadow")} {b.Confidence:P0}" : _text.Get("UI.Overlay.Fishing.Shadow")),
-                FishingOverlayKind.AimRingSolid => (Emerald, false, _text.Get("UI.Overlay.Fishing.Locked")),
-                FishingOverlayKind.AimRingDashed => (Amber, true, _text.Get("UI.Overlay.Fishing.Aiming")),
-                FishingOverlayKind.AimRingInvalid => (Coral, true, ""),
-                FishingOverlayKind.WaterHook => (Emerald, false, _text.Get("UI.Overlay.Fishing.Bite")),
-                FishingOverlayKind.Line => (Gold, false, ""),
-                _ => (Sky, true, "")
-            };
-            list.Add(new LiveOverlayBox(
-                b.ClientBounds.X / (double)client.Width,
-                b.ClientBounds.Y / (double)client.Height,
-                b.ClientBounds.Width / (double)client.Width,
-                b.ClientBounds.Height / (double)client.Height,
-                label, accent, dashed));
+                _navRadarWindow = new NavMiniOverlayWindow(_text);
+                _navRadarWindow.PositionChanged += SaveRadarPosition;
+            }
+            var options = _config.Config.General;
+            _navRadarWindow.DockAtBottomLeft(client, NavMiniOverlayWindow.BottomReservedDip(_hud),
+                options.RadarXRatio, options.RadarYRatio);
+            _navRadarWindow.UpdateState(_latestNav, _navBaseMap);
+            _navRadarWindow.ShowSmooth();
         }
-        return list;
+        else
+        {
+            _navRadarWindow?.HideSmooth();
+        }
+    }
+
+    private void SaveRadarPosition(double? x, double? y)
+    {
+        try
+        {
+            _config.Update(c => c with { General = c.General with { RadarXRatio = x, RadarYRatio = y } });
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            Trace.TraceWarning("Could not save radar position: {0}", error.Message);
+        }
+        SyncWindows();
     }
 
     private void EnsureAlignTimer()
     {
-        if (_alignTimer is null)
+        if (_alignTimer is not null) return;
+        _alignTimer = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(150) };
+        _alignTimer.Tick += OnAlignTick;
+        _alignTimer.Start();
+    }
+
+    private void OnAlignTick(object? sender, EventArgs e) => SyncWindows();
+
+    private void CloseWindows()
+    {
+        if (_alignTimer is not null)
         {
-            _alignTimer = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(150) };
-            _alignTimer.Tick += (_, _) => SyncWindows();
+            _alignTimer.Stop();
+            _alignTimer.Tick -= OnAlignTick;
+            _alignTimer = null;
         }
-        if (!_alignTimer.IsEnabled) _alignTimer.Start();
+        _automationWindow?.Close();
+        _backpackWindow?.Close();
+        if (_navRadarWindow is not null)
+        {
+            _navRadarWindow.PositionChanged -= SaveRadarPosition;
+            _navRadarWindow.Close();
+        }
+        _automationWindow = null;
+        _backpackWindow = null;
+        _navRadarWindow = null;
+        _projectedStatus = null;
+        _hud = null;
+        if (_disposed) ClearBaseMap();
     }
 
-    private void UpdateTimerNeed()
+    private void ClearBaseMap()
     {
-        if (!_backpackActive && _activeModules.Count == 0)
-            StopAlignTimer();
-    }
-
-    private void StopAlignTimer()
-    {
-        if (_alignTimer is { IsEnabled: true }) _alignTimer.Stop();
+        if (_renderedGrid is not null) _navRadarWindow?.UpdateState(null, null);
+        _navBaseMap = null;
+        _renderedGrid = null;
     }
 
     private static void RunOnUi(Action action)
@@ -256,14 +313,15 @@ public sealed class LiveOverlayCoordinator : IDisposable
     {
         if (_disposed) return;
         _disposed = true;
+        _text.Changed -= OnLocaleChanged;
         _host.StatusChanged -= OnModuleStatusChanged;
+        if (_navigation is not null) _navigation.SnapshotUpdated -= OnNavigationSnapshotUpdated;
         RunOnUi(() =>
         {
-            StopAlignTimer();
-            _automationWindow?.Close();
-            _backpackWindow?.Close();
-            _automationWindow = null;
-            _backpackWindow = null;
+            CloseWindows();
+            _activeModules.Clear();
+            _latestNav = null;
+            _backpackProgress = null;
         });
     }
 }

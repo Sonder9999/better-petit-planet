@@ -1,4 +1,4 @@
-using BetterPetitPlanet.Automation.Primitives;
+﻿using BetterPetitPlanet.Automation.Primitives;
 using System.Collections.Immutable;
 using System.Diagnostics;
 using System.Globalization;
@@ -14,7 +14,7 @@ using OpenCvSharp;
 namespace BetterPetitPlanet.Automation.Modules.MapScanner;
 
 public sealed partial class MapScannerPipeline(AppPathResolver paths, IConfigService config, VisionOverrides vision,
-    TimeProvider clock, IIslandCacheSession cache, ILocalizationService? localization = null)
+    TimeProvider clock, IMapRevisionSource cache, ILocalizationService? localization = null)
 {
     private static readonly JsonSerializerOptions OutputJSON = new() { WriteIndented = true };
     private const string TileMaskFile = "valid_mask.png";
@@ -30,16 +30,59 @@ public sealed partial class MapScannerPipeline(AppPathResolver paths, IConfigSer
     public string ExportDirectory => paths.DataPath(ExportRoot);
 
     [GeneratedRegex(@"^tile_([0-9]+)_r([0-9]+)_c([0-9]+)\.png$", RegexOptions.CultureInvariant)]
-    private static partial Regex TileName();
+    internal static partial Regex TileName();
+
+    private MapCaptureStore CaptureStore => new(ExportDirectory, CapturesDirectory);
+    public string[] ListCaptures() => CaptureStore.List().OrderByDescending(id => Path.GetFileName(id), StringComparer.Ordinal).ToArray();
+
+    public string? FindStitchedImageForCapture(string? captureId)
+    {
+        if (string.IsNullOrWhiteSpace(captureId)) return null;
+        try
+        {
+            string capturesDir = CaptureStore.Resolve(captureId);
+            string? scanDir = string.Equals(Path.GetFileName(capturesDir), MapCaptureStore.NestedCapturesDir, StringComparison.OrdinalIgnoreCase)
+                ? Path.GetDirectoryName(capturesDir)
+                : capturesDir;
+            if (scanDir is not null)
+            {
+                string stitched = Path.Combine(scanDir, "live_stitched.png");
+                if (File.Exists(stitched)) return stitched;
+                string square = Path.Combine(scanDir, "live_stitched_square.png");
+                if (File.Exists(square)) return square;
+            }
+        }
+        catch { /* ignore invalid or missing capture id */ }
+        return null;
+    }
+
+    public string ResolveCapturesOpenDirectory(string? captureId)
+    {
+        if (!string.IsNullOrWhiteSpace(captureId))
+        {
+            try
+            {
+                string resolved = CaptureStore.Resolve(captureId);
+                if (Directory.Exists(resolved)) return resolved;
+            }
+            catch { /* fall back to export directory */ }
+        }
+        return ExportDirectory;
+    }
 
     public Task<MapScanReport> StitchCapturesAsync(string captureId, CancellationToken stop = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(captureId);
-        if (captureId != Path.GetFileName(captureId) || captureId is "." or "..")
-            throw new ArgumentException("MapCaptureIdInvalid", nameof(captureId));
-
-        string captures = paths.DataPath(Path.Combine(CaptureRoot, captureId));
-        string staging = paths.DataPath(Path.Combine(CaptureStagingRoot, captureId));
+        string captures = CaptureStore.Resolve(captureId);
+        string staging = Path.Combine(CaptureStagingDirectory, Path.GetFileName(captureId));
+        string? uidFromCapture = null;
+        var parts = captureId.Split('/', '\\');
+        if (parts.Length == 2 && parts[0].StartsWith("uid_", StringComparison.OrdinalIgnoreCase))
+        {
+            string rawUid = parts[0][4..];
+            if (!string.Equals(rawUid, "default", StringComparison.OrdinalIgnoreCase))
+                uidFromCapture = rawUid;
+        }
         var settings = ReadSettings();
         var thresholds = vision.Current;
         return Task.Run(() =>
@@ -47,7 +90,7 @@ public sealed partial class MapScannerPipeline(AppPathResolver paths, IConfigSer
             if (Directory.Exists(staging))
                 throw new InvalidOperationException("MapCaptureInProgress");
             using var binding = BindForScan(settings, stop);
-            return Export(captures, settings, thresholds, null, binding?.Revision, stop);
+            return Export(captures, settings, thresholds, null, binding?.Revision, stop, uidFromCapture);
         }, stop);
     }
 
@@ -58,7 +101,7 @@ public sealed partial class MapScannerPipeline(AppPathResolver paths, IConfigSer
         using var binding = BindForScan(scan, stop);
         var thresholds = vision.Current;
         string captureId = NewId();
-        string captures = paths.DataPath(Path.Combine(CaptureRoot, captureId));
+        string? uid = (binding?.Revision ?? cache.Current)?.Snapshot.UID;
         string staging = paths.DataPath(Path.Combine(CaptureStagingRoot, captureId));
         progress(new(MapScannerStage.PreparingMap));
         IMapUiPrimitives ui = new MapUiPrimitives(capture, input, clientSize, scan, clock, thresholds);
@@ -76,22 +119,22 @@ public sealed partial class MapScannerPipeline(AppPathResolver paths, IConfigSer
         await ui.ParkCursorNeutralAsync(stop).ConfigureAwait(false);
 
         int tileCount = 0;
-        Directory.CreateDirectory(CapturesDirectory);
         Directory.CreateDirectory(staging);
+        MapScanReport report;
         try
         {
             await CaptureTilesAsync().ConfigureAwait(false);
+            report = Export(staging, scan, thresholds, progress, binding?.Revision, stop, uid, captureId);
         }
-        finally
+        catch
         {
-            // Publish diagnostic captures once at least one tile exists; remove empty staging dirs on early abort.
             if (tileCount > 0)
-                Directory.Move(staging, captures);
+                CaptureStore.PublishFailed(staging, uid);
             else
                 CleanupStaging(staging);
+            throw;
         }
-
-        return Export(captures, scan, thresholds, progress, binding?.Revision, stop);
+        return report with { CapturesDirectory = CaptureStore.AttachAndPruneSucceeded(Path.GetDirectoryName(report.StitchedImagePath)!, staging, uid, scan.KeepScanCaptureImages) };
 
         async Task CaptureTilesAsync()
         {
@@ -222,14 +265,17 @@ public sealed partial class MapScannerPipeline(AppPathResolver paths, IConfigSer
     }
 
     private MapScanReport Export(string captures, MapScannerConfig settings, VisionThresholds thresholds, Action<MapScannerTelemetry>? progress,
-        MapRevision? revision, CancellationToken stop)
+        MapRevision? revision, CancellationToken stop, string? uid = null, string? preferredId = null)
     {
         stop.ThrowIfCancellationRequested();
         progress?.Invoke(new(MapScannerStage.Stitching));
         var rows = new Dictionary<int, List<Mat>>();
-        string id = NewId();
-        string output = paths.DataPath(Path.Combine(ExportRoot, id));
-        string staging = paths.DataPath(Path.Combine(ExportRoot, ".pending-" + id));
+        string id = string.IsNullOrWhiteSpace(preferredId) ? NewId() : preferredId;
+        string bucket = MapCaptureStore.BucketName(uid ?? revision?.Snapshot.UID ?? cache.Current?.Snapshot.UID);
+        string bucketDir = paths.DataPath(Path.Combine(ExportRoot, bucket));
+        Directory.CreateDirectory(bucketDir);
+        string output = Path.Combine(bucketDir, id);
+        string staging = Path.Combine(bucketDir, ".pending-" + id);
         try
         {
             int tileCount = 0;
@@ -354,18 +400,9 @@ public sealed partial class MapScannerPipeline(AppPathResolver paths, IConfigSer
                 WritePNG(Path.Combine(staging, "live_valid_mask.png"), validMask);
             File.WriteAllText(Path.Combine(staging, registrationFile), JsonSerializer.Serialize(registration, OutputJSON));
             stop.ThrowIfCancellationRequested();
+            // Once aligned, the export contains revision-specific terrain. A stale publish must fail.
             if (revision is not null && registration.WorldAlignment is not null)
-            {
-                try
-                {
-                    cache.Publish(revision.RevisionId, () => Directory.Move(staging, output));
-                }
-                catch (InvalidOperationException) when (!cache.IsCurrent(revision.RevisionId))
-                {
-                    Trace.TraceWarning("MapCacheRevisionStaleAtPublishFallback");
-                    Directory.Move(staging, output);
-                }
-            }
+                cache.Publish(revision.RevisionId, () => Directory.Move(staging, output));
             else
                 Directory.Move(staging, output);
 
@@ -434,3 +471,4 @@ public sealed partial class MapScannerPipeline(AppPathResolver paths, IConfigSer
         return (index, row, col, file);
     }
 }
+

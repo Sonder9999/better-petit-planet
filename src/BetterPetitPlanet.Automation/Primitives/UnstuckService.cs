@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using BetterPetitPlanet.Capture;
 using BetterPetitPlanet.Core.Config;
 using BetterPetitPlanet.Core.Process;
@@ -18,6 +19,7 @@ public interface IUnstuckService
 public sealed class UnstuckService(ICaptureHub capture, IPerceptionBus perception, IInputArbiter input,
     ISceneGuard guard, IGameWindowMonitor windows, RescueDialogReader reader, TimeProvider clock) : IUnstuckService
 {
+    private static readonly TimeSpan StaticFrameDelay = TimeSpan.FromMilliseconds(160);
     private static readonly TimeSpan LeaseDuration = TimeSpan.FromSeconds(4);
     private sealed class Interrupted(GuardStopReason reason) : Exception
     {
@@ -32,9 +34,15 @@ public sealed class UnstuckService(ICaptureHub capture, IPerceptionBus perceptio
         var generation = capture.CurrentGeneration;
         long baseline = clock.GetTimestamp(), sequence = capture.CurrentFrameSeq;
         var observed = RescueText.Unknown;
+        var lines = new RescueDialogReader.LineCache();
         bool confirmed = false;
         GuardTickContext evidence = new(null, window, generation, baseline, false, stop)
             { InputBaselineTimestamp = baseline };
+        // A cold DirectML session can outlast the entire lease. Fail before opening
+        // the phone if rescue text cannot be read. Keep the original input baseline.
+        if (!await Task.Run(reader.Prepare, stop).ConfigureAwait(false))
+            return new(observed, false, false, GuardStopReason.InvalidEvidence);
+        stop.ThrowIfCancellationRequested();
         using var lease = input.TryAcquire("unstuck", InputPriority.NormalAction, LeaseDuration, window);
         if (lease is null) return new(observed, false, false, GuardStopReason.InputDenied);
 
@@ -47,30 +55,85 @@ public sealed class UnstuckService(ICaptureHub capture, IPerceptionBus perceptio
             for (int pass = 0; pass < 2; pass++)
             {
                 ClientPoint icon = default;
-                bool found = false;
-                await WaitAsync(frame =>
+                ClientPoint? stableIcon = null;
+                double bestScore = -1;
+                ClientPoint bestPoint = default;
+                int scrollSteps = 0;
+                long searchStart = clock.GetTimestamp();
+                bool positioned = false;
+                while (true)
                 {
-                    if (!reader.PhoneVisible(frame)) return false;
-                    found = reader.TryFindIcon(frame, out icon);
-                    return true;
-                });
-                if (!found)
-                {
-                    Send(() => input.MoveCursorNormalized(lease, .260, .570));
-                    for (int n = 0; n < 8; n++)
+                    int remaining = 12_000 - (int)clock.GetElapsedTime(searchStart).TotalMilliseconds;
+                    if (remaining <= 0)
                     {
-                        await Delay(63);
-                        await WaitPhoneAsync(false);
-                        Send(() => input.ScrollWheel(lease, -1));
+                        Trace.TraceWarning(
+                            "UnstuckIconSearchTimeout Pass={0} ScrollSteps={1} BestScore={2:F3} BestPos=({3:F3},{4:F3})",
+                            pass, scrollSteps, bestScore, bestPoint.X, bestPoint.Y);
+                        throw new Interrupted(GuardStopReason.Timeout);
                     }
-                    await Delay(500);
-                    await WaitAsync(frame => reader.PhoneVisible(frame) && reader.TryFindIcon(frame, out icon));
+                    bool found = false;
+                    double frameScore = -1;
+                    await WaitAsync(frame =>
+                    {
+                        if (!reader.PhoneVisible(frame)) return false;
+                        found = reader.TryFindIcon(frame, out icon, out frameScore);
+                        return true;
+                    }, remaining);
+                    if (frameScore > bestScore)
+                    {
+                        bestScore = frameScore;
+                        bestPoint = icon;
+                    }
+                    try
+                    {
+                        if (found)
+                        {
+                            // Wait for the icon to stop scrolling BEFORE hovering over it, because
+                            // hovering highlights/scales the icon and can drop template match score.
+                            if (stableIcon is { } prev && Math.Abs(prev.X - icon.X) < .01 &&
+                                Math.Abs(prev.Y - icon.Y) < .01)
+                            {
+                                Send(() => input.MoveCursorNormalized(lease, icon.X, icon.Y));
+                                await Delay(40);
+                                Send(() => input.LeftClick(lease));
+                                break;
+                            }
+                            stableIcon = icon;
+                            await Delay(100);
+                            continue;
+                        }
+                        stableIcon = null;
+                        if (!positioned)
+                        {
+                            Send(() => input.MoveCursorNormalized(lease, .260, .570));
+                            positioned = true;
+                            await Delay(40);
+                            continue;
+                        }
+                        Send(() => input.ScrollWheel(lease, -2));
+                        scrollSteps++;
+                        if (scrollSteps % 6 == 0)
+                        {
+                            // Briefly park the cursor outside the phone panel so no hovered icon obscures matching.
+                            await Delay(120);
+                            Send(() => input.MoveCursorNormalized(lease, .450, .570));
+                            positioned = false;
+                            await Delay(140);
+                            continue;
+                        }
+                    }
+                    catch (Interrupted error) when (error.Reason == GuardStopReason.StaleFrame)
+                    {
+                        // Send rejected the command before dispatch. Recheck both the phone
+                        // and icon on a new frame within the original search deadline.
+                        continue;
+                    }
+                    await Delay(140);
                 }
-                await ClickAsync(icon);
                 await Delay(1940);
                 var body = await QuestionAsync(false);
                 observed = body.Text;
-                await ClickAsync(RescueDialogReader.AdvancePoint);
+                await ClickAsync(RescueDialogReader.AdvancePoint, frame => reader.Read(frame, false, lines).Text == observed);
                 if (observed == RescueText.Cooling)
                 {
                     await ClosePhoneAsync();
@@ -87,12 +150,12 @@ public sealed class UnstuckService(ICaptureHub capture, IPerceptionBus perceptio
                 if (!allowed)
                 {
                     if (!option.HasCancelOption) throw new Interrupted(GuardStopReason.InvalidEvidence);
-                    await ClickAsync(RescueDialogReader.CancelPoint);
+                    await ClickAsync(RescueDialogReader.CancelPoint, frame => MatchesOption(frame, cancel: true));
                     await ClosePhoneAsync();
                     return new(observed, false, true, GuardStopReason.SceneBlocked);
                 }
 
-                await ClickAsync(RescueDialogReader.ConfirmPoint);
+                await ClickAsync(RescueDialogReader.ConfirmPoint, frame => MatchesOption(frame, cancel: false));
                 confirmed = true;
                 if (observed == RescueText.Entrance)
                 {
@@ -125,18 +188,46 @@ public sealed class UnstuckService(ICaptureHub capture, IPerceptionBus perceptio
 
         Task Delay(int ms) => Task.Delay(TimeSpan.FromMilliseconds(ms), clock, stop);
 
+        int RemainingMs(long started, int timeout)
+        {
+            int remaining = timeout - (int)clock.GetElapsedTime(started).TotalMilliseconds;
+            if (remaining <= 0) throw new Interrupted(GuardStopReason.Timeout);
+            return remaining;
+        }
+
+        GuardStopReason CheckEvidence()
+        {
+            var reason = guard.CheckFrame(evidence, SceneGuard.NormalMaxAge);
+            // WGC can stop publishing on a static phone or dialog. Never reuse a superseded page.
+            if (reason == GuardStopReason.StaleFrame && evidence.Perception is { } snapshot &&
+                snapshot.FrameSeq == capture.CurrentFrameSeq && snapshot.Frame.CapturedTimestamp <= clock.GetTimestamp() &&
+                !SceneGuard.IsPlayable(snapshot))
+                return GuardStopReason.None;
+            return reason;
+        }
+
         void Send(Func<bool> dispatch)
         {
             stop.ThrowIfCancellationRequested();
-            var reason = guard.CheckFrame(evidence, SceneGuard.NormalMaxAge);
-            if (reason != GuardStopReason.None) throw new Interrupted(reason);
+            var reason = CheckEvidence();
+            if (reason != GuardStopReason.None)
+                throw new Interrupted(reason);
             if (!dispatch()) throw new Interrupted(GuardStopReason.InputDenied);
         }
 
-        async Task ClickAsync(ClientPoint point)
+        bool MatchesOption(CaptureFrameRef frame, bool cancel)
+        {
+            var result = reader.Read(frame, true, lines);
+            return result.Text == observed && !result.OptionConflict &&
+                (cancel ? result.HasCancelOption : result.HasConfirmOption);
+        }
+
+        async Task ClickAsync(ClientPoint point, Func<CaptureFrameRef, bool> matches)
         {
             Send(() => input.MoveCursorNormalized(lease, point.X, point.Y));
             await Delay(25);
+            // The hover can both change the page and exhaust the original frame budget.
+            await WaitAsync(matches, 2000);
             Send(() => input.LeftClick(lease));
         }
 
@@ -156,48 +247,56 @@ public sealed class UnstuckService(ICaptureHub capture, IPerceptionBus perceptio
 
         async Task WaitWorldAsync(bool retryClose)
         {
-            int hits = 0, retries = 0;
-            long lastEscape = clock.GetTimestamp();
+            int hits = 0;
+            long started = clock.GetTimestamp(), lastEscape = started, lastWorldFrame = -1;
             while (true)
             {
                 await WaitAsync(frame =>
                 {
                     if (guard.CheckWorld(evidence, SceneGuard.NormalMaxAge) == GuardStopReason.None)
-                        return ++hits >= 2;
+                    {
+                        if (frame.Info.FrameSeq != lastWorldFrame) hits++;
+                        lastWorldFrame = frame.Info.FrameSeq;
+                        return hits >= 2;
+                    }
                     hits = 0;
-                    return retryClose && retries < 2 && clock.GetElapsedTime(lastEscape).TotalMilliseconds >= 2500
+                    return retryClose && clock.GetElapsedTime(lastEscape).TotalMilliseconds >= 2500
                         && reader.PhoneVisible(frame);
-                }, 25000);
+                }, RemainingMs(started, 25_000));
                 if (hits >= 2) return;
                 await TogglePhoneAsync();
                 lastEscape = clock.GetTimestamp();
-                retries++;
             }
         }
 
         async Task WaitPhoneAsync(bool advanceRescue)
         {
-            for (int step = 0; step <= 3; step++)
+            int timeoutMs = advanceRescue ? 25000 : 12000;
+            long started = clock.GetTimestamp();
+            while (clock.GetElapsedTime(started).TotalMilliseconds < timeoutMs)
             {
+                int remaining = RemainingMs(started, timeoutMs);
                 bool phone = false;
                 await WaitAsync(frame =>
                 {
                     phone = reader.PhoneVisible(frame);
-                    return phone || advanceRescue && reader.Read(frame, false).Text is RescueText.Arriving or RescueText.Success;
-                }, advanceRescue ? 25000 : 12000);
+                    return phone || advanceRescue && IsProgress(frame);
+                }, remaining);
                 if (phone) return;
-                if (step == 3) throw new Interrupted(GuardStopReason.Timeout);
-                await ClickAsync(RescueDialogReader.AdvancePoint);
+                await ClickAsync(RescueDialogReader.AdvancePoint, IsProgress);
                 await Delay(1400);
             }
+            throw new Interrupted(GuardStopReason.Timeout);
         }
+
+        bool IsProgress(CaptureFrameRef frame) => reader.Read(frame, false, lines).Text is RescueText.Arriving or RescueText.Success;
 
         async Task<RescueDialogObservation> QuestionAsync(bool options)
         {
             RescueDialogObservation? result = null;
             await WaitAsync(frame =>
             {
-                result = reader.Read(frame, options);
+                result = reader.Read(frame, options, lines);
                 if (result.OptionConflict) throw new Interrupted(GuardStopReason.InvalidEvidence);
                 return result.Text is RescueText.Nearby or RescueText.Entrance or RescueText.Cooling &&
                     (!options || result.HasConfirmOption);
@@ -212,17 +311,21 @@ public sealed class UnstuckService(ICaptureHub capture, IPerceptionBus perceptio
             {
                 stop.ThrowIfCancellationRequested();
                 if (!input.TryRenew(lease, LeaseDuration)) throw new Interrupted(GuardStopReason.LeaseLost);
-                using (var frame = capture.TryAcquireLatestFrame(sequence))
+                bool allowStatic = clock.GetElapsedTime(start) >= StaticFrameDelay;
+                using (var frame = capture.TryAcquireLatestFrame(allowStatic ? 0 : sequence))
                 {
-                    if (frame is not null && frame.Info.CapturedTimestamp >= start)
+                    if (frame is not null && (allowStatic || frame.Info.CapturedTimestamp >= start))
                     {
-                        sequence = frame.Info.FrameSeq;
+                        sequence = Math.Max(sequence, frame.Info.FrameSeq);
                         var snapshot = await perception.GetSnapshotAsync(frame, PerceptionMask.Scene, stop).ConfigureAwait(false);
                         if (snapshot.Frame != frame.Info) throw new Interrupted(GuardStopReason.InvalidEvidence);
                         evidence = evidence with { Perception = snapshot, NowTimestamp = clock.GetTimestamp() };
-                        var reason = guard.CheckFrame(evidence, SceneGuard.NormalMaxAge);
-                        if (reason == GuardStopReason.None && match(frame) &&
-                            guard.CheckFrame(evidence, SceneGuard.NormalMaxAge) == GuardStopReason.None) return;
+                        var reason = CheckEvidence();
+                        if (reason == GuardStopReason.None && match(frame))
+                        {
+                            reason = CheckEvidence();
+                            if (reason == GuardStopReason.None) return;
+                        }
                         if (reason is not (GuardStopReason.None or GuardStopReason.StaleFrame))
                             throw new Interrupted(reason);
                     }

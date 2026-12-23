@@ -11,7 +11,7 @@ using BetterPetitPlanet.Perception.Fishing;
 namespace BetterPetitPlanet.App.Pages;
 
 public sealed partial class AutoFishingPageViewModel(UILocalization text, AppLifetime lifetime, ICaptureHub capture,
-    IAutomationHost host, ShellAutomation automation, IConfigService config, IIslandCacheSession cache)
+    IAutomationHost host, ShellAutomation automation, IConfigService config, IMapRevisionView cache)
     : ModulePageViewModel(text, lifetime, capture, host, AutoFishingModule.Id)
 {
     private readonly System.Windows.Threading.Dispatcher _dispatcher = System.Windows.Threading.Dispatcher.CurrentDispatcher;

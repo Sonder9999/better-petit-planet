@@ -44,16 +44,16 @@
                 </Border>
 
                 <StackPanel Margin="14,12" Visibility="{Binding DisplaySettings.ShowNeighborBondLevels, Converter={StaticResource BooleanToVisibilityConverter}}">
-                    <Border Padding="12,8" Background="#F4C85D" CornerRadius="10">
+                    <Border Padding="12,8" Background="{DynamicResource PetitAccentYellowBrush}" CornerRadius="10">
                         <Grid>
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="72" />
                                 <ColumnDefinition Width="260" />
                                 <ColumnDefinition Width="*" />
                             </Grid.ColumnDefinitions>
-                            <TextBlock FontSize="12" FontWeight="Bold" Foreground="#3B332D" Text="{DynamicResource UI.Wiki.Level}" />
-                            <TextBlock Grid.Column="1" FontSize="12" FontWeight="Bold" Foreground="#3B332D" Text="{DynamicResource UI.Neighbors.AffinityTasks}" />
-                            <TextBlock Grid.Column="2" FontSize="12" FontWeight="Bold" Foreground="#3B332D" Text="{DynamicResource UI.Neighbors.Rewards}" />
+                            <TextBlock FontSize="12" FontWeight="Bold" Foreground="{DynamicResource PetitAccentYellowTextBrush}" Text="{DynamicResource UI.Wiki.Level}" />
+                            <TextBlock Grid.Column="1" FontSize="12" FontWeight="Bold" Foreground="{DynamicResource PetitAccentYellowTextBrush}" Text="{DynamicResource UI.Neighbors.AffinityTasks}" />
+                            <TextBlock Grid.Column="2" FontSize="12" FontWeight="Bold" Foreground="{DynamicResource PetitAccentYellowTextBrush}" Text="{DynamicResource UI.Neighbors.Rewards}" />
                         </Grid>
                     </Border>
 
@@ -266,14 +266,14 @@
                 </Border>
 
                 <StackPanel Margin="14,12" Visibility="{Binding DisplaySettings.ShowNeighborKeepsakes, Converter={StaticResource BooleanToVisibilityConverter}}">
-                    <Border Padding="12,8" Background="#F4C85D" CornerRadius="10">
+                    <Border Padding="12,8" Background="{DynamicResource PetitAccentYellowBrush}" CornerRadius="10">
                         <Grid>
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="72" />
                                 <ColumnDefinition Width="*" />
                             </Grid.ColumnDefinitions>
-                            <TextBlock FontSize="12" FontWeight="Bold" Foreground="#3B332D" Text="{DynamicResource UI.Wiki.Level}" />
-                            <TextBlock Grid.Column="1" FontSize="12" FontWeight="Bold" Foreground="#3B332D" Text="{DynamicResource UI.Neighbors.Keepsakes}" />
+                            <TextBlock FontSize="12" FontWeight="Bold" Foreground="{DynamicResource PetitAccentYellowTextBrush}" Text="{DynamicResource UI.Wiki.Level}" />
+                            <TextBlock Grid.Column="1" FontSize="12" FontWeight="Bold" Foreground="{DynamicResource PetitAccentYellowTextBrush}" Text="{DynamicResource UI.Neighbors.Keepsakes}" />
                         </Grid>
                     </Border>
 
@@ -336,16 +336,16 @@
                 </Border>
 
                 <StackPanel Margin="14,12" Visibility="{Binding DisplaySettings.ShowNeighborJourney, Converter={StaticResource BooleanToVisibilityConverter}}">
-                    <Border Padding="12,8" Background="#F4C85D" CornerRadius="10">
+                    <Border Padding="12,8" Background="{DynamicResource PetitAccentYellowBrush}" CornerRadius="10">
                         <Grid>
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="180" />
                                 <ColumnDefinition Width="*" />
                                 <ColumnDefinition Width="120" />
                             </Grid.ColumnDefinitions>
-                            <TextBlock FontSize="12" FontWeight="Bold" Foreground="#3B332D" Text="{DynamicResource UI.Neighbors.Goal}" />
-                            <TextBlock Grid.Column="1" FontSize="12" FontWeight="Bold" Foreground="#3B332D" Text="{DynamicResource UI.Neighbors.Task}" />
-                            <TextBlock Grid.Column="2" FontSize="12" FontWeight="Bold" Foreground="#3B332D" Text="{DynamicResource UI.Neighbors.Rewards}" />
+                            <TextBlock FontSize="12" FontWeight="Bold" Foreground="{DynamicResource PetitAccentYellowTextBrush}" Text="{DynamicResource UI.Neighbors.Goal}" />
+                            <TextBlock Grid.Column="1" FontSize="12" FontWeight="Bold" Foreground="{DynamicResource PetitAccentYellowTextBrush}" Text="{DynamicResource UI.Neighbors.Task}" />
+                            <TextBlock Grid.Column="2" FontSize="12" FontWeight="Bold" Foreground="{DynamicResource PetitAccentYellowTextBrush}" Text="{DynamicResource UI.Neighbors.Rewards}" />
                         </Grid>
                     </Border>
 
@@ -424,7 +424,7 @@
                 </Border>
 
                 <StackPanel Margin="14,12" Visibility="{Binding DisplaySettings.ShowNeighborHouses, Converter={StaticResource BooleanToVisibilityConverter}}">
-                    <Border Padding="12,8" Background="#F4C85D" CornerRadius="10">
+                    <Border Padding="12,8" Background="{DynamicResource PetitAccentYellowBrush}" CornerRadius="10">
                         <Grid>
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="230" />
@@ -432,10 +432,10 @@
                                 <ColumnDefinition Width="86" />
                                 <ColumnDefinition Width="*" />
                             </Grid.ColumnDefinitions>
-                            <TextBlock FontSize="12" FontWeight="Bold" Foreground="#3B332D" Text="{DynamicResource UI.Neighbors.House}" />
-                            <TextBlock Grid.Column="1" FontSize="12" FontWeight="Bold" Foreground="#3B332D" Text="{DynamicResource UI.Neighbors.Yard}" />
-                            <TextBlock Grid.Column="2" FontSize="12" FontWeight="Bold" Foreground="#3B332D" Text="{DynamicResource UI.Neighbors.Interior}" />
-                            <TextBlock Grid.Column="3" FontSize="12" FontWeight="Bold" Foreground="#3B332D" Text="{DynamicResource UI.Wiki.HowToGet}" />
+                            <TextBlock FontSize="12" FontWeight="Bold" Foreground="{DynamicResource PetitAccentYellowTextBrush}" Text="{DynamicResource UI.Neighbors.House}" />
+                            <TextBlock Grid.Column="1" FontSize="12" FontWeight="Bold" Foreground="{DynamicResource PetitAccentYellowTextBrush}" Text="{DynamicResource UI.Neighbors.Yard}" />
+                            <TextBlock Grid.Column="2" FontSize="12" FontWeight="Bold" Foreground="{DynamicResource PetitAccentYellowTextBrush}" Text="{DynamicResource UI.Neighbors.Interior}" />
+                            <TextBlock Grid.Column="3" FontSize="12" FontWeight="Bold" Foreground="{DynamicResource PetitAccentYellowTextBrush}" Text="{DynamicResource UI.Wiki.HowToGet}" />
                         </Grid>
                     </Border>
 
@@ -454,8 +454,8 @@
                                             <Image Width="46" Height="46" Margin="0,0,10,0" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality"
                                                    conv:RemoteImageHelper.SourceURL="{Binding ImageURL}" />
                                             <StackPanel VerticalAlignment="Center">
-                                                <Border HorizontalAlignment="Left" Padding="6,1" Background="#F4C85D" CornerRadius="6">
-                                                    <TextBlock FontSize="10" FontWeight="Bold" Foreground="#3B332D" loc:LocalizedText.Template="{DynamicResource UI.Neighbors.Stage}">
+                                                <Border HorizontalAlignment="Left" Padding="6,1" Background="{DynamicResource PetitAccentYellowBrush}" CornerRadius="6">
+                                                    <TextBlock FontSize="10" FontWeight="Bold" Foreground="{DynamicResource PetitAccentYellowTextBrush}" loc:LocalizedText.Template="{DynamicResource UI.Neighbors.Stage}">
                                                         <TextBlock.Text>
                                                             <MultiBinding Converter="{StaticResource LocalizedTextConverter}" ConverterParameter="Format">
                                                                 <Binding Path="(loc:LocalizedText.Template)" RelativeSource="{RelativeSource Self}" />

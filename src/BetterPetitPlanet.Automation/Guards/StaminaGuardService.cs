@@ -31,7 +31,7 @@ public sealed class StaminaGuardService(IConfigService config, ISceneGuard scene
     {
         ObserveTarget(context);
         var settings = config.Config.Stamina;
-        if (!settings.AutoEatEnabled || !demand.Requested)
+        if (!demand.Requested)
         {
             Interrupt(GuardStopReason.Stopped);
             RequestRestockCheck();
@@ -42,6 +42,19 @@ public sealed class StaminaGuardService(IConfigService config, ISceneGuard scene
         var reason = scene.CheckWorld(context, SceneGuard.NormalMaxAge);
         var snapshot = context.Perception;
         bool world = reason == GuardStopReason.None;
+        if (!settings.AutoEatEnabled)
+        {
+            Interrupt(GuardStopReason.Stopped);
+            RequestRestockCheck();
+            if (!world || snapshot is not { StaminaWarning.IsValid: true })
+                return Status(StaminaOutcome.Disabled, false);
+
+            var warning = snapshot.StaminaWarning.Value;
+            if (warning.IsNoFoodToast)
+                return Status(StaminaOutcome.OutOfFood, true);
+            return warning.IsDepleted ? Status(StaminaOutcome.StillDepleted, true) : Status(StaminaOutcome.Ready, false);
+        }
+
         bool hasReading = world && snapshot!.StaminaWarning.IsValid && snapshot.StaminaWarning.Value.IsNoFoodEvidenceAvailable;
         bool fresh = hasReading && snapshot!.FrameSeq > _lastFrame;
         if (fresh)

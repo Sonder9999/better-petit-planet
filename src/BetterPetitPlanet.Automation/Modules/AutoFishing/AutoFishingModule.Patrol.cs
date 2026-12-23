@@ -8,6 +8,9 @@ namespace BetterPetitPlanet.Automation.Modules.AutoFishing;
 
 public sealed partial class AutoFishingModule
 {
+    public bool IsObservingProgressOnly => Volatile.Read(ref _run)?.Patrol is { Work.IsCompleted: false } patrolState &&
+        patrolState.LatestProgress.Phase is FishingPatrolPhase.Initializing or FishingPatrolPhase.Moving or FishingPatrolPhase.AligningWaterline;
+
     private void StartPatrol(FishingRun run, FishingPatrolMode mode, bool continuousLoop, CancellationToken stopToken)
     {
         var linked = CancellationTokenSource.CreateLinkedTokenSource(stopToken);
@@ -15,7 +18,7 @@ public sealed partial class AutoFishingModule
         run.Patrol = state;
 
         IFishingPatrolStrategy strategy = mode == FishingPatrolMode.CoastPatrol
-            ? new CoastFishingStrategy(CoastMode.Fine, clockwise: true)
+            ? new CoastFishingStrategy(CoastMode.Fine, clockwise: null)
             : new InlandLakeFishingStrategy(CastSector.InlandLive);
 
         state.Work = Task.Run(async () =>
@@ -30,15 +33,14 @@ public sealed partial class AutoFishingModule
                     progress => state.PublishProgress(progress),
                     linked.Token).ConfigureAwait(false);
             }
-            catch (OperationCanceledException)
+            catch (OperationCanceledException) when (linked.IsCancellationRequested)
             {
                 return new FishingPatrolSummary(mode, 0, 0, 0, 0, 0, 0, false, 0, "Cancelled");
             }
             catch (Exception ex)
             {
                 Trace.TraceWarning("FishingPatrolFaulted Mode={0} Error={1}", mode, ex.Message);
-                state.PublishProgress(new FishingPatrolProgress(FishingPatrolPhase.Completed, 0, 0, 0, 0, ex.GetType().Name));
-                return new FishingPatrolSummary(mode, 0, 0, 0, 0, 0, 0, false, 0, ex.GetType().Name);
+                throw;
             }
         }, CancellationToken.None);
     }
@@ -73,7 +75,6 @@ public sealed partial class AutoFishingModule
     private AutomationTickResult TickPatrol(FishingRun run, AutomationTickContext context)
     {
         var patrolState = run.Patrol!;
-        patrolState.ObserveStamina(context.Stamina);
 
         if (patrolState.Work is { IsCompleted: true } work)
         {
@@ -98,19 +99,20 @@ public sealed partial class AutoFishingModule
             };
         }
 
-        if (patrolState.TryBeginPendingStop(out var stopOptions))
-            run.State.ConfigureStopMode(stopOptions);
-
-        if (patrolState.IsFishingStopActive)
+        if (patrolState.TryGetFishingStop(out var stopOptions))
         {
+            if (stopOptions is not null)
+                run.State.ConfigureStopMode(stopOptions);
             var tickResult = TickFixedStateMachine(run, context);
             if (run.State.StopCompleted)
             {
                 var outcome = run.State.StopOutcome;
                 int caught = run.State.StopCaughtCount;
+                run.PostCatch = null;
                 run.State.ConfigureStopMode(null);
                 patrolState.CompleteStopFishing(new PatrolStopExecutionResult(outcome, caught));
-                tickResult = tickResult with { Completed = false };
+                // The coordinator can already be restoring the camera or nudging toward shore.
+                tickResult = tickResult with { Completed = false, SafeToEat = false, IncompatibleWithGuards = true };
             }
             if (tickResult.Telemetry is FishingTelemetry t)
             {
@@ -135,7 +137,10 @@ public sealed partial class AutoFishingModule
         // While NavigationSession is moving/localizing between stops, yield safeToEat only during WaitingStamina
         // so StaminaGuardService handles eating cleanly without colliding with NavigationSession's input leases.
         var progress = patrolState.LatestProgress;
-        bool safeToEat = progress.Phase == FishingPatrolPhase.WaitingStamina;
+        bool safeToEat = progress.Phase == FishingPatrolPhase.WaitingStamina &&
+            context.Interruption == GuardStopReason.None && context.Perception is { } snapshot &&
+            ConfirmsSafePhase(snapshot) && context.Frame?.Info == snapshot.Frame &&
+            !patrolState.TryResume(context.Stamina, config.Config.Stamina.AutoEatEnabled);
         var code = progress.Phase switch
         {
             FishingPatrolPhase.PausedOutOfFood => FishingStatusCode.PausedOutOfFood,
@@ -166,14 +171,20 @@ public sealed partial class AutoFishingModule
         var frame = context.Frame;
         var snapshot = context.Perception;
         var before = state.Stage;
+        // Keep dismissal inside the active stop so it retains patrol telemetry
+        // and cannot claim a dialog after control returns to navigation.
+        if (InspectPostCatch(run, context) is { } dismissal)
+            return Finish(run, before, dismissal, frame?.Info);
+        // Consume the previous dispatch even if this frame interrupts an accepted aim-down.
+        var cleanup = state.ReceiveInput(context.InputReceipt);
         var reason = context.Interruption;
         if (reason == GuardStopReason.None)
             reason = CheckFishingFrame(context, state, frame, snapshot);
         if (reason != GuardStopReason.None)
-            return Finish(run, before, state.Interrupt(reason), frame?.Info);
+            return Finish(run, before, HandleFrameFailure(reason), frame?.Info);
 
-        if (state.ReceiveInput(context.InputReceipt) is { } cleanup)
-            return Finish(run, before, cleanup, frame!.Info);
+        if (cleanup is { } result)
+            return Finish(run, before, result, frame!.Info);
         if (frame!.Info.FrameSeq <= state.LastSequence)
             return state.Observe(new(frame.Info, snapshot!.CurrentTool.Value), config.Config, context.Stamina);
 
@@ -197,9 +208,20 @@ public sealed partial class AutoFishingModule
             : ReadFishing(run, frame, snapshot, settings, context.Stamina, context.StopToken);
         reason = CheckFishingFrame(context, state, frame, snapshot);
         if (reason != GuardStopReason.None)
-            return Finish(run, before, state.Interrupt(reason), frame.Info);
+            return Finish(run, before, HandleFrameFailure(reason), frame.Info);
         var decision = state.Observe(observation, settings, context.Stamina, context.PulseReleasedAt);
         return Finish(run, before, decision, frame.Info, observation);
+
+        AutomationTickResult HandleFrameFailure(GuardStopReason failure)
+        {
+            // A host interruption means the lease is already gone. Only skip a late worker frame.
+            if (failure == GuardStopReason.StaleFrame && context.Interruption == GuardStopReason.None &&
+                state.Stage is FishingStage.Aiming or FishingStage.Cancelling or FishingStage.Casting or
+                    FishingStage.WaitingBite or FishingStage.Hooking or FishingStage.Reeling or FishingStage.Settling && snapshot is not null &&
+                SceneGuard.IsPlayable(snapshot) && CheckToolAndWheel(snapshot) == GuardStopReason.None)
+                return state.SkipLateFrame();
+            return state.Interrupt(failure);
+        }
     }
 
     private sealed class PatrolRunState(FishingPatrolMode mode, CancellationTokenSource cts)
@@ -212,24 +234,25 @@ public sealed partial class AutoFishingModule
 
         public FishingPatrolMode Mode { get; } = mode;
         public Task<FishingPatrolSummary>? Work { get; set; }
-        public FishingPatrolProgress LatestProgress { get; private set; } = new(FishingPatrolPhase.Initializing, 0, 0, 0, 0);
-        public bool IsFishingStopActive { get { lock (_gate) return _stopActive; } }
+        private FishingPatrolProgress _progress = new(FishingPatrolPhase.Initializing, 0, 0, 0, 0);
+        public FishingPatrolProgress LatestProgress => Volatile.Read(ref _progress);
+        public void PublishProgress(FishingPatrolProgress progress) => Volatile.Write(ref _progress, progress);
 
-        public void PublishProgress(FishingPatrolProgress progress) => LatestProgress = progress;
-
-        public void ObserveStamina(StaminaGuardStatus status)
+        public bool TryResume(StaminaGuardStatus status, bool autoEat)
         {
-            TaskCompletionSource<StaminaOutcome>? waiter = null;
+            bool exhausted = status.Outcome == StaminaOutcome.OutOfFood ||
+                !autoEat && status.Outcome == StaminaOutcome.StillDepleted;
+            if (!exhausted && (status.BlocksNewWork ||
+                status.Outcome is not (StaminaOutcome.Ready or StaminaOutcome.Replenished) &&
+                (autoEat || status.Outcome != StaminaOutcome.Disabled)))
+                return false;
+
             lock (_gate)
             {
-                if (_staminaWaiter is not null &&
-                    status.Outcome is StaminaOutcome.Ready or StaminaOutcome.Replenished or StaminaOutcome.Disabled or StaminaOutcome.OutOfFood)
-                {
-                    waiter = _staminaWaiter;
-                    _staminaWaiter = null;
-                }
+                if (_staminaWaiter is not { } waiter) return false;
+                _staminaWaiter = null;
+                return waiter.TrySetResult(status.Outcome);
             }
-            waiter?.TrySetResult(status.Outcome);
         }
 
         public Task<StaminaOutcome> WaitStaminaOutcomeAsync(CancellationToken ct)
@@ -239,8 +262,7 @@ public sealed partial class AutoFishingModule
             {
                 _staminaWaiter = tcs = new(TaskCreationOptions.RunContinuationsAsynchronously);
             }
-            ct.Register(() => tcs.TrySetCanceled(ct));
-            return tcs.Task;
+            return tcs.Task.WaitAsync(ct);
         }
 
         public Task<PatrolStopExecutionResult> RequestStopFishingAsync(FishingStopModeOptions options, CancellationToken ct)
@@ -252,26 +274,16 @@ public sealed partial class AutoFishingModule
                 _stopActive = true;
                 _stopWaiter = tcs = new(TaskCreationOptions.RunContinuationsAsynchronously);
             }
-            ct.Register(() =>
-            {
-                lock (_gate) { _stopActive = false; _pendingStopOptions = null; }
-                tcs.TrySetCanceled(ct);
-            });
-            return tcs.Task;
+            return tcs.Task.WaitAsync(ct);
         }
 
-        public bool TryBeginPendingStop(out FishingStopModeOptions? options)
+        public bool TryGetFishingStop(out FishingStopModeOptions? options)
         {
             lock (_gate)
             {
-                if (_pendingStopOptions is null)
-                {
-                    options = null;
-                    return false;
-                }
                 options = _pendingStopOptions;
                 _pendingStopOptions = null;
-                return true;
+                return _stopActive;
             }
         }
 
@@ -287,16 +299,15 @@ public sealed partial class AutoFishingModule
             waiter?.TrySetResult(result);
         }
 
-        public void CancelAndDispose()
+        public async ValueTask CancelAndDisposeAsync()
         {
-            try { cts.Cancel(); } catch { }
-            lock (_gate)
+            try
             {
-                _stopActive = false;
-                _staminaWaiter?.TrySetCanceled();
-                _stopWaiter?.TrySetCanceled();
+                await cts.CancelAsync().ConfigureAwait(false);
+                if (Work is { } work)
+                    await ((Task)work).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
             }
-            cts.Dispose();
+            finally { cts.Dispose(); }
         }
     }
 }

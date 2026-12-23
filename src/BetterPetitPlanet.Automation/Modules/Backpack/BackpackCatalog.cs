@@ -24,6 +24,7 @@ public sealed record NameMatch(string? RawOcrText, string? CalibratedName, Backp
 public interface IBackpackCatalogProvider
 {
     NameMatch Calibrate(BackpackTab tab, string? text);
+    IReadOnlyList<string> ShortNamesEndingIn(BackpackTab tab, char suffix) => [];
 }
 
 public sealed class BackpackCatalog : IBackpackCatalogProvider
@@ -249,6 +250,9 @@ public sealed class BackpackCatalog : IBackpackCatalogProvider
             names.Add(name + (kind == "flowers" ? "花苞" : "苗"));
         }
     }
+
+    public IReadOnlyList<string> ShortNamesEndingIn(BackpackTab tab, char suffix) =>
+        _names[tab].Where(n => n.Length == 2 && n[1] == suffix && n[0] is >= '一' and <= '鿿').ToArray();
 
     public NameMatch Calibrate(BackpackTab tab, string? text)
     {

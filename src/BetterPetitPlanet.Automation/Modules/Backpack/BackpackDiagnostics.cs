@@ -45,25 +45,27 @@ public sealed record BackpackResult(string DiagnosticsDirectory, int? Coins, IRe
 internal sealed class BackpackDiagnostics : IDisposable
 {
     private readonly Stopwatch _timer = Stopwatch.StartNew();
-    private readonly string _root;
-    private readonly StreamWriter _events;
+    private readonly string _root = string.Empty;
+    private readonly StreamWriter? _events;
     private readonly List<BackpackSlot> _slots = [];
     private int _empty, _attempts, _nameOcr, _timeouts, _badgeOcr, _coinOcr;
     public int? Coins { get; private set; }
     public BackpackResult Result => new(_root, Coins, _slots.ToArray());
 
-    public BackpackDiagnostics(string dataDirectory)
+    public BackpackDiagnostics(string? dataDirectory)
     {
+        if (dataDirectory is null) return;
         _root = Path.Combine(dataDirectory, "backpack_scanner", "diagnostics", $"{DateTime.UtcNow:yyyyMMdd-HHmmss}-{Guid.NewGuid():N}");
         Directory.CreateDirectory(Path.Combine(_root, "review_queue"));
         _events = new StreamWriter(Path.Combine(_root, "events.jsonl")) { AutoFlush = true };
     }
 
-    public void Event(string type, object data) => _events.WriteLine(JsonSerializer.Serialize(
+    public void Event(string type, object data) => _events?.WriteLine(JsonSerializer.Serialize(
         new { timestamp = DateTimeOffset.UtcNow, type, data }, BackpackIconLibrary.Json));
 
-    public string Review(string tag, Mat crop)
+    public string? Review(string tag, Mat crop)
     {
+        if (_events is null) return null;
         string path = Path.Combine("review_queue", $"{tag}-{Guid.NewGuid():N}.png");
         File.WriteAllBytes(Path.Combine(_root, path), crop.ToBytes(".png"));
         return path;
@@ -96,7 +98,7 @@ internal sealed class BackpackDiagnostics : IDisposable
     public void Fallback(SlotKey key) { _attempts++; Event("fallback", key); }
     public void NameOcr(SlotKey key) { _nameOcr++; Event("nameOcr", key); }
     public void Timeout(SlotKey key) { _timeouts++; Event("staleDetail", key); }
-    public void BadgeFallback(SlotKey key, Quantity quantity, string review)
+    public void BadgeFallback(SlotKey key, Quantity quantity, string? review)
     {
         _badgeOcr++;
         Event("badgeFallback", new { key, quantity, review });
@@ -128,6 +130,7 @@ internal sealed class BackpackDiagnostics : IDisposable
 
     public void Finish(string status)
     {
+        if (_events is null) return;
         var totals = Result.Totals;
         var summary = new
         {
@@ -146,5 +149,5 @@ internal sealed class BackpackDiagnostics : IDisposable
         File.WriteAllBytes(Path.Combine(_root, "summary.json"), JsonSerializer.SerializeToUtf8Bytes(summary, BackpackIconLibrary.Json));
     }
 
-    public void Dispose() => _events.Dispose();
+    public void Dispose() => _events?.Dispose();
 }

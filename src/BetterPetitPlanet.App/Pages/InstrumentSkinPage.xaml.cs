@@ -1,24 +1,24 @@
-using System.ComponentModel;
+﻿using System.ComponentModel;
 using System.Diagnostics;
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Threading;
+using System.Windows.Media;
 
 namespace BetterPetitPlanet.App.Pages;
 
 public partial class InstrumentSkinPage : Page
 {
     private readonly InstrumentSkinPageViewModel _viewModel;
-    private readonly DispatcherTimer _timer = new(DispatcherPriority.Render) { Interval = TimeSpan.FromMilliseconds(20) };
     private bool _active;
     private bool _gpuFailed;
+    private bool _renderingHooked;
+    private TimeSpan? _lastRender;
 
     public InstrumentSkinPage(InstrumentSkinPageViewModel viewModel)
     {
         _viewModel = viewModel;
         DataContext = viewModel;
         InitializeComponent();
-        _timer.Tick += (_, _) => RenderPreview();
         IsVisibleChanged += (_, _) => SyncPreview();
     }
 
@@ -36,6 +36,7 @@ public partial class InstrumentSkinPage : Page
     private void OnPageUnloaded(object sender, RoutedEventArgs e)
     {
         _active = false;
+        DetachRendering();
         _viewModel.PropertyChanged -= OnSettingsChanged;
         _viewModel.DemoResetRequested -= OnDemoResetRequested;
         _viewModel.OnNavigatedFrom();
@@ -57,10 +58,34 @@ public partial class InstrumentSkinPage : Page
 
     private void OnPreviewSizeChanged(object sender, SizeChangedEventArgs e) => RenderPreview();
 
+    private void AttachRendering()
+    {
+        if (_renderingHooked) return;
+        CompositionTarget.Rendering += OnCompositionRendering;
+        _renderingHooked = true;
+    }
+
+    private void DetachRendering()
+    {
+        if (!_renderingHooked) return;
+        CompositionTarget.Rendering -= OnCompositionRendering;
+        _renderingHooked = false;
+        _lastRender = null;
+    }
+
+    private void OnCompositionRendering(object? sender, EventArgs e)
+    {
+        if (e is RenderingEventArgs args && _lastRender == args.RenderingTime)
+            return;
+        if (e is RenderingEventArgs cur)
+            _lastRender = cur.RenderingTime;
+        RenderPreview();
+    }
+
     private void SyncPreview()
     {
         bool visible = _active && IsVisible;
-        _timer.Stop();
+        DetachRendering();
         LivePlayfieldPreview.IsPlaying = visible && _viewModel.IsDemoPlaying;
         LivePlayfieldPreview.Visibility = _gpuFailed ? Visibility.Visible : Visibility.Collapsed;
         GPUPreview.Visibility = visible && !_gpuFailed ? Visibility.Visible : Visibility.Collapsed;
@@ -79,7 +104,10 @@ public partial class InstrumentSkinPage : Page
         try
         {
             bool presented = GPUPreview.TryRender(LivePlayfieldPreview.Source, _viewModel.PreviewRenderStyle, _viewModel.PreviewSkin);
-            _timer.IsEnabled = !presented || _viewModel.IsDemoPlaying;
+            if (!presented || _viewModel.IsDemoPlaying)
+                AttachRendering();
+            else
+                DetachRendering();
         }
         catch (Exception error)
         {

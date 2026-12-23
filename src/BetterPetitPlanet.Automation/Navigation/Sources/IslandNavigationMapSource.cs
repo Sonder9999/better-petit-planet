@@ -3,42 +3,38 @@ using BetterPetitPlanet.Automation.Navigation.Contracts;
 
 namespace BetterPetitPlanet.Automation.Navigation.Sources;
 
-/// <summary>
-/// Loads the active island navigation grid directly from the singleton IIslandCacheSession.
-/// </summary>
-public sealed class IslandNavigationMapSource(IIslandCacheSession cacheSession) : INavMapSource
+/// <summary>Share one immutable grid across overlapping requests for the same terrain and atlas.</summary>
+public sealed class IslandNavigationMapSource(IIslandAtlasSource source) : INavMapSource
 {
-    private readonly object _gate = new();
+    private readonly SemaphoreSlim _conversion = new(1, 1);
     private Guid _cachedRevisionId;
-    private string? _cachedAtlasDir;
+    private IslandAtlasBinding? _cachedAtlas;
     private INavGridProvider? _cachedGrid;
 
     public async ValueTask<INavGridProvider> LoadAsync(string? atlasDirectory, CancellationToken ct)
     {
-        var revision = cacheSession.Current ?? await Task.Run(() => cacheSession.Load(null, ct), ct).ConfigureAwait(false);
-        if (revision.Atlas is null)
+        var revision = await source.GetAlignedRevisionAsync(atlasDirectory, ct).ConfigureAwait(false);
+        await _conversion.WaitAsync(ct).ConfigureAwait(false);
+        try
         {
-            await cacheSession.EnsureAtlasAsync(atlasDirectory, ct).ConfigureAwait(false);
-            revision = cacheSession.Current ?? revision;
-        }
-
-        lock (_gate)
-        {
-            if (_cachedGrid is not null &&
-                _cachedRevisionId == revision.RevisionId &&
-                string.Equals(_cachedAtlasDir, revision.Atlas?.DirectoryPath, StringComparison.OrdinalIgnoreCase))
-            {
+            EnsureCurrent();
+            if (_cachedGrid is not null && _cachedRevisionId == revision.RevisionId && _cachedAtlas == revision.Atlas)
                 return _cachedGrid;
-            }
-        }
 
-        var grid = await Task.Run(() => IslandGridAdapter.Convert(revision, ct), ct).ConfigureAwait(false);
-        lock (_gate)
-        {
+            var grid = await Task.Run(() => IslandGridAdapter.Convert(revision, ct), ct).ConfigureAwait(false);
+            EnsureCurrent();
             _cachedRevisionId = revision.RevisionId;
-            _cachedAtlasDir = revision.Atlas?.DirectoryPath;
+            _cachedAtlas = revision.Atlas;
             _cachedGrid = grid;
+            return grid;
         }
-        return grid;
+        finally { _conversion.Release(); }
+
+        void EnsureCurrent()
+        {
+            ct.ThrowIfCancellationRequested();
+            if (source.Current is not { } current || current.RevisionId != revision.RevisionId || current.Atlas != revision.Atlas)
+                throw new InvalidOperationException("MapRevisionStale");
+        }
     }
 }

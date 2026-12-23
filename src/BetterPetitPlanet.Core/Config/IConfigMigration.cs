@@ -64,7 +64,8 @@ internal sealed class LegacyClientProfileMigration : IConfigMigration
             profile[nameof(GameClientProfile.ProcessNamePatterns)] = new JsonArray(JsonValue.Create(process));
         }
 
-        var region = string.Equals(title, GameClientProfiles.GlobalTitle, StringComparison.OrdinalIgnoreCase)
+        var region = string.Equals(title, GameClientProfiles.GlobalTitle, StringComparison.OrdinalIgnoreCase) ||
+                     string.Equals(title, GameClientProfiles.GlobalCompactTitle, StringComparison.OrdinalIgnoreCase)
             ? GameClientRegion.Global : GameClientRegion.CN;
         if (!string.IsNullOrEmpty(title) && region != GameClientRegion.Global && title != GameClientProfiles.CnTitle)
         {

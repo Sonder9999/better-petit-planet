@@ -27,6 +27,7 @@ public partial class App : Application
         {
             _services = new ServiceCollection().AddBetterPetitPlanetApp(paths).BuildServiceProvider(
                 new ServiceProviderOptions { ValidateOnBuild = true, ValidateScopes = true });
+            _ = _services.GetRequiredService<RuntimeLog>();
             RemoteImageHelper.DefaultLoader = _services.GetRequiredService<RemoteImageLoader>();
             text = _services.GetRequiredService<UILocalization>();
             text.Attach(this);

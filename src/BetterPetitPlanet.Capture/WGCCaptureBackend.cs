@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Drawing;
+using System.Runtime.InteropServices;
 using BetterPetitPlanet.Core.Process;
 using Vortice.Direct3D11;
 using Vortice.DXGI;
@@ -16,6 +17,7 @@ internal sealed class WGCCaptureBackend : CaptureBackend
     private const int BufferCount = 2;
     private static readonly TimeSpan ResizeFrameTimeout = TimeSpan.FromMilliseconds(250);
     private readonly object _sessionGate = new();
+    private readonly TaskScheduler _frameScheduler = new ConcurrentExclusiveSchedulerPair(TaskScheduler.Default, 1).ExclusiveScheduler;
     private readonly DirectXPixelFormat _captureFormat;
     private readonly Format _outputFormat;
     private ID3D11Device? _device;
@@ -147,7 +149,16 @@ internal sealed class WGCCaptureBackend : CaptureBackend
 
     private void OnFrameArrived(Direct3D11CaptureFramePool sender, object args)
     {
+        // On Windows 10 the callback can hold the D3D device lock while a reader
+        // holds Gate and needs that device. Leave the callback before waiting on
+        // Gate. Keep arrival order and include queue time in the frame age.
         var captured = GetCaptureTime();
+        _ = Task.Factory.StartNew(() => ProcessFrame(sender, captured), CancellationToken.None,
+            TaskCreationOptions.DenyChildAttach, _frameScheduler);
+    }
+
+    private void ProcessFrame(Direct3D11CaptureFramePool sender, CaptureTime captured)
+    {
         lock (Gate)
         {
             if (IsStopped || sender != _pool)
@@ -312,6 +323,43 @@ internal sealed class WGCCaptureBackend : CaptureBackend
     protected override byte[] ReadPixels(FrameSlot slot, Rectangle roi, Size readbackSize)
     {
         var surface = (WGCSurface)slot.Surface!;
+        // Scene, tool and stamina probes read many small regions from one pinned
+        // frame. Avoid a separate GPU synchronization for every probe. Only the
+        // private scratch buffer is reused, never pixels handed to callers.
+        var size = surface.Size;
+        if ((long)size.Width * size.Height <= 4_194_304 &&
+            (surface.ReadSequence == slot.Info.FrameSeq || (long)readbackSize.Width * readbackSize.Height <= 262_144))
+        {
+            if (surface.ReadSequence != slot.Info.FrameSeq)
+            {
+                var full = _readback!.Stage(surface.Texture, surface.SourceView, new Rectangle(Point.Empty, size), size);
+                surface.Pixels = _readback.ReadPixels(full, size, surface.Pixels);
+                surface.ReadSequence = slot.Info.FrameSeq;
+            }
+            int stride = readbackSize.Width * CaptureFrame.BytesPerPixel;
+            var pixels = new byte[stride * readbackSize.Height];
+            var source = MemoryMarshal.Cast<byte, int>(surface.Pixels.AsSpan());
+            var output = MemoryMarshal.Cast<byte, int>(pixels.AsSpan());
+            int[]? columns = null;
+            if (roi.Width != readbackSize.Width)
+            {
+                columns = new int[readbackSize.Width];
+                for (int x = 0; x < columns.Length; x++)
+                    columns[x] = (int)((long)x * roi.Width / columns.Length);
+            }
+            for (int row = 0; row < readbackSize.Height; row++)
+            {
+                int y = roi.Top + (int)((long)row * roi.Height / readbackSize.Height);
+                var from = source.Slice(y * size.Width + roi.Left, roi.Width);
+                var to = output.Slice(row * readbackSize.Width, readbackSize.Width);
+                if (columns is null)
+                    from.CopyTo(to);
+                else
+                    for (int x = 0; x < to.Length; x++)
+                        to[x] = from[columns[x]];
+            }
+            return pixels;
+        }
         var staging = _readback!.Stage(surface.Texture, surface.SourceView, roi, readbackSize);
         return _readback.ReadPixels(staging, readbackSize);
     }
@@ -369,6 +417,9 @@ internal sealed class WGCCaptureBackend : CaptureBackend
     private sealed record WGCSurface(ID3D11Texture2D Texture, ID3D11ShaderResourceView SourceView,
         ID3D11UnorderedAccessView? HDRDestination, Size Size) : IDisposable
     {
+        public long ReadSequence { get; set; } = -1;
+        public byte[]? Pixels { get; set; }
+
         public void Dispose()
         {
             HDRDestination?.Dispose();

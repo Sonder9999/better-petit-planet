@@ -123,7 +123,9 @@ public sealed partial class TwoStageMapLocalizer
             {
                 continuePanSteps++;
                 step++;
-                await _input.HoldAsync(lastPanKeys, TimeSpan.FromMilliseconds(250), ct).ConfigureAwait(false);
+                var hold250 = TimeSpan.FromMilliseconds(250);
+                await _input.HoldAsync(lastPanKeys, hold250, ct).ConfigureAwait(false);
+                _activeOdometry?.RecordPan(lastPanKeys, hold250, isMaxZoom: false);
                 await _delayAsync(_options.PanSettle, ct).ConfigureAwait(false);
                 continue;
             }
@@ -135,7 +137,9 @@ public sealed partial class TwoStageMapLocalizer
                 unhideSteps++;
                 step++;
                 lastPanKeys = unhideKey;
-                await _input.HoldAsync(unhideKey, TimeSpan.FromMilliseconds(unhideMs), ct).ConfigureAwait(false);
+                var unhideHold = TimeSpan.FromMilliseconds(unhideMs);
+                await _input.HoldAsync(unhideKey, unhideHold, ct).ConfigureAwait(false);
+                _activeOdometry?.RecordPan(unhideKey, unhideHold, isMaxZoom: false);
                 await _delayAsync(_options.PanSettle, ct).ConfigureAwait(false);
                 continue;
             }
@@ -204,7 +208,7 @@ public sealed partial class TwoStageMapLocalizer
                             if ((dirKeys & (KeyMask.A | KeyMask.D)) != KeyMask.None) lastKeyX = dirKeys & (KeyMask.A | KeyMask.D);
                             if ((dirKeys & (KeyMask.W | KeyMask.S)) != KeyMask.None) lastKeyY = dirKeys & (KeyMask.W | KeyMask.S);
                             recoverySteps++;
-                            await PanByDirectionAsync(dir.X, dir.Y, TimeSpan.FromMilliseconds(recoveryPanMs), ct).ConfigureAwait(false);
+                            await PanByDirectionAsync(dir.X, dir.Y, TimeSpan.FromMilliseconds(recoveryPanMs), ct, isMaxZoom: true).ConfigureAwait(false);
                             continue;
                         }
                     }
@@ -234,7 +238,7 @@ public sealed partial class TwoStageMapLocalizer
                             };
                         }
                         recoverySteps++;
-                        await PanByDirectionAsync(dx, dy, TimeSpan.FromMilliseconds(110), ct).ConfigureAwait(false);
+                        await PanByDirectionAsync(dx, dy, TimeSpan.FromMilliseconds(110), ct, isMaxZoom: true).ConfigureAwait(false);
                         continue;
                     }
 
@@ -344,15 +348,18 @@ public sealed partial class TwoStageMapLocalizer
             ms = ComputePanHoldMs(ey, isVertical: true, isMaxZoom: isMaxZoom, damping: damping, maxHoldMs: maxHoldMs);
             key = ey > 0 ? KeyMask.S : KeyMask.W;
         }
-        await _input.HoldAsync(key, TimeSpan.FromMilliseconds(ms), ct).ConfigureAwait(false);
+        var hold = TimeSpan.FromMilliseconds(ms);
+        await _input.HoldAsync(key, hold, ct).ConfigureAwait(false);
+        _activeOdometry?.RecordPan(key, hold, isMaxZoom);
         await _delayAsync(_options.PanSettle, ct).ConfigureAwait(false);
         return key;
     }
 
-    private async Task<KeyMask> PanByDirectionAsync(double dx, double dy, TimeSpan hold, CancellationToken ct)
+    private async Task<KeyMask> PanByDirectionAsync(double dx, double dy, TimeSpan hold, CancellationToken ct, bool isMaxZoom = false)
     {
         KeyMask keys = DirectionToKeys(dx, dy);
         await _input.HoldAsync(keys, hold, ct).ConfigureAwait(false);
+        _activeOdometry?.RecordPan(keys, hold, isMaxZoom);
         await _delayAsync(_options.PanSettle, ct).ConfigureAwait(false);
         return keys;
     }

@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using BetterPetitPlanet.Automation.Navigation.Contracts;
 using OpenCvSharp;
 
@@ -104,7 +105,8 @@ public sealed partial class AtlasRegistration
         GridPoint? priorCell = null,
         double minScore = DefaultMinScore,
         double minPeakMargin = DefaultMinPeakMargin,
-        double? maxPriorRadiusCells = null)
+        double? maxPriorRadiusCells = null,
+        MapSearchBounds? searchBounds = null)
     {
         if (maxZoomFrameBGR is null || maxZoomFrameBGR.Empty() || atlasBGR is null || atlasBGR.Empty())
             throw new LocalizationException(LocalizationFailure.ProjectionMissing, "Frame or atlas is empty.");
@@ -115,60 +117,124 @@ public sealed partial class AtlasRegistration
         if (!NavMath.TryPixelRect(maxZoomFrameBGR.Width, maxZoomFrameBGR.Height, RegistrationViewROI, out var viewRect))
             throw new LocalizationException(LocalizationFailure.ProjectionMissing, "Invalid registration ROI.");
 
-        using var view = new Mat(maxZoomFrameBGR, viewRect);
-        using var viewCrop = view.Clone();
-        int validPixels = viewRect.Width * viewRect.Height;
-        if (nameplateBox is { } plate && NavMath.TryPixelRect(maxZoomFrameBGR.Width, maxZoomFrameBGR.Height, plate, out var platePx))
-        {
-            var local = new Rect(platePx.X - viewRect.X, platePx.Y - viewRect.Y, platePx.Width, platePx.Height)
-                        & new Rect(0, 0, viewCrop.Width, viewCrop.Height);
-            if (local.Width > 0 && local.Height > 0)
-            {
-                validPixels -= local.Width * local.Height;
-                var mean = Cv2.Mean(viewCrop);
-                Cv2.Rectangle(viewCrop, local, mean, -1);
-            }
-        }
+        using var viewCrop = PrepareMaskedView(maxZoomFrameBGR, viewRect, nameplateBox, out int validPixels);
 
         bool textured = HasSufficientTexture(viewCrop, out double stdDev, out double textureEnergy);
         LocalizationException Rejected(string reason, double score, double secondPeak) =>
             new(LocalizationFailure.WeakTexture, FormattableString.Invariant(
-                $"{reason}: score={score:R}, secondPeak={secondPeak:R}, margin={score - secondPeak:R}, validPixels={validPixels}, textureEnergy={textureEnergy:R}, usedGridFit={perspectiveGrid is not null}, stdDev={stdDev:R}, minScore={minScore:R}, minPeakMargin={minPeakMargin:R}, projection={projection.ProjectionId}"));
+                $"{reason}: score={score:R}, secondPeak={secondPeak:R}, margin={score - secondPeak:R}, validPixels={validPixels}, textureEnergy={textureEnergy:R}, usedGridFit={perspectiveGrid is not null}, stdDev={stdDev:R}, minScore={minScore:R}, minPeakMargin={minPeakMargin:R}, projection={projection.ProjectionId}, quadrant={searchBounds?.QuadrantLabel ?? "None"}"));
 
         if (!textured)
             throw Rejected("Insufficient texture before matching", double.NaN, double.NaN);
 
-        const double atlasDownsample = 0.25;
-        int workAtlasW = Math.Max(8, (int)Math.Round(atlasBGR.Width * atlasDownsample));
-        int workAtlasH = Math.Max(8, (int)Math.Round(atlasBGR.Height * atlasDownsample));
-        double viewNormW = viewRect.Width / (double)maxZoomFrameBGR.Width;
-        double viewNormH = viewRect.Height / (double)maxZoomFrameBGR.Height;
-        int tplW = Math.Max(8, (int)Math.Round(viewNormW * projection.AtlasPixelsPerScreenWidth * atlasDownsample));
-        int tplH = Math.Max(8, (int)Math.Round(viewNormH * projection.AtlasPixelsPerScreenHeight * projection.ScaleYRatio * atlasDownsample));
-
-        if (tplW >= workAtlasW || tplH >= workAtlasH)
-            throw new LocalizationException(LocalizationFailure.ProjectionMissing, "Calibrated template exceeds atlas dimensions.");
-
         using var workAtlas = new Mat();
-        Cv2.Resize(atlasBGR, workAtlas, new Size(workAtlasW, workAtlasH), 0, 0, InterpolationFlags.Area);
         using var template = new Mat();
-        Cv2.Resize(viewCrop, template, new Size(tplW, tplH), 0, 0, InterpolationFlags.Area);
+        if (!TryBuildWorkMats(atlasBGR, viewCrop, viewRect, maxZoomFrameBGR, projection, workAtlas, template))
+            throw new LocalizationException(LocalizationFailure.ProjectionMissing, "Calibrated template exceeds atlas dimensions.");
+        int tplW = template.Width, tplH = template.Height;
 
         double anchorInViewX = (anchorUv.X * maxZoomFrameBGR.Width - viewRect.X) / viewRect.Width;
         double anchorInViewY = (anchorUv.Y * maxZoomFrameBGR.Height - viewRect.Y) / viewRect.Height;
-        var (bestVal, secondVal, bestLoc) = MatchSingleScale(
-            workAtlas, template, atlasMeta, atlasDownsample, priorCell, anchorInViewX, anchorInViewY, maxPriorRadiusCells);
+        double atlasWCells = atlasBGR.Width / atlasMeta.PixelsPerCell;
+        double atlasHCells = atlasBGR.Height / atlasMeta.PixelsPerCell;
+        bool quadrantConstrained = searchBounds is { IsValid: true } sb && sb.IsConstrained(atlasWCells, atlasHCells);
+
+        using var rgbScores = ComputeMaskedScores(
+            workAtlas, template, atlasMeta, AtlasDownsample, anchorInViewX, anchorInViewY, searchBounds, out var allowedRect);
+
+        var (bestVal, secondVal, bestLoc) = EvaluateScoreMap(
+            rgbScores, allowedRect, template.Width, template.Height, atlasMeta, AtlasDownsample,
+            priorCell, anchorInViewX, anchorInViewY, maxPriorRadiusCells, boundedMinRaw: 0.58);
         double margin = bestVal - secondVal;
         double effectiveMinScore = maxPriorRadiusCells.HasValue && priorCell.HasValue
             ? Math.Min(minScore, 0.58)
             : minScore;
-        double effectiveMinMargin = bestVal >= 0.78 ? Math.Min(minPeakMargin, 0.025) : minPeakMargin;
-        bool strongDistinctPeak = bestVal >= 0.56 && margin >= 0.18;
-        if (!strongDistinctPeak && (bestVal < effectiveMinScore || margin < effectiveMinMargin))
+        double effectiveMinMargin = bestVal >= 0.85
+            ? Math.Min(minPeakMargin, 0.015)
+            : (bestVal >= 0.78 ? Math.Min(minPeakMargin, 0.025) : minPeakMargin);
+        bool resolvedByOdometry = false;
+        if (!priorCell.HasValue && searchBounds is { IsValid: true, CoarseCenter: { } coarse }
+            && bestVal >= Math.Max(0.72, effectiveMinScore) && margin < effectiveMinMargin)
+        {
+            // Use distance only for strong, ambiguous matches. Keep the raw correlation and report the actual ranked gap.
+            double scale = atlasMeta.PixelsPerCell * AtlasDownsample;
+            double cx = (coarse.Col - atlasMeta.GridAtPixelZero.Col) * scale - anchorInViewX * tplW;
+            double cy = (coarse.Row - atlasMeta.GridAtPixelZero.Row) * scale - anchorInViewY * tplH;
+            double norm = Math.Max(allowedRect.Width, allowedRect.Height);
+            using var ranked = new Mat(rgbScores.Size(), MatType.CV_32FC1, Scalar.All(-1));
+            for (int y = allowedRect.Top; y < allowedRect.Bottom; y++)
+            for (int x = allowedRect.Left; x < allowedRect.Right; x++)
+            {
+                float raw = rgbScores.At<float>(y, x);
+                if (!float.IsFinite(raw)) continue;
+                double dx = x - cx, dy = y - cy;
+                ranked.Set(y, x, (float)(raw - 0.04 * Math.Min(1, (dx * dx + dy * dy) / (norm * norm))));
+            }
+
+            var tie = TopTwoPeaks(ranked, Math.Max(6, Math.Min(tplW, tplH) / 5));
+            double rawWinner = rgbScores.At<float>(tie.Loc.Y, tie.Loc.X);
+            if (rawWinner >= effectiveMinScore && tie.Best - tie.Second >= margin + 0.001)
+            {
+                bestLoc = tie.Loc;
+                bestVal = rawWinner;
+                margin = tie.Best - tie.Second;
+                resolvedByOdometry = true;
+            }
+        }
+
+        bool strongDistinctPeak = (bestVal >= 0.56 && margin >= 0.18)
+            || (quadrantConstrained && bestVal >= 0.54 && margin >= 0.10);
+
+        bool accepted = resolvedByOdometry || strongDistinctPeak || (bestVal >= effectiveMinScore && margin >= effectiveMinMargin);
+        double finalScore = bestVal;
+        double finalMargin = margin;
+        Point finalLoc = bestLoc;
+
+        if (!accepted)
+        {
+            // Augment with illumination-invariant gradient magnitude correlation for day/night shifts and symmetric layouts.
+            using var atlasGrad = ComputeGradientFeature(workAtlas);
+            using var tplGrad = ComputeGradientFeature(template);
+            using var gradScores = new Mat();
+            Cv2.MatchTemplate(atlasGrad, tplGrad, gradScores, TemplateMatchModes.CCoeffNormed);
+            using var fusedScores = new Mat();
+            Cv2.AddWeighted(rgbScores, 0.55, gradScores, 0.45, 0.0, fusedScores);
+            MaskOutsideRect(fusedScores, allowedRect);
+
+            double fusedBoundedMin = (quadrantConstrained || priorCell.HasValue) ? 0.46 : 0.55;
+            var (fBest, fSecond, fLoc) = EvaluateScoreMap(
+                fusedScores, allowedRect, template.Width, template.Height, atlasMeta, AtlasDownsample,
+                priorCell, anchorInViewX, anchorInViewY, maxPriorRadiusCells, boundedMinRaw: fusedBoundedMin);
+            double fMargin = fBest - fSecond;
+            double rgbAtFused = IsInsideMat(rgbScores, fLoc) ? rgbScores.At<float>(fLoc.Y, fLoc.X) : -1.0;
+
+            bool fusedOk = (quadrantConstrained || (priorCell.HasValue && maxPriorRadiusCells.HasValue))
+                ? ((fBest >= 0.60 && fMargin >= 0.04 && rgbAtFused >= 0.50) ||
+                   (fBest >= 0.48 && fMargin >= 0.06 && rgbAtFused >= 0.30) ||
+                   (fBest >= 0.44 && fMargin >= 0.14 && rgbAtFused >= 0.28))
+                : ((fBest >= 0.66 && fMargin >= 0.05 && rgbAtFused >= 0.54) ||
+                   (fBest >= 0.58 && fMargin >= 0.08 && rgbAtFused >= 0.40));
+
+            if (fusedOk)
+            {
+                accepted = true;
+                finalScore = Math.Max(fBest, rgbAtFused);
+                finalMargin = fMargin;
+                finalLoc = fLoc;
+            }
+            else
+            {
+                Trace.TraceWarning(
+                    "LocalizationFusedFallbackRejected RgbBest={0:F3} RgbSecond={1:F3} FusedBest={2:F3} FusedSecond={3:F3} FusedMargin={4:F3} RgbAtFused={5:F3} Quadrant={6}",
+                    bestVal, secondVal, fBest, fSecond, fMargin, rgbAtFused, searchBounds?.QuadrantLabel ?? "None");
+            }
+        }
+
+        if (!accepted)
             throw Rejected("Registration rejected", bestVal, secondVal);
 
-        double atlasX = (bestLoc.X + anchorInViewX * tplW) / atlasDownsample;
-        double atlasY = (bestLoc.Y + anchorInViewY * tplH) / atlasDownsample;
+        double atlasX = (finalLoc.X + anchorInViewX * tplW) / AtlasDownsample;
+        double atlasY = (finalLoc.Y + anchorInViewY * tplH) / AtlasDownsample;
 
         var coarsePoint = new GridPoint(
             atlasMeta.GridAtPixelZero.Col + atlasX / atlasMeta.PixelsPerCell,
@@ -177,10 +243,10 @@ public sealed partial class AtlasRegistration
         if (perspectiveGrid is not null)
         {
             var refined = perspectiveGrid.Project(anchorUv);
-            return new RegistrationResult(refined, bestVal, margin, 0.35, UsedPerspectiveGrid: true);
+            return new RegistrationResult(refined, finalScore, finalMargin, 0.35, UsedPerspectiveGrid: true);
         }
 
-        return new RegistrationResult(coarsePoint, bestVal, margin, 0.60, UsedPerspectiveGrid: false);
+        return new RegistrationResult(coarsePoint, finalScore, finalMargin, 0.60, UsedPerspectiveGrid: false);
     }
 
     public static bool HasSufficientTexture(Mat bgr) => HasSufficientTexture(bgr, out _, out _);
@@ -201,27 +267,98 @@ public sealed partial class AtlasRegistration
         return stdDev >= DefaultMinTextureStdDev && double.IsFinite(textureEnergy) && textureEnergy >= DefaultMinGradientMean;
     }
 
-    private static (double Best, double Second, Point Loc) MatchSingleScale(
-        Mat workAtlas, Mat template, Atlas atlasMeta, double downsample, GridPoint? priorCell,
-        double anchorInViewX = 0.5, double anchorInViewY = 0.5, double? maxPriorRadiusCells = null)
+    private static Mat ComputeGradientFeature(Mat bgr)
     {
-        using var scores = new Mat();
+        using var gray = NavMath.ToGray(bgr);
+        using var blurred = new Mat();
+        Cv2.GaussianBlur(gray, blurred, new Size(3, 3), 0);
+        using var gx = new Mat();
+        using var gy = new Mat();
+        Cv2.Sobel(blurred, gx, MatType.CV_32FC1, 1, 0, 3);
+        Cv2.Sobel(blurred, gy, MatType.CV_32FC1, 0, 1, 3);
+        using var mag = new Mat();
+        Cv2.Magnitude(gx, gy, mag);
+        var smoothed = new Mat();
+        Cv2.GaussianBlur(mag, smoothed, new Size(3, 3), 0);
+        return smoothed;
+    }
+
+    private static Mat ComputeMaskedScores(
+        Mat workAtlas, Mat template, Atlas atlasMeta, double downsample,
+        double anchorInViewX, double anchorInViewY, MapSearchBounds? searchBounds, out Rect allowedRect)
+    {
+        var scores = new Mat();
         Cv2.MatchTemplate(workAtlas, template, scores, TemplateMatchModes.CCoeffNormed);
+        allowedRect = new Rect(0, 0, scores.Cols, scores.Rows);
+
+        if (searchBounds is { IsValid: true } bounds)
+        {
+            double cellsToWorkPx = atlasMeta.PixelsPerCell * downsample;
+            int minX = (int)Math.Floor((bounds.MinCol - atlasMeta.GridAtPixelZero.Col) * cellsToWorkPx - anchorInViewX * template.Width);
+            int maxX = (int)Math.Ceiling((bounds.MaxCol - atlasMeta.GridAtPixelZero.Col) * cellsToWorkPx - anchorInViewX * template.Width);
+            int minY = (int)Math.Floor((bounds.MinRow - atlasMeta.GridAtPixelZero.Row) * cellsToWorkPx - anchorInViewY * template.Height);
+            int maxY = (int)Math.Ceiling((bounds.MaxRow - atlasMeta.GridAtPixelZero.Row) * cellsToWorkPx - anchorInViewY * template.Height);
+
+            var clipped = new Rect(minX, minY, Math.Max(1, maxX - minX + 1), Math.Max(1, maxY - minY + 1))
+                          & new Rect(0, 0, scores.Cols, scores.Rows);
+            if (clipped.Width > 0 && clipped.Height > 0)
+            {
+                allowedRect = clipped;
+                MaskOutsideRect(scores, allowedRect);
+            }
+            else
+            {
+                scores.SetTo(-1.0);
+                allowedRect = new Rect(0, 0, 0, 0);
+            }
+        }
+        return scores;
+    }
+
+    private static void MaskOutsideRect(Mat scores, Rect allowedRect)
+    {
+        if (allowedRect.Width <= 0 || allowedRect.Height <= 0)
+        {
+            scores.SetTo(-1.0);
+            return;
+        }
+        if (allowedRect.X == 0 && allowedRect.Y == 0 && allowedRect.Width == scores.Cols && allowedRect.Height == scores.Rows)
+            return;
+
+        if (allowedRect.Y > 0)
+            scores[new Rect(0, 0, scores.Cols, allowedRect.Y)].SetTo(-1.0);
+        int bottomY = allowedRect.Y + allowedRect.Height;
+        if (bottomY < scores.Rows)
+            scores[new Rect(0, bottomY, scores.Cols, scores.Rows - bottomY)].SetTo(-1.0);
+        if (allowedRect.X > 0)
+            scores[new Rect(0, allowedRect.Y, allowedRect.X, allowedRect.Height)].SetTo(-1.0);
+        int rightX = allowedRect.X + allowedRect.Width;
+        if (rightX < scores.Cols)
+            scores[new Rect(rightX, allowedRect.Y, scores.Cols - rightX, allowedRect.Height)].SetTo(-1.0);
+    }
+
+    private static bool IsInsideMat(Mat mat, Point pt) =>
+        pt.X >= 0 && pt.Y >= 0 && pt.X < mat.Cols && pt.Y < mat.Rows;
+
+    private static (double Best, double Second, Point Loc) EvaluateScoreMap(
+        Mat scores, Rect allowedRect, int templateW, int templateH, Atlas atlasMeta, double downsample,
+        GridPoint? priorCell, double anchorInViewX, double anchorInViewY, double? maxPriorRadiusCells, double boundedMinRaw)
+    {
+        if (allowedRect.Width <= 0 || allowedRect.Height <= 0)
+            return (-1.0, -1.0, default);
 
         if (priorCell is { } prior)
         {
             double cellsToWorkPx = atlasMeta.PixelsPerCell * downsample;
             double priorAtlasX = (prior.Col - atlasMeta.GridAtPixelZero.Col) * cellsToWorkPx;
             double priorAtlasY = (prior.Row - atlasMeta.GridAtPixelZero.Row) * cellsToWorkPx;
-            int px = (int)Math.Round(priorAtlasX - anchorInViewX * template.Width);
-            int py = (int)Math.Round(priorAtlasY - anchorInViewY * template.Height);
+            int px = (int)Math.Round(priorAtlasX - anchorInViewX * templateW);
+            int py = (int)Math.Round(priorAtlasY - anchorInViewY * templateH);
 
             if (maxPriorRadiusCells is { } maxRadCells && maxRadCells > 0 && double.IsFinite(maxRadCells))
             {
-                // Bounded local drift-correction window: prevents distant symmetric landmarks from hijacking a local fix.
                 int boundRad = Math.Max(8, (int)Math.Round(maxRadCells * cellsToWorkPx));
-                var bounded = new Rect(px - boundRad, py - boundRad, boundRad * 2 + 1, boundRad * 2 + 1)
-                              & new Rect(0, 0, scores.Cols, scores.Rows);
+                var bounded = new Rect(px - boundRad, py - boundRad, boundRad * 2 + 1, boundRad * 2 + 1) & allowedRect;
                 if (bounded.Width > 4 && bounded.Height > 4)
                 {
                     using var localScores = new Mat(scores, bounded);
@@ -237,7 +374,7 @@ public sealed partial class AtlasRegistration
                         for (int c = 0; c < bounded.Width; c++)
                         {
                             double raw = localScores.At<float>(r, c);
-                            if (!double.IsFinite(raw)) continue;
+                            if (!double.IsFinite(raw) || raw <= -0.99) continue;
                             sum += raw;
                             count++;
 
@@ -257,16 +394,16 @@ public sealed partial class AtlasRegistration
 
                     double bgMean = count > 0 ? sum / count : 0.0;
                     double contrastOverBg = bestRaw - bgMean;
-                    if (double.IsFinite(bestRaw) && bestRaw >= 0.58 && contrastOverBg >= 0.10)
+                    if (double.IsFinite(bestRaw) && bestRaw >= boundedMinRaw && contrastOverBg >= 0.10)
                         return (bestRaw, Math.Min(bestRaw - DefaultMinPeakMargin, bgMean), bestPt);
 
                     return (double.IsFinite(bestRaw) ? bestRaw : -1.0, double.IsFinite(bestRaw) ? bestRaw : -1.0, bestPt);
                 }
+                return (-1.0, -1.0, default);
             }
 
-            // Unbounded mode: check a tight neighborhood around prior first so distant symmetric grids cannot hijack.
             int nearRad = Math.Max(10, (int)Math.Round(10.0 * cellsToWorkPx));
-            var near = new Rect(px - nearRad, py - nearRad, nearRad * 2, nearRad * 2) & new Rect(0, 0, scores.Cols, scores.Rows);
+            var near = new Rect(px - nearRad, py - nearRad, nearRad * 2, nearRad * 2) & allowedRect;
             if (near.Width > 4 && near.Height > 4)
             {
                 using var nearScores = new Mat(scores, near);
@@ -276,19 +413,19 @@ public sealed partial class AtlasRegistration
                     return (nv, nv - DefaultMinPeakMargin, new Point(near.X + npt.X, near.Y + npt.Y));
             }
 
-            int rad = Math.Max(16, Math.Min(template.Width, template.Height) / 2);
-            var local = new Rect(px - rad, py - rad, rad * 2, rad * 2) & new Rect(0, 0, scores.Cols, scores.Rows);
+            int rad = Math.Max(16, Math.Min(templateW, templateH) / 2);
+            var local = new Rect(px - rad, py - rad, rad * 2, rad * 2) & allowedRect;
             if (local.Width > 8 && local.Height > 8)
             {
                 using var localScores = new Mat(scores, local);
-                var (lv, l2, lpt) = TopTwoPeaks(localScores, Math.Max(4, Math.Min(template.Width, template.Height) / 6));
-                double localMargin = lv >= 0.78 ? Math.Min(DefaultMinPeakMargin, 0.025) : DefaultMinPeakMargin;
+                var (lv, l2, lpt) = TopTwoPeaks(localScores, Math.Max(4, Math.Min(templateW, templateH) / 6));
+                double localMargin = lv >= 0.85 ? Math.Min(DefaultMinPeakMargin, 0.015) : (lv >= 0.78 ? Math.Min(DefaultMinPeakMargin, 0.025) : DefaultMinPeakMargin);
                 if (lv >= DefaultMinScore && lv - l2 >= localMargin)
                     return (lv, l2, new Point(local.X + lpt.X, local.Y + lpt.Y));
             }
         }
 
-        return TopTwoPeaks(scores, Math.Max(6, Math.Min(template.Width, template.Height) / 5));
+        return TopTwoPeaks(scores, Math.Max(6, Math.Min(templateW, templateH) / 5));
     }
 
     private static (double Best, double Second, Point Loc) TopTwoPeaks(Mat scores, int suppressRadius)
@@ -301,5 +438,44 @@ public sealed partial class AtlasRegistration
             suppressed[mask].SetTo(-1.0);
         Cv2.MinMaxLoc(suppressed, out _, out double secondVal);
         return (double.IsFinite(bestVal) ? bestVal : -1, double.IsFinite(secondVal) ? secondVal : -1, bestLoc);
+    }
+
+    private const double AtlasDownsample = 0.25;
+
+    private static Mat PrepareMaskedView(Mat maxZoomFrameBGR, Rect viewRect, UvRect? nameplateBox, out int validPixels)
+    {
+        using var view = new Mat(maxZoomFrameBGR, viewRect);
+        var viewCrop = view.Clone();
+        validPixels = viewRect.Width * viewRect.Height;
+        if (nameplateBox is { } plate && NavMath.TryPixelRect(maxZoomFrameBGR.Width, maxZoomFrameBGR.Height, plate, out var platePx))
+        {
+            var local = new Rect(platePx.X - viewRect.X, platePx.Y - viewRect.Y, platePx.Width, platePx.Height)
+                        & new Rect(0, 0, viewCrop.Width, viewCrop.Height);
+            if (local.Width > 0 && local.Height > 0)
+            {
+                validPixels -= local.Width * local.Height;
+                var mean = Cv2.Mean(viewCrop);
+                Cv2.Rectangle(viewCrop, local, mean, -1);
+            }
+        }
+        return viewCrop;
+    }
+
+    private static bool TryBuildWorkMats(Mat atlasBGR, Mat viewCrop, Rect viewRect, Mat maxZoomFrameBGR,
+        MaxZoomProjection projection, Mat workAtlas, Mat template)
+    {
+        int workAtlasW = Math.Max(8, (int)Math.Round(atlasBGR.Width * AtlasDownsample));
+        int workAtlasH = Math.Max(8, (int)Math.Round(atlasBGR.Height * AtlasDownsample));
+        double viewNormW = viewRect.Width / (double)maxZoomFrameBGR.Width;
+        double viewNormH = viewRect.Height / (double)maxZoomFrameBGR.Height;
+        int tplW = Math.Max(8, (int)Math.Round(viewNormW * projection.AtlasPixelsPerScreenWidth * AtlasDownsample));
+        int tplH = Math.Max(8, (int)Math.Round(viewNormH * projection.AtlasPixelsPerScreenHeight * projection.ScaleYRatio * AtlasDownsample));
+
+        if (tplW >= workAtlasW || tplH >= workAtlasH)
+            return false;
+
+        Cv2.Resize(atlasBGR, workAtlas, new Size(workAtlasW, workAtlasH), 0, 0, InterpolationFlags.Area);
+        Cv2.Resize(viewCrop, template, new Size(tplW, tplH), 0, 0, InterpolationFlags.Area);
+        return true;
     }
 }

@@ -178,6 +178,7 @@ public sealed partial class RouteExecutor
                     return Fail("RestoreView");
 
                 string planSig = $"{plan.OverlayVersion}:{plan.Segments.Length}:{plan.TotalSeconds:F2}";
+                _onProgress?.Invoke(_twin.Current, plan, lastFix, MapOpens, "Planned");
                 int nextLocalGoal = 0;
                 bool needReplan = false;
 
@@ -318,6 +319,7 @@ public sealed partial class RouteExecutor
                             {
                                 if (await _groundMotion.SettleAsync(ct).ConfigureAwait(false))
                                 {
+                                    ct.ThrowIfCancellationRequested();
                                     await onTarget(_twin.Current, ct).ConfigureAwait(false);
                                     needReplan = true;
                                     break;
@@ -377,8 +379,8 @@ public sealed partial class RouteExecutor
         }
         finally
         {
-            await RestorePendingCameraOnExitAsync(activeTurns, outerDepth, ct).ConfigureAwait(false);
-            _allowMapFixInView = false;
+            try { await RestorePendingCameraOnExitAsync(activeTurns, outerDepth, ct).ConfigureAwait(false); }
+            finally { _allowMapFixInView = false; }
         }
 
         return new RouteExecutionResult(
@@ -403,12 +405,16 @@ public sealed partial class RouteExecutor
 
         async Task CompleteGoalAsync(NavGoal goal)
         {
+            ct.ThrowIfCancellationRequested();
+            if (!_groundMotion.InputsReleased)
+                throw new InvalidOperationException("Navigation inputs still held at arrival.");
             var pose = _twin.Current;
             double err = NavMath.Distance(pose.State.Col - goal.Cell.Col, pose.State.Row - goal.Cell.Row);
             if (double.IsFinite(err)) lastArrivalError = err;
             var arrival = new Arrival(goal, pose, lastFix, err, _recoveryPolicy.IsSafeDryStandingCell(
                 _grid, goal.Cell, allowPerimeterStop: goal.AllowPerimeterStop));
             arrivals.Add(arrival);
+            _onProgress?.Invoke(pose, null, lastFix, MapOpens, "AtGoal");
             if (onArrival is not null) await onArrival(arrival, ct).ConfigureAwait(false);
             if (++goalIdx < request.Goals.Length)
             {

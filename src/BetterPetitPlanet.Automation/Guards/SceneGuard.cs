@@ -59,7 +59,9 @@ public sealed class SceneGuard(ICaptureHub capture, IGameWindowMonitor windows, 
             return GuardStopReason.WindowChanged;
 
         var age = clock.GetElapsedTime(frame.CapturedTimestamp, clock.GetTimestamp());
-        return age < TimeSpan.Zero || age > maxAge ? GuardStopReason.StaleFrame : GuardStopReason.None;
+        if (age < TimeSpan.Zero || age > maxAge) return GuardStopReason.StaleFrame;
+        return perception.Scene is { IsValid: true, Value.State: SceneState.BlockingNotice }
+            ? GuardStopReason.SceneBlocked : GuardStopReason.None;
     }
 
     public static GuardStopReason CheckMapScene(PerceptionSnapshot? snapshot) => snapshot is

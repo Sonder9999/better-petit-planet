@@ -6,31 +6,54 @@ namespace BetterPetitPlanet.Automation.IslandCache;
 
 public enum IslandCacheState { Unloaded, ConsentRequired, Discovering, Loading, Ready, Stale, Failed }
 
+public sealed record IslandAtlasBinding(Guid RevisionId, string DirectoryPath, string ImagePath, int PixelsPerCell);
+
+internal interface IIslandAtlasAligner
+{
+    IslandAtlasBinding? Align(string? directory, MapRevision revision,
+        Action<IslandAtlasBinding, Action> commit, CancellationToken stop);
+}
+
 public sealed record MapRevision(Guid RevisionId, GameCacheSnapshot Snapshot,
     GameCacheFusionResult FusedTerrain, IslandDiagnosticsReport Diagnostics)
 {
     public IslandAtlasBinding? Atlas { get; init; }
 }
 
-public interface IIslandCacheSession
+public interface IMapRevisionView
 {
     bool HasConsent { get; }
-    void AcceptDisclaimer();
     IslandCacheState State { get; }
     MapRevision? Current { get; }
     event Action<IslandCacheState>? Changed;
+    bool IsCurrent(Guid revisionId);
+}
+
+/// <summary>Scans can publish against a revision without changing consent or selecting islands.</summary>
+public interface IMapRevisionSource : IMapRevisionView
+{
+    MapRevision GetOrLoad(CancellationToken stop);
+    void Publish(Guid revisionId, Action publish);
+}
+
+public interface IIslandAtlasSource : IMapRevisionView
+{
+    Task<MapRevision> GetAlignedRevisionAsync(string? directory, CancellationToken stop);
+}
+
+public interface IIslandCacheSession : IMapRevisionSource, IIslandAtlasSource
+{
+    void AcceptDisclaimer();
     IReadOnlyList<GameCacheSnapshot> Discover(string? directory, CancellationToken stop);
     MapRevision Load(GameCacheSnapshot? selected, CancellationToken stop);
     bool CacheLoaded => Current is not null;
     bool AtlasReady => Current?.Atlas is not null;
     Task<IslandAtlasBinding?> EnsureAtlasAsync(string? directory, CancellationToken stop);
-    bool IsCurrent(Guid revisionId);
-    void Publish(Guid revisionId, Action publish);
 }
 
 // Serialize discovery and fusion on the caller’s worker. Keep the state lock free for watcher events.
 internal sealed partial class IslandCacheSession(AppPathResolver paths, IConfigService config, TimeProvider clock,
-    IslandAtlasAligner aligner)
+    IIslandAtlasAligner aligner)
     : IIslandCacheSession, IDisposable
 {
     private static readonly TimeSpan QuietPeriod = TimeSpan.FromMilliseconds(500);
@@ -62,6 +85,23 @@ internal sealed partial class IslandCacheSession(AppPathResolver paths, IConfigS
 
     public bool IsCurrent(Guid revisionId) => Current?.RevisionId == revisionId;
 
+    public MapRevision GetOrLoad(CancellationToken stop)
+    {
+        stop.ThrowIfCancellationRequested();
+        return Current ?? Load(null, stop);
+    }
+
+    public async Task<MapRevision> GetAlignedRevisionAsync(string? directory, CancellationToken stop)
+    {
+        stop.ThrowIfCancellationRequested();
+        var revision = Current ?? await Task.Run(() => Load(null, stop), stop).ConfigureAwait(false);
+        if (revision.Atlas is not null && directory is null) return revision;
+        var binding = await EnsureAtlasAsync(revision, directory, stop).ConfigureAwait(false);
+        if (Current is not { } current || current.RevisionId != revision.RevisionId || current.Atlas != binding)
+            throw new InvalidOperationException("MapRevisionStale");
+        return current;
+    }
+
     public void Publish(Guid revisionId, Action publish)
     {
         lock (_gate)
@@ -72,9 +112,11 @@ internal sealed partial class IslandCacheSession(AppPathResolver paths, IConfigS
         }
     }
 
-    public async Task<IslandAtlasBinding?> EnsureAtlasAsync(string? directory, CancellationToken stop)
+    public Task<IslandAtlasBinding?> EnsureAtlasAsync(string? directory, CancellationToken stop) =>
+        EnsureAtlasAsync(Current ?? throw new InvalidOperationException("MapCacheTerrainUnavailable"), directory, stop);
+
+    private async Task<IslandAtlasBinding?> EnsureAtlasAsync(MapRevision requested, string? directory, CancellationToken stop)
     {
-        var requested = Current ?? throw new InvalidOperationException("MapCacheTerrainUnavailable");
         await _reader.WaitAsync(stop).ConfigureAwait(false);
         try
         {

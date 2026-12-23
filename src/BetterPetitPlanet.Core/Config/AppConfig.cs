@@ -54,6 +54,10 @@ public sealed record GeneralConfig
     public bool EnableBlueprintGuide { get; init; } = true;
     public bool EnableHomeDynamicBackground { get; init; } = true;
     public bool EnableLiveOverlay { get; init; } = true;
+    public string LogLevel { get; init; } = "Information";
+    public bool EnableDiagnosticArtifacts { get; init; }
+    public double? RadarXRatio { get; init; }
+    public double? RadarYRatio { get; init; }
 }
 
 public sealed record FishingReelParametersConfig
@@ -182,6 +186,7 @@ public sealed record MapScannerConfig
     public double PhaseResponseMin { get; init; } = 0.55;
     public int GridCellPx { get; init; } = 24;
     public bool EnableChunkGridRectification { get; init; } = true;
+    public bool KeepScanCaptureImages { get; init; } = true;
 }
 
 public sealed record MarketConfig

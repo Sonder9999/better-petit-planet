@@ -1,39 +1,76 @@
 using BetterPetitPlanet.Capture;
+using BetterPetitPlanet.Core.Geometry;
 using OpenCvSharp;
 
 namespace BetterPetitPlanet.Perception.Fishing;
 
 internal static class FishingAimRingDetector
 {
-    public static Signal<AimRingResult> Detect(CaptureFrameRef frame, VisionThresholds thresholds)
+    public static Signal<AimRingResult> Detect(CaptureFrameRef frame, VisionThresholds thresholds, bool initial,
+        System.Drawing.Rectangle previous)
     {
-        var sample = frame.CaptureROI(FishingRegions.AimRing);
+        var client = frame.Info.ClientScreenRect.Size;
+        double lenScale = FishingRegions.LengthScale(client);
+        double scale = Math.Min(1, 0.50 / lenScale);
+        var roi = CoordinateMapper.ToClientPixels(initial ? FishingRegions.InitialAimRing : FishingRegions.AimRing, client);
+        if (!initial && !previous.IsEmpty)
+        {
+            // A previous detection only narrows the search. Require fresh pixels
+            // and reacquire across the viewport if the ring moved out of bounds.
+            previous.Inflate((int)(client.Width * .13), (int)(client.Height * .14));
+            var local = System.Drawing.Rectangle.Intersect(roi, previous);
+            if (local.Width > 1 && local.Height > 1)
+            {
+                var tracked = Scan(frame, thresholds, local, lenScale, scale);
+                if (!tracked.IsValid || tracked.Value.State != AimRingState.None &&
+                    local.Contains(System.Drawing.Rectangle.Inflate(tracked.Value.Bounds, 1, 1)))
+                    return tracked;
+            }
+        }
+        return Scan(frame, thresholds, roi, lenScale, scale);
+    }
+
+    private static Signal<AimRingResult> Scan(CaptureFrameRef frame, VisionThresholds thresholds,
+        System.Drawing.Rectangle roi, double lenScale, double scale)
+    {
+        var sample = scale == 1 ? frame.CaptureROI(roi) : frame.CaptureROI(roi,
+            new System.Drawing.Size((int)Math.Round(roi.Width * scale), (int)Math.Round(roi.Height * scale)));
         if (sample is null)
             return Signal<AimRingResult>.Unavailable;
-        double lenScale = FishingRegions.LengthScale(frame.Info.ClientScreenRect.Size);
-        var ring = DetectWhiteRing(sample, lenScale, thresholds);
+        lenScale *= scale;
+        using var hsv = VisionPixels.HSV(sample);
+        var ring = DetectWhiteRing(sample, hsv, lenScale, thresholds);
         if (ring.State != AimRingState.None)
             return Signal<AimRingResult>.Available(ring);
 
-        var invalid = frame.CaptureROI(FishingRegions.InvalidRing);
-        return invalid is null ? Signal<AimRingResult>.Unavailable :
-            Signal<AimRingResult>.Available(DetectInvalidTerrainRing(invalid, lenScale, thresholds));
+        var invalid = DetectInvalidTerrainRing(sample, hsv, lenScale, thresholds);
+        if (invalid.State != AimRingState.None)
+            return Signal<AimRingResult>.Available(invalid);
+
+        // A translucent cyan dash over seawater can be much dimmer than a lock.
+        // Allow it to guide steering only. Never lower the release threshold.
+        using var dashes = new Mat();
+        VisionPixels.Mask(hsv, dashes, thresholds, "fishing.aim.cyanDashes", new(72, 15, 195), new(110, 140, 255));
+        return Signal<AimRingResult>.Available(FindRing(sample, dashes, lenScale, double.PositiveInfinity));
     }
 
-    private static AimRingResult DetectWhiteRing(CaptureFrame sample, double lenScale, VisionThresholds thresholds)
+    private static AimRingResult DetectWhiteRing(CaptureFrame sample, Mat hsv, double lenScale, VisionThresholds thresholds)
     {
-        double scale = lenScale * lenScale;
-        using var hsv = VisionPixels.HSV(sample);
         using var whiteMask = new Mat();
         VisionPixels.Mask(hsv, whiteMask, thresholds, "fishing.aim.white", new(0, 0, 230), new(180, 35, 255));
         using var coolWhite = new Mat();
         VisionPixels.Mask(hsv, coolWhite, thresholds, "fishing.aim.coolWhite", new(73, 35, 230), new(111, 90, 255));
         Cv2.BitwiseOr(whiteMask, coolWhite, whiteMask);
         double minSolid = thresholds.Number("fishing.aim.solidArea", 250, 1, 10_000);
+        return FindRing(sample, whiteMask, lenScale, minSolid);
+    }
 
+    private static AimRingResult FindRing(CaptureFrame sample, Mat mask, double lenScale, double minSolid)
+    {
+        double scale = lenScale * lenScale;
         using var kernel = Cv2.GetStructuringElement(MorphShapes.Ellipse, new Size(3, 3));
         using var dilated = new Mat();
-        Cv2.Dilate(whiteMask, dilated, kernel);
+        Cv2.Dilate(mask, dilated, kernel);
 
         using var labels = new Mat();
         using var stats = new Mat();
@@ -67,7 +104,7 @@ internal static class FishingAimRingDetector
                     bestSolidBox = new Rect(left, top, w, h);
                 }
             }
-            else if (area1080 is >= 10 and <= 85 && Math.Max(w1080, h1080) <= 28)
+            else if (area1080 is >= 10 and <= 135 && Math.Max(w1080, h1080) <= 28)
             {
                 double cx = centroids.At<double>(i, 0) / lenScale;
                 double cy = centroids.At<double>(i, 1) / lenScale;
@@ -93,7 +130,7 @@ internal static class FishingAimRingDetector
                     var q = smallDashes[j];
                     double dx = q.X - p.X;
                     double dy = q.Y - p.Y;
-                    if (dx >= 0 && dx <= 280 && Math.Abs(dy) <= 110)
+                    if (dx >= 0 && dx <= 260 && Math.Abs(dy) <= 160)
                     {
                         cluster.Add(q);
                         sumX += q.X;
@@ -156,10 +193,9 @@ internal static class FishingAimRingDetector
         return bestRingDashCount >= 14 ? MapRing(sample, AimRingState.DashedNotLocked, bestDashedBox) : default;
     }
 
-    private static AimRingResult DetectInvalidTerrainRing(CaptureFrame sample, double lenScale, VisionThresholds thresholds)
+    private static AimRingResult DetectInvalidTerrainRing(CaptureFrame sample, Mat hsv, double lenScale, VisionThresholds thresholds)
     {
         double areaScale = lenScale * lenScale;
-        using var hsv = VisionPixels.HSV(sample);
         using var redLow = new Mat();
         using var redHigh = new Mat();
         using var redMask = new Mat();
@@ -179,6 +215,7 @@ internal static class FishingAimRingDetector
         int bestArea1080 = 0;
         Rect bestBox = default;
         using var compMask = new Mat();
+        var validRegion = CoordinateMapper.ToClientPixels(FishingRegions.InvalidRing, sample.ClientScreenRect.Size);
 
         for (int i = 1; i < n; i++)
         {
@@ -196,6 +233,7 @@ internal static class FishingAimRingDetector
                 w1080 is >= 60 and <= 280 &&
                 h1080 is >= 35 and <= 210 &&
                 area1080 > bestArea1080 &&
+                validRegion.Contains(VisionPixels.ToClientBounds(sample, new Rect(left, top, w, h))) &&
                 HasCurvature(labels, compMask, stats, i, w, h, 0.012))
             {
                 bestArea1080 = area1080;

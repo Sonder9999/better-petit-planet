@@ -146,7 +146,10 @@ public partial class BackpackScannerPageViewModel : ObservableObject
         if (_lastResult is not { } result || IsRunning) return;
         try
         {
-            string file = Path.Combine(result.DiagnosticsDirectory, "inventory.json");
+            string directory = string.IsNullOrEmpty(result.DiagnosticsDirectory)
+                ? _paths.DataPath($"backpack_scanner/exports/{Guid.NewGuid():N}") : result.DiagnosticsDirectory;
+            Directory.CreateDirectory(directory);
+            string file = Path.Combine(directory, "inventory.json");
             await File.WriteAllTextAsync(file, JsonSerializer.Serialize(new { result.Coins, result.Totals, result.Slots },
                 new JsonSerializerOptions { WriteIndented = true }), _lifetime.Token);
             DetailText = T("Saved", ("path", file));

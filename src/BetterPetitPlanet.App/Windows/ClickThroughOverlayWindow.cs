@@ -21,7 +21,7 @@ public abstract class ClickThroughOverlayWindow : Window
 
     private bool _targetVisible;
 
-    protected ClickThroughOverlayWindow()
+    protected ClickThroughOverlayWindow(bool interactive = false)
     {
         WindowStyle = WindowStyle.None;
         AllowsTransparency = true;
@@ -29,7 +29,7 @@ public abstract class ClickThroughOverlayWindow : Window
         Topmost = true;
         ShowInTaskbar = false;
         ShowActivated = false;
-        IsHitTestVisible = false;
+        IsHitTestVisible = interactive;
         ResizeMode = ResizeMode.NoResize;
         UseLayoutRounding = true;
         Opacity = 0;
@@ -42,7 +42,8 @@ public abstract class ClickThroughOverlayWindow : Window
         if (hwnd == 0) return;
 
         long exStyle = GetWindowLongPtr(hwnd, GwlExStyle).ToInt64();
-        exStyle |= WsExToolWindow | WsExNoActivate | WsExTransparent;
+        exStyle |= WsExToolWindow | WsExNoActivate;
+        if (!IsHitTestVisible) exStyle |= WsExTransparent;
         SetWindowLongPtr(hwnd, GwlExStyle, new nint(exStyle));
         SetWindowDisplayAffinity(hwnd, WdaExcludeFromCapture);
     }
@@ -61,41 +62,60 @@ public abstract class ClickThroughOverlayWindow : Window
         double width = physicalRect.Width / scaleX;
         double height = physicalRect.Height / scaleY;
 
-        if (Math.Abs(Left - left) > 0.5) Left = left;
-        if (Math.Abs(Top - top) > 0.5) Top = top;
-        if (Math.Abs(Width - width) > 0.5) Width = width;
-        if (Math.Abs(Height - height) > 0.5) Height = height;
+        SetBounds(left, top, width, height);
+    }
+
+    protected void SetBounds(double left, double top, double width, double height)
+    {
+        // WPF defaults to NaN before the first Show, so a delta alone never aligns the first frame.
+        if (double.IsNaN(Left) || Math.Abs(Left - left) > 0.5) Left = left;
+        if (double.IsNaN(Top) || Math.Abs(Top - top) > 0.5) Top = top;
+        if (double.IsNaN(Width) || Math.Abs(Width - width) > 0.5) Width = width;
+        if (double.IsNaN(Height) || Math.Abs(Height - height) > 0.5) Height = height;
     }
 
     public void ShowSmooth()
     {
+        if (_targetVisible && IsVisible) return;
         _targetVisible = true;
         if (!IsVisible)
         {
             Opacity = 0;
             Show();
         }
-        var anim = new DoubleAnimation(Opacity, 1.0, TimeSpan.FromMilliseconds(180))
-        {
-            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
-        };
-        BeginAnimation(OpacityProperty, anim);
+        FadeTo(1, 180, EasingMode.EaseOut);
     }
 
     public void HideSmooth()
     {
+        if (!_targetVisible || !IsVisible) return;
         _targetVisible = false;
-        if (!IsVisible) return;
-        var anim = new DoubleAnimation(Opacity, 0.0, TimeSpan.FromMilliseconds(140))
+        if (IsMouseCaptured) ReleaseMouseCapture();
+        FadeTo(0, 140, EasingMode.EaseIn);
+    }
+
+    private void FadeTo(double target, int milliseconds, EasingMode easing)
+    {
+        double from = Opacity;
+        Opacity = target;
+        var animation = new DoubleAnimation(from, target, TimeSpan.FromMilliseconds(milliseconds))
         {
-            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseIn }
+            EasingFunction = new CubicEase { EasingMode = easing },
+            FillBehavior = FillBehavior.Stop
         };
-        anim.Completed += (_, _) =>
-        {
-            if (!_targetVisible && IsVisible)
-                Hide();
-        };
-        BeginAnimation(OpacityProperty, anim);
+        if (target == 0) animation.Completed += OnFadeOutCompleted;
+        BeginAnimation(OpacityProperty, animation);
+    }
+
+    private void OnFadeOutCompleted(object? sender, EventArgs e)
+    {
+        if (!_targetVisible && IsVisible) Hide();
+    }
+
+    protected override void OnClosed(EventArgs e)
+    {
+        BeginAnimation(OpacityProperty, null);
+        base.OnClosed(e);
     }
 
     [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")]

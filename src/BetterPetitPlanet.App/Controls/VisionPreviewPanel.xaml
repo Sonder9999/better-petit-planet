@@ -130,12 +130,12 @@
                                 </Style>
                             </StackPanel.Style>
                             <ui:SymbolIcon FontSize="36"
-                                           Foreground="#94A3B8"
+                                           Foreground="{DynamicResource PetitSidebarMutedBrush}"
                                            Symbol="Eye24" />
                             <TextBlock Margin="0,8,0,0"
                                        HorizontalAlignment="Center"
                                        FontSize="12"
-                                       Foreground="#94A3B8"
+                                       Foreground="{DynamicResource PetitSidebarMutedBrush}"
                                        Text="{DynamicResource UI.Vision.WaitForCapture}" />
                         </StackPanel>
                     </Grid>

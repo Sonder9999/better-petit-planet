@@ -73,8 +73,16 @@
                     <Border Style="{StaticResource BppCardStyle}" Margin="0,0,0,12">
                         <StackPanel>
                             <TextBlock FontSize="14" FontWeight="SemiBold" Text="{DynamicResource UI.Map.OfflineBatches}" />
-                            <ComboBox Margin="0,8" ItemsSource="{Binding Captures}"
-                                      SelectedItem="{Binding SelectedCapture, Mode=TwoWay}" />
+                            <ComboBox Margin="0,8" Style="{StaticResource PetitComboBoxStyle}"
+                                      ItemsSource="{Binding Captures}" SelectedItem="{Binding SelectedCapture, Mode=TwoWay}"
+                                      ToolTip="{Binding SelectedCapture}">
+                                <ComboBox.ItemTemplate>
+                                    <DataTemplate>
+                                        <TextBlock Text="{Binding ., Converter={StaticResource CompactCaptureBatchConverter}}"
+                                                   ToolTip="{Binding .}" TextTrimming="CharacterEllipsis" />
+                                    </DataTemplate>
+                                </ComboBox.ItemTemplate>
+                            </ComboBox>
                             <WrapPanel>
                                 <ui:Button Margin="0,0,8,4" Command="{Binding RefreshCapturesCommand}" Content="{DynamicResource UI.Map.RefreshBatches}" />
                                 <ui:Button Margin="0,0,0,4" Command="{Binding OpenCapturesCommand}" Content="{DynamicResource UI.Map.CaptureFolder}" />
@@ -152,6 +160,18 @@
                                                  IsChecked="{Binding EnableChunkGridRectification, Mode=TwoWay}" />
                             </Grid>
 
+                            <Grid Margin="0,8,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Margin="0,0,10,0" VerticalAlignment="Center" FontSize="13" FontWeight="Medium"
+                                           TextWrapping="Wrap" Text="{DynamicResource UI.Map.KeepCapture}" />
+                                <ui:ToggleSwitch Grid.Column="1" VerticalAlignment="Center"
+                                                 IsEnabled="{Binding IsStopped}"
+                                                 IsChecked="{Binding KeepScanCaptureImages, Mode=TwoWay}" />
+                            </Grid>
+
                             <Grid Margin="0,10,0,0">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*" />
@@ -182,7 +202,7 @@
                                         Background="{DynamicResource PetitSubtleBrush}"
                                         CornerRadius="4"
                                         VerticalAlignment="Center"
-                                        Visibility="{Binding LiveFrame.ResolutionLabel, Converter={StaticResource StringNotEmptyToVisibilityConverter}, FallbackValue=Collapsed}">
+                                        Visibility="{Binding IsRunning, Converter={StaticResource BooleanToVisibilityConverter}}">
                                     <TextBlock FontFamily="Consolas, Segoe UI"
                                                FontSize="10.5"
                                                Foreground="{DynamicResource TextFillColorSecondaryBrush}"
@@ -194,8 +214,10 @@
                                 <Border CornerRadius="10" ClipToBounds="True"
                                         Background="{DynamicResource PetitPreviewCanvasBrush}">
                                     <Grid>
-                                        <controls:FramePreview Frame="{Binding LiveFrame}" />
-                                        <Image Source="{Binding ResultImage}" Stretch="Uniform" Margin="6" />
+                                        <controls:FramePreview Frame="{Binding LiveFrame}"
+                                                               Visibility="{Binding IsRunning, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                                        <controls:ZoomableImageControl Source="{Binding ResultImage}" Margin="6"
+                                                                       Visibility="{Binding IsRunning, Converter={StaticResource BooleanToVisibilityRevertConverter}}" />
                                         <TextBlock HorizontalAlignment="Center" VerticalAlignment="Center"
                                                    Style="{StaticResource PetitMapPlaceholderStyle}" Text="{DynamicResource UI.Map.PreviewHint}"
                                                    Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
@@ -207,10 +229,6 @@
                             </controls:AspectRatioBox>
                             <WrapPanel Margin="0,10,0,0" HorizontalAlignment="Right">
                                 <ui:Button Padding="10,4" FontSize="11.5"
-                                           IsEnabled="{Binding HasReport}"
-                                           Command="{Binding PreviewResultCommand}"
-                                           Content="{DynamicResource UI.Map.PreviewStitch}" />
-                                <ui:Button Margin="6,0,0,0" Padding="10,4" FontSize="11.5"
                                            IsEnabled="{Binding HasTerrainExport}"
                                            Command="{Binding OpenTerrainExportCommand}"
                                            Content="{DynamicResource UI.Map.WorkshopFolder}" />

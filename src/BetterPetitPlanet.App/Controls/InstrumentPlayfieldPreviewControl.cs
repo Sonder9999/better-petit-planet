@@ -160,8 +160,7 @@ public sealed class InstrumentPlayfieldPreviewControl : FrameworkElement
     private void OnCompositionRendering(object? sender, EventArgs e)
     {
         if (e is not RenderingEventArgs frame) return;
-        if (_lastRender is { } last && frame.RenderingTime >= last &&
-            frame.RenderingTime - last < TimeSpan.FromSeconds(1d / 60)) return;
+        if (_lastRender is { } last && frame.RenderingTime == last) return;
         _lastRender = frame.RenderingTime;
         InvalidateVisual();
     }
@@ -402,9 +401,12 @@ public sealed class InstrumentPlayfieldPreviewControl : FrameworkElement
                 if (note.EndMs <= displayMs)
                     continue;
                 double headY = Math.Min(judgeY, timeToY(note.TimeMs, displayMs, fallMs));
-                double tailY = timeToY(note.EndMs, displayMs, fallMs);
                 DrawSingleNote(dc, holdTex, holdSize, x, headY, skin.Palette.Hold, skin.Palette.Secondary);
-                DrawSingleNote(dc, holdTex, holdSize, x, tailY, skin.Palette.Hold, skin.Palette.Secondary);
+                if (note.EndMs <= displayMs + fallMs)
+                {
+                    double tailY = timeToY(note.EndMs, displayMs, fallMs);
+                    DrawSingleNote(dc, holdTex, holdSize, x, tailY, skin.Palette.Hold, skin.Palette.Secondary);
+                }
             }
             else if (note.TimeMs > displayMs)
             {

@@ -345,7 +345,7 @@
                     </Border>
 
                     <StackPanel Margin="14,12" Visibility="{Binding DisplaySettings.ShowRecipeMasteryLevels, Converter={StaticResource BooleanToVisibilityConverter}}">
-                        <Border Padding="12,8" Background="#F4C85D" CornerRadius="10">
+                        <Border Padding="12,8" Background="{DynamicResource PetitAccentYellowBrush}" CornerRadius="10">
                             <Grid>
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="104" />
@@ -355,12 +355,12 @@
                                     <ColumnDefinition Width="84" />
                                     <ColumnDefinition Width="*" />
                                 </Grid.ColumnDefinitions>
-                                <TextBlock FontSize="12" FontWeight="Bold" Foreground="#3B332D" Text="{DynamicResource UI.Wiki.Level}" />
-                                <TextBlock Grid.Column="1" FontSize="12" FontWeight="Bold" Foreground="#3B332D" Text="{DynamicResource UI.Recipes.Experience}" />
-                                <TextBlock Grid.Column="2" FontSize="12" FontWeight="Bold" Foreground="#3B332D" Text="{DynamicResource UI.Recipes.OneStarChance}" />
-                                <TextBlock Grid.Column="3" FontSize="12" FontWeight="Bold" Foreground="#3B332D" Text="{DynamicResource UI.Recipes.TwoStarChance}" />
-                                <TextBlock Grid.Column="4" FontSize="12" FontWeight="Bold" Foreground="#3B332D" Text="{DynamicResource UI.Wiki.SellPrice}" />
-                                <TextBlock Grid.Column="5" FontSize="12" FontWeight="Bold" Foreground="#3B332D" Text="{DynamicResource UI.Wiki.Unlock}" />
+                                <TextBlock FontSize="12" FontWeight="Bold" Foreground="{DynamicResource PetitAccentYellowTextBrush}" Text="{DynamicResource UI.Wiki.Level}" />
+                                <TextBlock Grid.Column="1" FontSize="12" FontWeight="Bold" Foreground="{DynamicResource PetitAccentYellowTextBrush}" Text="{DynamicResource UI.Recipes.Experience}" />
+                                <TextBlock Grid.Column="2" FontSize="12" FontWeight="Bold" Foreground="{DynamicResource PetitAccentYellowTextBrush}" Text="{DynamicResource UI.Recipes.OneStarChance}" />
+                                <TextBlock Grid.Column="3" FontSize="12" FontWeight="Bold" Foreground="{DynamicResource PetitAccentYellowTextBrush}" Text="{DynamicResource UI.Recipes.TwoStarChance}" />
+                                <TextBlock Grid.Column="4" FontSize="12" FontWeight="Bold" Foreground="{DynamicResource PetitAccentYellowTextBrush}" Text="{DynamicResource UI.Wiki.SellPrice}" />
+                                <TextBlock Grid.Column="5" FontSize="12" FontWeight="Bold" Foreground="{DynamicResource PetitAccentYellowTextBrush}" Text="{DynamicResource UI.Wiki.Unlock}" />
                             </Grid>
                         </Border>
 

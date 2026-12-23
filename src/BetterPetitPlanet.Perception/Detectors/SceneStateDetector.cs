@@ -148,6 +148,15 @@ public static class SceneStateDetector
         bool topLeftHud = left >= thresholds.Number("scene.topLeftGold", 0.18);
         int topRightHudCount = right.Count(ratio => ratio >= topRightThreshold);
         bool hasHUD = topLeftHud && topRightHudCount >= 3;
+        // A modal can leave both the world HUD and map controls intact behind it.
+        var preview = frame.Read(Centered, NoticePreview);
+        if (preview is null)
+            return Signal<SceneObservation>.Unavailable;
+        if (FindNotice(preview) is { } bounds)
+            return Signal<SceneObservation>.Available(new(SceneState.BlockingNotice, hasHUD, 0)
+            {
+                HasInventoryEntry = false, TopRightHudCount = topRightHudCount, NoticeBounds = bounds
+            });
         bool inventoryEntryHud = topRightHudCount >= 3 && right[0] >= topRightThreshold;
         var inventoryEntryTemplate = frame.Profile.Templates?.Get("scene/InventoryEntry");
         if (inventoryEntryHud && inventoryEntryTemplate is not null)
@@ -243,7 +252,7 @@ public static class SceneStateDetector
 
     public static (bool IsMap, bool HasGrid) InspectMap(Mat frame, VisionThresholds thresholds)
     {
-        if (frame.Empty() || frame.Type() != MatType.CV_8UC3)
+        if (frame is null || frame.Empty() || frame.Type() != MatType.CV_8UC3)
             return default;
         var size = new PixelSize(frame.Width, frame.Height);
         Mat Crop(AnchoredRect region)
@@ -262,7 +271,9 @@ public static class SceneStateDetector
         using var toggle = Crop(GridToggle);
         using var dock = Crop(Dock);
         using var tabs = Crop(MapTabs);
-        return InspectMapControls(toggle, dock, tabs, thresholds);
+        var controls = InspectMapControls(toggle, dock, tabs, thresholds);
+        // Navigation's calibrated HUD probe must also veto a map match.
+        return controls.IsMap && HasWorldHUD(frame, thresholds) ? default : controls;
     }
 
     // Four right-hand icons suffice even if an overlay obscures the left HUD.
@@ -352,7 +363,8 @@ public static class SceneStateDetector
         foreach (var contour in contours)
         {
             var box = Cv2.BoundingRect(contour);
-            if (box.Width >= 175 && box.Height is >= 42 and <= 84 && box.Y > 4 && box.Bottom < mask.Height - 1 &&
+            if (box.Width >= 175 && box.Height is >= 42 and <= 84 && box.Y > 4 &&
+                (box.Bottom < mask.Height - 1 || HasSparseBottomEdge(mask, box)) &&
                 box.Left < mask.Width / 2 && box.Right > mask.Width / 2 &&
                 Cv2.ContourArea(contour) >= box.Width * box.Height * 0.68)
             {
@@ -360,6 +372,14 @@ public static class SceneStateDetector
             }
         }
         return false;
+    }
+
+    // Closing can join a few bright background pixels below the announcement.
+    // Reject panels that actually extend across the bottom edge of the crop.
+    private static bool HasSparseBottomEdge(Mat mask, Rect box)
+    {
+        using var edge = new Mat(mask, new Rect(box.X, mask.Height - 2, box.Width, 2));
+        return Ratio(edge) < 0.08;
     }
 
     private static bool HasPanel(Capture.CaptureFrame sample, VisionThresholds thresholds, bool local,
@@ -414,6 +434,46 @@ public static class SceneStateDetector
                 return true;
         }
         return false;
+    }
+
+    private static readonly PixelSize NoticePreview = new(240, 135);
+
+    public static bool HasBlockingNotice(Capture.CaptureFrameRef frame)
+    {
+        var roi = CoordinateMapper.ToClientPixels(Centered, frame.Info.ClientScreenRect.Size);
+        return frame.CaptureROI(roi, NoticePreview) is { } preview && FindNotice(preview).HasValue;
+    }
+
+    private static System.Drawing.Rectangle? FindNotice(Capture.CaptureFrame sample)
+    {
+        using var gray = Convert(sample, ColorConversionCodes.BGRA2GRAY);
+        using var flat = new Mat();
+        FindFlatPixels(sample, flat, 12);
+        using var joined = new Mat();
+        using var kernel = Cv2.GetStructuringElement(MorphShapes.Rect, new Size(5, 3));
+        Cv2.MorphologyEx(flat, joined, MorphTypes.Open, kernel);
+        Cv2.FindContours(joined, out Point[][] contours, out _, RetrievalModes.List, ContourApproximationModes.ApproxSimple);
+        foreach (var contour in contours)
+        {
+            var box = Cv2.BoundingRect(contour);
+            if (box.Width < gray.Width * .24 || box.Width > gray.Width * .76 ||
+                box.Height < gray.Height * .16 || box.Height > gray.Height * .68 ||
+                Math.Abs(box.Left + box.Right - gray.Width) > gray.Width * .06 ||
+                Math.Abs(box.Top + box.Bottom - gray.Height) > gray.Height * .18 ||
+                Cv2.ContourArea(contour) < box.Width * box.Height * .85)
+                continue;
+            using var shape = new Mat(joined, box);
+            using var interior = new Mat(flat, box);
+            using var pixels = new Mat(gray, box);
+            if (!HasStraightSides(shape) || Ratio(interior) < .65) continue;
+            double shade = Cv2.Mean(pixels).Val0;
+            if (shade is > 100 and < 175) continue;
+            var roi = sample.SourceROI;
+            return new System.Drawing.Rectangle(roi.X + box.X * roi.Width / gray.Width,
+                roi.Y + box.Y * roi.Height / gray.Height, box.Width * roi.Width / gray.Width,
+                box.Height * roi.Height / gray.Height);
+        }
+        return null;
     }
 
     private static bool HasStraightSides(Mat shape)

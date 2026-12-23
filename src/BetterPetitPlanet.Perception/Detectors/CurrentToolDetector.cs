@@ -14,7 +14,7 @@ internal static class CurrentToolDetector
     private static readonly AnchoredRect Fallback = At1080p(1680, 910, 1895, 1065, AnchorMode.BottomRight);
     private static readonly GameTool[] KnownTools = Enum.GetValues<GameTool>().Where(tool => tool != GameTool.Unknown).ToArray();
 
-    public static Signal<CurrentToolObservation> Detect(DetectorFrame frame)
+    public static Signal<CurrentToolObservation> Detect(DetectorFrame frame, bool promptOnly = false)
     {
         var thresholds = frame.Thresholds;
         if (frame.Profile.Templates is not { } templates)
@@ -25,15 +25,20 @@ internal static class CurrentToolDetector
             return Signal<CurrentToolObservation>.Unavailable;
 
         bool tabVisible = Match(tab, badge) >= thresholds.Number("tool.tabMatch", 0.82);
-        var available = KnownTools.Select(tool => new ToolTemplates(tool, templates.Get($"tools/{tool}"),
-            templates.Get($"tools/{tool}.action"))).Where(tool => tool.Icon is not null || tool.Action is not null).ToArray();
-        if (available.Length == 0)
-            return Signal<CurrentToolObservation>.Unavailable;
         using var action = ReadGray(frame, tabVisible ? Action : HiddenTabAction);
         if (action is null)
             return Signal<CurrentToolObservation>.Unavailable;
         double actionThreshold = thresholds.Number("tool.actionMatch", 0.75);
-        bool fishingAction = Match(action, templates.Get("tools/FishingRod.action")) >= actionThreshold;
+        var fishingTemplate = templates.Get("tools/FishingRod.action");
+        bool fishingAction = Match(action, fishingTemplate) >= actionThreshold;
+        if (promptOnly && !tabVisible)
+            return fishingTemplate is null ? Signal<CurrentToolObservation>.Unavailable :
+                Signal<CurrentToolObservation>.Available(new(GameTool.Unknown, 0, false, fishingAction));
+
+        var available = KnownTools.Select(tool => new ToolTemplates(tool, templates.Get($"tools/{tool}"),
+            templates.Get($"tools/{tool}.action"))).Where(tool => tool.Icon is not null || tool.Action is not null).ToArray();
+        if (available.Length == 0)
+            return Signal<CurrentToolObservation>.Unavailable;
         if (!tabVisible)
             return DetectWithoutTab(frame, available, fishingAction);
 

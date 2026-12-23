@@ -8,6 +8,7 @@ internal interface IPerceptionDetectors
     PerceptionProfile GetProfile();
     Signal<SceneObservation> DetectScene(DetectorFrame frame, ToolWheelObservation wheel);
     Signal<CurrentToolObservation> DetectTool(DetectorFrame frame);
+    Signal<CurrentToolObservation> DetectToolPrompt(DetectorFrame frame) => DetectTool(frame);
     Signal<ToolWheelObservation> DetectToolWheel(DetectorFrame frame);
     Signal<StaminaWarningObservation> DetectStamina(DetectorFrame frame);
     Signal<SprintObservation> DetectSprint(DetectorFrame frame);
@@ -51,6 +52,7 @@ internal sealed class PerceptionDetectors : IPerceptionDetectors
 
     public Signal<SceneObservation> DetectScene(DetectorFrame frame, ToolWheelObservation wheel) => SceneStateDetector.Detect(frame, wheel);
     public Signal<CurrentToolObservation> DetectTool(DetectorFrame frame) => CurrentToolDetector.Detect(frame);
+    public Signal<CurrentToolObservation> DetectToolPrompt(DetectorFrame frame) => CurrentToolDetector.Detect(frame, promptOnly: true);
     public Signal<ToolWheelObservation> DetectToolWheel(DetectorFrame frame) => ToolWheelDetector.Detect(frame);
     public Signal<StaminaWarningObservation> DetectStamina(DetectorFrame frame) => StaminaWarningDetector.Detect(frame);
     public Signal<SprintObservation> DetectSprint(DetectorFrame frame) => SprintDetector.Detect(frame);

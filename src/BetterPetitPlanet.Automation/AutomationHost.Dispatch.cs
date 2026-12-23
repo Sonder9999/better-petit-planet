@@ -1,3 +1,5 @@
+using BetterPetitPlanet.Automation.Modules.AutoDialogue;
+using BetterPetitPlanet.Automation.Modules.AutoFishing;
 using BetterPetitPlanet.Input;
 using BetterPetitPlanet.Perception;
 
@@ -84,11 +86,15 @@ public sealed partial class AutomationHost
 
     private bool CanStartStaminaWork(ModuleRun run, in GuardTickContext latest, PerceptionSnapshot? stamina)
     {
-        if (!run.Module.SupportsStaminaGuard || !_config.Config.Stamina.AutoEatEnabled)
+        if (!run.Module.SupportsStaminaGuard)
+            return true;
+        if (_staminaStatus.BlocksNewWork || stamina is { StaminaWarning: { IsValid: true,
+                Value: { IsDepleted: true } or { IsNoFoodToast: true } } })
+            return false;
+        if (!_config.Config.Stamina.AutoEatEnabled)
             return true;
 
-        return !_staminaStatus.BlocksNewWork && stamina is { StaminaWarning: { IsValid: true,
-            Value: { IsDepleted: false, IsNoFoodToast: false, IsNoFoodEvidenceAvailable: true } } } &&
+        return stamina is { StaminaWarning: { IsValid: true, Value.IsNoFoodEvidenceAvailable: true } } &&
             _scene.CheckWorld(latest with { Perception = stamina }, SceneGuard.NormalMaxAge) == GuardStopReason.None;
     }
 
@@ -97,7 +103,9 @@ public sealed partial class AutomationHost
     {
         if (decision.Run.Interruption != GuardStopReason.None)
             return decision.Run.Interruption;
-        if (decision.Epoch != _safetyEpoch || decision.Evidence is not { } evidence ||
+        if (decision.Epoch != _safetyEpoch)
+            return IsFishingHold(decision.Run) ? GuardStopReason.StaleFrame : GuardStopReason.InvalidEvidence;
+        if (decision.Evidence is not { } evidence ||
             !decision.Run.Module.RequiredCapabilities.HasFlag(AutomationCapabilities.Input) ||
             !HasRequiredSignals(evidence, decision.Run.Module.RequiredPerception))
             return GuardStopReason.InvalidEvidence;
@@ -160,12 +168,25 @@ public sealed partial class AutomationHost
 
         // The safety frame is unchanged under the host lock. Recheck age, target and input activity after lease admission.
         var reason = ValidateEvidence(decision, latest, worldRequired: true, command, checkStageEvidence: false);
-        bool sent = reason == GuardStopReason.None && Send(lease, command);
+        if (reason != GuardStopReason.None)
+        {
+            if (acquired) lease.Dispose();
+            Deny(decision, reason);
+            return false;
+        }
+        bool sent = Send(lease, command);
         if (sent && command.Kind != AutomationCommandKind.CommitLeftRelease &&
             (command.Kind is AutomationCommandKind.HoldAction or AutomationCommandKind.HoldLeft or AutomationCommandKind.AcquireLease || !acquired))
         {
             run.Lease = lease;
-            if (command.LeaseRequiresFreshEvidence)
+            if (command.LeaseRequiresFreshEvidence && run.Module is AutoFishingModule && !command.LeftHoldMs.HasValue)
+            {
+                // Dispatch has checked both frames at 50/100 ms. Start the short hold watchdog
+                // at admission so readback time does not consume the next renewal interval.
+                // MaintainModuleInput independently fences the latest scene and takeover.
+                run.LeaseEvidence = (latest.NowTimestamp, ttl);
+            }
+            else if (command.LeaseRequiresFreshEvidence)
             {
                 long evidenceTs = decision.Evidence!.Frame.CapturedTimestamp;
                 if (latest.Perception is { Status: PerceptionFrameStatus.Valid } verified &&
@@ -197,7 +218,7 @@ public sealed partial class AutomationHost
         }
         if (!sent)
         {
-            Deny(decision, reason == GuardStopReason.None ? GuardStopReason.InputDenied : reason);
+            Deny(decision, GuardStopReason.InputDenied);
             return false;
         }
 
@@ -221,7 +242,7 @@ public sealed partial class AutomationHost
         AutomationCommandKind.RightClick => _input.RightClick(lease),
         AutomationCommandKind.ScrollWheel => _input.ScrollWheel(lease, command.DeltaY),
         AutomationCommandKind.MoveCursor when command.Point.IsValid => _input.MoveCursorNormalized(lease, command.Point.X, command.Point.Y),
-        AutomationCommandKind.MoveCursorRelative => _input.MoveCursorRelative(lease, command.DeltaX, command.DeltaY),
+        AutomationCommandKind.MoveCursorRelative => SendRelativeMove(lease, command.DeltaX, command.DeltaY),
         AutomationCommandKind.ConfineCursor when command.Point.IsValid =>
             _input.ConfineCursorNormalized(lease, command.Point.X, command.Point.Y, command.ConfineHalfExtentPx ?? 2),
         AutomationCommandKind.ReleaseCursorConfinement => _input.ReleaseCursorConfinement(lease),
@@ -229,6 +250,34 @@ public sealed partial class AutomationHost
         AutomationCommandKind.CommitLeftRelease => _input.LeftUp(lease),
         _ => false
     };
+
+    private bool SendRelativeMove(InputLease lease, int deltaX, int deltaY)
+    {
+        int clampedX = Math.Clamp(deltaX, -1200, 1200);
+        int clampedY = Math.Clamp(deltaY, -1200, 1200);
+        if (Math.Abs(clampedX) <= InputArbiter.MaxRelativeMouseDelta &&
+            Math.Abs(clampedY) <= InputArbiter.MaxRelativeMouseDelta)
+        {
+            return _input.MoveCursorRelative(lease, clampedX, clampedY);
+        }
+
+        int steps = Math.Max(1, (int)Math.Ceiling(Math.Max(Math.Abs(clampedX), Math.Abs(clampedY)) / (double)InputArbiter.MaxRelativeMouseDelta));
+        int sentX = 0, sentY = 0;
+        for (int i = 1; i <= steps; i++)
+        {
+            int targetX = (int)Math.Round(clampedX * (i / (double)steps));
+            int targetY = (int)Math.Round(clampedY * (i / (double)steps));
+            int stepX = targetX - sentX;
+            int stepY = targetY - sentY;
+            if (stepX == 0 && stepY == 0)
+                continue;
+            if (!_input.MoveCursorRelative(lease, stepX, stepY))
+                return false;
+            sentX += stepX;
+            sentY += stepY;
+        }
+        return true;
+    }
 
     private void DispatchRelease(ModuleRun run, AutomationCommand command, long? frameSeq)
     {
@@ -251,8 +300,12 @@ public sealed partial class AutomationHost
             run.PulseReleasedAt = _clock.GetTimestamp();
         if (!released)
             Interrupt(run, GuardStopReason.LeaseLost);
-        Acknowledge(run, frameSeq, released ? GuardStopReason.None : GuardStopReason.LeaseLost);
+        Acknowledge(run, frameSeq, released ? GuardStopReason.None : GuardStopReason.LeaseLost,
+            releasedAfterLeaseLoss: !released && run.Lease is null && _input.PendingReleaseCount == 0);
     }
+
+    private static bool IsFishingHold(ModuleRun run) => run.Module is AutoFishingModule &&
+        run.Lease is { Priority: InputPriority.NormalAction } && run.Pulse is null;
 
     private void MaintainModuleInput(in GuardTickContext context, GuardStopReason worldReason, GuardStopReason frameReason)
     {
@@ -260,6 +313,17 @@ public sealed partial class AutomationHost
         foreach (var run in _runs.Values)
         {
             var reason = ModuleSceneReason(run.Module, context.Perception, worldReason, frameReason);
+            if (reason == GuardStopReason.StaleFrame && run.Module is AutoFishingModule)
+            {
+                // Recheck physical takeover and scene even when the latest frame is slightly late.
+                // Between casts there is no held input. Keep observation state across a
+                // missed safety read, but never admit an action on this older frame.
+                reason = _scene.CheckWorld(context with { InputBaselineTimestamp = run.InputBaselineTimestamp },
+                    run.Lease is null ? LeaseTTL + LeaseTTL : LeaseTTL);
+            }
+            if (reason == GuardStopReason.None && IsFishingHold(run) &&
+                context.Perception?.ToolWheel is not { IsValid: true, Value.State: ToolWheelState.Closed })
+                reason = GuardStopReason.SceneBlocked;
             if (reason == GuardStopReason.None && run.InputBaselineTimestamp is { } baseline)
                 reason = _scene.CheckEnvironment(context with { InputBaselineTimestamp = baseline });
             if (reason != GuardStopReason.None)
@@ -304,6 +368,9 @@ public sealed partial class AutomationHost
         run.InputBaselineTimestamp = null;
     }
 
+    private bool CanDismissPostCatch(IAutomationModule module) => module.SupportsPostCatchDismissal &&
+        (module is not AutoDialogueModule || _config.Config.AutoDialogue.Enabled);
+
     private bool StartModal(ModuleDecision decision, in GuardTickContext latest)
     {
         var run = decision.Run;
@@ -313,10 +380,11 @@ public sealed partial class AutomationHost
         GuardOperationStatus status;
         ModalKind kind;
         var dialogueSettings = _config.Config.AutoDialogue;
-        if (decision.Result.DismissPostCatch && run.Module.SupportsPostCatchDismissal && dialogueSettings.Enabled)
+        if (decision.Result.DismissPostCatch && CanDismissPostCatch(run.Module))
         {
             if (run.Module.RequiresVisibleDialogToStart &&
-                (DialogSkipGuard.EligiblePage(evidence) is null || !DialogSkipGuard.IsDialog(latest.Perception)))
+                (DialogSkipGuard.EligiblePage(evidence, decision.Result.PreviouslyAdvancedDialogPages) is null ||
+                 !DialogSkipGuard.IsDialog(latest.Perception)))
             {
                 Deny(decision, GuardStopReason.SceneBlocked);
                 return false;
@@ -398,7 +466,15 @@ public sealed partial class AutomationHost
     private void Deny(ModuleDecision decision, GuardStopReason reason)
     {
         var run = decision.Run;
-        if (decision.Result.Command is { LeaseRequiresFreshEvidence: true } && run.Lease is not null)
+        bool retryAim = reason == GuardStopReason.StaleFrame && IsFishingHold(run) &&
+            decision.Result.Command is { Kind: AutomationCommandKind.RenewLease or
+                AutomationCommandKind.MoveCursorRelative or AutomationCommandKind.CommitLeftRelease };
+        // A late no-op renewal cannot authorize new input. Keep the original
+        // watchdog deadline and let the next fresh frame retry.
+        bool retryReel = reason == GuardStopReason.StaleFrame && run.Module is AutoFishingModule &&
+            run.Lease is { Priority: InputPriority.CriticalAction } && run.Pulse is null &&
+            decision.Result.Command is { Kind: AutomationCommandKind.RenewLease };
+        if (!retryAim && !retryReel && decision.Result.Command is { LeaseRequiresFreshEvidence: true } && run.Lease is not null)
         {
             Release(run);
             Interrupt(run, reason);
@@ -406,9 +482,9 @@ public sealed partial class AutomationHost
         Acknowledge(run, decision.Evidence?.FrameSeq, reason);
     }
 
-    private void Acknowledge(ModuleRun run, long? frameSeq, GuardStopReason reason)
+    private void Acknowledge(ModuleRun run, long? frameSeq, GuardStopReason reason, bool releasedAfterLeaseLoss = false)
     {
-        run.InputReceipt = new(frameSeq, _clock.GetTimestamp(), reason);
+        run.InputReceipt = new(frameSeq, _clock.GetTimestamp(), reason) { ReleasedAfterLeaseLoss = releasedAfterLeaseLoss };
         run.LastInput = reason == GuardStopReason.None ? ModuleStatusCode.InputAccepted : ModuleStatusCode.InputDenied;
         Publish(run.Registration, run.Id.RunId, run.LastInput, new(reason, frameSeq));
     }
@@ -437,7 +513,7 @@ public sealed partial class AutomationHost
 
     private static bool HasRequiredSignals(PerceptionSnapshot snapshot, PerceptionMask mask) =>
         (!mask.HasFlag(PerceptionMask.Scene) || snapshot.Scene.IsValid) &&
-        (!mask.HasFlag(PerceptionMask.Tool) || snapshot.CurrentTool.IsValid) &&
+        ((mask & (PerceptionMask.Tool | PerceptionMask.ToolPrompt)) == 0 || snapshot.CurrentTool.IsValid) &&
         (!mask.HasFlag(PerceptionMask.ToolWheel) || snapshot.ToolWheel.IsValid) &&
         (!mask.HasFlag(PerceptionMask.Stamina) || snapshot.StaminaWarning.IsValid) &&
         (!mask.HasFlag(PerceptionMask.Sprint) || snapshot.Sprint.IsValid) &&

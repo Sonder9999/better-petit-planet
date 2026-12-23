@@ -35,7 +35,7 @@ public sealed partial class AutomationHost
         var worldReason = frameReason != GuardStopReason.None ? frameReason : _scene.CheckWorld(context, SceneGuard.NormalMaxAge);
         if (_modal is not null && frameReason != GuardStopReason.None)
             CancelModal(frameReason);
-        if (_modal is { Kind: ModalKind.Dialog } && !_config.Config.AutoDialogue.Enabled)
+        if (_modal is { Kind: ModalKind.Dialog } dialog && !CanDismissPostCatch(dialog.Owner.Module))
             CancelModal(GuardStopReason.Stopped);
 
         _commandRead.Collect();
@@ -113,7 +113,7 @@ public sealed partial class AutomationHost
         if (frame is not null && _session && _latestSafety is { Status: PerceptionFrameStatus.Valid } snapshot &&
             snapshot.Frame.Generation == generation && frame.Info == snapshot.Frame)
         {
-            if (optedIn.Length > 0 && _config.Config.Stamina.AutoEatEnabled && worldReason == GuardStopReason.None)
+            if (optedIn.Length > 0 && worldReason == GuardStopReason.None)
                 _staminaRead.Schedule(_perception, frame, PerceptionMask.Scene | PerceptionMask.Stamina, _safetyEpoch);
             foreach (var run in _runs.Values)
             {
@@ -128,7 +128,8 @@ public sealed partial class AutomationHost
             // Retry the still-current frame when an earlier module tick kept it from being scheduled.
             bool CanCatchUp(ModuleRun run) =>
                 (run.Module.RequiresCurrentCommandFrame || run.DeferredFrame == current.FrameSeq) &&
-                ModuleSceneReason(run.Module, current, worldReason, frameReason) == GuardStopReason.None;
+                (ModuleSceneReason(run.Module, current, worldReason, frameReason) == GuardStopReason.None ||
+                 run.Module.RequiresVisibleDialogToStart && DialogSkipGuard.IsDialog(current));
 
             if (_runs.Values.Any(run => CanCatchUp(run) && CanSchedule(run, current.FrameSeq, now)))
             {
@@ -152,6 +153,9 @@ public sealed partial class AutomationHost
             if (next.Frame != read.Frame.Info)
                 next = new(read.Frame.Info, PerceptionFrameStatus.CaptureInvalid);
             var previous = _latestSafety;
+            if (next.Scene is { IsValid: true, Value.State: SceneState.BlockingNotice } &&
+                (previous?.Scene.Value.State != SceneState.BlockingNotice || previous.Frame.Generation != next.Frame.Generation))
+                ObserveFault(ReportNoticeAsync(read.Frame), "NoticeRecognitionFailed");
             if (previous is null || previous.Status != next.Status || previous.Frame.Generation != next.Frame.Generation ||
                 previous.Scene.Status != next.Scene.Status || previous.Scene.Value.State != next.Scene.Value.State ||
                 previous.Scene.Value.HasTopHUD != next.Scene.Value.HasTopHUD)
@@ -172,8 +176,26 @@ public sealed partial class AutomationHost
         }
     }
 
+    private async Task ReportNoticeAsync(CaptureFrameRef frame)
+    {
+        var result = await _perception.GetSnapshotAsync(frame, PerceptionMask.Dialog).ConfigureAwait(false);
+        Trace.TraceWarning("BlockingNotice Kind={0} Action=WaitForSafeScene", result.Dialog.Value.Kind);
+    }
+
+    private void WakeWhenReady(Task work)
+    {
+        if (_autoTick && !work.IsCompleted)
+            _ = work.ContinueWith(static (_, state) => ((AutomationHost)state!).Tick(), this,
+                CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default);
+    }
+
     private void PullSafety()
     {
+        if (_modal is null && _latestSafety is { } last && last.Frame.Generation == _capture.CurrentGeneration &&
+            _runs.Count != 0 && _runs.Values.All(run => run.Lease is null && run.Pulse is null &&
+                run.Incompatible && run.Module.IsObservingProgressOnly) &&
+            _clock.GetElapsedTime(last.Frame.CapturedTimestamp, _clock.GetTimestamp()).TotalMilliseconds < 200)
+            return;
         if (!_session || _safetyRead is not null || _capture.TryAcquireLatestFrame(_afterFrame) is not { } frame)
             return;
         try
@@ -182,9 +204,14 @@ public sealed partial class AutomationHost
             var mask = _runs.Values.Aggregate(PerceptionMask.Scene | PerceptionMask.ToolWheel,
                 (signals, run) => signals | run.Module.DispatchPerception);
             var safety = _perception.GetSnapshotAsync(frame, mask).AsTask();
-            var optional = _runs.Values.Where(run => run.Pending is not null)
+            if (_runs.Values.Any(run => run.Module.SupportsStaminaGuard))
+                _staminaRead.Schedule(_perception, frame, PerceptionMask.Scene | PerceptionMask.Stamina, _safetyEpoch);
+            // Start the previous tick's optional dispatch probes alongside safety.
+            // The bus coalesces the next tick's request for this exact frame.
+            var optional = _runs.Values
                 .Aggregate(PerceptionMask.None, (signals, run) => signals | run.PendingDispatchPerception);
             _safetyRead = new(frame, safety);
+            WakeWhenReady(safety);
             if (optional != PerceptionMask.None)
                 _commandRead.Schedule(_perception, frame, mask | optional, _safetyEpoch, replacePending: true);
         }
@@ -212,8 +239,10 @@ public sealed partial class AutomationHost
         (frameSeq is null && run.NeedsFrame && !run.Module.TicksWithoutCapture ? run.Interruption != GuardStopReason.None :
             (run.NeedsFrame == frameSeq.HasValue || frameSeq is null && run.Module.TicksWithoutCapture) &&
             (frameSeq is null || frameSeq > run.LastScheduledFrame) &&
-            (run.Interruption != GuardStopReason.None || run.StartedAt is null ||
-             _clock.GetElapsedTime(run.StartedAt.Value, now).TotalMilliseconds >= run.CadenceMs));
+            // Receipt-only polls must not postpone every fresh frame on a slow capture device.
+            (run.Interruption != GuardStopReason.None ||
+             (frameSeq.HasValue ? run.LastFrameTickAt : run.StartedAt) is not { } last ||
+             _clock.GetElapsedTime(last, now).TotalMilliseconds >= run.CadenceMs));
 
     private void ScheduleModuleTicks(CaptureFrameRef? frame, PerceptionSnapshot? scene, GameWindowSnapshot window, long now,
         Func<ModuleRun, bool>? filter = null)
@@ -253,7 +282,10 @@ public sealed partial class AutomationHost
             if (frame is not null || !run.NeedsFrame || run.Module.TicksWithoutCapture)
                 run.StartedAt = now;
             if (frame is not null)
+            {
+                run.LastFrameTickAt = now;
                 run.LastScheduledFrame = frame.Info.FrameSeq;
+            }
             run.Pending = Task.Run(async () =>
             {
                 using (pinned)
@@ -261,7 +293,10 @@ public sealed partial class AutomationHost
                     var snapshot = perception is null ? scene : await perception.WaitAsync(context.StopToken).ConfigureAwait(false);
                     context.StopToken.ThrowIfCancellationRequested();
                     var result = await run.Module.TickAsync(context with { Perception = snapshot }).ConfigureAwait(false);
+                    // Dispatch compares against the latest completed safety observation.
+                    // Reading an unobserved raw frame here can block the next safety read.
                     if (run.Module is ICommandEvidenceReader reader && snapshot is not null &&
+                        LatestPerception?.Frame != snapshot.Frame &&
                         result.Command is { StartsNewWork: false } command && !IsRelease(command.Kind))
                     {
                         context.StopToken.ThrowIfCancellationRequested();
@@ -272,6 +307,7 @@ public sealed partial class AutomationHost
                     return new ModuleDecision(run, result, snapshot, epoch);
                 }
             });
+            WakeWhenReady(run.Pending);
         }
 
         Task<PerceptionSnapshot>? ReadFast(bool critical)
@@ -312,7 +348,9 @@ public sealed partial class AutomationHost
                 continue;
             var status = run.Registration.Status.Code;
             var scene = ModuleSceneReason(run.Module, _latestSafety, world, frame);
-            if (frame != GuardStopReason.None)
+            if (frame == GuardStopReason.SceneBlocked)
+                Publish(run.Registration, run.Id.RunId, ModuleStatusCode.WaitingForSafeScene, new(frame));
+            else if (frame != GuardStopReason.None)
                 Publish(run.Registration, run.Id.RunId, ModuleStatusCode.WaitingForCapture, new(frame));
             else if (scene != GuardStopReason.None && run.Module.RequiredCapabilities.HasFlag(AutomationCapabilities.Input))
                 Publish(run.Registration, run.Id.RunId, ModuleStatusCode.WaitingForSafeScene, new(scene));
@@ -381,7 +419,7 @@ public sealed partial class AutomationHost
         }
 
         public PerceptionSnapshot? Compatible(PerceptionSnapshot? latest, long epoch) =>
-            _epoch == epoch && _snapshot is { Status: PerceptionFrameStatus.Valid } snapshot &&
+            _snapshot is { Status: PerceptionFrameStatus.Valid } snapshot && (_epoch == epoch || snapshot.Frame == latest?.Frame) &&
             latest is { Status: PerceptionFrameStatus.Valid } && snapshot.Frame.Generation == latest.Frame.Generation &&
             snapshot.FrameSeq <= latest.FrameSeq &&
             snapshot.Scene.IsValid && latest.Scene.IsValid && snapshot.Scene.Value.State == latest.Scene.Value.State &&

@@ -1,4 +1,4 @@
-using System.Diagnostics;
+﻿using System.Diagnostics;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
@@ -234,7 +234,48 @@ public sealed class ConfigService : IConfigService
         {
             throw new JsonException($"Missing configuration migration from schema version {version}.");
         }
+        if (NormalizeLegacyEnums(document))
+            migrated = true;
         return migrated;
+    }
+
+    private static bool NormalizeLegacyEnums(JsonObject document) =>
+        NormalizeObjectEnums(document, typeof(AppConfig));
+
+    private static bool NormalizeObjectEnums(JsonObject obj, Type targetType)
+    {
+        bool changed = false;
+        foreach (var prop in targetType.GetProperties())
+        {
+            if (!obj.TryGetPropertyValue(prop.Name, out var node) || node is null)
+                continue;
+            var propType = Nullable.GetUnderlyingType(prop.PropertyType) ?? prop.PropertyType;
+            if (propType.IsEnum)
+            {
+                bool valid = node is JsonValue jv && jv.TryGetValue(out string? raw) &&
+                    !string.IsNullOrWhiteSpace(raw) && Enum.TryParse(propType, raw, ignoreCase: true, out _);
+                if (!valid)
+                {
+                    if (propType == typeof(CaptureMode) && node is JsonValue jv2 && jv2.TryGetValue(out string? rawMode))
+                    {
+                        obj[prop.Name] = rawMode.Equals("BitBlt", StringComparison.OrdinalIgnoreCase)
+                            ? nameof(CaptureMode.PrintWindow)
+                            : nameof(CaptureMode.WGC);
+                    }
+                    else
+                    {
+                        obj.Remove(prop.Name);
+                    }
+                    changed = true;
+                }
+            }
+            else if (node is JsonObject child && propType.IsClass && propType != typeof(string))
+            {
+                if (NormalizeObjectEnums(child, propType))
+                    changed = true;
+            }
+        }
+        return changed;
     }
 
     private AppConfig Persist(AppConfig config)
@@ -320,3 +361,4 @@ public sealed class ConfigService : IConfigService
         GameKeys = config.GameKeys ?? new()
     };
 }
+

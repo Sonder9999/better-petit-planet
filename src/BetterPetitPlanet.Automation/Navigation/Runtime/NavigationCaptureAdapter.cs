@@ -34,6 +34,8 @@ public sealed class NavigationCaptureAdapter(
                 var full = frame.CaptureFullFrame();
                 if (full is not null)
                 {
+                    if (SceneStateDetector.HasBlockingNotice(frame))
+                        throw new InvalidOperationException("NavigationBlockedByNotice");
                     _lastSeq = Math.Max(_lastSeq, frame.Info.FrameSeq);
                     var bgr = CapturedPixels.ToBGR(full);
                     var rect = frame.Info.ClientScreenRect;
@@ -44,7 +46,7 @@ public sealed class NavigationCaptureAdapter(
                 }
             }
 
-            if (_clock.GetElapsedTime(startTs) >= TimeSpan.FromMilliseconds(220))
+            if (_clock.GetElapsedTime(startTs) >= TimeSpan.FromMilliseconds(45))
                 allowStale = true;
 
             var snap = windows.GetSnapshot();

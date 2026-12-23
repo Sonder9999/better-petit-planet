@@ -55,8 +55,11 @@ public static class AutomationServices
         services.TryAddSingleton<ISceneTransitionService, SceneTransitionService>();
         services.TryAddSingleton<IToolWheelService, ToolWheelService>();
         services.TryAddSingleton<VisionLabSnapshots>();
-        services.TryAddSingleton<IslandAtlasAligner>();
+        services.TryAddSingleton<IIslandAtlasAligner, IslandAtlasAligner>();
         services.TryAddSingleton<IIslandCacheSession, IslandCacheSession>();
+        services.TryAddSingleton<IMapRevisionView>(provider => provider.GetRequiredService<IIslandCacheSession>());
+        services.TryAddSingleton<IIslandAtlasSource>(provider => provider.GetRequiredService<IIslandCacheSession>());
+        services.TryAddSingleton<IMapRevisionSource>(provider => provider.GetRequiredService<IIslandCacheSession>());
         services.TryAddSingleton<MapScannerPipeline>();
         services.TryAddSingleton<RescueDialogReader>();
         services.TryAddSingleton<IUnstuckService, UnstuckService>();

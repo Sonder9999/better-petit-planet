@@ -97,7 +97,9 @@ public static partial class MapBundleStitcher
         {
             stop.ThrowIfCancellationRequested();
             int[] tail = rowIds[^1];
-            if (!tail.All(id => MapCoastalScan.IsUniformCoast(originals[id], tileValidMask, thresholds, waterOnly: true)))
+            bool oceanCap = tail.Length == 1 && rowIds[^2].Length >= 3 && tileValidMask is not null &&
+                MapCoastalScan.IsOceanCap(originals[tail[0]], tileValidMask);
+            if (!oceanCap && !tail.All(id => MapCoastalScan.IsUniformCoast(originals[id], tileValidMask, thresholds, waterOnly: true)))
                 break;
             excluded.InsertRange(0, tail);
             originals.RemoveRange(tail[0], tail.Length);

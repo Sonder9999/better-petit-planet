@@ -45,7 +45,7 @@ public sealed class RemoteImageLoader(GametaImageCacheService wiki, MarketImageC
     internal static BitmapSource? Decode(string file, int width)
     {
         using var stream = File.OpenRead(file);
-        if (stream.Length is < 12 or > 20 * 1024 * 1024)
+        if (stream.Length is < 12 or > 128 * 1024 * 1024)
             return null;
 
         Span<byte> signature = stackalloc byte[12];

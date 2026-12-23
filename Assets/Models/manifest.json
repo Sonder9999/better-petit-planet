@@ -3,7 +3,7 @@
     "fishing": {
       "file": "YOLO/fishing_v2.onnx",
       "inputSize": 960,
-      "confidence": 0.40,
+      "confidence": 0.25,
       "nmsIou": 0.45,
       "allowCpuFallback": true,
       "classes": ["single_shadow", "five_school", "golden_shadow", "bobber", "aim_ring_solid", "aim_ring_dashed"]

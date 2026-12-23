@@ -84,6 +84,7 @@ public sealed record GameClientProfiles
 {
     internal const string CnTitle = "\u661F\u5E03\u8C37\u5730";
     internal const string GlobalTitle = "Petit Planet";
+    internal const string GlobalCompactTitle = "PetitPlanet";
     internal const string DefaultProcessName = "PetitPlanet.exe";
 
     private static readonly GameClientProfile CnDefaults = new()
@@ -96,7 +97,7 @@ public sealed record GameClientProfiles
 
     private static readonly GameClientProfile GlobalDefaults = CnDefaults with
     {
-        WindowTitlePatterns = [GlobalTitle],
+        WindowTitlePatterns = [GlobalTitle, GlobalCompactTitle],
         ClientLocale = "en",
         Endpoints = new() { GametaLocale = "en", CommunityAPIBaseUri = new("https://sg-public-api.hoyolab.com/") }
     };

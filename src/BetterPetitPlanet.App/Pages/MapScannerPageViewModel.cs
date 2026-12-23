@@ -190,6 +190,17 @@ public sealed partial class MapScannerPageViewModel(UILocalization text, AppLife
         }
     }
 
+    public bool KeepScanCaptureImages
+    {
+        get => config.Config.MapScanner.KeepScanCaptureImages;
+        set
+        {
+            if (value == KeepScanCaptureImages) return;
+            TryChange(() => config.Update(c => c with { MapScanner = c.MapScanner with { KeepScanCaptureImages = value } }));
+            OnPropertyChanged();
+        }
+    }
+
     public bool EnableChunkGridRectification
     {
         get => config.Config.MapScanner.EnableChunkGridRectification;
@@ -215,6 +226,30 @@ public sealed partial class MapScannerPageViewModel(UILocalization text, AppLife
         RefreshCaptures();
         OnSharedCacheChanged();
         await base.OnVisitAsync(token);
+        if (!IsRunning && ResultImage is null)
+            _ = LoadPreviewForSelectionAsync(SelectedCapture);
+    }
+
+    partial void OnSelectedCaptureChanged(string? value)
+    {
+        if (!IsRunning)
+            _ = LoadPreviewForSelectionAsync(value);
+    }
+
+    private async Task LoadPreviewForSelectionAsync(string? captureId)
+    {
+        try
+        {
+            string? path = pipeline.FindStitchedImageForCapture(captureId) ?? FindLatestStitchedExport();
+            if (path is null) return;
+            var image = await Task.Run(() => RemoteImageLoader.Decode(path, 2560));
+            if (image is not null && !IsRunning)
+            {
+                CacheReport = null;
+                ResultImage = image;
+            }
+        }
+        catch { /* ignore transient decode error */ }
     }
 
     private void OnSharedCacheChanged()
@@ -252,8 +287,8 @@ public sealed partial class MapScannerPageViewModel(UILocalization text, AppLife
         if (_scan?.Report is { } report && Report != report && IsCurrent(report))
         {
             Report = report;
-            ResultImage = null;
             RefreshCaptures();
+            _ = ShowStitchSafeAsync(report);
         }
         OnPropertiesChanged(nameof(StageText), nameof(StatusDetailText), nameof(TileText));
     }
@@ -262,10 +297,7 @@ public sealed partial class MapScannerPageViewModel(UILocalization text, AppLife
     private void RefreshCaptures() => TryChange(() =>
     {
         string? selection = SelectedCapture;
-        Captures = Directory.Exists(pipeline.CapturesDirectory)
-            ? Directory.EnumerateDirectories(pipeline.CapturesDirectory)
-                .Select(path => Path.GetFileName(path)!).Where(name => !name.StartsWith('.'))
-                .OrderDescending(StringComparer.Ordinal).ToArray() : [];
+        Captures = pipeline.ListCaptures();
         SelectedCapture = Captures.Contains(selection) ? selection : Captures.FirstOrDefault();
     });
 
@@ -282,12 +314,47 @@ public sealed partial class MapScannerPageViewModel(UILocalization text, AppLife
     private Task PreviewResultAsync(CancellationToken token) => RunAsync(async stop =>
     {
         if (Report is { } report)
+        {
             await ShowStitchAsync(report, stop);
+            return;
+        }
+        string? latest = FindLatestStitchedExport();
+        if (latest is not null)
+        {
+            var image = await Task.Run(() => RemoteImageLoader.Decode(latest, 2560), stop);
+            CacheReport = null;
+            ResultImage = image;
+            return;
+        }
+        if (SelectedCapture is { } captureId && !IsRunning)
+        {
+            var stitched = await pipeline.StitchCapturesAsync(captureId, stop);
+            await ShowStitchAsync(stitched, stop);
+        }
     }, cancellationToken: token);
+
+    private async Task ShowStitchSafeAsync(MapScanReport report)
+    {
+        try { await ShowStitchAsync(report, CancellationToken.None); }
+        catch { /* ignore stale or cancelled preview decode */ }
+    }
+
+    private string? FindLatestStitchedExport()
+    {
+        string dir = pipeline.ExportDirectory;
+        if (!Directory.Exists(dir))
+            return null;
+        return Directory.EnumerateFiles(dir, "live_stitched*.png", SearchOption.AllDirectories)
+            .OrderByDescending(File.GetLastWriteTimeUtc)
+            .FirstOrDefault()
+            ?? Directory.EnumerateFiles(dir, "*.png", SearchOption.AllDirectories)
+                .OrderByDescending(File.GetLastWriteTimeUtc)
+                .FirstOrDefault();
+    }
 
     private async Task ShowStitchAsync(MapScanReport report, CancellationToken stop)
     {
-        var image = await Task.Run(() => RemoteImageLoader.Decode(report.StitchedImagePath, 1024), stop);
+        var image = await Task.Run(() => RemoteImageLoader.Decode(report.StitchedImagePath, 2560), stop);
         if (!IsCurrent(report))
             throw new InvalidOperationException("MapRevisionStale");
         CacheReport = null;
@@ -295,7 +362,7 @@ public sealed partial class MapScannerPageViewModel(UILocalization text, AppLife
         ResultImage = image;
     }
 
-    [RelayCommand] private void OpenCaptures() => TryChange(() => ShellLinks.OpenFolder(pipeline.CapturesDirectory));
+    [RelayCommand] private void OpenCaptures() => TryChange(() => ShellLinks.OpenFolder(pipeline.ResolveCapturesOpenDirectory(SelectedCapture)));
     [RelayCommand] private void OpenExports() => TryChange(() => ShellLinks.OpenFolder(pipeline.ExportDirectory));
     [RelayCommand] private void OpenPetitMaker() => TryChange(() => ShellLinks.OpenURL("https://petitmaker.com.cn/"));
 

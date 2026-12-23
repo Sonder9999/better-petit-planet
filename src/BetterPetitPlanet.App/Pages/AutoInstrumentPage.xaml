@@ -263,7 +263,7 @@
 
                     <StackPanel VerticalAlignment="Center" Orientation="Horizontal">
                         <Border Width="42" Height="42" Margin="0,0,12,0" Background="{DynamicResource PetitAccentYellowBrush}" CornerRadius="12">
-                            <ui:SymbolIcon FontSize="20" Foreground="#3B332D" Symbol="MusicNote224" />
+                            <ui:SymbolIcon FontSize="20" Foreground="{DynamicResource PetitAccentYellowTextBrush}" Symbol="MusicNote224" />
                         </Border>
                         <StackPanel VerticalAlignment="Center">
                             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">

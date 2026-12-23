@@ -82,6 +82,18 @@ internal sealed class BackpackClickOcrResolver(IBackpackSession session, IBackpa
                     retry.CalibratedName == retryCheck.CalibratedName)
                     (name, check, confirmed) = (retry, retryCheck, true);
             }
+            // Some CJK glyphs are absent from the OCR alphabet. Require the same
+            // suffix and an independent visual match on both stable frames.
+            if (!confirmed && Clean(name.RawOcrText) is [var suffix] && Clean(check.RawOcrText) == suffix.ToString())
+            {
+                var candidates = catalog.ShortNamesEndingIn(key.TabId, suffix);
+                if (BackpackGlyphMatcher.Match(first, candidates) is { } label &&
+                    BackpackGlyphMatcher.Match(second, candidates) == label)
+                {
+                    name = check = new(name.RawOcrText, label, key.TabId, 0, MatchSource.Correction);
+                    confirmed = true;
+                }
+            }
             string clean = Clean(name.RawOcrText);
             if (clean.Length is >= 2 and <= 40 && clean == Clean(check.RawOcrText) &&
                 clean.Any(char.IsLetter) && clean.All(c => char.IsLetterOrDigit(c) || "·「」《》（）()-：:".Contains(c)) &&

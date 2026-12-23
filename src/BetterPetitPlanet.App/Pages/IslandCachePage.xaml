@@ -78,29 +78,25 @@
                               ToolTip="{Binding SelectedCache.SnapshotRoot, Converter={StaticResource CompactPathConverter}}"
                               Visibility="{Binding HasConsent, Converter={StaticResource BooleanToVisibilityConverter}}">
                         <ComboBox.ItemTemplate>
-                            <DataTemplate>
-                                <Grid ToolTip="{Binding SnapshotRoot, Converter={StaticResource CompactPathConverter}}">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="96" />
-                                        <ColumnDefinition Width="10" />
-                                        <ColumnDefinition Width="86" />
-                                        <ColumnDefinition Width="10" />
-                                        <ColumnDefinition Width="*" />
-                                    </Grid.ColumnDefinitions>
-                                    <TextBlock Grid.Column="0"
-                                               FontWeight="SemiBold"
-                                               Text="{Binding UID, Mode=OneWay}"
-                                               TextTrimming="CharacterEllipsis" />
-                                    <TextBlock Grid.Column="2"
-                                               Foreground="{DynamicResource PetitAccentTealBrush}"
-                                               Text="{Binding MapKey.Prefix, Mode=OneWay}"
-                                               TextTrimming="CharacterEllipsis" />
-                                    <TextBlock Grid.Column="4"
-                                               Foreground="{DynamicResource PetitTextSecondaryBrush}"
-                                               Text="{Binding SnapshotRoot, Mode=OneWay, Converter={StaticResource CompactPathConverter}}"
-                                               TextTrimming="CharacterEllipsis" />
-                                </Grid>
-                            </DataTemplate>
+                        <DataTemplate>
+                            <StackPanel Orientation="Horizontal" ToolTip="{Binding SnapshotRoot, Converter={StaticResource CompactPathConverter}}">
+                                <TextBlock FontWeight="SemiBold" Margin="0,0,10,0">
+                                    <TextBlock.Style>
+                                        <Style TargetType="TextBlock">
+                                            <Setter Property="Text" Value="********" />
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding IsDropDownOpen, RelativeSource={RelativeSource AncestorType=ComboBox}}" Value="True">
+                                                    <Setter Property="Text" Value="{Binding UID, Mode=OneWay}" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </TextBlock.Style>
+                                </TextBlock>
+                                <TextBlock Foreground="{DynamicResource PetitAccentTealBrush}"
+                                           Text="{Binding MapKey.Prefix, Mode=OneWay}"
+                                           TextTrimming="CharacterEllipsis" />
+                            </StackPanel>
+                        </DataTemplate>
                         </ComboBox.ItemTemplate>
                     </ComboBox>
 
@@ -267,7 +263,7 @@
                 </Border>
 
                 <StackPanel Grid.Column="2">
-                    <Border Style="{StaticResource PetitCardStyle}" Margin="0,0,0,12">
+                    <Border Style="{StaticResource PetitCardStyle}">
                         <StackPanel>
                             <DockPanel>
                                 <TextBlock Style="{StaticResource PetitSectionTitleStyle}" Text="{DynamicResource UI.IslandCache.OverviewTitle}" />
@@ -277,90 +273,10 @@
                                 </Border>
                             </DockPanel>
                             <Rectangle Style="{StaticResource PetitDottedDividerStyle}" />
-
-                            <DockPanel Margin="0,6">
-                                <TextBlock Style="{StaticResource PetitSubtitleStyle}" Text="{DynamicResource UI.IslandCache.Elevations}" VerticalAlignment="Center" />
-                                <TextBlock HorizontalAlignment="Right" TextAlignment="Right" FontWeight="SemiBold"
-                                           Text="{Binding ElevationsText}" TextWrapping="Wrap" />
-                            </DockPanel>
-                            <StackPanel Margin="0,6">
-                                <TextBlock Style="{StaticResource PetitSubtitleStyle}" Text="{DynamicResource UI.IslandCache.FishingBodies}" />
-                                <TextBlock Margin="0,2,0,0" FontSize="12.5" FontWeight="SemiBold"
-                                           Text="{Binding FishingSummaryText}" TextWrapping="Wrap" />
-                            </StackPanel>
-                            <DockPanel Margin="0,6">
-                                <TextBlock Style="{StaticResource PetitSubtitleStyle}" Text="{DynamicResource UI.IslandCache.ShorelineSpots}" VerticalAlignment="Center" />
-                                <TextBlock HorizontalAlignment="Right" TextAlignment="Right" FontSize="12" FontWeight="SemiBold"
-                                           Text="{Binding ShorelineSpotsText}" />
-                            </DockPanel>
-                            <DockPanel Margin="0,6">
-                                <TextBlock Style="{StaticResource PetitSubtitleStyle}" Text="{DynamicResource UI.IslandCache.TreesLabel}" VerticalAlignment="Center" />
-                                <TextBlock HorizontalAlignment="Right" TextAlignment="Right" FontSize="12" FontWeight="SemiBold"
-                                           Text="{Binding TreesSummaryText}" />
-                            </DockPanel>
-                            <StackPanel Margin="0,6">
-                                <TextBlock Style="{StaticResource PetitSubtitleStyle}" Text="{DynamicResource UI.IslandCache.Habitat}" />
-                                <TextBlock Margin="0,2,0,0" FontSize="12"
-                                           Text="{Binding HabitatSummaryText}" TextWrapping="Wrap" />
-                            </StackPanel>
-                            <StackPanel Margin="0,6">
-                                <TextBlock Style="{StaticResource PetitSubtitleStyle}" Text="{DynamicResource UI.IslandCache.Objects}" />
-                                <TextBlock Margin="0,2,0,0" FontSize="12"
-                                           Text="{Binding ObjectsSummaryText}" TextWrapping="Wrap" />
-                            </StackPanel>
                             <DockPanel Margin="0,6">
                                 <TextBlock Style="{StaticResource PetitSubtitleStyle}" Text="{DynamicResource UI.IslandCache.UpdatedAt}" VerticalAlignment="Center" />
                                 <TextBlock HorizontalAlignment="Right" FontWeight="SemiBold" Text="{Binding UpdatedText}" />
                             </DockPanel>
-                        </StackPanel>
-                    </Border>
-
-                    <Border Style="{StaticResource PetitCardStyle}"
-                            Visibility="{Binding HasMap, Converter={StaticResource BooleanToVisibilityConverter}}">
-                        <StackPanel>
-                            <DockPanel Margin="0,0,0,6">
-                                <TextBlock DockPanel.Dock="Right" VerticalAlignment="Center" FontSize="11"
-                                           Style="{StaticResource PetitMutedLabelStyle}"
-                                           Text="{DynamicResource UI.IslandCache.ClickToLocate}" />
-                                <TextBlock Style="{StaticResource PetitSectionTitleStyle}" Text="{DynamicResource UI.Blueprint.Bodies}" />
-                            </DockPanel>
-                            <ScrollViewer MaxHeight="280" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-                                <ItemsControl ItemsSource="{Binding WaterBodyItems}">
-                                    <ItemsControl.ItemTemplate>
-                                        <DataTemplate>
-                                            <Button Margin="0,0,0,5"
-                                                    Padding="8,6"
-                                                    HorizontalContentAlignment="Stretch"
-                                                    Cursor="Hand"
-                                                    Style="{StaticResource BadgeClickBtnStyle}"
-                                                    Command="{Binding DataContext.FocusWaterBodyCommand, RelativeSource={RelativeSource AncestorType=Page}}"
-                                                    CommandParameter="{Binding}">
-                                                <Border Padding="8,6" Style="{StaticResource PetitSubCardStyle}">
-                                                    <StackPanel>
-                                                        <DockPanel>
-                                                            <TextBlock DockPanel.Dock="Right"
-                                                                       FontSize="11"
-                                                                       FontWeight="SemiBold"
-                                                                       Foreground="{Binding AccentHex, Converter={StaticResource HexColorToBrushConverter}}"
-                                                                       Text="{Binding StatusText}" />
-                                                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                                                <Border Width="8" Height="8" CornerRadius="2" Margin="0,0,6,0"
-                                                                        BorderBrush="{Binding AccentHex, Converter={StaticResource HexColorToBrushConverter}}"
-                                                                        BorderThickness="1.5" />
-                                                                <TextBlock FontSize="12" FontWeight="Bold" Text="{Binding Id}" Margin="0,0,6,0" />
-                                                                <TextBlock FontSize="11.5" Foreground="{DynamicResource PetitTextSecondaryBrush}" Text="{Binding KindLabel}" />
-                                                            </StackPanel>
-                                                        </DockPanel>
-                                                        <TextBlock Margin="14,2,0,0" FontSize="11"
-                                                                   Style="{StaticResource PetitMutedLabelStyle}"
-                                                                   Text="{Binding DetailText}" />
-                                                    </StackPanel>
-                                                </Border>
-                                            </Button>
-                                        </DataTemplate>
-                                    </ItemsControl.ItemTemplate>
-                                </ItemsControl>
-                            </ScrollViewer>
                         </StackPanel>
                     </Border>
                 </StackPanel>

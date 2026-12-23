@@ -15,7 +15,7 @@ internal static class HighlightPinDetector
     public static Func<Signal<HighlightPinObservation>>? Prepare(DetectorFrame frame)
     {
         var region = CoordinateMapper.ToClientPixels(World, frame.ClientSize);
-        double downscale = Math.Min(1, 1080.0 / frame.ClientSize.Height);
+        double downscale = Math.Min(1, 720.0 / frame.ClientSize.Height);
         var size = new PixelSize(Math.Max(1, (int)Math.Round(region.Width * downscale)),
             Math.Max(1, (int)Math.Round(region.Height * downscale)));
         var sample = frame.Read(region, size);

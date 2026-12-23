@@ -2,6 +2,7 @@ using System.Collections.Immutable;
 using BetterPetitPlanet.Automation.Navigation.Planning;
 using BetterPetitPlanet.Automation.Navigation.Runtime;
 using BetterPetitPlanet.Automation.Primitives;
+using OpenCvSharp;
 
 namespace BetterPetitPlanet.Automation.Navigation.Contracts;
 
@@ -11,6 +12,7 @@ public sealed record NavigationSessionOptions
     public string? AtlasDirectory { get; init; }
     public string? ObstaclePersistencePath { get; init; }
     public double? AnchorIntervalMeters { get; init; }
+    public bool ResetNorthOnStart { get; init; } = true;
     public bool LockPitchOnStart { get; init; } = true;
     public bool LocalizeOnStart { get; init; } = true;
 }
@@ -38,6 +40,8 @@ public interface INavigationSession : IAsyncDisposable
     Task<CameraReceipt> RestoreCameraAsync(CameraReceipt receipt, CancellationToken ct);
     Task RestoreAllCameraAsync(CancellationToken ct);
     Task NudgeAsync(KeyMask keys, int milliseconds, CancellationToken ct);
+    Task BumpForwardWithoutTwinAsync(int milliseconds, CancellationToken ct);
+    Task<Mat?> CaptureWorldFrameAsync(CancellationToken ct);
     Task<RescueResult> RecoverAsync(RescueIntent intent, CancellationToken ct);
     void RequestPositionCheck();
 }
@@ -48,6 +52,9 @@ public interface INavigationSession : IAsyncDisposable
 /// </summary>
 public interface INavigationService
 {
+    event Action<NavigationLiveSnapshot>? SnapshotUpdated;
+    NavigationLiveSnapshot? LatestSnapshot { get; }
+
     Task<INavigationSession> CreateSessionAsync(NavigationSessionOptions? options = null, CancellationToken ct = default);
     Task<PositionFix> LocalizeAsync(FixReason reason = FixReason.Start, GridPoint? prior = null, CancellationToken ct = default);
     Task<RouteExecutionResult> NavigateToAsync(NavGoal goal, RoutePolicy? policy = null,

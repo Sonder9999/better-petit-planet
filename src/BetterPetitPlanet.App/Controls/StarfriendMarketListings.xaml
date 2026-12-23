@@ -70,7 +70,7 @@
                                                         CornerRadius="9">
                                                     <TextBlock FontSize="10.5"
                                                                FontWeight="Bold"
-                                                               Foreground="#3B332D"
+                                                               Foreground="{DynamicResource PetitAccentYellowTextBrush}"
                                                                Text="{Binding RankBadge}"/>
                                                 </Border>
                                                 <TextBlock Margin="7,0,0,0"
