@@ -13,6 +13,7 @@ public sealed partial class InputArbiter : IInputArbiter, IInputActivityMonitor
     private const int EmergencyRequested = 2;
     private const int LeftButton = -1;
     private const int RightButton = -2;
+    private const int PostLeftButton = -3;
     private static readonly TimeSpan MaintenanceInterval = TimeSpan.FromMilliseconds(20);
     internal static readonly TimeSpan ShutdownDrainTimeout = TimeSpan.FromMilliseconds(250);
     private static readonly GameKeyBindings DefaultGameKeys = new();
@@ -103,12 +104,15 @@ public sealed partial class InputArbiter : IInputArbiter, IInputActivityMonitor
     }
 
     public InputLease? TryAcquire(string ownerId, InputPriority priority, TimeSpan ttl) =>
-        Acquire(ownerId, priority, ttl, null);
+        Acquire(ownerId, priority, ttl, null, allowBackground: false);
 
     public InputLease? TryAcquire(string ownerId, InputPriority priority, TimeSpan ttl, in GameWindowSnapshot expected) =>
-        Acquire(ownerId, priority, ttl, expected);
+        Acquire(ownerId, priority, ttl, expected, allowBackground: false);
 
-    private InputLease? Acquire(string ownerId, InputPriority priority, TimeSpan ttl, GameWindowSnapshot? expected)
+    public InputLease? TryAcquireBackground(string ownerId, InputPriority priority, TimeSpan ttl, in GameWindowSnapshot expected) =>
+        Acquire(ownerId, priority, ttl, expected, allowBackground: true);
+
+    private InputLease? Acquire(string ownerId, InputPriority priority, TimeSpan ttl, GameWindowSnapshot? expected, bool allowBackground)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(ownerId);
         if (!Enum.IsDefined(priority))
@@ -126,7 +130,8 @@ public sealed partial class InputArbiter : IInputArbiter, IInputActivityMonitor
 
             var window = ReadWindow();
             ValidateActiveLease(window);
-            if (!window.AcceptsInput || (expected is { } geometry &&
+            bool windowReady = allowBackground ? window.CanCapture : window.AcceptsInput;
+            if (!windowReady || (expected is { } geometry &&
                 (!geometry.CanCapture || !window.HasSameClientGeometry(geometry))) ||
                 (_active is { } active && priority <= active.Lease.Priority))
             {
@@ -139,7 +144,7 @@ public sealed partial class InputArbiter : IInputArbiter, IInputActivityMonitor
             }
 
             var lease = new InputLease(ownerId, priority, Release);
-            _active = new LeaseState(lease, window, expected.HasValue, _clock.GetTimestamp(), ttl);
+            _active = new LeaseState(lease, window, expected.HasValue, allowBackground, _clock.GetTimestamp(), ttl);
             _maintenance.Change(MaintenanceInterval, MaintenanceInterval);
             return lease;
         }
@@ -151,7 +156,7 @@ public sealed partial class InputArbiter : IInputArbiter, IInputActivityMonitor
         ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(ttl, TimeSpan.Zero);
         lock (_gate)
         {
-            if (!TryGetInputWindow(lease, out _, out long now))
+            if (!TryGetLeaseWindow(lease, allowBackground: _active?.AllowBackground == true, out _, out long now))
             {
                 return false;
             }
@@ -161,7 +166,13 @@ public sealed partial class InputArbiter : IInputArbiter, IInputActivityMonitor
         }
     }
 
-    private bool TryGetInputWindow(InputLease lease, out GameWindowSnapshot window, out long now)
+    private bool TryGetInputWindow(InputLease lease, out GameWindowSnapshot window, out long now) =>
+        TryGetLeaseWindow(lease, allowBackground: false, out window, out now);
+
+    private bool TryGetBackgroundWindow(InputLease lease, out GameWindowSnapshot window, out long now) =>
+        TryGetLeaseWindow(lease, allowBackground: true, out window, out now);
+
+    private bool TryGetLeaseWindow(InputLease lease, bool allowBackground, out GameWindowSnapshot window, out long now)
     {
         window = default;
         now = default;
@@ -173,7 +184,12 @@ public sealed partial class InputArbiter : IInputArbiter, IInputActivityMonitor
         window = ReadWindow();
         now = _clock.GetTimestamp();
         ValidateActiveLease(window, now);
-        return _active is not null && !IsAdmissionFrozen;
+        if (_active is null || IsAdmissionFrozen)
+        {
+            return false;
+        }
+
+        return allowBackground ? window.CanCapture : window.AcceptsInput;
     }
 
     private GameWindowSnapshot ReadWindow()
@@ -191,7 +207,8 @@ public sealed partial class InputArbiter : IInputArbiter, IInputActivityMonitor
 
     private void ValidateActiveLease(GameWindowSnapshot window, long? now = null)
     {
-        if (_active is { } active && (!window.AcceptsInput || window.Handle != active.Window.Handle ||
+        if (_active is { } active && (!(active.AllowBackground ? window.CanCapture : window.AcceptsInput) ||
+            window.Handle != active.Window.Handle ||
             window.ProcessId != active.Window.ProcessId ||
             (active.GeometryBound && !window.HasSameClientGeometry(active.Window)) ||
             _clock.GetElapsedTime(active.Started, now ?? _clock.GetTimestamp()) >= active.TTL))
@@ -231,7 +248,7 @@ public sealed partial class InputArbiter : IInputArbiter, IInputActivityMonitor
         // Owned releases must continue across focus loss, a target change, or frozen admission.
         foreach (var (control, held) in _held.ToArray())
         {
-            SendRelease(control, held.Button);
+            SendRelease(control, held);
         }
 
         if (_held.Count != 0)
@@ -246,11 +263,14 @@ public sealed partial class InputArbiter : IInputArbiter, IInputActivityMonitor
         return true;
     }
 
-    private bool SendRelease(int control, InputButton button)
+    private bool SendRelease(int control, HeldInput held)
     {
         try
         {
-            if (_transport.Send([new(button, false)]) == 1)
+            bool released = held.PostTarget is { } post
+                ? _transport.PostLeftButton(post.Window, post.ClientX, post.ClientY, isDown: false)
+                : _transport.Send([new(held.Button, false)]) == 1;
+            if (released)
             {
                 _held.Remove(control);
                 return true;
@@ -389,6 +409,7 @@ public sealed partial class InputArbiter : IInputArbiter, IInputActivityMonitor
         }
     }
 
-    private sealed record LeaseState(InputLease Lease, GameWindowSnapshot Window, bool GeometryBound, long Started, TimeSpan TTL);
-    private readonly record struct HeldInput(InputButton Button, GameAction? Action);
+    private sealed record LeaseState(InputLease Lease, GameWindowSnapshot Window, bool GeometryBound, bool AllowBackground, long Started, TimeSpan TTL);
+    private readonly record struct PostMouseTarget(nint Window, int ClientX, int ClientY);
+    private readonly record struct HeldInput(InputButton Button, GameAction? Action, PostMouseTarget? PostTarget = null);
 }

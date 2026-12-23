@@ -14,6 +14,8 @@ internal sealed class AutoInstrumentNoteScheduler
     private InstrumentChartIndex? _chart;
     private int _next;
     private int _mouseHeldLane = -1;
+    private double _mouseHeldX;
+    private double _mouseHeldY;
 
     public ulong ActiveLanes { get; private set; }
 
@@ -161,13 +163,13 @@ internal sealed class AutoInstrumentNoteScheduler
                 while (_next < notes.Count && notes[_next].TimeMs == onsetMs);
             }
 
-            // Release any finished or preempted mouse hold before moving cursor.
+            // Release any finished or preempted mouse hold before triggering the next note.
             if (_mouseHeldLane >= 0)
             {
                 bool shouldRelease = _held[_mouseHeldLane].EndMs <= positionMs || startCount > 0;
                 if (shouldRelease)
                 {
-                    if (!input.LeftUp(lease))
+                    if (!input.PostLeftUpNormalized(lease, _mouseHeldX, _mouseHeldY))
                         return false;
                     var releasedLane = (InstrumentLane)_mouseHeldLane;
                     if (_held[_mouseHeldLane].IsHold)
@@ -211,20 +213,19 @@ internal sealed class AutoInstrumentNoteScheduler
 
                 double nx = Math.Clamp((double)local.X / (client.Width - 1), 0.0, 1.0);
                 double ny = Math.Clamp((double)local.Y / (client.Height - 1), 0.0, 1.0);
-                if (!input.MoveCursorNormalized(lease, nx, ny))
-                    return false;
-
                 var note = notes[starts[i]];
                 if (i == holdCandidate)
                 {
-                    if (!input.LeftDown(lease))
+                    if (!input.PostLeftDownNormalized(lease, nx, ny))
                         return false;
                     _mouseHeldLane = i;
+                    _mouseHeldX = nx;
+                    _mouseHeldY = ny;
                     _held[i] = new(note.EndMs, true);
                 }
                 else
                 {
-                    if (!input.LeftClick(lease))
+                    if (!input.PostLeftClickNormalized(lease, nx, ny))
                         return false;
                     _held[i] = new(Math.Max(note.EndMs, positionMs + 60 * speed), false);
                 }

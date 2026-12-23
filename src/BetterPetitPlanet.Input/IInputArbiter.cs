@@ -23,6 +23,9 @@ public interface IInputArbiter : IDisposable
 
     InputLease? TryAcquire(string ownerId, InputPriority priority, TimeSpan ttl);
     InputLease? TryAcquire(string ownerId, InputPriority priority, TimeSpan ttl, in GameWindowSnapshot expected);
+    /// <summary>Acquires a background-capable lease restricted to PostMessage mouse delivery when unfocused.</summary>
+    InputLease? TryAcquireBackground(string ownerId, InputPriority priority, TimeSpan ttl, in GameWindowSnapshot expected) =>
+        TryAcquire(ownerId, priority, ttl, expected);
     bool TryRenew(InputLease lease, TimeSpan ttl);
     bool ActionDown(InputLease lease, GameAction action);
     bool ActionUp(InputLease lease, GameAction action);
@@ -43,6 +46,9 @@ public interface IInputArbiter : IDisposable
     bool LeftDown(InputLease lease);
     bool LeftUp(InputLease lease);
     bool LeftClick(InputLease lease);
+    bool PostLeftDownNormalized(InputLease lease, double x, double y) => MoveCursorNormalized(lease, x, y) && LeftDown(lease);
+    bool PostLeftUpNormalized(InputLease lease, double x, double y) => LeftUp(lease);
+    bool PostLeftClickNormalized(InputLease lease, double x, double y) => MoveCursorNormalized(lease, x, y) && LeftClick(lease);
     bool ScrollWheel(InputLease lease, int detents) => false;
     bool RightClick(InputLease lease);
     bool MoveCursorNormalized(InputLease lease, double x, double y);

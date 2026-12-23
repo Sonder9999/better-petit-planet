@@ -171,7 +171,8 @@ public sealed class AutoInstrumentPlaybackService : IDisposable
                 readiness.Generation == _targetGeneration && readiness.InstrumentId == _instrument;
             if (!windowOk)
             {
-                bool allowUnfocusedContinue = !_autoPauseOnFocusLost && !_automatic &&
+                bool allowUnfocusedContinue = !_autoPauseOnFocusLost &&
+                    (!_automatic || _inputMode == InstrumentInputMode.Mouse) &&
                     readiness.Code == AutoInstrumentStatusCode.WaitingForWindow &&
                     readiness.Window.CanCapture && readiness.Window.HasSameClientGeometry(_target);
                 if (!allowUnfocusedContinue)
@@ -230,10 +231,17 @@ public sealed class AutoInstrumentPlaybackService : IDisposable
             return;
         }
 
-        if (_automatic && (_lease = _input.TryAcquire(OwnerId, InputPriority.NormalAction, _options.LeaseDuration, readiness.Window)) is null)
+        if (_automatic)
         {
-            _status = AutoInstrumentStatusCode.InputBusy;
-            return;
+            bool backgroundMouse = _inputMode == InstrumentInputMode.Mouse && !_autoPauseOnFocusLost;
+            _lease = backgroundMouse
+                ? _input.TryAcquireBackground(OwnerId, InputPriority.NormalAction, _options.LeaseDuration, readiness.Window)
+                : _input.TryAcquire(OwnerId, InputPriority.NormalAction, _options.LeaseDuration, readiness.Window);
+            if (_lease is null)
+            {
+                _status = AutoInstrumentStatusCode.InputBusy;
+                return;
+            }
         }
 
         _target = readiness.Window;

@@ -17,6 +17,7 @@ internal interface IInputTransport
     bool ScrollWheel(int detents) => false;
     bool MoveCursor(Point screenPoint);
     bool MoveCursorRelative(int dx, int dy);
+    bool PostLeftButton(nint window, int clientX, int clientY, bool isDown) => false;
     bool GetCursorPosition(out Point screenPoint)
     {
         screenPoint = default;
@@ -132,6 +133,24 @@ internal sealed class WindowsInputTransport : IInputTransport
         return SendNative([input]) == 1;
     }
 
+    public bool PostLeftButton(nint window, int clientX, int clientY, bool isDown)
+    {
+        if (window == 0)
+            return false;
+
+        const uint WmLButtonDown = 0x0201;
+        const uint WmLButtonUp = 0x0202;
+        nuint wParam = isDown ? 1u : 0u;
+        nint lParam = ((clientY & 0xFFFF) << 16) | (clientX & 0xFFFF);
+        bool ok = PostMessageW(window, isDown ? WmLButtonDown : WmLButtonUp, wParam, lParam);
+        if (!ok)
+        {
+            Trace.TraceWarning("PostMessageW left button {0} failed (Win32 error {1}).",
+                isDown ? "down" : "up", Marshal.GetLastPInvokeError());
+        }
+        return ok;
+    }
+
     private static int ToAbsolute(int offset, int length) =>
         (int)(((2L * offset + 1) * 65_536) / (2L * length));
 
@@ -188,6 +207,10 @@ internal sealed class WindowsInputTransport : IInputTransport
         public uint Time;
         public nuint ExtraInfo;
     }
+
+    [DllImport("user32.dll", ExactSpelling = true, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool PostMessageW(nint hWnd, uint msg, nuint wParam, nint lParam);
 
     [DllImport("user32.dll", ExactSpelling = true, SetLastError = true)]
     private static extern unsafe uint SendInput(uint count, NativeInput* inputs, int inputSize);

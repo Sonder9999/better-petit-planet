@@ -15,6 +15,7 @@ release-dist/
 
 # Strictly exclude documentation, external tests, and agent artifacts from git commits
 *.md
+!README.md
 docs/
 tests/
 test/

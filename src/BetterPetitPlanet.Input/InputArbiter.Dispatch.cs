@@ -93,7 +93,61 @@ public sealed partial class InputArbiter
     public bool LeftDown(InputLease lease) => Press(lease, LeftButton, pulse: false);
     public bool LeftUp(InputLease lease) => ReleaseButton(lease, LeftButton);
     public bool LeftClick(InputLease lease) => Press(lease, LeftButton, pulse: true);
+    public bool PostLeftDownNormalized(InputLease lease, double x, double y) => PostLeft(lease, x, y, pulse: false);
+    public bool PostLeftClickNormalized(InputLease lease, double x, double y) => PostLeft(lease, x, y, pulse: true);
+    public bool PostLeftUpNormalized(InputLease lease, double x, double y)
+    {
+        ArgumentNullException.ThrowIfNull(lease);
+        lock (_gate)
+        {
+            if (!ReferenceEquals(_active?.Lease, lease))
+                return false;
+            if (!_held.TryGetValue(PostLeftButton, out var held))
+                return false;
+            if (SendRelease(PostLeftButton, held))
+                return true;
+
+            RevokeLease();
+            return false;
+        }
+    }
     public bool RightClick(InputLease lease) => Press(lease, RightButton, pulse: true);
+
+    private bool PostLeft(InputLease lease, double x, double y, bool pulse)
+    {
+        ArgumentNullException.ThrowIfNull(lease);
+        if (!double.IsFinite(x) || x < 0 || x > 1 || !double.IsFinite(y) || y < 0 || y > 1)
+            return false;
+
+        lock (_gate)
+        {
+            if (!TryGetBackgroundWindow(lease, out var window, out _) || IsAdmissionFrozen)
+                return false;
+            if (_held.ContainsKey(PostLeftButton))
+                return false;
+
+            var client = window.ClientScreenRect;
+            int clientX = (int)Math.Round(x * (client.Width - 1));
+            int clientY = (int)Math.Round(y * (client.Height - 1));
+            if (!_transport.PostLeftButton(window.Handle, clientX, clientY, isDown: true))
+                return false;
+
+            var target = new PostMouseTarget(window.Handle, clientX, clientY);
+            if (!pulse)
+            {
+                _held.Add(PostLeftButton, new HeldInput(new InputButton(InputButtonKind.LeftMouse), null, target));
+                return true;
+            }
+
+            if (_transport.PostLeftButton(window.Handle, clientX, clientY, isDown: false))
+                return true;
+
+            // Retain ownership of the acknowledged down message until an up message is accepted.
+            _held.Add(PostLeftButton, new HeldInput(new InputButton(InputButtonKind.LeftMouse), null, target));
+            RevokeLease();
+            return false;
+        }
+    }
 
     public bool MoveCursorNormalized(InputLease lease, double x, double y)
     {
@@ -285,7 +339,7 @@ public sealed partial class InputArbiter
             {
                 return false;
             }
-            if (SendRelease(control, held.Button))
+            if (SendRelease(control, held))
             {
                 return true;
             }
