@@ -339,6 +339,14 @@
                     <ui:Button Margin="0,8,0,0"
                                HorizontalAlignment="Stretch"
                                Height="32"
+                               Command="{Binding ImportSkinPackageCommand}"
+                               Content="{DynamicResource UI.Instrument.Skin.ImportZIP}"
+                               Icon="{ui:SymbolIcon FolderAdd24}"
+                               Style="{StaticResource PetitSecondaryPillButtonStyle}" />
+
+                    <ui:Button Margin="0,6,0,0"
+                               HorizontalAlignment="Stretch"
+                               Height="32"
                                Command="{Binding OpenSkinsDirectoryCommand}"
                                Content="{DynamicResource UI.Instrument.Skin.OpenFolder}"
                                Icon="{ui:SymbolIcon FolderOpen24}"

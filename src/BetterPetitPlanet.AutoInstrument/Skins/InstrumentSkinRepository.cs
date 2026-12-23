@@ -77,29 +77,50 @@ public sealed class InstrumentSkinRepository(AppPathResolver paths, IConfigServi
                     continue;
                 try
                 {
-                    var manifest = validator.ReadManifest(directory, id);
-                    string? previewPath = null;
-                    if (!string.IsNullOrWhiteSpace(manifest.Preview))
+                    if (File.Exists(Path.Combine(directory, "skin.json")))
                     {
-                        string resolved = InstrumentSkinPackageValidator.ResolvePath(directory, manifest.Preview);
-                        if (File.Exists(resolved))
-                            previewPath = resolved;
-                    }
+                        var manifest = validator.ReadManifest(directory, id);
+                        string? previewPath = null;
+                        if (!string.IsNullOrWhiteSpace(manifest.Preview))
+                        {
+                            string resolved = InstrumentSkinPackageValidator.ResolvePath(directory, manifest.Preview);
+                            if (File.Exists(resolved))
+                                previewPath = resolved;
+                        }
 
-                    var palette = ToPalette(manifest.Colors);
-                    list.Add(new(
-                        id,
-                        manifest.DisplayName,
-                        manifest.Author,
-                        IsBuiltIn: false,
-                        Character: null,
-                        RegionLocalizationKey: "AutoInstrument.Skin.CustomRegion",
-                        DescriptionLocalizationKey: manifest.Author is { Length: > 0 }
-                            ? "AutoInstrument.Skin.AuthorDescription" : "AutoInstrument.Skin.ImportedDescription",
-                        PreviewImagePath: previewPath,
-                        AccentPrimary: ToRGB(palette.Primary),
-                        AccentSecondary: ToRGB(palette.Secondary),
-                        Backdrop: ToRGB(palette.Background)));
+                        var palette = ToPalette(manifest.Colors);
+                        list.Add(new(
+                            id,
+                            manifest.DisplayName,
+                            manifest.Author,
+                            IsBuiltIn: false,
+                            Character: null,
+                            RegionLocalizationKey: "AutoInstrument.Skin.CustomRegion",
+                            DescriptionLocalizationKey: manifest.Author is { Length: > 0 }
+                                ? "AutoInstrument.Skin.AuthorDescription" : "AutoInstrument.Skin.ImportedDescription",
+                            PreviewImagePath: previewPath,
+                            AccentPrimary: ToRGB(palette.Primary),
+                            AccentSecondary: ToRGB(palette.Secondary),
+                            Backdrop: ToRGB(palette.Background)));
+                    }
+                    else if (File.Exists(Path.Combine(directory, "theme.json")))
+                    {
+                        var theme = validator.ReadThemeDefinition(directory, id);
+                        string? previewPath = ResolvePluginAssetPath(directory, theme.PreviewTexture);
+                        list.Add(new(
+                            id,
+                            theme.DisplayName,
+                            Author: null,
+                            IsBuiltIn: false,
+                            Character: theme.Character,
+                            Region: theme.Region,
+                            RegionLocalizationKey: string.IsNullOrWhiteSpace(theme.Region) ? "AutoInstrument.Skin.CustomRegion" : null,
+                            DescriptionLocalizationKey: "AutoInstrument.Skin.ImportedDescription",
+                            PreviewImagePath: previewPath,
+                            AccentPrimary: theme.Accent.Primary is > 0 ? theme.Accent.Primary : 0x75E0CB,
+                            AccentSecondary: theme.Accent.Secondary is > 0 ? theme.Accent.Secondary : 0xD1F790,
+                            Backdrop: theme.Backdrop is > 0 ? theme.Backdrop : 0x12313A));
+                    }
                 }
                 catch (Exception error) when (IsResourceError(error))
                 {
@@ -150,6 +171,14 @@ public sealed class InstrumentSkinRepository(AppPathResolver paths, IConfigServi
             }
             if (directory is null)
                 return new(id, InstrumentSkin.Default, InstrumentSkinLoadCode.Missing);
+
+            if (!File.Exists(Path.Combine(directory, "skin.json")) &&
+                File.Exists(Path.Combine(directory, "theme.json")))
+            {
+                var theme = validator.ValidateThemeDirectory(directory, id, token);
+                return new(id, LoadReference(theme, token, pluginDirectory: directory, selectionIdOverride: theme.Id),
+                    InstrumentSkinLoadCode.Loaded);
+            }
 
             var manifest = validator.ValidateDirectory(directory, id, token);
             var textures = new Dictionary<InstrumentSkinTexture, InstrumentSkinAsset>();
@@ -202,9 +231,27 @@ public sealed class InstrumentSkinRepository(AppPathResolver paths, IConfigServi
         return null;
     }
 
-    private InstrumentSkin LoadReference(ReferenceSkinDefinition definition, CancellationToken token)
+    private string? ResolvePluginAssetPath(string pluginDirectory, string? relative)
     {
-        string id = ReferenceSkinCatalog.GetSelectionId(definition);
+        if (string.IsNullOrWhiteSpace(relative))
+            return null;
+        try
+        {
+            string local = InstrumentSkinPackageValidator.ResolvePath(pluginDirectory, relative);
+            if (File.Exists(local))
+                return local;
+        }
+        catch (Exception error) when (IsResourceError(error))
+        {
+            // Ignore malformed paths.
+        }
+        return ResolveReferenceAssetPath(relative);
+    }
+
+    private InstrumentSkin LoadReference(ReferenceSkinDefinition definition, CancellationToken token,
+        string? pluginDirectory = null, string? selectionIdOverride = null)
+    {
+        string id = selectionIdOverride ?? ReferenceSkinCatalog.GetSelectionId(definition);
         if (definition.NoteTextures.Count < 2)
             throw new InvalidDataException("AutoInstrument.Skin.ReferenceNotesMissing");
 
@@ -213,7 +260,9 @@ public sealed class InstrumentSkinRepository(AppPathResolver paths, IConfigServi
         {
             if (string.IsNullOrWhiteSpace(name))
                 return null;
-            string? path = ResolveReferenceAssetPath(name);
+            string? path = pluginDirectory is not null
+                ? ResolvePluginAssetPath(pluginDirectory, name)
+                : ResolveReferenceAssetPath(name);
             if (path is null)
             {
                 if (optional)
@@ -222,8 +271,17 @@ public sealed class InstrumentSkinRepository(AppPathResolver paths, IConfigServi
             }
             if (!assets.TryGetValue(name, out var asset))
             {
-                asset = cache.Decode(path, null, maximum, token);
-                assets.Add(name, asset);
+                try
+                {
+                    asset = cache.Decode(path, null, maximum, token);
+                    assets.Add(name, asset);
+                }
+                catch (Exception error) when (optional && IsResourceError(error))
+                {
+                    Trace.TraceWarning("AutoInstrument.SkinOptionalAssetSkipped Asset={0} ErrorType={1}",
+                        name, error.GetType().Name);
+                    return null;
+                }
             }
             return asset;
         }
@@ -240,13 +298,10 @@ public sealed class InstrumentSkinRepository(AppPathResolver paths, IConfigServi
             Read(background.Fit.RightURL, BackgroundSize, optional: true);
         }
 
-        // Atlas coordinates are defined in encoded pixels.
+        // Atlas coordinates are defined in encoded pixels. Only decode actively rendered hit/hold atlases.
         var atlasSize = new Size(validator.Limits.MaxImageDimension, validator.Limits.MaxImageDimension);
-        foreach (var animation in definition.Variants.Values.Prepend(definition.Hit))
-        {
-            Read(animation.URL, atlasSize, optional: true);
-            Read(animation.AdditiveURL, atlasSize, optional: true);
-        }
+        Read(definition.Hit.URL, atlasSize, optional: true);
+        Read(definition.Hit.AdditiveURL, atlasSize, optional: true);
         if (definition.HoldProfile is { } hold)
         {
             Read(hold.NormalURL, atlasSize, optional: true);
@@ -267,7 +322,7 @@ public sealed class InstrumentSkinRepository(AppPathResolver paths, IConfigServi
         {
             Id = id, DisplayName = definition.DisplayName, Palette = palette,
             Textures = textures.ToFrozenDictionary(), Reference = new(definition, assets.ToFrozenDictionary(StringComparer.Ordinal)),
-            HitEffectDurationMs = Math.Max(280, definition.Variants.Values.Prepend(definition.Hit).Max(hit => hit.DurationMs))
+            HitEffectDurationMs = Math.Max(280, definition.Hit.DurationMs)
         };
 
         void Add(InstrumentSkinTexture kind, string? name, bool optional = false)

@@ -52,7 +52,7 @@ public sealed class InstrumentSkinPackageImporter
             archiveStream.Position = 0;
             using var archive = new ZipArchive(archiveStream, ZipArchiveMode.Read, leaveOpen: false);
             List<ArchiveEntryPlan> entries = PlanEntries(archive, cancellationToken);
-            string packageRelativeRoot = FindPackageRoot(entries);
+            var (packageRelativeRoot, isThemePlugin) = FindPackageRoot(entries);
 
             stagingDirectory = Path.Combine(skinsDirectory, StagingDirectoryPrefix + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(stagingDirectory);
@@ -101,7 +101,7 @@ public sealed class InstrumentSkinPackageImporter
             string packageDirectory = packageRelativeRoot.Length == 0
                 ? extractionDirectory
                 : Path.Combine(extractionDirectory, packageRelativeRoot.Replace('/', Path.DirectorySeparatorChar));
-            string id = ReadManifestId(packageDirectory);
+            string id = ReadManifestId(packageDirectory, isThemePlugin);
             InstrumentSkinPackageValidator.ValidateId(id);
             if (packageRelativeRoot.Length == 0)
             {
@@ -112,10 +112,23 @@ public sealed class InstrumentSkinPackageImporter
             if (FindInstalledDirectory(skinsDirectory, id) != null)
                 throw new InvalidOperationException("AutoInstrument.Skin.AlreadyInstalled");
 
-            InstrumentSkinManifest manifest = _validator.ValidateDirectory(packageDirectory, id, cancellationToken);
+            string installedId;
+            string displayName;
+            if (isThemePlugin)
+            {
+                ReferenceSkinDefinition theme = _validator.ValidateThemeDirectory(packageDirectory, id, cancellationToken);
+                installedId = theme.Id;
+                displayName = theme.DisplayName;
+            }
+            else
+            {
+                InstrumentSkinManifest manifest = _validator.ValidateDirectory(packageDirectory, id, cancellationToken);
+                installedId = manifest.Id;
+                displayName = manifest.DisplayName;
+            }
             cancellationToken.ThrowIfCancellationRequested();
-            string destinationDirectory = Path.Combine(skinsDirectory, manifest.Id);
-            if (FindInstalledDirectory(skinsDirectory, manifest.Id) != null)
+            string destinationDirectory = Path.Combine(skinsDirectory, installedId);
+            if (FindInstalledDirectory(skinsDirectory, installedId) != null)
                 throw new InvalidOperationException("AutoInstrument.Skin.AlreadyInstalled");
 
             try
@@ -123,12 +136,12 @@ public sealed class InstrumentSkinPackageImporter
                 Directory.Move(packageDirectory, destinationDirectory);
                 installed = true;
             }
-            catch (IOException ex) when (FindInstalledDirectory(skinsDirectory, manifest.Id) != null)
+            catch (IOException ex) when (FindInstalledDirectory(skinsDirectory, installedId) != null)
             {
                 throw new InvalidOperationException("AutoInstrument.Skin.AlreadyInstalled", ex);
             }
 
-            var result = new InstrumentSkinPackageImportResult(manifest.Id, manifest.DisplayName);
+            var result = new InstrumentSkinPackageImportResult(installedId, displayName);
             try
             {
                 Directory.Delete(stagingDirectory, recursive: true);
@@ -468,30 +481,44 @@ public sealed class InstrumentSkinPackageImporter
         return destination;
     }
 
-    private static string FindPackageRoot(IReadOnlyList<ArchiveEntryPlan> entries)
+    private static (string RelativeRoot, bool IsThemePlugin) FindPackageRoot(IReadOnlyList<ArchiveEntryPlan> entries)
     {
         if (entries.Any(entry => !entry.IsDirectory && entry.RelativePath.Equals("skin.json", StringComparison.OrdinalIgnoreCase)))
-            return string.Empty;
+            return (string.Empty, false);
+        if (entries.Any(entry => !entry.IsDirectory && entry.RelativePath.Equals("theme.json", StringComparison.OrdinalIgnoreCase)))
+            return (string.Empty, true);
 
         string[] roots = entries.Select(entry => entry.RelativePath.Split('/')[0])
             .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
-        if (roots.Length != 1 || !entries.Any(entry => !entry.IsDirectory &&
-            entry.RelativePath.Equals(roots[0] + "/skin.json", StringComparison.OrdinalIgnoreCase)))
-            throw new InvalidOperationException("AutoInstrument.Skin.InvalidArchiveRoot");
-        return roots[0];
+        if (roots.Length == 1)
+        {
+            if (entries.Any(entry => !entry.IsDirectory &&
+                entry.RelativePath.Equals(roots[0] + "/skin.json", StringComparison.OrdinalIgnoreCase)))
+                return (roots[0], false);
+            if (entries.Any(entry => !entry.IsDirectory &&
+                entry.RelativePath.Equals(roots[0] + "/theme.json", StringComparison.OrdinalIgnoreCase)))
+                return (roots[0], true);
+        }
+        throw new InvalidOperationException("AutoInstrument.Skin.InvalidArchiveRoot");
     }
 
-    private string ReadManifestId(string packageDirectory)
+    private string ReadManifestId(string packageDirectory, bool isThemePlugin)
     {
-        string manifestPath = Path.Combine(packageDirectory, "skin.json");
+        string manifestPath = Path.Combine(packageDirectory, isThemePlugin ? "theme.json" : "skin.json");
         using FileStream stream = InstrumentSkinPackageValidator.OpenRead(manifestPath);
         if (stream.Length > _limits.MaxManifestBytes)
             throw new InvalidOperationException("AutoInstrument.Skin.InvalidManifest");
         using JsonDocument manifest = JsonDocument.Parse(stream, new JsonDocumentOptions { MaxDepth = 32 });
-        if (manifest.RootElement.ValueKind != JsonValueKind.Object || !manifest.RootElement.TryGetProperty("id", out JsonElement id) || id.ValueKind != JsonValueKind.String ||
-            string.IsNullOrWhiteSpace(id.GetString()))
+        if (manifest.RootElement.ValueKind != JsonValueKind.Object)
             throw new InvalidOperationException("AutoInstrument.Skin.InvalidManifest");
-        return id.GetString()!;
+        foreach (JsonProperty prop in manifest.RootElement.EnumerateObject())
+        {
+            if (prop.Name.Equals("id", StringComparison.OrdinalIgnoreCase) &&
+                prop.Value.ValueKind == JsonValueKind.String &&
+                !string.IsNullOrWhiteSpace(prop.Value.GetString()))
+                return prop.Value.GetString()!;
+        }
+        throw new InvalidOperationException("AutoInstrument.Skin.InvalidManifest");
     }
 
     private static string? FindInstalledDirectory(string skinsDirectory, string id)

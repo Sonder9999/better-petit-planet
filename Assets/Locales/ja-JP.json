@@ -1777,5 +1777,10 @@
   "UI.Fishing.ShadowPref.GoldenOnly": "金色のみ",
   "UI.Fishing.ShadowPref.FiveFishFirst": "5匹魚群優先",
   "UI.Settings.ClientRegion": "ゲームクライアント",
-  "UI.Settings.ClientRegionHint": "CN / Global クライアントと言語ルールを切替"
+  "UI.Settings.ClientRegionHint": "CN / Global クライアントと言語ルールを切替",
+  "UI.Instrument.Skin.ImportDialogTitle": "演奏スキンパッケージ (.zip) を選択",
+  "UI.Instrument.Skin.ImportDialogFilter": "スキンパッケージ (*.zip)|*.zip",
+  "UI.Instrument.Skin.ImportSuccess": "スキンパッケージをインポートしました：{name}",
+  "UI.Instrument.Skin.ImportAlreadyInstalled": "このスキンパッケージはすでにインストールされています",
+  "UI.Instrument.Skin.ImportFailed": "スキンパッケージのインポートに失敗しました。有効な skin.json または theme.json を含んでいるか確認してください"
 }

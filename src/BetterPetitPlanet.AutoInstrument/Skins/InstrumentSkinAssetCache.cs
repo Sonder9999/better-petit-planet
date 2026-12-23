@@ -41,8 +41,10 @@ public sealed class InstrumentSkinAssetCache(InstrumentSkinResourceLimits limits
             int width = Math.Max(1, (int)Math.Round(header.Width * scale));
             int height = Math.Max(1, (int)Math.Round(header.Height * scale));
             long bytes = (long)width * height * 4;
-            long temporaryBytes = (long)header.Width * header.Height * 4 + bytes;
-            if (_images.Count >= limits.MaxDecodedAssets || bytes + temporaryBytes > limits.MaxDecodedBytes - liveBytes)
+            long sourceBytes = (long)header.Width * header.Height * 4;
+            if (_images.Count >= limits.MaxDecodedAssets ||
+                sourceBytes > limits.MaxDecodedBytes ||
+                bytes > limits.MaxDecodedBytes - liveBytes)
                 throw new InvalidOperationException("AutoInstrument.Skin.DecodeBudgetExceeded");
 
             using var image = Image.FromStream(stream, useEmbeddedColorManagement: false, validateImageData: true);

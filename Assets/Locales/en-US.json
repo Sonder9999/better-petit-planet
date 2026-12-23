@@ -1777,5 +1777,10 @@
   "UI.Fishing.ShadowPref.GoldenOnly": "Golden Only",
   "UI.Fishing.ShadowPref.FiveFishFirst": "Five-Fish School First",
   "UI.Settings.ClientRegion": "Game Client",
-  "UI.Settings.ClientRegionHint": "Switch CN / Global process and locale rules"
+  "UI.Settings.ClientRegionHint": "Switch CN / Global process and locale rules",
+  "UI.Instrument.Skin.ImportDialogTitle": "Select Instrument Skin Package (.zip)",
+  "UI.Instrument.Skin.ImportDialogFilter": "Skin Packages (*.zip)|*.zip",
+  "UI.Instrument.Skin.ImportSuccess": "Imported skin package: {name}",
+  "UI.Instrument.Skin.ImportAlreadyInstalled": "This skin package is already installed.",
+  "UI.Instrument.Skin.ImportFailed": "Failed to import skin package. Ensure the archive contains a valid skin.json or theme.json."
 }

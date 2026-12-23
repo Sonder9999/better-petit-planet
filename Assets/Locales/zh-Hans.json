@@ -1777,5 +1777,10 @@
   "UI.Fishing.ShadowPref.GoldenOnly": "仅金色鱼影",
   "UI.Fishing.ShadowPref.FiveFishFirst": "五条鱼群优先",
   "UI.Settings.ClientRegion": "游戏客户端",
-  "UI.Settings.ClientRegionHint": "切换国服 / 国际服进程与语言规则"
+  "UI.Settings.ClientRegionHint": "切换国服 / 国际服进程与语言规则",
+  "UI.Instrument.Skin.ImportDialogTitle": "选择演奏皮肤包 (.zip)",
+  "UI.Instrument.Skin.ImportDialogFilter": "皮肤包 (*.zip)|*.zip",
+  "UI.Instrument.Skin.ImportSuccess": "已导入皮肤包：{name}",
+  "UI.Instrument.Skin.ImportAlreadyInstalled": "该皮肤包已安装，无需重复导入",
+  "UI.Instrument.Skin.ImportFailed": "皮肤包导入失败，请确认压缩包包含有效的 skin.json 或 theme.json"
 }

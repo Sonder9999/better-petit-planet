@@ -184,6 +184,97 @@ public sealed class InstrumentSkinPackageValidator
 
     internal static FileStream OpenRead(string path) => new(path, FileMode.Open, FileAccess.Read, FileShare.Read);
 
+    public ReferenceSkinDefinition ReadThemeDefinition(string packageDirectory, string expectedId)
+    {
+        ValidateId(expectedId);
+        RejectReparsePoints(packageDirectory);
+        if (!Directory.Exists(packageDirectory))
+            throw new DirectoryNotFoundException("AutoInstrument.Skin.InvalidManifest");
+        string path = ResolvePath(packageDirectory, "theme.json");
+        ReferenceSkinDefinition definition;
+        using (var stream = OpenRead(path))
+        {
+            if (stream.Length > _limits.MaxManifestBytes)
+                throw new InvalidOperationException("AutoInstrument.Skin.InvalidManifest");
+            definition = JsonSerializer.Deserialize<ReferenceSkinDefinition>(stream,
+                new JsonSerializerOptions { PropertyNameCaseInsensitive = true, MaxDepth = 32 })
+                ?? throw new InvalidOperationException("AutoInstrument.Skin.InvalidManifest");
+        }
+        ValidateId(definition.Id);
+        if (!definition.Id.Equals(expectedId, StringComparison.OrdinalIgnoreCase) ||
+            !Path.GetFileName(Path.TrimEndingDirectorySeparator(packageDirectory)).Equals(expectedId, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException("AutoInstrument.Skin.InvalidManifest");
+        if (string.IsNullOrWhiteSpace(definition.DisplayName) || definition.NoteTextures.Count < 2)
+            throw new InvalidOperationException("AutoInstrument.Skin.InvalidManifest");
+        return definition;
+    }
+
+    public ReferenceSkinDefinition ValidateThemeDirectory(string packageDirectory, string expectedId, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var definition = ReadThemeDefinition(packageDirectory, expectedId);
+        var files = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var directories = new Stack<string>();
+        directories.Push(packageDirectory);
+        int directoryCount = 0;
+        long bytes = 0;
+        long pixels = 0;
+        while (directories.TryPop(out var directory))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            foreach (string entry in Directory.EnumerateFileSystemEntries(directory))
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var attributes = File.GetAttributes(entry);
+                if ((attributes & FileAttributes.ReparsePoint) != 0)
+                    throw new InvalidOperationException("AutoInstrument.Skin.InvalidPackage");
+                if ((attributes & FileAttributes.Directory) != 0)
+                {
+                    if (++directoryCount > _limits.MaxFiles)
+                        throw new InvalidOperationException("AutoInstrument.Skin.InvalidPackage");
+                    directories.Push(entry);
+                    continue;
+                }
+                string relative = Path.GetRelativePath(packageDirectory, entry);
+                string path = ResolvePath(packageDirectory, relative);
+                if (files.Count >= _limits.MaxFiles)
+                    throw new InvalidOperationException("AutoInstrument.Skin.InvalidPackage");
+                if (!files.TryAdd(relative.Replace('\\', '/'), path))
+                    throw new InvalidOperationException("AutoInstrument.Skin.DuplicatePath");
+                using var stream = OpenRead(path);
+                long length = stream.Length;
+                if (length > _limits.MaxPackageBytes - bytes)
+                    throw new InvalidOperationException("AutoInstrument.Skin.InvalidPackage");
+                bytes += length;
+                if (Path.GetExtension(path).Equals(".json", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (length > _limits.MaxManifestBytes)
+                        throw new InvalidOperationException("AutoInstrument.Skin.InvalidPackage");
+                    using var json = JsonDocument.Parse(stream, new JsonDocumentOptions { MaxDepth = 32 });
+                }
+                else
+                {
+                    if (length > _limits.MaxImageBytes)
+                        throw new InvalidOperationException("AutoInstrument.Skin.InvalidPackage");
+                    var header = InstrumentSkinImageHeader.Read(stream, Path.GetExtension(path), _limits);
+                    pixels += (long)header.Width * header.Height;
+                    if (pixels > _limits.MaxTotalImagePixels)
+                        throw new InvalidOperationException("AutoInstrument.Skin.InvalidPackage");
+                }
+            }
+        }
+
+        foreach (string requiredTexture in definition.NoteTextures.Take(2))
+        {
+            string resolved = ResolvePath(packageDirectory, requiredTexture);
+            if (Path.GetExtension(resolved).Equals(".json", StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException("AutoInstrument.Skin.InvalidTextureFormat");
+            if (!files.ContainsKey(Path.GetRelativePath(packageDirectory, resolved).Replace('\\', '/')))
+                throw new FileNotFoundException("AutoInstrument.Skin.PackageNotFound");
+        }
+        return definition;
+    }
+
     internal static void ValidateHash(Stream stream, string expectedHash, CancellationToken cancellationToken)
     {
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);

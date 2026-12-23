@@ -16,6 +16,7 @@ public sealed partial class InstrumentSkinPageViewModel(
     AppLifetime lifetime,
     IConfigService config,
     InstrumentSkinRepository repository,
+    InstrumentSkinPackageImporter importer,
     AutoInstrumentSessionCoordinator session,
     IGameWindowMonitor windowMonitor,
     MainWindowViewModel shell) : PageViewModel(text, lifetime)
@@ -395,6 +396,49 @@ public sealed partial class InstrumentSkinPageViewModel(
     [RelayCommand]
     private Task RefreshSkinsAsync(CancellationToken token) =>
         RunAsync(LoadSkinsAsync, "UI.Instrument.LibraryFailed", token);
+
+    [RelayCommand]
+    private async Task ImportSkinPackageAsync(CancellationToken token)
+    {
+        var dialog = new Microsoft.Win32.OpenFileDialog
+        {
+            Title = Text.Get("UI.Instrument.Skin.ImportDialogTitle"),
+            Filter = Text.Get("UI.Instrument.Skin.ImportDialogFilter"),
+            CheckFileExists = true,
+            Multiselect = false
+        };
+        if (dialog.ShowDialog() != true || string.IsNullOrWhiteSpace(dialog.FileName))
+            return;
+
+        await ImportSkinArchiveAsync(dialog.FileName, token);
+    }
+
+    internal async Task<bool> ImportSkinArchiveAsync(string archivePath, CancellationToken token = default)
+    {
+        try
+        {
+            var imported = await Task.Run(() => importer.ImportAsync(archivePath, token), token);
+            await LoadSkinsAsync(token);
+            ApplyFilter(preferredId: imported.Id);
+            SetStatus("UI.Instrument.Skin.ImportSuccess", ("name", imported.DisplayName));
+            return true;
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+            return false;
+        }
+        catch (InvalidOperationException ex) when (ex.Message == "AutoInstrument.Skin.AlreadyInstalled")
+        {
+            SetStatus("UI.Instrument.Skin.ImportAlreadyInstalled");
+            return false;
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or InvalidDataException or IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            System.Diagnostics.Trace.TraceWarning("SkinPackageImportFailed ErrorType={0} Message={1}", ex.GetType().Name, ex.Message);
+            SetStatus("UI.Instrument.Skin.ImportFailed");
+            return false;
+        }
+    }
 
     [RelayCommand]
     private void OpenSkinsDirectory() => TryChange(() =>

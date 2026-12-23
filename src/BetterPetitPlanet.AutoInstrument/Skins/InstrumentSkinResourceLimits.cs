@@ -4,13 +4,13 @@ namespace BetterPetitPlanet.AutoInstrument.Skins;
 public sealed record InstrumentSkinResourceLimits
 {
     public int MaxFiles { get; init; } = 512;
-    public long MaxPackageBytes { get; init; } = 256L * 1024 * 1024;
+    public long MaxPackageBytes { get; init; } = 512L * 1024 * 1024;
     public long MaxImageBytes { get; init; } = 32L * 1024 * 1024;
     public int MaxManifestBytes { get; init; } = 1024 * 1024;
     public int MaxImageDimension { get; init; } = 4096;
-    public long MaxTotalImagePixels { get; init; } = 64L * 1024 * 1024;
+    public long MaxTotalImagePixels { get; init; } = 256L * 1024 * 1024;
     public int MaxDecodedAssets { get; init; } = 512;
-    public long MaxDecodedBytes { get; init; } = 128L * 1024 * 1024;
+    public long MaxDecodedBytes { get; init; } = 512L * 1024 * 1024;
 
     internal void Validate()
     {
