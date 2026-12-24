@@ -14,11 +14,16 @@
 </p>
 
 > [!IMPORTANT]
-> **分支说明：当前为架构重构开发分支（`refactor`）**
+> **项目暂停维护公告 & 分支说明（2026-12-24）**
 >
-> 本分支为 **BetterPetitPlanet 面向 `v1.0.0` 的全面模块化重构版本**，目前仍处于**积极开发与实机回归测试阶段**。架构、配置项与内部接口可能随实机验证持续调整。
+> 由于个人时间与精力有限（后续需专注毕业设计等学业安排），加之本项目在适配与实机调试上投入了大量时间，经综合考虑，**BetterPetitPlanet 现已暂停维护与更新**。当然，若后续时间充裕，也可能会继续进行开发。感谢一直以来关注、使用并提出建议的各位朋友。
 >
-> 如果你是普通玩家或希望获得相对稳定的日常体验，建议先使用 [`master` 分支](https://github.com/Sonder9999/better-petit-planet/tree/master) 或前往 [Releases 页面](https://github.com/Sonder9999/better-petit-planet/releases) 下载正式打包版本。
+> **关于本分支（`refactor`）**：本分支是项目暂停前完成的最后一次全面模块化重构版本。尽管目前仍存在部分 Bug 尚未完全收尾，但整体分层架构更清晰，代码可读性与可维护性相较 [`master` 分支](https://github.com/Sonder9999/better-petit-planet/tree/master) 有明显提升，**推荐希望接力维护或二次开发的开发者直接 Fork 本分支作为起点**（普通玩家若需直接运行打包版本，仍可参考 `master` 分支或 [Releases 页面](https://github.com/Sonder9999/better-petit-planet/releases)）。
+>
+> 为回馈开源社区，本项目积累的技术文档、训练模型与代码均开放给社区继续参考与使用：
+>
+> - **测试数据与经验沉淀**：开发期间整理的游戏机制分析、实机测试数据与踩坑经验已归档至 [游戏知识库](https://bpp.hodaru.com/docs/?doc=kb-overview&space=kb)，希望能为社区开发者提供帮助。
+> - **开源视觉模型（自由使用）**：本项目基于 **6,800+ 张**（6,000+ 基础样本 + 800+ 补充场景样本）实机标注数据训练的鱼影检测模型 `fishing_v5` 及其他配套 ONNX 模型（可在 [模型对比与在线测试](https://bpp.hodaru.com/models) 与 [better-petit-planet-assets](https://github.com/Sonder9999/better-petit-planet-assets) 获取），均欢迎自由使用与二次开发，仅希望在项目致谢中注明来源 **BetterPetitPlanet**。
 
 > [!CAUTION]
 > **重要风险提示（2026-12-23 更新）**
@@ -103,9 +108,3 @@ dotnet build .\BetterPetitPlanet.slnx -c Release
 ## 开源协议
 
 本项目基于 [GPL-3.0 License](LICENSE) 开源协议发布。
-
-## QQ 群
-
-**群号**：1139569925
-
-<img width="1080" height="1920" alt="743d172afe7c3295e0b794173e72b583" src="https://github.com/user-attachments/assets/4e0403d0-cb42-4bc4-b766-2498db4b938a" />
