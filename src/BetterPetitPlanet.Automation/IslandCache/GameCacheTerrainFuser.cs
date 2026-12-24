@@ -181,23 +181,83 @@ internal static partial class GameCacheTerrainFuser
         var riverBank = GetLayerOrEmpty(layers, "RiverBank", rows, cols);
         var openArea = GetLayerOrEmpty(layers, "OpenArea", rows, cols);
         var fishing = GetLayerOrEmpty(layers, "Fishing", rows, cols);
+        var cliff = GetLayerOrEmpty(layers, "Cliff", rows, cols);
 
-        // 1. Enclosed holes inside BTID RiverBank + BTID Fishing cells (both on BTID cell lattice)
+        // 1. Enclosed holes inside BTID RiverBank + BTID Fishing cells (both on BTID cell lattice).
+        //    Exclude walkable dry land (e.g. paved plazas/islands enclosed by a moat) and interior
+        //    non-water obstacle cutouts whose perimeter is not bordered by RiverBank/Cliff.
         using var padded = new Mat(rows + 2, cols + 2, MatType.CV_8UC1, Scalar.All(1));
         for (int r = 0; r < rows; r++)
             for (int c = 0; c < cols; c++)
                 padded.Set(r + 1, c + 1, riverBank[r, c] ? (byte)0 : (byte)1);
         Cv2.FloodFill(padded, new Point(0, 0), Scalar.All(0), out _, Scalar.All(0), Scalar.All(0), FloodFillFlags.Link4);
 
-        var btidWater = new bool[rows, cols];
+        var enclosedCandidates = new bool[rows, cols];
+        bool anyCandidate = false;
         for (int r = 0; r < rows; r++)
         {
             for (int c = 0; c < cols; c++)
             {
                 if (ground[r, c] != ZoneGrass) continue;
-                if ((padded.Get<byte>(r + 1, c + 1) != 0 && !openArea[r, c]) || (alignBTIDWaterToVertexLattice && fishing[r, c]))
-                    btidWater[r, c] = true;
+                if (padded.Get<byte>(r + 1, c + 1) == 0 || openArea[r, c]) continue;
+                float h = nav.Height[r, c];
+                bool isWalkableDryLand = !float.IsNaN(h) && nav.Coverage[r, c] >= 0.35f && h > SubmergedWaterfallBedMeters;
+                if (isWalkableDryLand) continue;
+                enclosedCandidates[r, c] = true;
+                anyCandidate = true;
             }
+        }
+
+        var btidWater = new bool[rows, cols];
+        if (anyCandidate)
+        {
+            using var candMat = BoolToMat(enclosedCandidates);
+            using var candLabels = new Mat();
+            int numComp = Cv2.ConnectedComponents(candMat, candLabels, PixelConnectivity.Connectivity4);
+
+            var borderTotal = new int[numComp];
+            var borderBank = new int[numComp];
+            var hasFishing = new bool[numComp];
+            ReadOnlySpan<(int Dy, int Dx)> dirs4 = [(-1, 0), (1, 0), (0, -1), (0, 1)];
+
+            for (int r = 0; r < rows; r++)
+            {
+                for (int c = 0; c < cols; c++)
+                {
+                    int lbl = candLabels.Get<int>(r, c);
+                    if (lbl <= 0) continue;
+                    if (fishing[r, c]) hasFishing[lbl] = true;
+                    foreach (var (dy, dx) in dirs4)
+                    {
+                        int ny = r + dy, nx = c + dx;
+                        if ((uint)ny >= (uint)rows || (uint)nx >= (uint)cols) continue;
+                        if (candLabels.Get<int>(ny, nx) == lbl) continue;
+                        borderTotal[lbl]++;
+                        if (riverBank[ny, nx] || cliff[ny, nx])
+                            borderBank[lbl]++;
+                    }
+                }
+            }
+
+            var validComp = new bool[numComp];
+            for (int lbl = 1; lbl < numComp; lbl++)
+            {
+                validComp[lbl] = hasFishing[lbl] ||
+                    (borderTotal[lbl] > 0 && (double)borderBank[lbl] / borderTotal[lbl] >= 0.60);
+            }
+
+            for (int r = 0; r < rows; r++)
+                for (int c = 0; c < cols; c++)
+                    if (validComp[candLabels.Get<int>(r, c)])
+                        btidWater[r, c] = true;
+        }
+
+        if (alignBTIDWaterToVertexLattice)
+        {
+            for (int r = 0; r < rows; r++)
+                for (int c = 0; c < cols; c++)
+                    if (ground[r, c] == ZoneGrass && fishing[r, c])
+                        btidWater[r, c] = true;
         }
 
         // Expand ONLY BTID cell-lattice water to vertex lattice before merging vertex-aligned NVDB waterfalls

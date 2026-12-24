@@ -398,6 +398,8 @@ public static class IslandFeatureAnalyzer
         fused.Layers.TryGetValue("Cliff", out var cliff);
         fused.Layers.TryGetValue("Beach", out var beachLayer);
         fused.Layers.TryGetValue("SeaCatchingArea", out var seaCatchingLayer);
+        fused.Layers.TryGetValue("Fishing", out var fishingLayer);
+        bool hasFishingLayer = fused.Snapshot.LayerPaths.ContainsKey("Fishing") && fishingLayer is not null;
         var colliders = fused.PhysicalColliderMask;
         var spouts = fused.WaterfallSpoutMask;
 
@@ -407,10 +409,12 @@ public static class IslandFeatureAnalyzer
             if (coast.Ocean[r, c] || coast.DockMask[r, c] || fused.InlandWaterMask[r, c]) return false;
             if (cliff is not null && cliff[r, c]) return false;
             if (spouts is not null && spouts[r, c]) return false;
-            if (colliders is not null && colliders[r, c]) return false;
             if (!float.IsFinite(nav.Height[r, c])) return false;
             if (nav.Coverage[r, c] < 0.70f) return false;
             if (nav.Surface1Coverage is not null && nav.Surface1Coverage[r, c] < 0.35f) return false;
+            if (colliders is not null && colliders[r, c] &&
+                (nav.Coverage[r, c] < 0.75f || (nav.Surface1Coverage is not null && nav.Surface1Coverage[r, c] < 0.50f)))
+                return false;
             return true;
         }
 
@@ -496,6 +500,21 @@ public static class IslandFeatureAnalyzer
                             lakeQueue.Enqueue((nx, ny));
                         }
                     }
+                }
+
+                if (hasFishingLayer && fishingLayer is not null)
+                {
+                    bool bodyHasFish = false;
+                    foreach (var (wc, wr) in body)
+                    {
+                        if (fishingLayer[wr, wc])
+                        {
+                            bodyHasFish = true;
+                            break;
+                        }
+                    }
+                    if (!bodyHasFish)
+                        continue;
                 }
 
                 // Collect walkable dry banks within radius 2 (x^2 + y^2 <= 4).
