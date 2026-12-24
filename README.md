@@ -13,6 +13,27 @@
   <a href="https://github.com/Sonder9999/better-petit-planet/releases/latest">最新下载</a>
 </p>
 
+> [!IMPORTANT]
+> **项目暂停维护公告（2026-12-24）**
+>
+> 由于个人时间与精力有限（后续需专注毕业设计等学业安排），加之本项目在适配与实机调试上投入了大量时间，经综合考虑，**BetterPetitPlanet 现已暂停维护与更新**。当然，若后续时间充裕，也可能会继续进行开发。感谢一直以来关注、使用并提出建议的各位朋友。
+>
+> 为回馈开源社区，本项目积累的技术文档、训练模型与代码均开放给社区继续参考与使用：
+>
+> - **测试数据与经验沉淀**：开发期间整理的游戏机制分析、实机测试数据与经验已归档至 [游戏知识库](https://bpp.hodaru.com/docs/?doc=kb-overview&space=kb)，希望能为社区开发者提供帮助。
+> - **开源视觉模型（自由使用）**：本项目基于 **6,800+ 张**（6,000+ 基础样本 + 800+ 补充场景样本）实机标注数据训练的鱼影检测模型 `fishing_v5` 及其他配套 ONNX 模型（可在 [模型对比与在线测试](https://bpp.hodaru.com/models) 与 [better-petit-planet-assets](https://github.com/Sonder9999/better-petit-planet-assets) 获取），均欢迎自由使用与二次开发，仅希望在项目致谢中注明来源 **BetterPetitPlanet**。
+> - **欢迎 Fork 与延续开发**：如有开发者希望接力维护或二次开发，欢迎直接 Fork 本仓库。建议优先参考最后一次大规模重构的 [`refactor` 分支](https://github.com/Sonder9999/better-petit-planet/tree/refactor)——尽管该分支目前仍存在部分 Bug 尚未完全完善，但整体架构、代码可读性与可维护性相较主分支均有明显提升，更适合作为后续迭代的起点。
+
+<details>
+<summary>测试时长统计</summary>
+
+<p align="center">
+  <img src="https://github.com/user-attachments/assets/f15678f9-b743-459b-9524-a4cc6cd682fa" width="48%" alt="Win 11 测试" />
+  <img src="https://github.com/user-attachments/assets/1231af6e-e5c8-45ff-bca3-578b5f602679" width="48%" alt="Win 10 测试" />
+</p>
+
+</details>
+
 > [!CAUTION]
 > **重要风险提示（2026-12-23 更新）**
 >
@@ -218,10 +239,3 @@
 ## 开源协议
 
 本项目基于 [GPL-3.0 License](LICENSE) 开源协议发布。
-
-
-## QQ群
-
-**群号**:1139569925
-
-<img width="1080" height="1920" alt="743d172afe7c3295e0b794173e72b583" src="https://github.com/user-attachments/assets/4e0403d0-cb42-4bc4-b766-2498db4b938a" />
